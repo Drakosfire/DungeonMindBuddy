@@ -1,6 +1,6 @@
 # Conversation worker
 
-A fresh World Send starts in Pi Agent Core before Jev selects work. Buddy supplies admitted dialogue and the authorized opening menu. In one `runAgentLoop`, the host-backed `streamFn` requests Jev, then `finishTurn` consumes the validated choice. Ordinary discussion continues directly to the writer in that loop. The host settles the selection, authorizes and streams the GenerationEngine request, and owns the durable reply. Pi terminates on acknowledgment. No Python phase loop or `apply_selection` tool participates in that path.
+A fresh World Send starts in Pi Agent Core before Jev selects work. Buddy supplies admitted dialogue and the authorized opening menu. In one `runAgentLoop`, the host-backed `streamFn` requests Jev, then `finishTurn` consumes the validated choice. Ordinary discussion continues directly to the writer in that loop. The host settles the selection, authorizes and streams the GenerationEngine request, and owns the durable reply. Pi emits the committed prose as its terminal assistant message. No Python phase loop or `apply_selection` tool participates in that path.
 
 The World host supplies a `reads` array. The named subset of offered World reads runs in this same loop. A World choice without a registered owner is invalid. Revision replies, chat drafts and interface previews stay in that invocation. Earlier work-bound entries and recovered writers retain their existing protocols below. Buddy owns authentication, budgets, admitted evidence, the provider envelope and recovery.
 
@@ -21,7 +21,7 @@ Worker frames contain an event and a process-wide sequence starting at 1. Reply 
 | target | Bind the actual document decision and its first permitted read operations. | selection digest and authorized operation, or null operation for placement |
 | document_place | Recheck the authorized location against the original document. | next retrieval grant or settled writer |
 | context | Settle the admitted choice. Supply authorized work fields, rules and evidence. | material |
-| write after context | Verify the returned input and authorize the exact writer request once. | written |
+| write after context | Verify the returned input and authorize the exact writer request once. | `{"written":"…"}` with the exact saved assistant text |
 | revision | Compare only the admitted objective, or recover its verified receipt. | selection digest or replayed |
 | revision_write | Use the authorized revision writer or reply to the pending offer. | written or reassess |
 | revision_reassess | Resolve a confirmed no-effect wording response on the unchanged target. | written |
@@ -87,7 +87,15 @@ the first review identified a missing fact. Each review has a distinct
 provider attempt and event. A finished, stale or interrupted review cannot
 be repeated. The request includes projected records, dialogue and remaining
 labels. It carries no effects. The review can finish, suggest a clarification
-or name a missing fact. Only the third result enables another read tool.
+or request a missing fact through one native `read_source` function call.
+The worker accepts the original `call_id`, `name` and argument string. Pi
+executes that ID once with the validated detail. A text reply naming a
+function grants no authority. On a second inference with a read offer,
+the initial question and history appear once. A `function_call` with the
+original argument string precedes its `function_call_output` with the same
+ID, additional admitted pages and sessions, and the updated remaining menu.
+If a previous record no longer matches the authorized prefix, that exchange
+cannot be replayed.
 Jev still chooses from authorized candidates. The missing fact is untrusted
 advice. The review cannot enlarge a card-only scope or supply a citation.
 

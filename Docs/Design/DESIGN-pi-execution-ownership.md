@@ -8,7 +8,7 @@ Started at Slice 4A on Buddy main at `ba137a1604a`. Updated as each entry moves.
 |---|---|---|
 | [Agent route](../../apps/live_control_server/routes/agent.py) | `_execute_turn_in_session` admits one `execute_agent_turn` with the original client identity. [Turn service](../../apps/live_control_server/services/agent_turn_service.py) binds scope, claim and provider budget and constructs the runtime. | Keep admission, cancel, renewal, durable status and exact reply matching. The service selects the admitted adapter. Pi owns the next semantic step. |
 | World question from any surface | [WorldPiRuntime](../../apps/live_control_server/services/play_jev_harness.py) enters `run_conversation`. [Bridge](../../apps/live_control_server/services/pi_world_loop.py) starts `_world_opening`. [Worker](../../apps/pi-worker/main.ts) invokes Pi before the opening. | Keep one start. Tool results, decisions, writer and termination must belong to that invocation. |
-| World discussion, saved work, draft and World reads | Worker reads admitted dialogue locally on discussion. The bridge serves reads, [review](../../apps/live_control_server/services/pi_evidence_review.py) and Jev choices before Pi projects the [writer](../../apps/live_control_server/services/plan_jev_writer.py) input. | After a newly settled page or session batch, Pi can reconsider a specific gap within a two-review ceiling. A second review requires another selection with new results. Exhaustion, no progress, revocation or an uncertain dispatch cannot renew the previous offer. |
+| World discussion, saved work, draft and World reads | Pi receives the admitted dialogue directly. The bridge serves reads, [review](../../apps/live_control_server/services/pi_evidence_review.py) and Jev choices before Pi projects the [writer](../../apps/live_control_server/services/plan_jev_writer.py) input. | After a newly settled page or session batch, Pi can reconsider a specific gap within a two-review ceiling. A second review requires another selection with new results. Exhaustion, no progress, revocation or an uncertain dispatch cannot renew the previous offer. |
 | Adventure or Build suggestion from World | The opening registers eligible proposals. In that same Jev call, only a majority for the offered proposal and a majority for an action as the requested result permit placement. A correction stays in chat if the votes disagree. An independently requested source read still runs. Neither vote grants editor access. Pi requests [placement](../../apps/live_control_server/services/conversation_placement.py) after any source reads in that invocation. Only the retained suggestion can request an editor. | Moved in 4B. Keep origin, revision and reservation checks. An unavailable target leaves the writer in chat. Verify correction versus edit intent separately. |
 | Registered action or preview | [Opening](../../apps/live_control_server/services/conversation_opening.py) resolves a binding. World registers actions, their eligible previews and a separately admitted pending answer in the original invocation. | 4B turns the selected registration into the current Pi offer. Keep authorization at claim and use. A preview has no write authority. |
 | Graph connection or creation | [Graph writes](../../apps/live_control_server/services/conversation_graph_write.py) supply finite argument offers from [Graph execution](../../apps/live_control_server/services/pi_graph_connect.py) to the original World invocation. The earlier standalone entry is still available to specialist and receipt recovery callers. | 4B consumes typed calls and observations within the first invocation. Preserve direction, identity, dependent step keys, journal and reconciliation. |
@@ -20,6 +20,41 @@ Started at Slice 4A on Buddy main at `ba137a1604a`. Updated as each entry moves.
 | Fallback and injected runtime | Turn service can construct [SavedDiscussion](../../apps/live_control_server/services/saved_discussion.py), which sends directly and can loop over Rules. The runtime port also supports injected callers. | The default World question selects WorldPiRuntime before this fallback. Do not route World to SavedDiscussion. Keep test doubles outside product selection. The separate Hermes integration must never become a fallback for World. |
 | Replay, retry, interruption after an effect | Turn service first examines saved turns, prepared proposals, registered recovery and Graph journals. A retained writer can start without a fresh opening. | Keep exact receipt recovery deterministic. For unresolved model work, build one invocation from frozen authority. No new opening on a settled choice or second dispatch on an ambiguous attempt. Independent chat remains available. |
 | Direct UI actions | Accept, reject, Undo and citation opening use deterministic controls and domain validation. | Retain checked receipts and scope. These controls do not require a semantic agent turn. |
+
+## Slice 6 execution and recovery
+
+A World opening retains one Pi invocation. The worker no longer invents a
+conversation read for existing dialogue. The opening Jev vote binds the
+available scope. In the reply phase the current tool menu determines whether
+Pi may request another source. The former separate review stage and the
+adapter that manufactured a read call from a text vote are gone.
+
+- `apps/pi-worker/main.ts` consumes the provider call ID and validated detail
+  in the registered read tool. It rejects reuse and closes projected replies
+  with committed prose. Session, revision and effect receipts keep their own shapes.
+- `pi_world_loop.py` transports offers, observed evidence and terminal replies.
+  `pi_evidence_review.py` requires a settled, authorized World page or session
+  batch and a remaining offer. A maximum of two inferences can request
+  additional evidence. `action_arguments.py` binds dispatch and usage.
+  Jev resolves finite candidates. Buddy enforces permission again at use.
+- `plan_jev_writer.py` uses the same guarded GenerationEngine turn interface
+  with no tools for the final schema and citation checks. A discussion with
+  no read has one opening and one generation. A read request can add a
+  decision before final writing. The open-ended inference cannot override
+  a Jev scope decision, expose an unoffered record or grant write permission.
+- Existing placement, revision, catalog, named argument and action branches
+  still enforce owner-specific protocols. They preserve target, replay, Undo
+  and effect checks. Final session packets and older retained writer requests
+  still use their original provider formats.
+
+For recovery, `NativeWriterAuthorizedV1.pi_direct` records the direct wire
+format only when present. Reconstruct an unstarted request with that format
+and the original provider attempt. Check the exact authorized body digest
+before sending. Absence retains the historical format. A committed reply
+survives worker loss. Read it by original identity and never regenerate it.
+Before new receipts exist, revert the corresponding release as a unit.
+After writes, recover forward with a reader that understands the marker.
+Never roll persisted state back to an older schema or renew a spent attempt.
 
 ## Enforcement
 

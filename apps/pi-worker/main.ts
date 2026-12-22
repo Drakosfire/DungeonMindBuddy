@@ -225,7 +225,9 @@ async function invoke(start: unknown) {
       ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : []),
       ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : []), ...(bound ? [start.session] : []), ...(document ? [start.document] : [])];
     let binding = "";
-    let stage: "opening" | "catalog" | "target" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
+    let stage: "opening" | "catalog" | "target" | "arguments" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
+    let terminalText: string | undefined;
+    const canRead = () => stage === "reply" && allowed.includes("read_source");
     const seen = new Set<string>();
     let reviews = 0;
     const maxReviews = 2;
@@ -492,11 +494,11 @@ async function invoke(start: unknown) {
           if (resumed || document) return {context:{...context, tools:resumeTools(result, toolResults[0].toolName === "finish_retrieval")}};
           allowed = result.offers;
           settledBatch = false;
-          stage = allowed.includes("clarify") ? "review" : allowed.length ? "choose" : "reply";
+          stage = allowed.length && !allowed.includes("read_source") ? "choose" : "reply";
         }
         if (stage === "reply" && pendingProposal) stage = "place";
         if (stage === "reply" && revising) stage = "revision";
-        const tools = stage === "revision" ? [resolveRevision] : stage === "place" ? [placement] : stage === "review" ? [readTool("read_source", true)]
+        const tools = stage === "revision" ? [resolveRevision] : stage === "place" ? [placement] : canRead() ? [readTool("read_source", true)]
           : allowed.filter(k => k !== "finish_retrieval").map(k => readTool(k));
         return {context: {...context, tools}};
       },
@@ -505,13 +507,13 @@ async function invoke(start: unknown) {
       transformContext: async messages => {
         const turns = messages.filter(m => m.role !== "system");
         const prefix = turns.slice(0, prompts.length);
-        if (stage !== "review") return prefix;
+        if (!canRead()) return prefix;
         const observation = turns.at(-1);
         if (observation?.role !== "toolResult" || observation.isError ||
             observation.toolName !== "select_candidates") throw Error();
         return [...prefix, observation];
       },
-      convertToLlm: async messages => stage === "reply" && !bound
+      convertToLlm: async messages => stage === "reply" && !bound && !canRead()
         ? writerMessages(messages, await ask("context", binding)) : messages,
       finishTurn: async ({message, toolResults}) => {
         controller.signal.throwIfAborted();
@@ -535,7 +537,11 @@ async function invoke(start: unknown) {
           return {action: "continue"};
         }
         if (message.stopReason !== "stop" || toolResults.length) throw Error();
-        if (stage === "done") return {action: "end"};
+        if (stage === "done") {
+          if (terminalText !== undefined && (message.content.length !== 1 || message.content[0].type !== "text"
+              || message.content[0].text !== terminalText)) throw Error();
+          return {action: "end"};
+        }
         if (stage !== "reply" && stage !== "revision" && stage !== "revision_reassess") throw Error();
         return {action: "continue"};
       },
@@ -601,7 +607,7 @@ async function invoke(start: unknown) {
         }
       } else if (stage === "place") {
         call = placement.name;
-      } else if (stage === "review") {
+      } else if (canRead()) {
         if (!sourceScope || reviews >= maxReviews) throw Error();
         reviews++;
         const observation = context.messages.at(-1);
@@ -626,7 +632,7 @@ async function invoke(start: unknown) {
           fields(result, "move", "detail");
           if (result.move === "finish" ? result.detail !== "" :
               result.move !== "clarify" || !validDetail(result.detail)) throw Error();
-          stage = "reply";
+          allowed = [];
         }
         binding = digestOf([binding, result]);
       } else if (stage === "catalog") {
@@ -656,12 +662,19 @@ async function invoke(start: unknown) {
         // Immutable session packets have their own frozen source and speaker layout.
         const result = bound ? await ask("session_write", binding)
           : await ask("write", binding, textEntries(context.messages));
-        if (result !== "written") throw Error();
+        if (bound) {
+          if (result !== "written") throw Error();
+        } else {
+          fields(result, "written");
+          if (typeof result.written !== "string" || !result.written.trim()) throw Error();
+          terminalText = result.written;
+        }
         stage = "done";
       } else throw Error();
       const stream = createAssistantMessageEventStream();
       const reason = call ? "toolUse" : "stop";
-      const message = assistant(call ? [{type:"toolCall", id:callId ?? String(sequence), name:call, arguments:args}] : [], reason);
+      const message = assistant(call ? [{type:"toolCall", id:callId ?? String(sequence), name:call, arguments:args}]
+        : terminalText === undefined ? [] : [{type:"text", text:terminalText}], reason);
       stream.push({type:"done", reason, message});
       return stream;
     });

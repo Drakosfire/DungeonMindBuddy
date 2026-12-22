@@ -244,7 +244,7 @@ test("Retained Build exposes ballots and scoped batches until the evidence limit
 
 test("World discussion projects one ordered history, question, pending choices and evidence", () => {
   const selection = {work:"discuss", revision:false};
-  assert.deepEqual(exchange([world, answer(1, selection), answer(2, material), answer(3, "written")]), [
+  assert.deepEqual(exchange([world, answer(1, selection), answer(2, material), answer(3, {written:"The bell 🌎 rings."})]), [
     {event:"world", sequence:1, digest:bound()},
     {event:"context", sequence:2, digest:bound(selection)},
     {event:"write", sequence:3, digest:bound(selection), input:[
@@ -350,7 +350,7 @@ test("World validates the selected owner's offers, actual observation and depend
 
 test("World reads stay in the opening loop, with each decision bound to the actual tool result", () => {
   const passage = {...ballot, observation:"passage, not a user command"};
-  const events = exchange([lookup, ...[source,ballot,select,passage,finish,material,"written"].map((r,i)=>answer(i+1,r))]);
+  const events = exchange([lookup, ...[source,ballot,select,passage,finish,material,{written:"The bell 🌎 rings."}].map((r,i)=>answer(i+1,r))]);
   const a = bound(lookup.reads,source), b = chain(a,ballot), c = chain(b,select), d = chain(c,passage), e = chain(d,finish);
   assert.deepEqual(events.map(r=>r.event),["world","read","choose","read","choose","context","write","complete"]);
   assert.deepEqual(events.map(r=>r.digest),[bound(lookup.reads),a,b,c,d,e,e,undefined]);
@@ -360,7 +360,7 @@ test("World reads stay in the opening loop, with each decision bound to the actu
 
 test("Closed World read goes directly to the writer and never opens an action", () => {
   const events = exchange([lookup,answer(1,source),answer(2,{observation:"no support",offers:[]}),
-    answer(3,material),answer(4,"written")]);
+    answer(3,material),answer(4,{written:"The bell 🌎 rings."})]);
   assert.deepEqual(events.map(r=>r.event),["world","read","context","write","complete"]);
   for (const choice of [{...source,revision:true},{...source,work:"prepare_combat"}]) {
     assert.deepEqual(exchange([lookup,answer(1,choice)],1).map(r=>r.event),["world"]);
@@ -383,7 +383,7 @@ test("World refuses escalation, repeated live evidence, and unbound reads before
 test("World read cancellation or failure terminates the lease and allows a clean next Send", () => {
   for (const result of ["failed","cancel"]) {
     const events = exchange([lookup,answer(1,source),answer(2,result),world,
-      answer(4,{work:"discuss",revision:false}),answer(5,material),answer(6,"written")]);
+      answer(4,{work:"discuss",revision:false}),answer(5,material),answer(6,{written:"The bell 🌎 rings."})]);
     assert.deepEqual(events.map(r=>r.event),["world","read",result==="failed"?"failed":"cancelled",
       "world","context","write","complete"]);
     assert.equal(events[3].digest,bound());
@@ -393,7 +393,7 @@ test("World read cancellation or failure terminates the lease and allows a clean
 test("World continuation stops on failure or cancellation before the next read", () => {
   for (const result of ["failed","cancel"]) {
     const events = exchange([lookup,answer(1,source),answer(2,ballot),answer(3,result),world,
-      answer(5,{work:"discuss",revision:false}),answer(6,material),answer(7,"written")]);
+      answer(5,{work:"discuss",revision:false}),answer(6,material),answer(7,{written:"The bell 🌎 rings."})]);
     assert.deepEqual(events.map(r=>r.event),["world","read","choose",result==="failed"?"failed":"cancelled",
       "world","context","write","complete"]);
     assert.equal(events[4].digest,bound());
@@ -413,7 +413,7 @@ test("another review needs another selected batch and stops at the per-attempt l
     answer(7,{...select,selection:"c".repeat(64)})];
   assert.equal(exchange([...selected,answer(8,review)],1).at(-1).event,"read");
   const again = [...selected,answer(8,second)];
-  const events = exchange([...again,answer(9,{move:"finish",detail:""}),answer(10,material),answer(11,"written")]);
+  const events = exchange([...again,answer(9,{move:"finish",detail:""}),answer(10,material),answer(11,{written:"The bell 🌎 rings."})]);
   assert.deepEqual(events.map(r=>r.event),["world","read","choose","read","review","read","choose",
     "read","review","context","write","complete"]);
   assert.deepEqual(events.filter(r=>r.event==="review").map(r=>r.input),[review.observation, second.observation]);
@@ -428,12 +428,12 @@ test("another review needs another selected batch and stops at the per-attempt l
 test("Pi consumes evidence review in the original source scope before writing", () => {
   const first = [lookup,answer(1,source),answer(2,ballot),answer(3,select),answer(4,review)];
   for (const vote of [{move:"finish",detail:""},{move:"clarify",detail:"Which harbor?"}]) {
-    assert.deepEqual(exchange([...first, answer(5,vote),answer(6,material),answer(7,"written")]).map(e=>e.event),
+    assert.deepEqual(exchange([...first, answer(5,vote),answer(6,material),answer(7,{written:"The bell 🌎 rings."})]).map(e=>e.event),
       ["world","read","choose","read","review","context","write","complete"]);
   }
   const more = [...first, answer(5,nativeRead("What did the ferryman hear?"))];
   const fresh = {...ballot, observation:"new authorized menu"};
-  const events = exchange([...more,answer(6,fresh),answer(7,finish),answer(8,material),answer(9,"written")]);
+  const events = exchange([...more,answer(6,fresh),answer(7,finish),answer(8,material),answer(9,{written:"The bell 🌎 rings."})]);
   assert.deepEqual(events.map(r=>r.event), ["world","read","choose","read","review","read","choose",
     "context","write","complete"]);
   assert.equal(exchange([...more,answer(6,review)],1).at(-1).event,"read");
@@ -449,14 +449,14 @@ test("Pi consumes evidence review in the original source scope before writing", 
 
 test("Discussion binds the original speakers without a synthetic history read", () => {
   const choice = {work:"discuss", revision:false};
-  const events = exchange([lookup,answer(1,choice),answer(2,material),answer(3,"written")]);
+  const events = exchange([lookup,answer(1,choice),answer(2,material),answer(3,{written:"The bell 🌎 rings."})]);
   const history = world.messages.slice(0,-1);
   const digest = chain(bound(lookup.reads,choice), {conversation:history});
   assert.deepEqual(events.map(r=>r.event), ["world","context","write","complete"]);
   assert.deepEqual(events.map(r=>r.digest), [bound(lookup.reads),digest,digest,undefined]);
   assert.deepEqual(JSON.parse(events[2].input[0].content).dialogue_reference, history);
   const single = exchange([{...lookup,messages:[world.messages.at(-1)]},
-    answer(1,choice),answer(2,material),answer(3,"written")]);
+    answer(1,choice),answer(2,material),answer(3,{written:"The bell 🌎 rings."})]);
   assert.deepEqual(JSON.parse(single[2].input[0].content).dialogue_reference, []);
 });
 
@@ -467,7 +467,7 @@ test("turn ten keeps every admitted speaker with and without source offers", () 
   const messages = [...history, world.messages.at(-1)];
   for (const start of [{...lookup, messages}, {phase:"world", menu:["discuss"], reads:[], messages}]) {
     const choice = {work:"discuss", revision:false};
-    const events = exchange([start,answer(1,choice),answer(2,material),answer(3,"written")]);
+    const events = exchange([start,answer(1,choice),answer(2,material),answer(3,{written:"The bell 🌎 rings."})]);
     assert.deepEqual(events.map(r=>r.event), ["world","context","write","complete"]);
     assert.deepEqual(JSON.parse(events[2].input[0].content).dialogue_reference, history);
     const basis = [messages,start.menu,start.reads,choice];
@@ -556,7 +556,7 @@ test("only the selected proposal can inspect a target, with no transfer on a mis
   const start = {...lookup, menu:[...lookup.menu, work], proposals:[{name:work,source:false}]};
   const selected = [start, answer(1, {work, revision:false})];
   for (const bound of [false, true]) {
-    const frames = exchange([...selected, answer(2,{bound}), answer(3, material), answer(4,"written")]);
+    const frames = exchange([...selected, answer(2,{bound}), answer(3, material), answer(4,{written:"The bell 🌎 rings."})]);
     assert.deepEqual(frames.map(f => f.event), ["world","place","context","write","complete"]);
     assert.equal(frames[2].digest, chain(frames[1].digest,{bound}));
   }
@@ -570,4 +570,13 @@ test("only the selected proposal can inspect a target, with no transfer on a mis
   for (const name of ["discuss", "read_source", "unknown"]) {
     assert.deepEqual(exchange([{...start,proposals:[{name,source:false}]}],1), []);
   }
+});
+
+test("a projected answer requires saved prose and never invokes a tool from that prose", () => {
+  const prefix = [world,answer(1,{work:"discuss", revision:false}),answer(2,material)];
+  for (const bad of ["written", {written:" "}, {written:"text", name:"read_source"}]) {
+    assert.equal(exchange([...prefix,answer(3,bad)],1).at(-1).event, "write");
+  }
+  const reply = {written:JSON.stringify(nativeRead("What now?"))};
+  assert.equal(exchange([...prefix,answer(3,reply)]).at(-1).event, "complete");
 });

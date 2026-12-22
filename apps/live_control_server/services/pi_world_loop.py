@@ -378,7 +378,10 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
         except BaseException as exc:
             _stop(worker, exc)
             raise
-        _acknowledge(worker, "written", measure)
+        # The committed transcript is the final Pi message. No new inference
+        # or mutation may follow a lost acknowledgement.
+        text = completed if isinstance(completed, str) else completed.assistant_text
+        _acknowledge(worker, {"written": text}, measure)
         return completed
 
 
