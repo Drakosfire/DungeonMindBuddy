@@ -60,3 +60,43 @@ def test_old_stop_request_does_not_affect_replacement_lease(lease):
     assert web.down(lease) == {"status": "stopped"}
     assert own.is_dir()
     assert not web.stop_requested(own, replacement)
+
+
+@pytest.mark.parametrize(
+    ("origins", "expected"),
+    [
+        (["http://127.0.0.1:41021"], 200),
+        ([], 403),
+        (["null"], 403),
+        (["http://127.0.0.1:41022"], 403),
+        (["http://127.0.0.1:41021", "http://127.0.0.1:41021"], 403),
+    ],
+)
+def test_fixture_write_requires_the_exact_instance_origin(origins, expected):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    web.install_fixture_write_boundary(app, "http://127.0.0.1:41021")
+    writes = []
+
+    @app.post("/api/write")
+    def write():
+        writes.append("accepted")
+
+    response = TestClient(app).post("/api/write", headers=[("Origin", origin) for origin in origins])
+    assert response.status_code == expected
+    assert len(writes) == (1 if expected == 200 else 0)
+
+
+def test_discarded_fixture_plan_cannot_report_ready(monkeypatch):
+    from types import SimpleNamespace
+    from application_state.content import service
+
+    plan = SimpleNamespace(
+        status="active", world_id="lantern-harbor", campaign_id=None, current_revision_id="committed",
+    )
+    monkeypatch.setattr(service, "snapshot_plan", lambda _: SimpleNamespace(work_object=plan))
+    assert web.fixture_plan_available()
+    plan.status = "discarded"
+    assert not web.fixture_plan_available()

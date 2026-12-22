@@ -59,6 +59,8 @@ def launcher_lock():
 def serving_locks():
     validate_private_directory(STATE, create=True)
     validate_private_directory(APP_DB, create=False)
+    if not (APP_DB / "owner.json").exists():
+        raise ValueError("Run ./run app-db start and ./run app-db seed first")
     with launcher_lock() as launch:
         db_lock = os.open(APP_DB / "lock", os.O_NOFOLLOW | os.O_RDWR)
         try:
@@ -125,7 +127,7 @@ def serve() -> None:
                     "work": work.name, "token": secrets.token_urlsafe(32),
                 }
                 private_write(RECEIPT, json.dumps(receipt))
-                for name in ("config", "tmp", "cache", "home", "artifacts"):
+                for name in ("config", "tmp", "cache", "home", "artifacts", "sessions", "graph"):
                     (work / name).mkdir()
                 environment = {
                     "PATH": os.environ.get("PATH", os.defpath),
@@ -142,6 +144,8 @@ def serve() -> None:
                     DMB_DEPLOYMENT_ENVIRONMENT="local", DMB_AUTH_MODE="local_operator",
                     DMB_MANAGED_WORLD_DATA_ROOT=str(APP_DB / "fixture"),
                     DMB_ARTIFACT_DATA_ROOT=str(work / "artifacts"),
+                    DUNGEONMIND_LIVE_SESSION_DIR=str(work / "sessions"),
+                    DUNGEONMIND_WORLD_GRAPH_ROOT=str(work / "graph"),
                     **{DSN_ENV: dsn},
                 )
                 tempfile.tempdir = work / "tmp"
@@ -172,29 +176,54 @@ async def serve_with_shutdown(server, listener: socket.socket, work: Path, recei
         await asyncio.gather(monitor, return_exceptions=True)
 
 
+def install_fixture_write_boundary(application, origin: str) -> None:
+    from fastapi import HTTPException, Request
+    from starlette.responses import JSONResponse
+    from apps.live_control_server.services.trusted_cookie_origin import require_cookie_write_origin
+
+    @application.middleware("http")
+    async def fixture_write_origin(request: Request, call_next):
+        try:
+            require_cookie_write_origin(request, trusted_origins=(origin,))
+        except HTTPException:
+            return JSONResponse({"detail": {"code": "fixture_web_origin_required"}}, status_code=403)
+        return await call_next(request)
+
+
+def fixture_plan_available() -> bool:
+    from application_state.content.service import snapshot_plan
+    from application_state.errors import ApplicationStateNotFoundError
+    from scripts.dev_offline_fixture import PLAN_ID
+
+    try:
+        plan = snapshot_plan(PLAN_ID).work_object
+    except ApplicationStateNotFoundError:
+        return False
+    return (
+        plan.status == "active" and plan.world_id is not None and plan.campaign_id is None
+        and plan.current_revision_id is not None
+    )
+
+
 def run_server(dist: Path, work: Path, receipt: dict) -> None:
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     from starlette.responses import JSONResponse, Response
     from starlette.routing import Route
     import uvicorn
 
-    from application_state.content.service import snapshot_plan
     from apps.live_control_server.main import create_app
-    from scripts.dev_offline_fixture import PLAN_ID
 
-    plan = snapshot_plan(PLAN_ID)
-    if plan.work_object.current_revision_id is None:
-        raise ValueError("Run ./run app-db seed to commit the fixture Plan first")
+    if not fixture_plan_available():
+        raise ValueError("Start and seed a disposable App database with the active fixture Plan")
     token = receipt["token"]
     application = create_app(local_frontend=dist)
-    application.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    application.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
 
     def ready(request):
         presented = request.headers.get("X-Buddy-Fixture-Token", "").encode("latin-1")
         if not secrets.compare_digest(presented, token.encode("ascii")):
             return Response(status_code=404)
-        current = snapshot_plan(PLAN_ID)
-        if current.work_object.current_revision_id is None:
+        if not fixture_plan_available():
             return Response(status_code=503)
         return JSONResponse({"revision": receipt["revision"]})
 
@@ -202,6 +231,7 @@ def run_server(dist: Path, work: Path, receipt: dict) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
+        install_fixture_write_boundary(application, f"http://127.0.0.1:{port}")
         receipt.update(
             port=port, index_sha256=hashlib.sha256((dist / "index.html").read_bytes()).hexdigest(),
         )

@@ -112,7 +112,9 @@ starter Plan **At the Quay** from **Load Adventure**. The launcher builds the
 current frontend and
 serves it with the real Buddy API on a single OS-assigned port. It uses the
 same checkout's disposable App database, private temporary storage and a
-fresh local-operator environment. This workflow covers the Plan editor.
+fresh local-operator environment. For direct API writes, use the printed
+scheme, host and port as the `Origin` header. This workflow covers the Plan
+editor.
 Model-assisted and external-service workflows require their own configuration.
 
 From a second terminal in the same checkout:
