@@ -1,5 +1,7 @@
 # Semantic character interpretation
 
+Interpretation projects evidence and possible capabilities. Live resources and action legality require separate checks. [Combat integration and open gaps](ROADMAP-combat.md#rules-graph-and-combat)
+
 **Registered · 2026-12-18 · C1–C8 and four follow-on consumers delivered · [C1 contract](../Design/DESIGN-character-interpretation-v1.md) · [C2 evidence](#c2-evidence-and-c3-handoff) · [C4 decision](../../evals/character_interpretation/decision-v1.md) · [Delivery evidence](#delivery-evidence)**
 [Roadmap index](README.md) · [Players foundation](../Plans/ROADMAP-players.md) · [Buddy design patterns](../Guides/GUIDE-buddy-design-patterns.md)
 

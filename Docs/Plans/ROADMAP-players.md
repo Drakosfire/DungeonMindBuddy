@@ -1,5 +1,7 @@
 # Players in Buddy
 
+Players owns accepted sheet revisions and grant choices. Combat owns encounter actions. [Combat integration and open gaps](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat)
+
 [Semantic character interpretation](../Roadmaps/ROADMAP-semantic-character-interpretation.md) owns the next Players redesign and shared character views.
 
 A GM selects Players in the current World, finds a character and reads the

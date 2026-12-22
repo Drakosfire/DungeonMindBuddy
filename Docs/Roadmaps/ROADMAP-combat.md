@@ -1,10 +1,32 @@
 # Combat Tracker
 
-**Surface roadmap · December 21, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. The [effects roadmap](ROADMAP-combat-ongoing-effects.md) owns the detailed mechanical time goal. See [release evidence](ROADMAP-combat-ongoing-effects.md#mechanical-time-verification) for measured latency and scope.
+**Surface roadmap · December 22, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. The [effects roadmap](ROADMAP-combat-ongoing-effects.md) owns the detailed mechanical time goal. See [release evidence](ROADMAP-combat-ongoing-effects.md#mechanical-time-verification) for measured latency and scope.
 
 **[Mechanical time deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50712246855)** — Combat now records fictional boundaries. Add a recurring step to preview its first check. Use **Began now** for a correction and **World history** in the global Effects panel for a GM-only view of the saved revision.
 
 **Sleep and concentration** · [SL3 and SL4 passed offline for Sleep](#sl3-and-sl4). The live self-target bug is still open.
+
+## Rules graph and Combat
+
+[Cross-repository decisions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation) · [Source, RB and SL register](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md#current-decisions-for-rules-work)
+
+Combat is the first intended consumer of mechanical decisions from the reviewed rules graph. Today a GM can already ask a cited question, inspect a pinned sheet, run curated actions or enter an effect manually. The general RulesEngine connection is **offline design work**. The live SRD and PHB paths serve different purposes.
+
+| GM action | Current owner and source | What must survive integration |
+|---|---|---|
+| Ask during play, building or planning | [Global Rules Lawyer](ROADMAP-global-rules-lawyer.md) in the navbar. Reviewed Precision L for SRD, published hybrid evidence for five other books, Buddy Writer for the answer. | Preserve source selection, uncertainty, citations and follow-up. Neither chat nor an evidence card spends a resource. |
+| Read a PC, spell or creature | [Players](../Plans/ROADMAP-players.md), [character interpretation](ROADMAP-semantic-character-interpretation.md), [sheet binding](../../apps/live_control_server/services/character_binding.py) and [statblock acceptance](../../apps/live_control_server/services/statblock_mechanics_acceptance.py). | Preserve the exact accepted sheet or creature revision, source, grant instance, ability, choices and cost. Separate inspection from available actions. Never deduplicate grants by display name. |
+| Bring a creature into combat | [Mechanics adoption](../../apps/live_control_server/services/combat_mechanics.py), [companion provider](../../apps/live_control_server/services/companion_provider.py), [summon](../../apps/live-control-ui/src/combat/summon.ts). C1–C2 and RB1–5 cover manual minions and the reviewed PHB example. | Keep the saved creature, controller, target, concentration owner and encounter instance distinct. Ogonob is an encounter companion. C3 persistence is separate. |
+| Cast and spend | [Staged cast](../../apps/live-control-ui/src/combat/stagedSave.ts) and [server validation](../../apps/live_control_server/services/live_pool.py) use the curated [PHB profile](../../apps/live_control_server/services/staged_save.json). RB6–7 provide identity and inspection. RB8 enables the specific action. | Select a grant, eligible targets and legal resource. Recheck authorization, pin, remaining uses and prior state on save. Printed capacity cannot supply current uses. A failed save decision is different from a failed transaction. |
+| Resolve an effect | [Ongoing effects](ROADMAP-combat-ongoing-effects.md), [resolution](../../apps/live-control-ui/src/combat/effectResolution.ts), [time](../Design/DESIGN-mechanical-fictional-time.md) and [saved state](../../src/application_state/combat_encounters/effects.py). | Keep GM-authored conditions, progressive options, separate target removal, ending the parent, due checks before advancing, correction, undo and reload. A plain label creates no inferred rule. |
+| Resume across surfaces | Standalone, Adventure setup and Play share [encounter links](../Guides/GUIDE-combat-encounter-links.md). [Time projection](../../apps/live_control_server/services/combat_time_projection.py) reads saved history. | Preserve prepared versus live state, permissions and GM-only projection. The World graph records fictional context. A rules graph describes reusable definitions. Neither replaces the encounter save. |
+
+### Criteria for replacing a curated action
+
+1. Compare read-only inputs from a pinned encounter with a reviewed artifact for the **same edition**. Require explicit current facts, grant choices, actor IDs, event and tick. A missing dependency leaves a visible reason and manual controls available. No implicit cast.
+2. Compare the returned decision, provenance and proposed changes without committing. Mira's two casting sources test eligibility and save DC. The 14 SRD Sleep cases test consequences separately. Summon Fey tests construction and lifetime. An occupancy legality check tests a different action. No one result qualifies the rest.
+3. Test the live gap in isolation. When a caster fails their own Sleep save, resolve concentration loss and owned effects in the same tick under the applicable reviewed rules. Preserve the spent slot and unrelated conditions. Check multi-target removal, linked summons, prompt cancellation and turn advancement. Record policy where the source leaves a choice.
+4. Before enabling writes, prove authorization, stale-version rejection, replay, retry without duplicate spend, recovery, undo and rollback. Review the exact supported cohort and keep a manual fallback. Retire the matching provider only when no saved encounter or supported edition depends on it.
 
 ## Shipped baseline
 
@@ -32,17 +54,15 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 | --- | --- | --- |
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
-| RB1–RB2 · offline | [Reviewed rule definitions](#rules-bridge-delivery-goal) | Verify a cited ability and its creature with an offline contract. Keep live execution separate. |
+| Open · self-target concentration | The live staged action lacks the full interruption chain | Verify the owner, target and tick cases above before rollout |
+| Offline · GE1–GE3 | Qualify graph-backed decisions | Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
+| Deferred · RB9–11 | Hex, contextual events and cross-encounter duration | Qualify each separate resource, event and time contract before expanding |
+
+## Delivery record
 
 ### Rules bridge delivery goal
 
-Deliver RB1 and RB2 together in [RulesIngestion](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md). A GM should eventually be able to open a pinned sheet in Combat, choose a summon, name it and preview its companion row. These slices establish the evidence and calculation contract only.
-
-1. **RB1.** Validate a versioned, closed data format for source references, typed inputs, bounded arithmetic, choices, creature properties, controller and timing relationships and end conditions. Reject unsupported instructions and missing evidence. Exercise an unrelated synthetic example with the same reader. No model, game routing, campaign identifiers or executable source text.
-2. **RB2.** Independently check the 2024 PHB Summon Fey and Fey Spirit definitions against the book. Pin both owners and their relationship. Reproduce a level 3 cast with attack +7, save DC 15 and proficiency +3. Expect AC 15, HP 30, one +7 attack for 2d6+6, and movement and mood effects. Test higher levels, all choices, invalid inputs, source drift, concentration, ordering and termination. Keep private sources local.
-3. **Exit.** The same offline verifier validates both examples. Document review findings, corrections and residual gaps. A successful check confers no authority to write a graph or change an encounter.
-
-Precision L remains the reviewed SRD retrieval baseline. This PHB case does not change retrieval or infer executable links from search hits. Follow the [graph admission decision](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/architecture/DECISION-rules-evidence-and-graph-admission.md). RB3 binds typed sheet facts. RB4 plans and validates a derived encounter-local statblock. RB5 owns confirmed casting, time subscriptions and C1/C2 integration. Portability remains a separate gate with a second real summon and another ruleset. Slot consumption and permanent World publication remain separate.
+[RB1–2](https://github.com/Drakosfire/RulesIngestion/tree/main/mechanical_definitions) delivered the reviewed companion definition and PHB Fey example. RB3–5 brought the pinned action to Combat. Keep a second summon and another system as separate portability tests.
 
 ### Companion delivery goal · C1 and C2 shipped
 
@@ -134,8 +154,7 @@ and acknowledge missing descriptions. Use the shared Players spellbook, with
 existing summon controls inside the entry. Verify inspection and cancellation
 without changing the encounter.
 
-RB8 delivered Sleep. SL1–SL3 established an offline reference. SL4 reproduced the reference from automatic SRD evidence. RB9 applies Hex to a target. RB10
-subscribes to contextual events. RB11 carries durations across encounters.
+RB8 delivered Sleep. SL1–SL3 established an offline reference. SL4 reproduced the reference from automatic SRD evidence. RB9–11 remain deferred as listed above.
 A second summon and another ruleset remain required for portability.
 
 ### RB8 · Sleep and live resources

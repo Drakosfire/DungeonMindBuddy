@@ -1,5 +1,7 @@
 # Combat — Ongoing Effects
 
+Effects and fictional time remain the saved lifecycle for both manual and curated play. [Combat integration and open gaps](ROADMAP-combat.md#rules-graph-and-combat)
+
 [Combat surface roadmap](ROADMAP-combat.md)
 
 **Shipped December 19 · updated December 20, 2026** · [Concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684) share one encounter lifecycle. [Rules Lawyer](ROADMAP-global-rules-lawyer.md) is parked.
