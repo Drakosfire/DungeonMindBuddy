@@ -350,7 +350,7 @@ def plan(gate, actual, freeze):
             repeat_reason="First fresh one-command automation measurement. Prior split runs lack end-to-end timing. No qualification credit.",
         )
     if freeze.get("evidence")==STATIC_REPORT:
-        result.update(question="Does bounded short-case review followed by wider arc and recall scheduling meet both time targets?",
+        result.update(question="Does bounded short-case review followed by wider arc and recall scheduling reduce wall time and bring overhead below one minute?",
           prior_work="Static transport closed all 99 but took 108.09s overhead and 621.11s wall. Preserve all exposures.",
           success="Verify all 99 new originals and measure under 60 seconds overhead. No promotion.",
           repeat_reason="New queue policy under identical UI and product contracts. Record total wall against 621.11s as well as overhead. No prior receipt reused.")
