@@ -2627,3 +2627,72 @@ def test_b05_controlled_turn_replay():
         assert result["original_unchanged"]
         draft = result["draft"]
         assert (draft["supplied"] if draft else None) == expected
+
+
+def test_b05_preview_defaults_preserve_identity_and_private_kind():
+    from evals.families.authoring_build import _without_null_id as normalize
+
+    plain = dict(type="paragraph")
+    assert normalize(dict(plain, attrs=dict(pageBlockId=None))) == plain
+    assert normalize(dict(plain, attrs=dict(pageBlockId="retained"))) != plain
+    private = dict(type="callout", attrs=dict(kind="gm-note", pageBlockId=None))
+    assert normalize(private) == dict(type="callout", attrs=dict(kind="gm-note"))
+
+
+def test_b05_discard_requires_reopen_and_no_write():
+    from evals.families.authoring_build import WORLD, checks
+
+    page = dict(record=dict(document_id="d", world_id=WORLD))
+    state = dict(action_id="a", world_id=WORLD, state="discarded", apply=None,
+                 reservation_sha256="fingerprint", revision=2)
+    pair = dict(page=dict(status=200, body=page), review=dict(status=200, body=state))
+    witness = dict(
+        spec=dict(work=dict(object_id="d"), choice="dismiss", action="a"),
+        suggestion=dict(body=dict(record=dict(request_fingerprint="fingerprint"))),
+        before=dict(page=pair["page"]), after=pair, final=pair,
+        commands=[dict(phase="opening", body=dict(operation="open", expected_revision=0)),
+                  dict(phase="choice", body=dict(operation="discard", expected_revision=1))],
+        original={"type":"doc"}, applied={"type":"doc"}, reopened={"type":"doc"},
+    )
+    changes = {"agent.build_proposal_review/insert": 1, "agent.build_proposal_review/update": 1}
+    assert all(checks(witness, changes, {}, page).values())
+    assert not checks(dict(witness, reopened=None), changes, {}, page)["reopened"]
+    assert not checks(witness, {**changes, "content.work_revision/insert":1}, {}, page)["effects"]
+    with pytest.raises(ValueError, match="Contradictory"):
+        checks(witness, changes, {}, {"other": True})
+    state["action_id"] = "other"
+    with pytest.raises(ValueError, match="Unbound"):
+        checks(witness, changes, {}, page)
+
+
+@pytest.mark.parametrize("choice", ["save", "dismiss"])
+def test_b05_controlled_build_reviews(choice):
+    import os
+    from pathlib import Path
+    from evals.families import authoring_build as build, authoring_turn as turn
+
+    if not os.environ.get("B05_BUILD_REVIEWS"):
+        pytest.skip("requires controlled Build review captures")
+    for key in ("B01", "B02", "B03"):
+        log = Path(os.environ["B05_BUILD_REVIEWS"]) / f"final-{choice}-Build-{key}-1.log"
+        root = Path(log.read_text().splitlines()[0].split()[2]) / "member"
+        position = turn.load(root, "fixture")["position"]
+        assert position["id"] == key
+        assert turn.audit(root, position) == turn.load(root, "verified-turn")
+        verdict = build.audit(root, position, choice)
+        if key == "B02":
+            assert verdict == dict(reason="no_suggestion", changes={}, unchanged=True)
+            continue
+        assert all(verdict["checks"].values()), verdict
+        data = turn.load(root / "sample", "confirmation")
+        path = root / "sample" / key
+        wrong = dict(data["spec"], action="other")
+        with pytest.raises(ValueError, match="target"):
+            build.before(root / "sample", wrong, data, path)
+        if choice == "save":
+            final = data["final"]["page"]["body"]
+            selected = turn.load(path, "editor-selection")
+            data["commands"][-1]["body"]["apply_id"] = "other"
+            assert not build.checks(data, verdict["changes"], selected, final)["identity"]
+            data["preview"]["content"].clear()
+            assert not build.checks(data, verdict["changes"], selected, final)["preview_matched"]

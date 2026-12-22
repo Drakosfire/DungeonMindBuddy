@@ -216,6 +216,15 @@ async function main() {
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
+      if (cmd.blockBuild && agencyScope?.blockTurn?.path === "/build" && !agencyScope.blockOpened) {
+        agencyScope.blockOpened=true;
+        return {review:await require("../families/authoring_build.cjs").exercise(page,agencyScope,cmd.blockBuild)};
+      }
+      if (cmd.finishBlockBuild === true && agencyScope?.finishReview) {
+        const finish=agencyScope.finishReview;
+        delete agencyScope.finishReview;
+        return {review:await finish()};
+      }
       if (cmd.agencyPlan && agencyScope) return {review:await require("../families/agency_plan.cjs").exercise(page, agencyScope, cmd.agencyPlan)};
       if (cmd.agencyBuild && agencyScope) return {confirmation:await require("../families/agency_build.cjs").exercise(page, agencyScope, cmd.agencyBuild)};
       if (cmd.arrive) return journey.arrive(cmd.arrive);
@@ -249,6 +258,7 @@ async function main() {
           if (error.name !== "TimeoutError") throw error;
           return blockedSend(page, composer, cmd.message, reopened);
         }
+        if (cmd.blockTurn) agencyScope.blockTurn = cmd.blockTurn;
         if (agency) require("node:fs").writeFileSync(cmd.evidence + "/editor-selection.json",
           JSON.stringify(await agency()), {flag:"wx", mode:0o600});
         if (agency && cmd.checkOnly) return require("../families/agency_browser.cjs").intercept(page, send);

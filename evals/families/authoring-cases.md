@@ -156,3 +156,28 @@ For the five synthetic replays, B05_TURNS points to a private directory of
 logs named in test_b05_controlled_turn_replay. Each first line is
 `Private evidence <absolute-run-directory>`, containing member/.
 Run the family tests with that variable set. These are adapter checks only.
+
+### Build review after delivery
+
+For each eligible non-discussion Build position call
+`authoring_build.exercise(session, journey, root, choice)` after
+`authoring_turn.record` inside the same isolated member. Use distinct
+copies for `save` and `dismiss`. Only a completed original with unchanged
+document is eligible. Never move the target or retry. A missing suggestion,
+unavailable placement or different selection is recorded without clicking.
+Require the saved action, original turn, placement, unchanged document and
+staged review to match before exercising the real button.
+
+Inspect the review until applied or discarded for up to 20 seconds after
+the panel closes. Reloading during applying can itself produce a draft
+conflict. Retain any timeout as observed. Check the editor after reload,
+the review and document before and after, and the independently fetched
+snapshot and mutation journal. Replay `authoring_build.audit(root, position,
+choice)` after verifying the original turn. Require every check and no
+missing step. Inspect all effects separately. Preview comparison ignores
+only null Build page block IDs and their otherwise empty attribute wrappers.
+This measures persistence, not the requested semantics or human quality.
+
+Set B05_BUILD_REVIEWS to the private log directory for controlled replays
+with the same first-line convention and final-{save,dismiss}-Build-{B01,B02,B03}-1.log
+names. These controlled responses are excluded from live denominators.
