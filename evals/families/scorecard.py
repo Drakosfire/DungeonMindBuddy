@@ -123,12 +123,17 @@ STUDY_PINS = {
     "families/planner-2026-12-21.md": "cc1c3524f4e3114daccd7c9f4bc1b7bfd4d7ddfc19158c5c93ea41accf8143fe",
     "families/ingestion-control-2026-12-21.md": "5b0749831018965e1fe2796d3317cb7c46daaa94686c158428358705b15d83b0",
     "families/recovery-2026-12-21.md": "eaffedcd4a401b6a7dddc53c86bf4a8deefff200309d8c8deeaf31e46160d290",
-    "families/baselines-674202b.md": "a67c14222cefd62b436f0d715be93741e4fb53b662f6278f2e4ab4049c3844bb",
+    "families/baselines-674202b.md": "ba0b6a79e554b463a7c332c820b59f70dce29536819924968f3e20de2044beb7",
 }
 
 
 def pinned_study():
     require(set(STUDY_REPORTS) == set(families()), "Missing study family")
+    require(
+        sha256(json.dumps(STUDY_REPORTS, sort_keys=True).encode()).hexdigest()
+        == "164d114ef2b0d5d7200a91dff6a8ba9dccc56544b2be9c5b986d1656b7911d44",
+        "Review study family assignments",
+    )
     sources = [path for _, paths in STUDY_REPORTS.values() for path in paths]
     require(
         len(sources) == len(set(sources))

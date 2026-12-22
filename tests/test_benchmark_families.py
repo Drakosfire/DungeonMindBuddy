@@ -3897,6 +3897,12 @@ def test_pinned_study_has_separate_scopes_and_detects_report_drift(monkeypatch):
         ctx.delitem(sc.STUDY_REPORTS, "B04")
         with pytest.raises(ValueError, match="Missing study family"):
             sc.cards()
+    with monkeypatch.context() as ctx:
+        first, second = sc.STUDY_REPORTS["B01"], sc.STUDY_REPORTS["B02"]
+        ctx.setitem(sc.STUDY_REPORTS, "B01", [first[0], second[1]])
+        ctx.setitem(sc.STUDY_REPORTS, "B02", [second[0], first[1]])
+        with pytest.raises(ValueError, match="family assignments"):
+            sc.cards()
     monkeypatch.setitem(sc.STUDY_PINS, sc.OVERVIEW, "bad")
     with pytest.raises(ValueError, match="changed study report"):
         sc.cards()
