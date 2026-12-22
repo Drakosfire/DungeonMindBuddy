@@ -80,14 +80,17 @@ checkout that needs independent state.
 
 ```sh
 ./run app-db start
+./run app-db seed
 ./run app-db status
 ./run app-db down
 ```
 
 The start command migrates owned App state and reports the checkout revision,
 port, schema and directory containing a private dotenv file. It does not start
-the API or create a World or Runbook. A repeated start on the same checkout and
-live lease reuses that database. Down verifies the lease and exact container
+the API. The seed command prepares the synthetic Lantern Harbor World and a
+committed starter Plan through Buddy's App write services. Reseeding retains
+an existing saved Plan and its edits. A repeated start on the same checkout
+and live lease reuses that database. Down verifies the lease and exact container
 before removing it and clearing the generated credentials. Closing the
 container discards its disposable data. If a Docker allocation was interrupted
 and its result is unknown, status reports an unconfirmed lease. Keep the

@@ -107,7 +107,7 @@ case "${1:-}" in
     exec uv run --no-sync python "$ROOT/scripts/dev_app_database.py" "$@"
     ;;
   -h|--help)
-    printf '%s\n' 'Usage: ./run [doctor [--json] | setup [--offline] | app-db {start,status,down}]' \
+    printf '%s\n' 'Usage: ./run [doctor [--json] | setup [--offline] | app-db {start,seed,status,down}]' \
       'Use ./run setup to install dependencies and ./run doctor to check prerequisites.'
     exit 0
     ;;
