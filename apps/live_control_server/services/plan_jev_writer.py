@@ -277,6 +277,8 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         work_view = strict_json(build_text).get('surface_work') if build_text is not None else frame_in_request(expected)
         writer_type, work_commitment = NativeWriterAuthorizedV1, {}
         if policy.action.surface_id == "world":
+            if expected.get("parallel_tool_calls") is False:
+                work_commitment["pi_direct"] = True
             work_commitment["discussion_draft"] = proof.get("discussion_draft")
             work_commitment["discussion_saved"] = proof.get("discussion_saved")
             work_commitment["adventure"] = proof.get("adventure")
@@ -907,6 +909,11 @@ class PlanJevWriter:
                 # Timing never changes writer authorization, delivery or recovery.
                 pass
 
+    @property
+    def _pi_direct(self):
+        # A recovered authorization must keep its original wire dialect.
+        return self._pi_input_sha256 is not None or getattr(self._resumed_writer, "pi_direct", None) is True
+
     def _expected_request(self):
         from application_state.agent_conversation.native_writer import output_request_fields
 
@@ -915,7 +922,7 @@ class PlanJevWriter:
         return {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
             **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
             'tools': [], 'stream': self._reply_sink is not None,
-            **({'parallel_tool_calls': False, 'store': False} if self._pi_input_sha256 else {}),
+            **({'parallel_tool_calls': False, 'store': False} if self._pi_direct else {}),
             'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
 
     async def _pi_answer(self, gate, transport, api_key, preview):
@@ -1166,7 +1173,7 @@ class PlanJevWriter:
 
                 options["sdk_event_observer"] = preview = BuildAnswerObserver(self._reply_sink,
                     first_preview=lambda: self._note_timing("first_preview"))
-            projected = self._pi_input_sha256 is not None
+            projected = self._pi_direct
             provider = client = None
             if not projected:
                 provider = PlanWriterProvider(**options)

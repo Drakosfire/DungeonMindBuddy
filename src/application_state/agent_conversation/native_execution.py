@@ -385,6 +385,7 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     not the enclosing SDK HTTP response object.
     """
     # Rebuild an admitted, unstarted request without consulting a changed editor.
+    pi_direct: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     build_suggestion: BuildWriterBinding | None = Field(default=None, exclude_if=lambda value: value is None)
     adventure: AdventureReservation | None = Field(default=None, exclude_if=lambda value: value is None)
     discussion_saved: SavedDiscussionExcerpt | Literal["unavailable"] | None = Field(
