@@ -251,11 +251,12 @@ blind qualification. No authority to execute or change saved encounters.
 
 ### SL8 · Resolve a repeated name by its role
 
-**Research only.** Starting from the SL7 occurrence index, distinguish
-Darkvision the spell from the sense it grants. Preserve the source for
-each role and relationship. Require six supported requirements, correct
-scope, valid citations and zero invented consequences. Test ambiguity,
-withdrawal, the 233 retained links, ten lost links and Animal Friendship.
-Compare the same 36 closed cases before independent qualification. Measure
-local resolution separately from ingestion. No cast-time inference, graph
-admission, resolver change or production promotion.
+**Darkvision passed offline. Animal Friendship regressed. Hold promotion.**
+[SL8 findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL8-results.md).
+Spell and sense resolved separately with 6/6 supported requirements.
+All 233 previous evidence hits survived and all ten lost to repeated
+titles returned. Twelve fresh role requests resolved correctly. On the
+original twelve spells, extraction stayed at 64/74. Animal Friendship
+retained all evidence but fell from 5/5 to 2/5 lifted. Preserve this
+failure for fixed-packet lifting tests. No Combat or graph admission
+changes. Lookup timing excludes casting, persistence and UI.
