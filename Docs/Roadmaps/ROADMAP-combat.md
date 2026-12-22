@@ -249,6 +249,17 @@ were lost to ambiguous titles. On twelve, lifting rose from 57 to 64 of
 repeated titles and relevance of unique matches separately. Require new
 blind qualification. No authority to execute or change saved encounters.
 
+### Before extending rules automation
+
+Read the [Goal 3 discovery record](https://github.com/Drakosfire/RulesIngestion/blob/53a2b036a5d5c3adf098dd4d3cfed3d331d5bbc3/evals/semantic_lifting/srd_effects/PRIOR-WORK.md)
+before adding another model pass or evaluator. The archived SRD graph already
+has Animal Friendship, Darkvision, Heroism and Hex replays. Some behavior
+comes from handwritten code, caller facts or GM rulings. Preserve those
+distinctions when comparing automatic construction. Buddy's live Sleep
+definition is curated from the PHB. The SRD replay remains offline.
+The original reconstruction capstone covers Sleep, Mira and compound
+retrieval. It remains deferred pending the original acceptance decisions.
+
 ### SL9a · Extraction smoke complete
 
 [Masked review and receipts](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL9a-results.md)
