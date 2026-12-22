@@ -1801,7 +1801,16 @@ def test_agency_editor_submission(position, tmp_path):
             observed_reply_id=None,
         ),
     )
-    history = dict(active_conversation_id=thread, pointer_revision=1, turns=[])
+    history = dict(
+        active_conversation_id=thread,
+        pointer_revision=1,
+        turns=[],
+        world_id=world,
+        conversation_id=thread,
+        conversation_state="active",
+        next_before_sequence=None,
+        schema="dmb_agent_conversation_history_v1",
+    )
     path = tmp_path / "editor-selection.json"
     text = job["fixture"].get("selection", "")
     start = 17 if plan else 29 if text else 1
@@ -1812,6 +1821,18 @@ def test_agency_editor_submission(position, tmp_path):
         j.validate(dict(raw, **change), history, q, b"return=saved-turn")
 
     validate()
+    baseline = raw["conversation_baseline"].copy()
+    del baseline["observed_reply_id"]
+    with pytest.raises(ValueError, match="context"):
+        validate(conversation_baseline=baseline)
+    for drift in [
+        dict(world_id="foreign"),
+        dict(conversation_id=str(uuid4())),
+        dict(conversation_state="archived"),
+        dict(next_before_sequence=3),
+    ]:
+        with pytest.raises(ValueError, match="context"):
+            j.validate(raw, dict(history, **drift), q, b"return=saved-turn")
     with pytest.raises(ValueError):
         validate(origin_work=dict(work=dict(work, object_id=str(uuid4()))))
     with pytest.raises(ValueError):

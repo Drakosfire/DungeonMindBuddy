@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from uuid import UUID
 
+from evals.buddy_benchmark.artifacts import immutable_save
 from evals.think_with_me.journey import Journey
 from .agency_cases import schedule
 
@@ -55,6 +56,12 @@ class AgencyJourney(Journey):
         if (
             history["turns"]
             or not history["active_conversation_id"]
+            or history.get("world_id") != self.record["world"]
+            or history.get("schema") != "dmb_agent_conversation_history_v1"
+            or history.get("conversation_state") != "active"
+            or history.get("conversation_id") != history["active_conversation_id"]
+            or history.get("next_before_sequence", False) is not None
+            or raw["conversation_baseline"].get("observed_reply_id", False) is not None
             or raw["graph_request"]
             != dict(
                 mode="world",
@@ -102,6 +109,15 @@ def check_only(bundle, job, targets, directory):
         if mount.pending is not None:
             raise ValueError("Offline B04 mount armed")
         observed = exchange(process, dict(journey.command(), checkOnly=True))
+        immutable_save(
+            directory,
+            "offline-submission",
+            dict(
+                check_only=True,
+                submission=observed["submission"],
+                prefer=observed["prefer"],
+            ),
+        )
         history = json.loads((directory / "thread.json").read_bytes())
         journey.validate(
             observed["submission"],

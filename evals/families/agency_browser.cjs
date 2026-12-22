@@ -42,13 +42,21 @@ module.exports = {prepare};
 // Disposable browser only. The mount must stay unarmed as a second barrier.
 async function intercept(page, send) {
   const path = "**/api/live/agent/turn";
-  await page.route(path, route => route.fulfill({status:409, body:"Offline fixture check"}));
+  const intercepted = [];
+  await page.route(path, route => {
+    intercepted.push(route.request());
+    return route.fulfill({status:409, body:"Offline fixture check"});
+  });
   const [response] = await Promise.all([
     page.waitForResponse(path, {timeout:15000}),
     send.press("Enter", {timeout:15000}),
   ]);
   assert.equal(response.status(), 409);
   const request = response.request();
+  assert.equal(intercepted.length, 1);
+  assert.equal(intercepted[0], request);
+  assert.equal(request.method(), "POST");
+  assert.equal(await response.text(), "Offline fixture check");
   return {submission:request.postDataJSON(), prefer:request.headers().prefer};
 }
 module.exports.intercept = intercept;
