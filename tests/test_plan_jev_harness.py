@@ -1357,6 +1357,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         content=[dict(type="output_text",text=result,annotations=[])])],
                     usage=dict(input_tokens=600,output_tokens=100,total_tokens=700,
                         input_tokens_details=dict(cached_tokens=40),output_tokens_details=dict(reasoning_tokens=60))))
+            if evidence == "direct" and surface == "workspace" and not reply_relation and not session_kind:
+                if "surface_native_evidence_selectors" in packet["text"]["format"]["name"]:
+                    assert "Each factual segment" not in packet["instructions"]
             if adventure_offer and reply_relation in ("offer", "amend"):
                 assert "revision_offer" in packet["instructions"]
                 correction = "Éphanna heard four bells" if reply_relation == "amend" else "Éphanna heard three bells"
@@ -1421,6 +1424,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 if session_kind == "review":
                     note, reflection = selected["passages"]
                     assert note["text"] == "The ferryman joined." and reflection["kind"] == "closing_reflections"
+                    assert "Each factual segment" in packet["instructions"]
                     assert "session_record_claim" in json.dumps(packet["text"]["format"])
                     segment = dict(kind="session_record_claim", text="The notes say the ferryman joined.",
                                    selection_id=note["selection_id"], supporting_quote=note["text"])
