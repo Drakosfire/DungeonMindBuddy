@@ -162,6 +162,8 @@ def lane(root, name, seed, migrations, envfile):
             recipes(lab, pins)
         else:
             immutable_save(lab / "supplemental", "templates", pins)
+        if (root / "abort").exists() or monotonic() > deadline:
+            raise RuntimeError("Unreleased worker")
         dispatch(lab, paired, config)
     (root / (name + ".closed")).touch(exist_ok=False)
 

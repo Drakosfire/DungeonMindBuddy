@@ -48,3 +48,21 @@ def test_abort(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="Unreleased"):
         lane.lane(tmp_path, "pair", None, None, None)
     assert not (tmp_path / "pair.closed").exists()
+
+
+@pytest.mark.parametrize("early", [True, False])
+def test_abort_beats_release(monkeypatch, tmp_path, early):
+    @contextmanager
+    def templates(*a, **kw):
+        yield {}
+
+    marker = tmp_path / "abort"
+    monkeypatch.setattr(lane, "templates", templates)
+    monkeypatch.setattr(lane, "settings", lambda path: {})
+    monkeypatch.setattr(lane, "recipes", lambda *args: marker.touch())
+    monkeypatch.setattr(lane, "dispatch", lambda *args: pytest.fail("cancelled"))
+    (tmp_path / "pair.release").touch()
+    if early:
+        marker.touch()
+    with pytest.raises(RuntimeError, match="Unreleased"):
+        lane.lane(tmp_path, "pair", None, None, None)
