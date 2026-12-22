@@ -3237,3 +3237,46 @@ def test_b05_release_rechecks_after_audit(tmp_path, monkeypatch, fault):
         return run._release(None, "receipt", {}, {}, args, 1, browser, wire)
     with pytest.raises(ValueError, match="revoked|Closed browser|Provider attempt|Missing previous|Reused B05"):
         run._release(None, "receipt", {}, {}, args, 1, browser, wire)
+
+
+def test_b05_closed_prefix(tmp_path):
+    from evals.families import authoring_replay as replay
+    roots = [tmp_path / f"member-{i}" for i in range(3)]
+    for root in roots:
+        root.mkdir()
+    for root in roots[:-1]:
+        (root/"released").touch()
+        (root/"closure.json").touch()
+    assert replay.prefix(tmp_path,"failed") == roots[:2]
+    with pytest.raises(ValueError,match="Incomplete"):
+        replay.prefix(tmp_path,"completed")
+    (roots[0]/"closure.json").unlink()
+    with pytest.raises(ValueError,match="Missing"):
+        replay.prefix(tmp_path,"failed")
+    (tmp_path/"member-5").mkdir()
+    with pytest.raises(ValueError,match="gap"):
+        replay.prefix(tmp_path,"failed")
+
+
+def test_b05_preview_distinguishes_semantic_blocks():
+    from evals.families import authoring_replay as replay
+    def node(kind):
+        return dict(type="callout",attrs=dict(kind=kind),content=[prose])
+    prose=dict(type="paragraph",content=[dict(type="text",text="GM Note")])
+    pair=[node("read-aloud"),node("gm-note")]
+    p={"id":"P01"}
+    assert replay.preview(p,pair)["structure"]
+    assert not replay.preview(p,pair[::-1])["structure"]
+    assert not replay.preview(p,[pair[0],prose])["structure"]
+    assert not replay.preview({"id":"B02"},pair[:1])["title"]
+    pair[0]["attrs"]["label"]="First sight"
+    assert replay.preview({"id":"B02"},pair[:1])["title"]
+
+
+def test_b05_provider_ids_and_unknown_tokens(tmp_path):
+    from evals.families import authoring_replay as replay
+    replay.immutable_save(tmp_path,"provider-calls",dict(a=dict(model="L",input_tokens=1,output_tokens=None)))
+    seen=set()
+    assert replay.usage(tmp_path,seen)=={"L":dict(calls=1,input_tokens=1,output_tokens_unknown=1)}
+    with pytest.raises(ValueError,match="Repeated"):
+        replay.usage(tmp_path,seen)

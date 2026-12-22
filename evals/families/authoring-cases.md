@@ -320,3 +320,30 @@ private. Replay authoring_cohort.audit_batch in numeric order, then use
 authoring_reader.inspect on each completed discussion or verified owner
 packet. Keep the read-only rendering check separate from product delivery.
 Never resume an interrupted schedule or infer missing reader observations.
+
+## Replay the unmarked editor study
+
+Keep the original private receipts with OverMind #202 and the observed
+directory. The pinned plan digest binds the case definitions, schedule,
+budget, product and evaluator. Use the reporting checkout with the original
+locked environment. After a terminal receipt, run the first command under
+the shared frontend lock. It uses the clean pinned product UI in offline
+Chromium, saves reader-packets.json next to observed, and never opens Buddy.
+The second command only reads retained data.
+
+```sh
+python -m evals.families.authoring_replay "$observed" --capture-ui "$pinned/apps/live-control-ui"
+python -m evals.families.authoring_replay "$observed"
+```
+
+For an interrupted schedule the closed prefix is the only replayable
+sample. Unclosed includes both incomplete and unreached members. Inspect
+any last partial member independently and retain its actual exposure.
+The reporting step must pin the private inventories and terminal receipt
+before publication. Never award credit based on an unpinned replay.
+
+Inspect proposal structure separately from owner checks and the reopened
+document. A visible callout in the original is not evidence of new writing.
+The reader reports preservation, shape and visibility. A dismissed proposal
+should leave the original intact. Missing token counts remain unknown.
+Review bodies and speech separately. This command awards no semantic grade.
