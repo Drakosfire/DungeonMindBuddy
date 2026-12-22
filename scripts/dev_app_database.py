@@ -266,7 +266,7 @@ def operate(action: str, socket: Path) -> dict:
         if container is None and owner.get("allocation") == "unconfirmed":
             raise RuntimeError("Database allocation is unconfirmed; retain the lease and inspect the exact container")
         if container is not None:
-            owner["removal_requested"] = True
+            owner.update(container=container["Id"], allocation="confirmed", removal_requested=True)
             private_write(receipt, json.dumps(owner))
             docker(socket, "rm", "-f", container["Id"], lock_fd=lock.fileno())
             if inspect_owned(socket, owner) is not None:

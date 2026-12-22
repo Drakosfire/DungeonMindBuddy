@@ -1,5 +1,6 @@
 """Guard disposable database lease cleanup without touching Docker."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -55,3 +56,29 @@ def test_start_does_not_race_a_pending_teardown(
         dev_app_database.operate("start", Path("/fixture/docker.sock"))
 
     assert (lease_directory / "owner.json").is_file()
+
+
+def test_down_recovers_after_late_discovery_and_interrupted_removal(
+    lease_directory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    receipt = lease_directory / "owner.json"
+    receipt.write_text(json.dumps({"allocation": "unconfirmed"}), encoding="utf-8")
+    container_id = "a" * 64
+    observations = iter(({"Id": container_id}, None))
+    monkeypatch.setattr(dev_app_database, "inspect_owned", lambda *_: next(observations))
+    monkeypatch.setattr(dev_app_database, "read_owner", lambda path, _: json.loads(path.read_text()))
+
+    def lost_removal_reply(socket: Path, *args: str, lock_fd: int) -> None:
+        assert args == ("rm", "-f", container_id)
+        assert lock_fd > 0
+        raise RuntimeError("removal response lost")
+
+    monkeypatch.setattr(dev_app_database, "docker", lost_removal_reply)
+    with pytest.raises(RuntimeError, match="removal response lost"):
+        dev_app_database.operate("down", Path("/fixture/docker.sock"))
+
+    assert json.loads(receipt.read_text()) == {
+        "allocation": "confirmed", "container": container_id, "removal_requested": True,
+    }
+    assert dev_app_database.operate("down", Path("/fixture/docker.sock"))["status"] == "removed"
+    assert not receipt.exists()
