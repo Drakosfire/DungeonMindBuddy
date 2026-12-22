@@ -129,11 +129,13 @@ def _require_stop(surface, response):
         raise ValueError("Unexpected HTTP outcome at B03 writer stop")
 
 
-def _capture(client, directory, cases, route, case):
+def _capture(client, directory, cases, route, case, wire, *, simulation):
+    require_lab(client)
     directory.mkdir(mode=0o700, exist_ok=False)
-    immutable_save(
-        directory, "simulation", dict(mode="synthetic-discussion", provider_calls=0)
-    )
+    if simulation:
+        immutable_save(
+            directory, "simulation", dict(mode="synthetic-discussion", provider_calls=0)
+        )
     fresh = _fresh(client, directory)
     pos = Position(
         route,
@@ -157,7 +159,7 @@ def _capture(client, directory, cases, route, case):
     )
     immutable_save(directory, "dispatch", dict(automatic_restart=False))
     try:
-        with sink.install():
+        with wire.send(), sink.install():
             sink.request_started_monotonic_ns = monotonic_ns()
             response = client.post(
                 "/api/live/agent/turn",
@@ -196,7 +198,7 @@ def loopback(dsn):
     return db
 
 
-def rehearse(client, directory, cases, route, case):
+def require_lab(client):
     from fastapi.testclient import TestClient
 
     if type(client) is not TestClient:
@@ -213,13 +215,17 @@ def rehearse(client, directory, cases, route, case):
         or os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") != "local"
     ):
         raise ValueError("Require disposable local B03 App clone")
+
+
+def rehearse(client, directory, cases, route, case):
+    require_lab(client)
     from .retrieval_wire import PacketWire
 
     if directory.exists():
         raise FileExistsError(directory)
     wire = PacketWire(directory.parent / (directory.name + "-synthetic"))
-    with offline() as decisions, wire.guard(), wire.send():
-        result = _capture(client, directory, cases, route, case)
+    with offline() as decisions, wire.guard():
+        result = _capture(client, directory, cases, route, case, wire, simulation=True)
         if len(decisions.calls) != 1:
             raise ValueError("Expected one simulated discussion decision")
     immutable_save(

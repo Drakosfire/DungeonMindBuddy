@@ -728,6 +728,13 @@ def test_b03_four_offline_packets(tmp_path, monkeypatch):
             retrieval_lab.application(directory, admin, pin, core) as (client, tables),
         ):
             assert tables > 0
+            from evals.families import retrieval_run as run
+
+            assert run.snapshot(run.APP_DSN, run.APP) == 7953
+            if route == routes.ROUTES[0]:
+                assert run.traversal() == 48
+                assert run.snapshot(run.CORE_DSN, run.inputs.MIGRATED) == 81550
+                assert len(run.schedule(cases)) == 60
             from evals.families.retrieval_wire import verify
 
             packet = tmp_path / route
@@ -1417,3 +1424,86 @@ def test_b03_reject_private_pin_fields(tmp_path):
         ):
             pytest.fail("accepted extra fields")
     assert not (tmp_path / "lab").exists()
+
+
+@pytest.mark.parametrize("failure", ["spent", "unverified", "stop", "cleanup", "none"])
+def test_b03_schedule_stop_before_next_position(tmp_path, monkeypatch, failure):
+    """Exercise full ordering and closure with no clients or network."""
+    import json
+    from contextlib import contextmanager, nullcontext
+    from types import SimpleNamespace as Obj
+    from evals.families import retrieval_run as r
+    from evals.buddy_benchmark.artifacts import immutable_save as save
+
+    cases = [{"id": f"Q{i:02}"} for i in range(1, 17) if i != 11]
+    monkeypatch.setattr(r.inputs, "CASES", r.inputs.digest(cases))
+    with pytest.raises(ValueError, match="questions"):
+        r.schedule(cases[::-1])
+    positions = r.schedule(cases)
+    assert len(positions) == 60 and positions[15] == ["world-build", "Q01"]
+    folder = tmp_path / "receipts" / "test"
+    if failure == "spent":
+        save(folder, "old", dict(status="failed"))
+    args = Obj(template=None, output=tmp_path / "out", bundle=None, plan=None)
+    opened = []
+    sent = []
+
+    def fake_open(stack, path, pin):
+        path.mkdir()
+        opened.append(path)
+        save(path / "lab", "clone", {})
+        if failure != "cleanup":
+            stack.callback(save, path / "lab", "removed", {})
+        return None, None, 120, 7953
+
+    def fake_packet(path, session, cs, route, case):
+        sent.append([route, case])
+        if failure == "stop" and len(sent) == 2:
+            raise ValueError("proof failed")
+        return {"turn_id": path.name}
+
+    @contextmanager
+    def experiment(*a, construct):
+        save(folder, "receipt", dict(status="started"))
+        assert construct()["positions"] == 60
+        receipt = folder / "receipt.json"
+        receipt.write_text(
+            json.dumps(
+                dict(
+                    status="started" if failure == "unverified" else "verified",
+                    family=r.FAMILY,
+                    plan={},
+                    actual={},
+                    frozen={},
+                )
+            )
+        )
+        yield receipt
+
+    gate = Obj(
+        ROOT=tmp_path,
+        experiment=experiment,
+        fingerprint=lambda *a: "test",
+        load=lambda path: json.loads(path.read_text()) if path else {},
+    )
+
+    async def clients():
+        return {}
+
+    monkeypatch.setattr(r.worker, "clients", clients)
+    monkeypatch.setattr(r.pi_capture, "bind_workers", lambda **kw: nullcontext())
+    monkeypatch.setattr(r, "packet", fake_packet)
+    monkeypatch.setattr(r, "open_one", fake_open)
+    monkeypatch.setattr(r, "identity", lambda *a: ({}, {}))
+    monkeypatch.setattr(r, "snapshot", lambda *a: 81550)
+    monkeypatch.setattr(r, "traversal", lambda: 48)
+    with nullcontext() if failure == "none" else pytest.raises(ValueError):
+        r.run(gate, args, {}, {}, {}, cases)
+    assert (
+        len(opened) == dict(spent=0, unverified=1, stop=2, cleanup=1, none=60)[failure]
+    )
+    assert (
+        sent
+        == positions[: dict(spent=0, unverified=0, stop=2, cleanup=1, none=60)[failure]]
+    )
+    assert (args.output / "positions.json").exists() == (failure == "none")
