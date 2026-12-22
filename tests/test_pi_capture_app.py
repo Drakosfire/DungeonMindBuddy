@@ -45,6 +45,7 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
         projection=True,
         registered_reads=True,
         single_loop=True,
+        native_calls=True,
         max_reviews=2,
     )
     placement = evidence in ("propose", "correct")
@@ -129,6 +130,7 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
         turn = dict(
             turn_id=str(row.turn_id),
             user_text=row.user_text,
+            assistant_text=row.assistant_text,
             idempotency_key=str(row.idempotency_key),
             lifecycle_status=attempts[0].terminal_status,
         )
@@ -189,6 +191,15 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     finally:
         pi._shutdown()
     summary = pc.verify(path, *args, **options)
+    if not interrupted:
+        capture = path / "pi-capture.json"
+        record = json.loads(capture.read_bytes())
+        assert record["writers"][0].pop("pi_direct") is True
+        changed = path.parent / "changed"
+        changed.mkdir()
+        (changed / capture.name).write_text(json.dumps(record))
+        with pytest.raises(ValueError, match="direct envelope"):
+            pc.verify(changed, *args, **options)
     assert summary["invocation_count"] == 1
     assert summary["terminal_reason"] == ("interrupted" if interrupted else "written")
     assert len(summary["review_provider_attempt_ids"]) == int(review) + int(second)

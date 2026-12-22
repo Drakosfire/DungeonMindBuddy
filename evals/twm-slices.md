@@ -224,3 +224,14 @@ captures, database closure and delivery journals, bind provider and Pi
 records, and prepare inputs to the existing scorers. Keep their output private.
 They cannot certify an interrupted run or substitute for blinded grades.
 Reopening a native citation alone still does not earn related-page credit.
+
+## Slice 6 observer
+
+Pass `native_calls=True` to both observe and verify only on the registered
+Slice 6 arm. Keep registered reads, projection, a single loop and at most
+two reviews. Preserve the first observation and bind any second inference
+to the original call ID, exact arguments, newly returned evidence and
+remaining choices. Ordinary completion requires the exact SQL assistant
+text in the Pi terminal acknowledgment. A durable reply alone cannot
+establish receipt. Preserve interrupted prefixes without delivery credit.
+Earlier products omit this option.
