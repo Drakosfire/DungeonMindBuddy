@@ -16,7 +16,7 @@ Audited main `3d9c1b20eef` against the [entry contract](DESIGN-pi-execution-owne
 [BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) wraps the selected page once
 for signed-in and local operator access outside guest Build. The
 [host](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx)
-sits above page selection. Its placement is unchanged from release `0470fc34831`.
+sits above page selection. BuddyApp, WorldConversationHost, conversationDelivery and appChromeConfig are byte-identical between serving parent `e4da52152e1` and Slice 8 `3572142b8e3`.
 The [sender](../../apps/live-control-ui/src/agentInteraction/conversationDelivery.ts)
 uses the original message key for both client identifiers. A saved origin is a pointer,
 not a read. The World must still be authorized.
