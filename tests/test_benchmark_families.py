@@ -3389,3 +3389,15 @@ def test_b08_private_outputs(tmp_path,monkeypatch):
     (out/"unrelated.json").touch()
     with pytest.raises(ValueError,match="unexpected outputs"):
         exact_outputs(out,["report.md","gold_score.json"],[])
+
+
+@pytest.mark.parametrize("field",["world","campaign","title","class","revision","document","digest","text","enrolled"])
+def test_b08_reopened_page_binding(field):
+    from evals.families import ingestion_pages as pages
+    for row in pages.inputs():
+        packet=dict(world=pages.WORLD,document="d",revision=2,campaign=row["campaign"],
+                    title=row["title"],enrolled=True,text=row["text"],digest=row["digest"])
+        packet["class"]="lore"
+        pages.verify(row,"d",2,packet)
+        with pytest.raises(ValueError,match="saved source"):
+            pages.verify(row,"d",2,dict(packet,**{field:"different"}))
