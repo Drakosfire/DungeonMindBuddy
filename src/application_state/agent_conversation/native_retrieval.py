@@ -154,9 +154,14 @@ class NativeSchedulerStopV1(t.StrictModel):
     eligible_offer_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
 
     review: WorldEvidenceReview | None = Field(default=None, exclude_if=lambda value: value is None)
+    unavailable_pages: tuple[str, ...] = Field(default=(), exclude_if=lambda pages: not pages)
 
     @model_validator(mode="after")
     def reviewed_stop(self):
+        if self.unavailable_pages and (self.reason != "exhausted"
+                or len(set(self.unavailable_pages)) != len(self.unavailable_pages)
+                or any(not h.startswith("saved-authored-page:") for h in self.unavailable_pages)):
+            raise ValueError("Unavailable pages can only close exhausted research")
         if ((self.reason == "reviewed") != (self.review is not None)
                 or self.review and (self.review.basis_event_id != self.basis_event_id
                                     or self.review.move not in ("finish", "clarify"))):

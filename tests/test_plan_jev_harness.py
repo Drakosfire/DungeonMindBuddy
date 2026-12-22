@@ -610,7 +610,8 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
                       "context", "write", "complete"]
 
 
-def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request):
+@pytest.mark.parametrize("native", [False, True])
+def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request, native):
     from apps.live_control_server.services import build_related_pages
     from tests.page_fixtures import create_page_fixture, save_page
     for title, text in [("Canals", "Névé hid the silver bell."), ("Harbor", "Névé took the early ferry.")]:
@@ -628,9 +629,22 @@ def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, 
         return materialize(pointer)
 
     monkeypatch.setattr(build_related_pages, "materialize", change_once)
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page_stale", request,
-                      message_override="What did Névé hide?")
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page_stale", request,
+                             first_read="read" if native else None, message_override="What did Névé hide?")
     assert len(changed) == 1
+    if native:
+        from application_state.agent_conversation.native_batch_completion import stopped_round_reads
+        from application_state.agent_conversation.build_related_pages import records, plan_handle
+        execution = turn.graph_context_execution
+        successful, = records(execution)
+        close, = (e for e in execution.events if e.kind == "native_read_batch_concluded_v1")
+        stop = close.scheduler_stop
+        assert stop.reason == "exhausted"
+        assert stop.unavailable_pages == (f"saved-authored-page:{changed[0]}",)
+        assert close.read_event_ids == (successful.event_id,)
+        for invalid in ((), (plan_handle(successful.page),), ("saved-authored-page:unknown",)):
+            assert stopped_round_reads(turn.graph_context_receipt, execution, close.selection_event_id,
+                before_sequence=close.sequence, stop=stop.model_copy(update={"unavailable_pages":invalid})) is None
 
 
 @pytest.mark.parametrize("evidence", ["unavailable", "direct"])
@@ -2353,7 +2367,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert json.loads(decisions.calls[2].content)["state"]["missing_detail"] == "Which canal?"
             if third_read:
                 assert json.loads(decisions.calls[3].content)["state"]["missing_detail"] == "Where is the bell?"
-    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or source or evidence == "world_page_stale" or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
+    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or source or (evidence == "world_page_stale" and not first_read) or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
@@ -3477,6 +3491,12 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
         assert "private-scope" not in visible_record(event.record)["title"]
     if kind == "stale":
         assert event.record is None
+        from application_state.agent_conversation.native_batch_completion import stopped_round_reads
+        from application_state.agent_conversation.native_retrieval import NativeSchedulerStopV1, eligible_offer_sha256
+        stop = NativeSchedulerStopV1(reason="exhausted", basis_event_id=event.event_id,
+                                     eligible_offer_sha256=eligible_offer_sha256((), ()))
+        assert stopped_round_reads(turn.graph_context_receipt, execution, event.selection_event_id,
+                                   before_sequence=event.sequence + 1, stop=stop) == ()
         assert not any(e.kind == "native_read_batch_concluded_v1"
                        and e.selection_event_id == event.selection_event_id for e in execution.events)
         return

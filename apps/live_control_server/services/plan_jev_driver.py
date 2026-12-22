@@ -21,6 +21,7 @@ class PlanJevDriver:
             self.adapter, self.rules = adapter, rules
             self.dialogue = [{"role": item["role"], "content": item["content"]} for item in dialogue]
             self.finished = False
+            self.unavailable_pages = set()
             self.calls = []
             self.current = None
             self.saved_statblocks = {}
@@ -547,6 +548,7 @@ class PlanJevDriver:
                                 dispatch.selection_event, following)
                         except WorldPageUnavailable:
                             self.attempted_related_pages.update(page_handles)
+                            self.unavailable_pages.update(page_handles)
                             self.gaps.append("saved_page_unavailable")
                             return
                         combined_pages = page_handles
@@ -560,6 +562,7 @@ class PlanJevDriver:
                     try:
                         acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
                     except WorldPageUnavailable:
+                        self.unavailable_pages.add(handle)
                         self.gaps.append("saved_page_unavailable")
                 elif handle in self.saved_page_catalog:
                     if handle in self.attempted_saved_pages:
@@ -1281,7 +1284,8 @@ class PlanJevDriver:
                     if not self.settled_build:
                         arguments = self.decision_arguments()
                     with measure_interval("native_retrieval_schedule"):
-                        if not continue_after_selection(self.adapter, selected, arguments):
+                        if not continue_after_selection(self.adapter, selected, arguments,
+                                                        unavailable_pages=self.unavailable_pages):
                             self.finished = True
                             return None
                     self.current = PlanJevDispatch(self.adapter, **arguments)

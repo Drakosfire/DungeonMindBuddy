@@ -117,3 +117,13 @@ The host still owns missing, stale, oversized and unavailable observation
 handling. A revoked grant interrupts before material is fetched. A fresh
 Send remains possible. Original Jev-led retrieval retains its conditional
 batch plan and existing continuation ceiling.
+
+### Exhaustion with unavailable records
+
+The World host can close an exhausted offer even when a selected record
+disappears. Match unavailable saved-page handles exactly against the
+selected catalogue entries with no successful read. Keep typed missing
+session and sheet outcomes separate from successful records. No unavailable
+record supplies a read ID, citation or support. This applies only at an
+empty remaining offer. Normal success and review still require actual
+evidence. Changed access is a denial, never a stale-page fallback.
