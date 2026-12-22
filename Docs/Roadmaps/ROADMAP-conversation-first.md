@@ -15,7 +15,7 @@ Delivery plan · December 21, 2026 · Signed-in World conversation across Buddy
 
 ## Delivery scope
 
-**Current checkpoint · 21 December 2026.** [Slice 4 shipped and measured](../../evals/think_with_me/pi-single-loop-2026-12-21.md) on Buddy main at `b0b2e1b54f1`. All 99 original Sends completed. The 79 Slice 4 replies each had one verified Pi invocation. The paired grade fell from 18/20 to 12/20. Campaign recall remained 30/52. **Slice 5 is active. Promotion remains on hold.** Production remains on the separate verified release.
+**Current checkpoint · 21 December 2026.** [Slice 5 shipped to main](../../evals/think_with_me/pi-composition-2026-12-21.md) at `9b47f646517`. The Slice 4 control failed to reload Adventure after B06. Both paired receipts failed after 10 of 40 Sends. All 59 supplemental Sends completed. Recall rose from 30/52 to 33/52, with one fabricated roster member. Attribution stayed at 1/4. **Promotion remains on hold.** Production is unchanged.
 
 **First milestone passed in production on 20 December 2026.** [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) merged into main. [#8168](https://github.com/Drakosfire/DungeonMindBuddy/pull/8168) carried the same app and readers into production at `0954445e252` through the [App 0293 deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518). One signed-in conversation continued from Build through an in-flight switch to Adventure, a correction, active play, a Build reload and document-free Home. A phone-width follow-up also succeeded. All six replies were saved once and restored in order. See the [production report](../Reports/REPORT-conversation-first-production.md) for the transcript, checks and limits.
 
@@ -203,6 +203,8 @@ Verify the reviewed release on main. Coordinate immutable pins, deltas, build id
 - Run A01–10 and B01–10 once per arm against Slice 4 `b0b2e1b54f1e465be990412acfc134ea1a187a40`. Grade all 40 with independent blind readers, reversed orders, adjudication, five contrasts and creative axes.
 - Run 52 recall, four attribution and three implicit creative Sends once on Slice 5. Compare with [retained Slice 4 supplements](../../evals/think_with_me/pi-single-loop-2026-12-21.md) separately.
 - Publish all 99 positions, first misses, gains, regressions, evidence delivery versus use, display, effects, instruction and schema burden, latency, calls, tokens and available cost. Verify replay and main. Never rerun for credit. Keep 10/10 continuous, 5/5 contrasts and existing vetoes. Check in with the GM before qualification, sealed tests or deployment.
+
+**Check in here.** The [measurement report](../../evals/think_with_me/pi-composition-2026-12-21.md) accounts for all 99 positions. No live tenth-turn conclusion is available. Preserve the 30 unreached positions and failed receipts. Do not restart the pair. A separately admitted diagnostic cannot replace missing qualification evidence.
 
 ### 6. Qualify the integrated runtime and verify production
 
