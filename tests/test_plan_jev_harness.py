@@ -4071,3 +4071,47 @@ def test_local_opening_sections(application_state_dsn, monkeypatch, tmp_path, re
     assert menu["discuss"].endswith(" Chat contrast.")
     assert menu["read_source"].endswith(" Source contrast.")
     assert writer["tools"] == [] and "contrast." not in str(writer)
+
+
+@pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
+def test_local_observer_parity(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    """Same request and empty history. Only the local observation installation changes."""
+    import asyncio
+    from hashlib import sha256
+    from uuid import uuid4
+    from application_state.agent_conversation.types import ConversationCommand
+
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    journal = tmp_path / "private-parity.jsonl"
+
+    def retain(raw):
+        with journal.open("ab") as out:
+            out.write(raw + b"\n")
+        return sha256(raw).hexdigest()
+
+    def inspect(service, world, capture_pointer, post, wire, decisions, **_):
+        pointer = service.get_world_pointer(world)
+        if pointer.active_conversation_id is not None:
+            service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(),
+                expected_pointer_revision=pointer.revision,
+                expected_active_conversation_id=pointer.active_conversation_id))
+        answer = asyncio.run(post(stream=True, overrides=dict(conversation_baseline=capture_pointer())))
+        assert answer.status_code == 200
+        rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
+        assert len(rows) == len(decisions.calls) == len(wire.calls) == 1
+        assert rows[0].assistant_text
+        return decisions.calls[0].content, wire.calls[0].content, rows[0].assistant_text
+
+    def send(profile):
+        with monkeypatch.context() as patch:
+            return _world_discussion(application_state_dsn, patch, tmp_path, surface, "direct", request,
+                retry_probe=inspect, experiment=profile,
+                writer_segments=[dict(kind="discussion", text="A distant bell rings.")])
+
+    ordinary = send(None)
+    assert not journal.exists()
+    observed = send(({"version":"world_experiment_v1"}, [], retain))
+    assert ordinary == observed
+    rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
+    assert [r["data"]["body"].encode() for r in rows if r["kind"] in ("opening", "writer")] == list(ordinary[:2])

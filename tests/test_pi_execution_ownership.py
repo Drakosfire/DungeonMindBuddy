@@ -19,7 +19,7 @@ BOUNDARIES = {
     "services/pi_world_loop.prestart_worker": "_lease",
     "services/pi_world_loop.run_conversation": "prepare_rounds _world_opening run_loop",
     "services/pi_world_loop._world_opening": "_lease rounds.decide _serve_reads rounds.apply _serve_reads",
-    "services/pi_evidence_review.EvidenceReview.start": "prepare_rounds",
+    "services/pi_evidence_review.EvidenceReview.start": "authorize_saved_context prepare_rounds",
     "services/pi_world_loop._serve_reads": "rounds.decide reviewer.decide rounds.apply rounds.apply",
     "services/conversation_opening.dispatch": "_claim_and_dispatch",
     "services/conversation_opening._claim_and_dispatch": "binding.execute",
@@ -42,6 +42,35 @@ BOUNDARIES = {
     "services/pi_world_loop.DocumentInvocation.select_material": "_catalog_grant",
     "services/pi_world_loop._serve_resume": "rounds.decide rounds.apply",
     "services/pi_world_loop._serve_offers": "action.choose action.invoke action.following",
+    # Provider construction, World evidence export and authorization sites.
+    # This inventory catches structural drift. Mounted tests verify actual requests.
+    "routes/media_images._image_client": "GenerationClient",
+    "services/action_arguments.resolve_arguments": "generate_tool_turn GenerationClient",
+    "services/automatic_visual_reader.read_visual_evidence": "GenerationClient",
+    "services/build_contextual_reasoning.reason_about_followup": "GenerationClient",
+    "services/build_document_proposal._compose": "GenerationClient",
+    "services/build_image_writer.prepare_image": "GenerationClient",
+    "services/build_jev_harness.BuildJevHarness._write": "GenerationClient",
+    "services/build_jev_harness.BuildJevHarness._stream_plan": "GenerationClient",
+    "services/build_pdf_capture_review.review_capture": "GenerationClient",
+    "services/build_pdf_statblock_extraction.extract_statblock": "GenerationClient",
+    "services/build_related_pages.acquire_plan_page.snapshot": "authorize_saved_context",
+    "services/conversation_passage._authorize": "authorize_saved_context",
+    "services/conversation_placement._basis": "authorize_saved_context authorize_saved_context authorize_saved_context",
+    "services/conversation_placement.prepare.access": "authorize_saved_context",
+    "services/conversation_roster_action._authorize": "authorize_saved_context",
+    "services/discussion_origin_read.saved_context": "authorize_saved_context authorize_saved_context authorize_saved_context",
+    "services/native_statement_answer_runtime.NativeStatementWriter.run": "GenerationClient",
+    "services/pi_evidence_review.EvidenceReview.renew": "authorize_saved_context",
+    "services/pi_evidence_review.EvidenceReview.admit": "provider",
+    "services/plan_jev_dispatch.decision_client": "GenerationClient",
+    "services/plan_jev_dispatch.PlanJevDispatch.authorize": "provider",
+    "services/plan_jev_writer.PlanJevWriter._pi_answer": "generate_tool_turn",
+    "services/plan_jev_writer.PlanJevWriter.authorize": "provider",
+    "services/plan_jev_writer.PlanJevWriter.run": "GenerationClient",
+    "services/player_import.extract": "GenerationClient",
+    "services/rules_lawyer.write": "GenerationClient",
+    "services/source_statement_proposals.produce": "GenerationClient",
     # Separate legacy agent integration. Never an alternative World entry.
     "services/hermes_graph_agent_host.hermes_graph_agent_worker_main": "run_hermes_graph_agent_turn",
     "services/hermes_graph_agent.run_hermes_graph_agent_turn": "run_conversation",
@@ -105,6 +134,17 @@ class ExecutionOwnership(unittest.TestCase):
         execute = next(node for node in ast.walk(ast.parse(source))
                        if isinstance(node, ast.FunctionDef) and node.name == "_execute")
         self.assertFalse(any(isinstance(node, ast.While) for node in ast.walk(execute)))
+
+    def test_provider_and_permission_drift(self):
+        for source in (
+            "from generationengine import GenerationClient as Other; Other()",
+            "from generationengine.tool_turn import generate_tool_turn as invoke_elsewhere; invoke_elsewhere()",
+            "import generationengine as sdk; sdk.GenerationClient()",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(edges("services/new_page", source) - EXPECTED)
+        for call in ("provider", "authorize_saved_context"):
+            self.assertTrue(any(name == call for _, name in EXPECTED))
 
     def test_injected_entries(self):
         for call, expected in [
