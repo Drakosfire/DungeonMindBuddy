@@ -3986,4 +3986,9 @@ def test_private_attempt_recovery(application_state_dsn, monkeypatch, tmp_path, 
     if mode == "pi_terminal_loss":
         assert sends[0][-1]["data"]["unacknowledged"] is not None
     if mode == "reclaim":
-        assert any(other[0]["client"] == sends[0][0]["client"] for other in sends[1:])
+        first, resumed = [r for rows in sends for r in rows
+                          if r["client"] == sends[0][0]["client"] and r["kind"] == "writer"]
+        assert first["durable_turn_id"] == resumed["durable_turn_id"]
+        for field in ("provider_attempt_id", "request_id", "sha256"):
+            assert first["data"][field] == resumed["data"][field]
+        assert first["data"]["sdk_attempt_id"] != resumed["data"]["sdk_attempt_id"]

@@ -1024,7 +1024,8 @@ class PlanJevWriter:
             self.prepared, self.authorization, self._sdk_prepared = admitted, event, prepared
             self._composed_build_work = None
             from .world_observation import provider
-            provider("writer", self, prepared, pi_direct=getattr(event, "pi_direct", None),
+            provider("writer", self, admitted, sdk_attempt_id=str(prepared.attempt_id),
+                     pi_direct=getattr(event, "pi_direct", None),
                      components=self.prompt_components)
             self._note_timing("ready")
             return True

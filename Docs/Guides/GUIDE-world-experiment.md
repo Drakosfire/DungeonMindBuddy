@@ -46,7 +46,7 @@ appear as soon as the server trace binds them. Preserve absent fields. Each
 | begin | Local profile and scope bound after authentication. No durable claim implied. |
 | start | Phase, process ID, next worker sequence and scheduler file hash at construction. Check against independently pinned build bytes. |
 | request, exchange | Original host wire before socket send and validated Pi reply wire. Parse the latter for event, digest, projected input and sequence. Keep originals for replay. |
-| opening, ballot, writer, review | Authorized SDK body, hash, provider attempt and runtime request IDs, durable identity. Writer includes composed components and pi_direct. Review includes basis and selection. Authorization alone cannot prove delivery. |
+| opening, ballot, writer, review | Authorized SDK body, hash, provider attempt and runtime request IDs, durable identity. Writer includes composed components, pi_direct and sdk_attempt_id. On resuming an unstarted authorization, provider_attempt_id keeps the durable identity even if sdk_attempt_id changes. Review includes basis and selection. Authorization alone cannot prove delivery. |
 | selection | Jev work and selection joined by provider attempt. Use retained raw probabilities from context trace. |
 | first_read | Native call including original arguments, authorization outcome and remaining continuation allowance. |
 | review_response | Verified response bytes as text for the corresponding review attempt. |
