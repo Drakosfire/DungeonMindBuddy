@@ -437,6 +437,10 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
                             for event in execution.events[:auth.sequence]):
         raise ValueError("Play intent ballot requires the first conversational request")
     if type(parent) is NativePlanBatchDecisionInputV3:
+        from .first_read import witness
+        first = witness(execution)
+        if parent.first_gap != (first.detail if first else None):
+            raise ValueError("Research question changed before selection")
         if not readonly_batch_enabled(execution, before_sequence=auth.sequence):
             raise ValueError("Prospective read plans require readonly Plan work or settled World discovery")
     if type(parent) is NativePlanBatchDecisionInputV3 and parent.world_review:
@@ -746,8 +750,16 @@ def validate_decision_phases(execution):
         if opening is None:
             raise ValueError('Pending retrieval requires its admitted source or saved-page scope')
         events = events[opening.sequence + 1:]
+    from .native_play_source_settlement import NativePlaySourceStartedV1
+    from .first_read import witness
     for event in events:
-        if isinstance(event, NativeReadBatchConcludedV1):
+        if type(event) is NativePlaySourceStartedV1 and event.first_read:
+            if witness(execution).provider_attempt_id != writer or not retrieval_finished:
+                raise ValueError("Research requires its acknowledged first response")
+            writer = None
+            retrieval_finished = False
+            auth = outcome = selected = None
+        elif isinstance(event, NativeReadBatchConcludedV1):
             # Exact read closure joins the real query at context binding;
             # this phase owner checks the actual controller intent and order.
             if (retrieval_finished or writer is not None or pending_sources

@@ -580,3 +580,27 @@ test("a projected answer requires saved prose and never invokes a tool from that
   const reply = {written:JSON.stringify(nativeRead("What now?"))};
   assert.equal(exchange([...prefix,answer(3,reply)]).at(-1).event, "complete");
 });
+
+test("Optional World research originates at the writer and shares the remaining review budget", () => {
+  const open = {work:"discuss",revision:false,research:true};
+  const accepted = [lookup,answer(1,open),answer(2,material)];
+  const prose = {written:"The bell 🌎 rings."};
+  assert.deepEqual(exchange([...accepted,answer(3,prose)]).map(e=>e.event),
+    ["world","context","write","complete"]);
+  const request = nativeRead("Who rang the bell?");
+  const read = [...accepted,answer(3,request)];
+  const prefix = [...read,answer(4,ballot),answer(5,select),answer(6,review)];
+  const events = exchange([...prefix,answer(7,{move:"finish",detail:""}),answer(8,material),answer(9,prose)]);
+  assert.deepEqual(events.map(e=>e.event),["world","context","write","read","choose",
+    "read","review","context","write","complete"]);
+  assert.equal(events[3].digest,chain(events[2].digest,request));
+  assert.equal(exchange([...prefix,answer(7,request)],1).at(-1).event,"review");
+  const more = [...prefix,answer(7,nativeRead("Which tower?", "call_other")),
+    answer(8,{...ballot,observation:"remaining"}),answer(9,{...select,selection:"e".repeat(64)})];
+  assert.equal(exchange([...more,answer(10,{...review,observation:"another"})],1).at(-1).event,"read");
+  for (const invalid of [{...request,written:"mixed"}, {...request,name:"edit"}, nativeRead(" ")])
+    assert.equal(exchange([...accepted,answer(3,invalid)],1).at(-1).event,"write");
+  assert.equal(exchange([lookup,answer(1,{work:"discuss",revision:false}),answer(2,material),
+    answer(3,request)],1).at(-1).event,"write");
+  assert.equal(exchange([world,answer(1,open)],1).at(-1).event,"world");
+});

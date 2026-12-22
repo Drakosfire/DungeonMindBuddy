@@ -16,7 +16,11 @@ from .types import NativeCorpusUnavailableV1
 from .rules_authority_types import canonical_sha256
 
 
+from .first_read import FirstRead
+
+
 class NativePlaySourceStartedV1(Strict):
+    first_read: FirstRead | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["native_play_source_started_v1"] = "native_play_source_started_v1"
     event_id: UUID
     sequence: int = Field(ge=0, strict=True)
@@ -91,11 +95,13 @@ def play_source_state(receipt, execution):
     if attempts and (type(attempts[0]) is not NativeRetrievalAuthorizedV1
                      or bool(attempts[0].play_intent_opening) == world):
         raise ValueError("Pending discussion source requires an intent-only first attempt")
+    from .first_read import witness
+    native = witness(execution)
     if started:
         start = started[0]
         if (not choices or start.intent_event_id != choices[0].event_id
                 or start.sequence <= choices[0].sequence or (not world and choices[0].defers_source_reads)
-                or choices[0].operation != "discover_more"
+                or choices[0].operation != ("finish_retrieval" if native else "discover_more")
                 or start.pending_sha256 != canonical_sha256(pending)):
             raise ValueError("Discussion source preparation requires its actual source intent")
     if settled:
@@ -116,6 +122,8 @@ def play_source_state(receipt, execution):
                     "native_world_id", "binding_version", "revision_id", "domain_ref", "profile_ref",
                     "acquisition_epoch"))):
             raise ValueError("Discussion source and Graph settlement pins differ")
+    if native:
+        attempts = [a for a in attempts if a.provider_attempt_id != native.provider_attempt_id]
     if len(attempts) > 1:
         source_free = (choices and choices[0].operation == "finish_retrieval"
                        and not started and not settled)

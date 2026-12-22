@@ -104,6 +104,19 @@ class EvidenceReview:
         self.state = self.native_call = None
         self.closed = False
 
+    def start(self, call, opening, capabilities):
+        """The worker accepted this actual native request on its original lease."""
+        adapter = self.adapter
+        adapter.fence.renewer.renew_now()
+        turn = adapter.fence.turn
+        if (self.continued or not opening.optional_research or not self.driver.finished
+                or adapter.authorize_saved_context(turn.world_id) is not None):
+            raise PermissionError("World research scope changed")
+        self.continued[call.provider_attempt_id] = opening.event_id
+        self.driver._prepare_discussion_source(opening, capabilities, first_read=call)
+        self.driver.finished = False
+        return self.driver.prepare_rounds(**self.decision_options)
+
     def offer(self, current, selected):
         parent = current.parent
         if (self.identity or len(self.continued) >= MAX_REVIEWS or type(parent) is not NativePlanBatchDecisionInputV3

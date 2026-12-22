@@ -369,7 +369,7 @@ class PlanJevDriver:
             self._refresh_related_catalog()  # Actual work now narrows conditional metadata.
         return self._apply_admitted(dispatch, event)
 
-    def _prepare_discussion_source(self, intent, capabilities):
+    def _prepare_discussion_source(self, intent, capabilities, *, first_read=None):
         from uuid import uuid4
 
         from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
@@ -387,7 +387,7 @@ class PlanJevDriver:
         execution = adapter._broker_execution()
         start = NativePlaySourceStartedV1(
             event_id=uuid4(), sequence=len(execution.events),
-            pending_sha256=t.canonical_sha256(pending), intent_event_id=intent.event_id,
+            pending_sha256=t.canonical_sha256(pending), intent_event_id=intent.event_id, first_read=first_read,
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", start))
