@@ -770,7 +770,26 @@ def test_b03_four_offline_packets(tmp_path, monkeypatch):
             client.get("/health/ready").raise_for_status()
             ids = set()
             for route in routes.ROUTES:
-                result = capture.rehearse(client, tmp_path / route, cases, route, "Q01")
+                from evals.families.retrieval_wire import verify
+
+                packet = tmp_path / route
+                result = capture.rehearse(client, packet, cases, route, "Q01")
+
+                def read(name):
+                    return json.loads((packet / (name + ".json")).read_text())
+
+                events = read("context-trace")["body"]["attempts"][0]["observations"]
+                proof = verify(
+                    json.loads(
+                        (
+                            tmp_path / (route + "-synthetic") / "provider-rows.json"
+                        ).read_text()
+                    ),
+                    events,
+                    read("context-ready"),
+                    read("context-request"),
+                )
+                assert len(proof) == 1 and proof[0]["input_tokens"] == 31
                 assert result["origin_attached"] == route.startswith("saved-")
                 assert result["saved_excerpt"] == "none"
                 ids.add(result["turn_id"])
@@ -1101,3 +1120,143 @@ def test_b03_single_packet_scores_only_its_question(monkeypatch, tmp_path):
         score = result["evidence_coverage"]
         assert score["required"] == 1 and score["covered"] == covered
         assert score["missing"] == ([] if covered else [key])
+
+
+def test_b03_wire_budget_and_sink():
+    import json
+    from evals.families import retrieval_wire as w
+    from apps.live_control_server.services import pi_evidence_review as review
+
+    jev, luna = w.TARGETS
+
+    def row(n):
+        return dict(
+            method="POST",
+            url=jev,
+            body_hex=json.dumps(dict(model=w.JEV, n=n)).encode().hex(),
+            started_ns=n,
+            ended_ns=n + 1,
+        )
+
+    def structured(n):
+        data = dict(
+            model=w.LUNA,
+            input=[dict(role="user", content=str(n))],
+            instructions=review.INSTRUCTIONS,
+            max_output_tokens=1024,
+            tools=[],
+            stream=False,
+            service_tier="fast",
+            reasoning={"effort": "low"},
+            text={
+                "format": dict(
+                    type="json_schema",
+                    name="world_evidence_review",
+                    schema=review.SCHEMA,
+                    strict=True,
+                )
+            },
+        )
+        return dict(row(n), url=luna, body_hex=json.dumps(data).encode().hex())
+
+    full = [row(i) for i in range(24)] + [structured(24), structured(25)]
+    assert w.check(full) == w.LIMITS
+    for extra in (
+        structured(26),
+        row(26),
+        dict(row(0), started_ns=26),
+        dict(row(26), url=luna),
+        dict(row(26), url=jev + "/"),
+    ):
+        with pytest.raises(ValueError):
+            w.check(full + [extra])
+    with pytest.raises(ValueError):
+        w.identify("POST", luna, b'{"model":"gpt-6-luna","input":[]}')
+    for key, value in (("method", "GET"), ("url", jev + "/"), ("started_ns", 0)):
+        with pytest.raises(ValueError):
+            w.check([row(0), dict(row(1), **{key: value})])
+
+
+def test_b03_wire_no_retries(tmp_path):
+    import asyncio
+    import httpx
+    from evals.families import retrieval_wire as w
+
+    wire = w.PacketWire(tmp_path / "attempt")
+    seen = []
+
+    async def fake(_, req):
+        seen.append(req)
+        return httpx.Response(429)
+
+    req = httpx.Request("POST", next(iter(w.TARGETS)), json=dict(model=w.JEV))
+    with pytest.raises(ValueError, match="Missing B03"):
+        with wire.send():
+            for _ in range(2):
+                with pytest.raises(ValueError, match="Unexpected"):
+                    asyncio.run(wire.wrap(fake)(None, req))
+    assert len(seen) == 1 and wire.rows[0]["status"] == 429
+    with pytest.raises(ValueError):
+        with wire.send():
+            pytest.fail("reopened failed packet")
+
+
+def test_b03_bind_once_and_stop_writer():
+    from hashlib import sha256
+    from evals.families import retrieval_wire as w
+
+    body = b'{"model":"jev-1.14.0"}'
+    row = dict(
+        method="POST",
+        url=next(iter(w.TARGETS)),
+        body_hex=body.hex(),
+        started_ns=2,
+        ended_ns=3,
+        status=200,
+    )
+
+    def group(model, key, digest, outcomes):
+        meta = dict(
+            model=model,
+            provider="typesafe" if model == w.JEV else "openai",
+            provider_attempt_id=key,
+        )
+        return [dict(meta, kind="prompt_reference", payload_sha256=digest)] + [
+            dict(meta, kind="provider_call", outcome=v) for v in outcomes
+        ]
+
+    events = group(
+        w.JEV,
+        "a",
+        sha256(body).hexdigest(),
+        ["authorized", "response_received", "response_received"],
+    )
+    events[-1].update(input_tokens=7, output_tokens=8)
+    events += group(w.LUNA, "b", "sink", ["authorized", "unknown", "failed"])
+
+    def replay(rows):
+        return w.verify(
+            [row],
+            rows,
+            dict(
+                provider_attempt_id="b",
+                request_started_monotonic_ns=1,
+                ready_monotonic_ns=4,
+            ),
+            dict(body_sha256="sink"),
+        )
+
+    assert [v["input_tokens"] for v in replay(events)] == [7]
+    for i, changes in [
+        (0, dict(payload_sha256="wrong")),
+        (2, dict(output_tokens=8)),
+        (3, dict(provider_attempt_id="b")),
+        (3, dict(input_tokens=None)),
+        (4, dict(payload_sha256="wrong")),
+        (7, dict(outcome="response_received")),
+    ]:
+        with pytest.raises(ValueError):
+            replay(events[:i] + [dict(events[i], **changes)] + events[i + 1 :])
+    for bad in (events[:-1], events[4:], events + events[:4]):
+        with pytest.raises(ValueError):
+            replay(bad)

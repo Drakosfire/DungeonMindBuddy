@@ -213,7 +213,12 @@ def rehearse(client, directory, cases, route, case):
         or os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") != "local"
     ):
         raise ValueError("Require disposable local B03 App clone")
-    with offline() as decisions:
+    from .retrieval_wire import PacketWire
+
+    if directory.exists():
+        raise FileExistsError(directory)
+    wire = PacketWire(directory.parent / (directory.name + "-synthetic"))
+    with offline() as decisions, wire.guard(), wire.send():
         result = _capture(client, directory, cases, route, case)
         if len(decisions.calls) != 1:
             raise ValueError("Expected one simulated discussion decision")
