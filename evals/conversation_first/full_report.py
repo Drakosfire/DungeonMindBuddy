@@ -1,0 +1,269 @@
+"""Full measurement report. All grade adoption happens outside the workers."""
+
+from dataclasses import asdict
+from pathlib import Path
+import json
+
+from evals import twm_slices as product
+from evals.think_with_me import (
+    admission,
+    full_replay,
+    journey_replay,
+    reload_evidence,
+    score,
+    scorecard,
+    supplemental_run,
+)
+from . import pair_review, journey_review, measurement
+from .assembly import ARMS
+from .lanes import load
+from .readers import save
+from .provider_wait import windows
+
+require = full_replay.require
+
+
+def receipt(lab, arm):
+    gate = admission.policy()
+    run = lab / arm / "run"
+    v = load(run / "verified.json")
+    if arm == "supplemental":
+        identifier = v["id"]
+        v = v["receipt"]
+        require(
+            v["family"] == supplemental_run.FAMILIES["automation"],
+            "Wrong supplemental family",
+        )
+        record = gate.load(gate.ROOT / "catalog.json")[v["family"]]
+        gate.validate(record, v["plan"], v["actual"], v["frozen"])
+        gate.verify_measurements(
+            gate.requirements(record, v["actual"]), v["measurements"]
+        )
+    else:
+        product.check_receipt(gate, v, arm)
+        identifier = Path(load(run / "receipt.json")["path"]).stem
+    require(
+        v["plan"] == load(lab / arm / "plan.json") and v["status"] == "verified",
+        "Wrong release receipt",
+    )
+    folder = (
+        gate.ROOT / "receipts" / gate.fingerprint(v["family"], v["actual"], v["frozen"])
+    )
+    path = folder / (identifier + ".json")
+    require(
+        path.resolve().parent == folder.resolve()
+        and gate.load(path) == dict(v, status="completed"),
+        "Unfinished receipt",
+    )
+    return identifier
+
+
+def pairs(lab, indices):
+    result = {}
+    for n in indices:
+        group = admission.schedule()[n]
+        prior = {a: [] for a in ARMS}
+        for k, msg in group:
+            trajectories = result[k] = []
+            for arm in ARMS:
+                d = lab / arm / "run" / f"group-{n:02}"
+                require(
+                    load(d / "clone.json") == load(d / "removed.json"), "Open group"
+                )
+                h = load(d / k / "history-after.json")["turns"]
+                require(
+                    [
+                        (t["turn_id"], t["user_text"], t["assistant_text"])
+                        for t in h[:-1]
+                    ]
+                    == prior[arm],
+                    "Changed trajectory prefix",
+                )
+                prior[arm].append(
+                    (h[-1]["turn_id"], h[-1]["user_text"], h[-1]["assistant_text"])
+                )
+                require(
+                    h[-1]["user_text"] == msg and all(t["assistant_text"] for t in h),
+                    "Missing original answer",
+                )
+                trajectories.append([[t["user_text"], t["assistant_text"]] for t in h])
+    return result
+
+
+def pair_batch(root, block, replay):
+    folder = root / f"review-{block}"
+    if not replay:
+        folder.mkdir()
+    indices = range(2 * block, 2 * block + 2) if block < 5 else [10]
+    return pair_review.paired(folder, pairs(root / "lab", indices), replay=replay)
+
+
+def position(path):
+    req = load(path / "request.json")
+    saved = load(path / "reloaded-world.json")["saved"]
+    require(req["turn_id"] == saved["client_turn_id"], "Different Send")
+    return req["turn_id"]
+
+
+def paired_report(root):
+    lab = root / "lab"
+    reports = {}
+    coverage = []
+    votes = {}
+    spans = []
+    grades = {}
+    for block in range(6):
+        records, preferences, times = pair_batch(root, block, True)
+        grades.update(records)
+        votes.update(preferences)
+        spans.extend(times)
+    for arm in ARMS:
+        run = lab / arm / "run"
+        pin = load(lab / arm / "plan.json")["freeze"]["products"][arm]
+        captures = full_replay.replay(run, arm, product.options(pin))
+        reviews = {}
+        for k, c in captures.items():
+            label = arm + "/" + k
+            (d,) = run.glob("group-*/" + k)
+            coverage.append((label, position(d)))
+            history = [
+                [t["user_text"], t["assistant_text"]]
+                for t in load(d / "history-after.json")["turns"]
+            ]
+            require(
+                grades[label]["history"] == score.binding(history)
+                and history[-1] == [c["message"], c["answer"]],
+                "Wrong blind history",
+            )
+            reviews[k] = dict(grades[label]["review"], binding=score.binding(c))
+        reports[arm] = reload_evidence.delivery_report(run, captures, reviews)
+    changes = scorecard.regressions(*(reports[k]["original"] for k in ARMS))
+    return (
+        dict(reports=reports, regressions=changes, grades=grades, votes=votes),
+        coverage,
+        spans,
+    )
+
+
+def journey_batch(root, rows, creative, replay):
+    folder = root / ("creative" if creative else "recall")
+    if not replay:
+        folder.mkdir()
+    if creative:
+        return journey_review.creative(folder, rows[52:], replay=replay)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def part(bounds):
+        start, end = bounds
+        d = folder / str(start)
+        if not replay:
+            d.mkdir()
+        a, b, times = journey_review.recall_read(d, rows[start:end], replay=replay)
+        return [
+            {str(int(k) + start): v for k, v in item.items()} for item in [a, b]
+        ], times
+
+    grades, disputes, times = {}, {}, []
+    with ThreadPoolExecutor(2) as pool:
+        for (a, b), spans in pool.map(
+            part, [(0, 10), (10, 20), (20, 30), (30, 40), (40, 52)]
+        ):
+            grades.update(a)
+            disputes.update(b)
+            times.extend(spans)
+    return grades, disputes, times
+
+
+def journey_report(root):
+    evidence, rows = journey_replay.replay(root / "lab/supplemental/run")
+    obs = journey_review.browser(evidence)
+    coverage = [
+        ("supplemental/" + k, e["capture"]["saved"]["client_turn_id"])
+        for k, e in evidence.items()
+    ]
+    a, d, spans = journey_batch(root, rows, False, True)
+    recall = journey_review.recall_result(rows[:52], evidence, obs, a)
+    g, times = journey_batch(root, rows, True, True)
+    attribution, bridge = journey_review.creative_result(rows[52:], evidence, obs, g)
+    return (
+        dict(
+            recall=recall,
+            attribution=attribution,
+            bridge=bridge,
+            observations=obs,
+            disputes=d,
+            grades=a,
+            creative=g,
+            rows=rows,
+        ),
+        coverage,
+        spans + times,
+    )
+
+
+def report(root):
+    lab = root / "lab"
+    receipts = {arm: receipt(lab, arm) for arm in (*ARMS, "supplemental")}
+    require(
+        len(set(receipts.values())) == 3
+        and load(lab / "pair-exit.json") == dict(control=0, candidate=0)
+        and load(lab / "journey-exit.json") == dict(supplemental=0)
+        and all((root / (k + ".closed")).exists() for k in ("pair", "journey")),
+        "Unclosed workers",
+    )
+    p, first, u = paired_report(root)
+    s, last, v = journey_report(root)
+    measurement.verify_coverage(first + last)
+    for arm in (*ARMS, "supplemental"):
+        u.extend(windows(lab / arm, arm))
+    return json.loads(
+        json.dumps(
+            dict(
+                inputs=load(root / "inputs.json"),
+                receipts=receipts,
+                positions=first + last,
+                paired=p,
+                supplemental=s,
+                release=load(lab / "pair.json"),
+                intervals=sorted(
+                    [asdict(x) for x in u + v], key=lambda x: x["start_ns"]
+                ),
+            )
+        )
+    )
+
+
+def summary(data):
+    lines = [
+        "# Full conversation benchmark",
+        "",
+        "99 original Sends. Local development timing only. Prior holds remain.",
+        "",
+    ]
+    for arm, rep in data["paired"]["reports"].items():
+        s = rep["original"]
+        lines.append(
+            f"{arm} • {s['counts']} • {s['pairs_passed']}/5 intact pairs • hard {s['hard']} • delivery {rep['delivery_hard']}"
+        )
+    s = data["supplemental"]
+    lines.extend(
+        [
+            f"Recall {sum(x['status'] == 'pass' for x in s['recall']['rows'])}/52",
+            f"Attribution {sum(x['verdict'] == 'pass' for x in s['attribution'].values())}/4",
+            f"Bridge {sum(x['pass_both'] for x in s['bridge'].values())}/3",
+            "See report.json for per-position evidence, disagreements and vetoes. See timing.json for wall time and exclusions.",
+        ]
+    )
+    return "\n\n".join(lines) + "\n"
+
+
+def seal(root, data):
+    save(root / "report.json", data)
+    with (root / "report.md").open("x") as stream:
+        stream.write(summary(data))
+    written = load(root / "report.json")
+    require(
+        data == written and (root / "report.md").read_text() == summary(written),
+        "Report mismatch",
+    )
+    return score.binding(written)

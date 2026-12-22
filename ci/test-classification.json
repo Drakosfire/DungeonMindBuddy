@@ -32,6 +32,7 @@
       "tests/test_twm_pi_pair.py",
       "tests/test_conversation_measurement.py",
       "tests/test_conversation_lab.py",
+      "tests/test_conversation_command.py",
       "tests/test_conversation_lanes.py",
       "tests/test_conversation_assembly.py",
       "tests/test_conversation_replay.py",
