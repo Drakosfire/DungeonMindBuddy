@@ -13,8 +13,8 @@ Usage (refresh after a benchmark run):
         --report evals/.../breadcrumb_query_natural_llm_semantic_expanded_report.json \\
         --deterministic-report evals/.../breadcrumb_query_natural_expanded_deterministic_report.json
 
-    # ``--canvas-tsx`` defaults to the Cursor-managed ``breadcrumb-query-semantic-review.canvas.tsx``
-    # under ``~/.cursor/projects/<workspace-slug>/canvases/`` (override parent dir with ``DMB_CURSOR_CANVAS_DIR``).
+    # ``--canvas-tsx`` defaults to the checkout-local ``breadcrumb-query-semantic-review.canvas.tsx``
+    # under ``out/canvases/`` (override parent dir with ``DMB_CANVAS_DIR``).
 
 Pass ``--check`` to verify the canvas generated block is up to date without
 mutating the file (exits non-zero if regenerating would change the canvas).
@@ -39,10 +39,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import replace_generated_block
+from evals.sentence_routing_retrieval_falsification.canvas_paths import replace_generated_block
 
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     ensure_canvas_file_for_patch,
 )
 from evals.sentence_routing_retrieval_falsification.breadcrumb_query_grader import (
@@ -56,7 +56,7 @@ PAYLOAD_SCHEMA = "breadcrumb_query_canvas_payload_v1"
 CANVAS_BLOCK_BEGIN = "// BEGIN GENERATED BREADCRUMB_QUERY_CANVAS_DATA"
 CANVAS_BLOCK_END = "// END GENERATED BREADCRUMB_QUERY_CANVAS_DATA"
 
-_DEFAULT_CANVAS_TSX = default_cursor_canvas_path("breadcrumb-query-semantic-review.canvas.tsx")
+_DEFAULT_CANVAS_TSX = default_canvas_path("breadcrumb-query-semantic-review.canvas.tsx")
 
 # ---------------------------------------------------------------------------
 # Static structural rows. These describe the benchmark architecture, the
@@ -1083,7 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
         default=_DEFAULT_CANVAS_TSX,
         help=(
             "Canvas .tsx file to refresh (must contain generated-block markers). "
-            f"Default: Cursor-managed {_DEFAULT_CANVAS_TSX} (set DMB_CURSOR_CANVAS_DIR to override the parent canvases/ dir)."
+            f"Default: checkout-local {_DEFAULT_CANVAS_TSX} (set DMB_CANVAS_DIR to override the parent canvases/ dir)."
         ),
     )
     parser.add_argument(

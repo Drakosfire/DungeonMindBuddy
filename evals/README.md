@@ -821,3 +821,11 @@ source template empty. The output contains the generated execution
 manifest, per-member captures, the seed cleanup receipt, and the coverage
 report. Use `execution/coverage-manifest.json` to replay scoring without
 recreating databases or dispatching turns.
+
+## Historical canvas review artifacts
+
+Legacy canvas exporters write to the checkout's ignored out/canvases directory.
+Set DMB_CANVAS_DIR for a different directory or use --canvas-tsx where the
+exporter accepts explicit targets. Review benchmark reports and payload JSON
+directly. The retained TSX shells use an older editor viewer format and are
+available for historical replay.

@@ -2,8 +2,7 @@
 """Emit / refresh the live-query trace review canvas from one or more trace artifacts.
 
 Writes a multi-query payload to the canvas data sidecar (``*.canvas.data.json``)
-and syncs the static shell (``*.canvas.tsx``). Targets both Buddy-only and
-monorepo workspace canvas directories when present.
+and syncs the historical viewer shell (``*.canvas.tsx``). By default both files are written under the checkout's out/canvases directory.
 
 Example::
 
@@ -26,9 +25,8 @@ from evals.c2_live_prep.live_query_trace_canvas_payload import (
     build_payload,
     load_trace_payload,
 )
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    cursor_canvases_dir,
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     ensure_canvas_file_for_patch,
 )
 
@@ -66,21 +64,6 @@ def canvas_data_path(canvas_tsx: Path) -> Path:
     if not name.endswith(".canvas.tsx"):
         raise ValueError(f"expected *.canvas.tsx, got {canvas_tsx}")
     return canvas_tsx.with_name(name.replace(".canvas.tsx", ".canvas.data.json"))
-
-
-def default_canvas_targets() -> list[Path]:
-    """Buddy workspace + monorepo root (when different)."""
-    roots = [_REPO_ROOT, _REPO_ROOT.parent]
-    seen: set[str] = set()
-    out: list[Path] = []
-    for root in roots:
-        p = default_cursor_canvas_path(_CANVAS_FILENAME, workspace_root=root)
-        key = str(p.parent)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(p)
-    return out
 
 
 def bootstrap_canvas(*, canvas_path: Path) -> Path:
@@ -151,7 +134,7 @@ def emit_from_traces(
     if not trace_specs:
         raise ValueError("at least one --trace is required")
 
-    targets = [p.expanduser().resolve() for p in (canvas_paths or default_canvas_targets())]
+    targets = [p.expanduser().resolve() for p in (canvas_paths or [default_canvas_path(_CANVAS_FILENAME)])]
     payload = build_canvas_payload(trace_specs)
 
     per_target: list[dict[str, Any]] = []
@@ -194,8 +177,6 @@ def emit_from_traces(
             for q in queries
             if isinstance(q, dict)
         ],
-        "buddy_canvases_dir": str(cursor_canvases_dir(_REPO_ROOT)),
-        "monorepo_canvases_dir": str(cursor_canvases_dir(_REPO_ROOT.parent)),
         "targets": per_target,
         "errors": errors,
     }
@@ -229,7 +210,7 @@ def main() -> int:
         action="append",
         dest="canvas_tsx_list",
         default=None,
-        help="Target canvas (repeatable). Default: Buddy + monorepo canvas dirs.",
+        help="Target canvas (repeatable). Default: out/canvases (override with DMB_CANVAS_DIR).",
     )
     parser.add_argument(
         "--bootstrap-canvas",

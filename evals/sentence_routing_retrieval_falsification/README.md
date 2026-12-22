@@ -401,7 +401,7 @@ These are *not* hypotheses; they are the contract surfaces this work cycle prove
 4. **Variant promotion gate.** A variant promotes to default only after N≥3 PASS on the bucket sentinel *and* the H1/H2 mixed sentinel, and B1/B2 strictly non-regressing on the party-boundary, abstain-pronoun-context, and B1 multi-PC recall slices. Single-cohort PASS on one slice is below the noise floor.
 5. **Cost envelope.** Stage B PC-only cohorts on `gpt-5.4-mini` cost ~$0.004–$0.007/run on these sentinels; cohort sums at N=3 stay in the **$0.013–$0.027** band. New variants must report cohort sum and per-run mean alongside any pass-rate claim per `cost-as-signal.mdc`. Variants that double per-run mean require a paired robustness justification, not just a recall improvement.
 6. **Versioned prompt content-IDs are mandatory artifact metadata.** `routing_prompt_base_id` (base text) and `routing_prompt_id` (full sent string) belong on every Stage B sidecar and at the top of every cohort summary. Cohort comparisons across days only mean something when both IDs match (or the difference is the controlled variant).
-7. **Gold realignment vs deflation.** On bucket-label disagreements where the model picked `true_empty` over `npc_placeholder`, the model's pure-text reading is often defensible. Per `.cursor/rules/gold-realignment-vs-deflation.mdc`, do not edit gold to match model output without a one-line `notes` rationale grounded in the corpus. Sharpen the prompt's bucket definition first.
+7. **Gold realignment vs deflation.** On bucket-label disagreements where the model picked `true_empty` over `npc_placeholder`, the model's pure-text reading is often defensible. Preserve the baseline when evaluating model output. Do not edit gold to match model output without a one-line `notes` rationale grounded in the corpus. Sharpen the prompt's bucket definition first.
 
 ## New Stage B hypotheses (2026-04-28)
 
@@ -495,7 +495,7 @@ uv run python -m evals.sentence_routing_retrieval_falsification.step2_route_run 
 ## Breadcrumb Query Canvas Refresh
 
 The breadcrumb query semantic-review canvas at
-`/home/drakosfire/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/breadcrumb-query-semantic-review.canvas.tsx`
+`out/canvases/breadcrumb-query-semantic-review.canvas.tsx`
 is data-driven. Every dynamic field (pass counts, costs, scenario rows,
 recovered/missed evidence, expansion config) is derived from a benchmark
 report by `breadcrumb_query_canvas_payload.py` and embedded inline between
@@ -528,7 +528,7 @@ uv run python -m evals.sentence_routing_retrieval_falsification.breadcrumb_query
   --report evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_llm_semantic_expanded_report.json \
   --deterministic-report evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_expanded_deterministic_report.json \
   --baseline-report evals/sentence_routing_retrieval_falsification/manual_labels/artifacts/breadcrumb_query_natural_llm_semantic_promoted_report.json \
-  --canvas-tsx /home/drakosfire/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/breadcrumb-query-semantic-review.canvas.tsx
+  --canvas-tsx out/canvases/breadcrumb-query-semantic-review.canvas.tsx
 ```
 
 `--baseline-report` and `--deterministic-report` are optional; pass them when
@@ -545,16 +545,16 @@ uv run python -m evals.sentence_routing_retrieval_falsification.breadcrumb_query
   --gold evals/sentence_routing_retrieval_falsification/gold/breadcrumb_query_natural_v1.json \
   --semantic-similarity \
   --output evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_llm_semantic_expanded_report.json \
-  --canvas-tsx /home/drakosfire/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/breadcrumb-query-semantic-review.canvas.tsx \
+  --canvas-tsx out/canvases/breadcrumb-query-semantic-review.canvas.tsx \
   --canvas-baseline-report evals/sentence_routing_retrieval_falsification/manual_labels/artifacts/breadcrumb_query_natural_llm_semantic_promoted_report.json \
   --canvas-deterministic-report evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_expanded_deterministic_report.json
 ```
 
 ### C1S1 benchmark review canvas (benchmark-owned refresh)
 
-For natural gold that targets the C1S1 lane (gold filename contains `c1s1`, or any scenario `id` starts with `c1s1_`), each `breadcrumb_query_run` invocation **patches the C1S1 benchmark review canvas** in the same process after the report JSON is written. The default target is the Cursor-managed file under `~/.cursor/projects/<workspace-slug>/canvases/c1s1-breadcrumb-query-benchmark-review.canvas.tsx` (same resolution as other harness canvases: set `DMB_CURSOR_CANVAS_DIR` to override the canvases parent directory). The report includes a `c1s1_canvas_refresh` object (`enabled`, `targets`, `updated`, `unchanged`, `errors`); the final stdout JSON line echoes that under `c1s1_canvas_refresh`.
+For natural gold targeting a supported C1 lane, the runner patches the checkout-local viewer shell if it exists. The default is out/canvases, with DMB_CANVAS_DIR as an override. On a fresh checkout the report records default_shell_missing and continues. Explicit targets must exist and contain the expected markers. The report and stdout summary include the lane's canvas refresh status.
 
-- **Extra targets:** pass `--c1s1-canvas-tsx PATH` one or more times when you need a non-default canvas file. When any `--c1s1-canvas-tsx` is set, those paths are used **instead of** the default (repeat the default Cursor-managed path explicitly if you need both).
+- **Extra targets:** pass `--c1s1-canvas-tsx PATH` one or more times when you need a non-default canvas file. When any `--c1s1-canvas-tsx` is set, those paths are used **instead of** the default (repeat the default checkout-local path explicitly if you need both).
 - **Opt out:** `--skip-c1s1-canvas-refresh` skips the patch even for C1S1 gold (and records `reason: skipped_by_flag` in the report when a refresh would otherwise have run).
 - **Standalone emitter** (same markers): `python -m evals.sentence_routing_retrieval_falsification.c1s1_benchmark_canvas_emit --report … --gold …`.
 - **Troubleshooting:** if the canvas file is missing `// BEGIN GENERATED C1S1_HARNESS_DETAIL` / `// END GENERATED C1S1_HARNESS_DETAIL`, the run exits non-zero after writing the report; fix the canvas template once, then re-run.
@@ -569,7 +569,7 @@ For natural gold that targets the C1S1 lane (gold filename contains `c1s1`, or a
 uv run python -m evals.sentence_routing_retrieval_falsification.c1s2_query_candidate_build
 uv run python -m evals.sentence_routing_retrieval_falsification.c1s2_query_candidate_canvas_emit \
   --candidates evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/c1s2_query_candidates_<stamp>.json \
-  --canvas-tsx ~/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/c1s2-breadcrumb-query-candidate-review.canvas.tsx
+  --canvas-tsx out/canvases/c1s2-breadcrumb-query-candidate-review.canvas.tsx
 ```
 
 **Natural benchmark run (manual/reference artifact; requires `OPENAI_API_KEY` unless `--retrieval-only` is set):**
@@ -580,11 +580,10 @@ uv run python -m evals.sentence_routing_retrieval_falsification.breadcrumb_query
   --corpus-root corpus/eldyrwild-markdown \
   --gold evals/sentence_routing_retrieval_falsification/gold/breadcrumb_query_natural_c1s2_v1.json \
   --output evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_c1s2_report.json \
-  --c1s2-canvas-tsx ~/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/c1s2-breadcrumb-query-benchmark-review.canvas.tsx \
   --skip-c1s1-canvas-refresh
 ```
 
-For natural C1S2 gold, `breadcrumb_query_run` also auto-patches the Cursor-managed `c1s2-breadcrumb-query-benchmark-review.canvas.tsx` (same `DMB_CURSOR_CANVAS_DIR` resolution as C1S1). Use `--c1s2-canvas-tsx` for extra targets, `--skip-c1s2-canvas-refresh` to opt out. The report includes `c1s2_canvas_refresh`; the runner exits non-zero if any canvas patch errors.
+For natural C1S2 gold, `breadcrumb_query_run` also auto-patches the checkout-local `c1s2-breadcrumb-query-benchmark-review.canvas.tsx` (same `DMB_CANVAS_DIR` resolution as C1S1). Use `--c1s2-canvas-tsx` for extra targets, `--skip-c1s2-canvas-refresh` to opt out. The report includes `c1s2_canvas_refresh`; the runner exits non-zero if any canvas patch errors.
 
 **Current routing-only control (2026-05-08):** C1S2 is the clean control lane for the
 cross-session routing-only baseline: `artifacts/runs/2026-05-08/breadcrumb_query_natural_c1s2_routing_refresh_retrieval_only.json`
@@ -602,7 +601,7 @@ uv run python -m evals.sentence_routing_retrieval_falsification.c1s2_offline_ben
 uv run python -m evals.sentence_routing_retrieval_falsification.c1s2_benchmark_canvas_emit \
   --report evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_c1s2_report_offline.json \
   --gold evals/sentence_routing_retrieval_falsification/gold/breadcrumb_query_natural_c1s2_v1.json \
-  --canvas-tsx ~/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/c1s2-breadcrumb-query-benchmark-review.canvas.tsx
+  --canvas-tsx out/canvases/c1s2-breadcrumb-query-benchmark-review.canvas.tsx
 ```
 
 **Tagging sentinels (C1S2):** `gold/breadcrumb_tagging_sentinels_c1s2.json` (do not reuse Session 20 sentinels for this recap).
@@ -615,18 +614,17 @@ Mirrors the C1S2 workflow: `c1s3_query_candidate_build`, `c1s3_query_candidate_c
 uv run python -m evals.sentence_routing_retrieval_falsification.c1s3_query_candidate_build
 uv run python -m evals.sentence_routing_retrieval_falsification.c1s3_query_candidate_canvas_emit \
   --candidates evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/c1s3_query_candidates_<stamp>.json \
-  --canvas-tsx ~/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/c1s3-breadcrumb-query-candidate-review.canvas.tsx
+  --canvas-tsx out/canvases/c1s3-breadcrumb-query-candidate-review.canvas.tsx
 
 uv run python -m evals.sentence_routing_retrieval_falsification.breadcrumb_query_run \
   --breadcrumb-md "evals/sentence_routing_retrieval_falsification/manual_labels/Session 3 - The Stone Bridge Flood.breadcrumbed.md" \
   --corpus-root corpus/eldyrwild-markdown \
   --gold evals/sentence_routing_retrieval_falsification/gold/breadcrumb_query_natural_c1s3_v1.json \
   --output evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_c1s3_report.json \
-  --c1s3-canvas-tsx ~/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/c1s3-breadcrumb-query-benchmark-review.canvas.tsx \
   --skip-c1s1-canvas-refresh --skip-c1s2-canvas-refresh
 ```
 
-For C1S3 natural gold, `breadcrumb_query_run` auto-refreshes the Cursor-managed `c1s3-breadcrumb-query-benchmark-review.canvas.tsx` when that file exists under `DMB_CURSOR_CANVAS_DIR`. **If the default Cursor path is missing**, run the matching canvas emitter first or pass `--c1s3-canvas-tsx` with an existing target path so the runner does not exit non-zero on `FileNotFoundError`.
+For C1S3 natural gold, the benchmark refreshes an existing checkout-local shell automatically. If the shell is absent, the report records the skip. Use --c1s3-canvas-tsx to explicitly select an existing shell.
 
 **Current routing-only pressure lane (2026-05-08):** `artifacts/runs/2026-05-08/breadcrumb_query_natural_c1s3_routing_refresh_retrieval_only.json`
 passes 12/13. The remaining failure, `c1s3_stonebridge_npc_roster_associated`, is
@@ -659,7 +657,7 @@ uv run python -m evals.sentence_routing_retrieval_falsification.breadcrumb_query
   --skip-c1s1-canvas-refresh --skip-c1s2-canvas-refresh --skip-c1s3-canvas-refresh
 ```
 
-The C1S13 benchmark review canvas (`c1s13-breadcrumb-query-benchmark-review.canvas.tsx`) defaults to the Cursor project canvases directory (same layout as other benchmark canvases: `DMB_CURSOR_CANVAS_DIR` or `~/.cursor/projects/<workspace-slug>/canvases/`). Run `c1s13_benchmark_canvas_emit` to create or refresh that file before patching.
+The C1S13 benchmark review canvas (`c1s13-breadcrumb-query-benchmark-review.canvas.tsx`) defaults to the checkout's canvas output directory (same layout as other benchmark canvases: `DMB_CANVAS_DIR` or `out/canvases/`). Supply an existing historical viewer shell to refresh it.
 
 **Current routing-only regression sentinel (2026-05-08):** compare new runs against
 `artifacts/runs/2026-05-08/breadcrumb_query_natural_c1s13_report_retrieval_only.routing_only.json`.
@@ -676,7 +674,7 @@ mutating the file:
 ```bash
 uv run python -m evals.sentence_routing_retrieval_falsification.breadcrumb_query_canvas_payload \
   --report evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_llm_semantic_expanded_report.json \
-  --canvas-tsx /home/drakosfire/.cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases/breadcrumb-query-semantic-review.canvas.tsx \
+  --canvas-tsx out/canvases/breadcrumb-query-semantic-review.canvas.tsx \
   --check
 ```
 
@@ -697,7 +695,7 @@ uv run python -m evals.sentence_routing_retrieval_falsification.cohort_l3_alias_
   --input evals/sentence_routing_retrieval_falsification/artifacts/baselines/cohort_l3_ab_question_delta_natural_v1.json
 ```
 
-By default the emitter writes the Cursor-managed canvas under `~/.cursor/projects/<workspace-slug>/canvases/` (override with `DMB_CURSOR_CANVAS_DIR` or `--output`).
+By default the emitter writes the checkout-local canvas under `out/canvases/` (override with `DMB_CANVAS_DIR` or `--output`).
 
 L3 question-delta artifacts also include deterministic per-question failure diagnostics:
 

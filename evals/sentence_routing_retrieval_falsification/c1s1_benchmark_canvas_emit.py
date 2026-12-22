@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inject C1S1 breadcrumb harness review data into the Cursor canvas .tsx file.
+"""Inject C1S1 breadcrumb harness review data into the review canvas .tsx file.
 
 Reads a ``breadcrumb_query_run`` JSON report (natural gold) plus the gold JSON,
 then replaces the region between ``BEGIN GENERATED C1S1_HARNESS_DETAIL`` /
@@ -12,8 +12,8 @@ Example:
     --report evals/sentence_routing_retrieval_falsification/artifacts/runs/2026-05-04/breadcrumb_query_natural_c1s1_report.json \\
     --gold evals/sentence_routing_retrieval_falsification/gold/breadcrumb_query_natural_c1s1_v1.json
 
-  # Default writes the Cursor-managed canvas under ``~/.cursor/projects/<workspace-slug>/canvases/``.
-  # Override the canvases directory with ``DMB_CURSOR_CANVAS_DIR``, or pass ``--canvas-tsx`` (repeatable)
+  # Default writes the checkout-local canvas under ``out/canvases/``.
+  # Override the canvases directory with ``DMB_CANVAS_DIR``, or pass ``--canvas-tsx`` (repeatable)
   # with an explicit path to each ``*.canvas.tsx`` you want patched.
 """
 
@@ -25,8 +25,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     ensure_canvas_file_for_patch,
 )
 
@@ -34,7 +34,7 @@ BLOCK_BEGIN = "// BEGIN GENERATED C1S1_HARNESS_DETAIL"
 BLOCK_END = "// END GENERATED C1S1_HARNESS_DETAIL"
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_CANVAS = default_cursor_canvas_path("c1s1-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_CANVAS = default_canvas_path("c1s1-breadcrumb-query-benchmark-review.canvas.tsx")
 _FOCUS_SCENARIO_ID = "c1s1_karsemine_spider_reveal"
 
 
@@ -317,7 +317,7 @@ def main() -> None:
         default=None,
         help=(
             "Target .canvas.tsx (repeat to patch several files). "
-            f"Default: Cursor-managed {_DEFAULT_CANVAS} (set DMB_CURSOR_CANVAS_DIR to override the parent canvases/ dir)."
+            f"Default: checkout-local {_DEFAULT_CANVAS} (set DMB_CANVAS_DIR to override the parent canvases/ dir)."
         ),
     )
     args = p.parse_args()

@@ -8,7 +8,7 @@ Example::
 
   uv run python -m evals.sentence_routing_retrieval_falsification.c1s3_query_candidate_canvas_emit \\
     --candidates evals/sentence_routing_retrieval_falsification/artifacts/runs/2026-05-05/c1s3_query_candidates.json \\
-    --canvas-tsx ~/.cursor/projects/<workspace-slug>/canvases/c1s3-breadcrumb-query-candidate-review.canvas.tsx
+    --canvas-tsx out/canvases/c1s3-breadcrumb-query-candidate-review.canvas.tsx
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     load_candidate_canvas_document,
     patch_candidate_canvas_paths,
     summarize_candidate_canvas_results,
@@ -28,7 +28,7 @@ from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
 BLOCK_BEGIN = "// BEGIN GENERATED C1S3_CANDIDATE_DETAIL"
 BLOCK_END = "// END GENERATED C1S3_CANDIDATE_DETAIL"
 
-_DEFAULT_CANVAS = default_cursor_canvas_path("c1s3-breadcrumb-query-candidate-review.canvas.tsx")
+_DEFAULT_CANVAS = default_canvas_path("c1s3-breadcrumb-query-candidate-review.canvas.tsx")
 
 
 def build_c1s3_candidate_canvas_block(candidates_doc: dict[str, Any]) -> str:

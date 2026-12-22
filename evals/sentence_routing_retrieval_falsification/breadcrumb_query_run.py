@@ -41,6 +41,7 @@ import re
 import sys
 from datetime import date
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import blake3
@@ -61,8 +62,8 @@ from evals.sentence_routing_retrieval_falsification.c1s13_benchmark_canvas_emit 
     c1s13_canvas_refresh_auto_enabled,
     refresh_c1s13_benchmark_canvases,
 )
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     ensure_canvas_file_for_patch,
 )
 from evals.sentence_routing_retrieval_falsification.breadcrumb_normalize import (
@@ -658,11 +659,45 @@ def _generate_breadcrumb_artifact_routing_only(
     }
 
 
-_DEFAULT_BREADCRUMB_QUERY_SEMANTIC_CANVAS = default_cursor_canvas_path("breadcrumb-query-semantic-review.canvas.tsx")
-_DEFAULT_C1S1_BENCHMARK_CANVAS = default_cursor_canvas_path("c1s1-breadcrumb-query-benchmark-review.canvas.tsx")
-_DEFAULT_C1S2_BENCHMARK_CANVAS = default_cursor_canvas_path("c1s2-breadcrumb-query-benchmark-review.canvas.tsx")
-_DEFAULT_C1S3_BENCHMARK_CANVAS = default_cursor_canvas_path("c1s3-breadcrumb-query-benchmark-review.canvas.tsx")
-_DEFAULT_C1S13_BENCHMARK_CANVAS = default_cursor_canvas_path("c1s13-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_BREADCRUMB_QUERY_SEMANTIC_CANVAS = default_canvas_path("breadcrumb-query-semantic-review.canvas.tsx")
+_DEFAULT_C1S1_BENCHMARK_CANVAS = default_canvas_path("c1s1-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_C1S2_BENCHMARK_CANVAS = default_canvas_path("c1s2-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_C1S3_BENCHMARK_CANVAS = default_canvas_path("c1s3-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_C1S13_BENCHMARK_CANVAS = default_canvas_path("c1s13-breadcrumb-query-benchmark-review.canvas.tsx")
+
+
+def _refresh_benchmark_canvas(
+    *,
+    report: dict[str, Any],
+    gold: dict[str, Any],
+    report_path: Path,
+    default_path: Path,
+    explicit_paths: list[Path] | None,
+    auto_enabled: bool,
+    skip: bool,
+    refresh: Callable[..., dict[str, Any]],
+) -> dict[str, Any] | None:
+    if not auto_enabled and not explicit_paths:
+        return None
+    if skip:
+        reason = "skipped_by_flag"
+    elif not explicit_paths and not default_path.exists():
+        reason = "default_shell_missing"
+    else:
+        return refresh(
+            report=report,
+            gold=gold,
+            report_path=report_path,
+            canvas_paths=explicit_paths or [default_path],
+        )
+    return {
+        "enabled": False,
+        "reason": reason,
+        "targets": [],
+        "updated": [],
+        "unchanged": [],
+        "errors": [],
+    }
 
 
 def main() -> None:
@@ -770,8 +805,8 @@ def main() -> None:
         help=(
             "After the report is written, regenerate the breadcrumb query semantic review canvas "
             "(breadcrumb_query_canvas_payload). Pass a path, or pass the flag alone to use the default "
-            f"Cursor-managed file: {_DEFAULT_BREADCRUMB_QUERY_SEMANTIC_CANVAS} "
-            "(override canvases parent with DMB_CURSOR_CANVAS_DIR). Omit the flag to skip."
+            f"checkout-local file: {_DEFAULT_BREADCRUMB_QUERY_SEMANTIC_CANVAS} "
+            "(override canvases parent with DMB_CANVAS_DIR). Omit the flag to skip."
         ),
     )
     parser.add_argument(
@@ -795,8 +830,8 @@ def main() -> None:
         metavar="PATH",
         help=(
             "C1S1 benchmark review canvas (.canvas.tsx). Repeat to patch multiple files. "
-            "When omitted, auto C1S1 runs use the Cursor-managed default "
-            f"(override parent with DMB_CURSOR_CANVAS_DIR): {_DEFAULT_C1S1_BENCHMARK_CANVAS}. "
+            "When omitted, auto C1S1 runs refresh an existing checkout-local default "
+            f"(override parent with DMB_CANVAS_DIR): {_DEFAULT_C1S1_BENCHMARK_CANVAS}. "
             "Passing this flag once or more also forces C1S1 canvas refresh for non-C1S1 gold."
         ),
     )
@@ -814,8 +849,8 @@ def main() -> None:
         metavar="PATH",
         help=(
             "C1S2 benchmark review canvas (.canvas.tsx). Repeat to patch multiple files. "
-            "When omitted, auto C1S2 runs use the Cursor-managed default "
-            f"(override parent with DMB_CURSOR_CANVAS_DIR): {_DEFAULT_C1S2_BENCHMARK_CANVAS}. "
+            "When omitted, auto C1S2 runs refresh an existing checkout-local default "
+            f"(override parent with DMB_CANVAS_DIR): {_DEFAULT_C1S2_BENCHMARK_CANVAS}. "
             "Passing this flag once or more also forces C1S2 canvas refresh for non-C1S2 gold."
         ),
     )
@@ -833,8 +868,8 @@ def main() -> None:
         metavar="PATH",
         help=(
             "C1S3 benchmark review canvas (.canvas.tsx). Repeat to patch multiple files. "
-            "When omitted, auto C1S3 runs use the Cursor-managed default "
-            f"(override parent with DMB_CURSOR_CANVAS_DIR): {_DEFAULT_C1S3_BENCHMARK_CANVAS}. "
+            "When omitted, auto C1S3 runs refresh an existing checkout-local default "
+            f"(override parent with DMB_CANVAS_DIR): {_DEFAULT_C1S3_BENCHMARK_CANVAS}. "
             "Passing this flag once or more also forces C1S3 canvas refresh for non-C1S3 gold."
         ),
     )
@@ -852,8 +887,8 @@ def main() -> None:
         metavar="PATH",
         help=(
             "C1S13 benchmark review canvas (.canvas.tsx). Repeat to patch multiple files. "
-            "When omitted, auto C1S13 runs use the Cursor-managed default "
-            f"(override parent with DMB_CURSOR_CANVAS_DIR): {_DEFAULT_C1S13_BENCHMARK_CANVAS}. "
+            "When omitted, auto C1S13 runs refresh an existing checkout-local default "
+            f"(override parent with DMB_CANVAS_DIR): {_DEFAULT_C1S13_BENCHMARK_CANVAS}. "
             "Passing this flag once or more also forces C1S13 canvas refresh for non-C1S13 gold."
         ),
     )
@@ -1416,93 +1451,53 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
 
     gold_path = Path(args.gold).resolve()
-    auto_c1s1 = c1s1_canvas_refresh_auto_enabled(gold_path=gold_path, gold=gold)
-    forced_c1s1 = bool(args.c1s1_canvas_tsx)
-    would_c1s1 = (not args.skip_c1s1_canvas_refresh) and (auto_c1s1 or forced_c1s1)
-    if args.skip_c1s1_canvas_refresh and (auto_c1s1 or forced_c1s1):
-        report["c1s1_canvas_refresh"] = {
-            "enabled": False,
-            "reason": "skipped_by_flag",
-            "targets": [],
-            "updated": [],
-            "unchanged": [],
-            "errors": [],
-        }
-    elif would_c1s1:
-        c1_paths = list(args.c1s1_canvas_tsx) if args.c1s1_canvas_tsx else [_DEFAULT_C1S1_BENCHMARK_CANVAS]
-        report["c1s1_canvas_refresh"] = refresh_c1s1_benchmark_canvases(
+    canvas_lanes = (
+        (
+            "c1s1",
+            _DEFAULT_C1S1_BENCHMARK_CANVAS,
+            args.c1s1_canvas_tsx,
+            args.skip_c1s1_canvas_refresh,
+            c1s1_canvas_refresh_auto_enabled,
+            refresh_c1s1_benchmark_canvases,
+        ),
+        (
+            "c1s2",
+            _DEFAULT_C1S2_BENCHMARK_CANVAS,
+            args.c1s2_canvas_tsx,
+            args.skip_c1s2_canvas_refresh,
+            c1s2_canvas_refresh_auto_enabled,
+            refresh_c1s2_benchmark_canvases,
+        ),
+        (
+            "c1s3",
+            _DEFAULT_C1S3_BENCHMARK_CANVAS,
+            args.c1s3_canvas_tsx,
+            args.skip_c1s3_canvas_refresh,
+            c1s3_canvas_refresh_auto_enabled,
+            refresh_c1s3_benchmark_canvases,
+        ),
+        (
+            "c1s13",
+            _DEFAULT_C1S13_BENCHMARK_CANVAS,
+            args.c1s13_canvas_tsx,
+            args.skip_c1s13_canvas_refresh,
+            c1s13_canvas_refresh_auto_enabled,
+            refresh_c1s13_benchmark_canvases,
+        ),
+    )
+    for lane, default_path, explicit_paths, skip, auto_enabled, refresh in canvas_lanes:
+        result = _refresh_benchmark_canvas(
             report=report,
             gold=gold,
             report_path=out,
-            canvas_paths=c1_paths,
+            default_path=default_path,
+            explicit_paths=explicit_paths,
+            auto_enabled=auto_enabled(gold_path=gold_path, gold=gold),
+            skip=skip,
+            refresh=refresh,
         )
-
-    auto_c1s2 = c1s2_canvas_refresh_auto_enabled(gold_path=gold_path, gold=gold)
-    forced_c1s2 = bool(args.c1s2_canvas_tsx)
-    would_c1s2 = (not args.skip_c1s2_canvas_refresh) and (auto_c1s2 or forced_c1s2)
-    if args.skip_c1s2_canvas_refresh and (auto_c1s2 or forced_c1s2):
-        report["c1s2_canvas_refresh"] = {
-            "enabled": False,
-            "reason": "skipped_by_flag",
-            "targets": [],
-            "updated": [],
-            "unchanged": [],
-            "errors": [],
-        }
-    elif would_c1s2:
-        c2_paths = list(args.c1s2_canvas_tsx) if args.c1s2_canvas_tsx else [_DEFAULT_C1S2_BENCHMARK_CANVAS]
-        report["c1s2_canvas_refresh"] = refresh_c1s2_benchmark_canvases(
-            report=report,
-            gold=gold,
-            report_path=out,
-            canvas_paths=c2_paths,
-        )
-
-    auto_c1s3 = c1s3_canvas_refresh_auto_enabled(gold_path=gold_path, gold=gold)
-    forced_c1s3 = bool(args.c1s3_canvas_tsx)
-    would_c1s3 = (not args.skip_c1s3_canvas_refresh) and (auto_c1s3 or forced_c1s3)
-    if args.skip_c1s3_canvas_refresh and (auto_c1s3 or forced_c1s3):
-        report["c1s3_canvas_refresh"] = {
-            "enabled": False,
-            "reason": "skipped_by_flag",
-            "targets": [],
-            "updated": [],
-            "unchanged": [],
-            "errors": [],
-        }
-    elif would_c1s3:
-        c3_paths = list(args.c1s3_canvas_tsx) if args.c1s3_canvas_tsx else [_DEFAULT_C1S3_BENCHMARK_CANVAS]
-        report["c1s3_canvas_refresh"] = refresh_c1s3_benchmark_canvases(
-            report=report,
-            gold=gold,
-            report_path=out,
-            canvas_paths=c3_paths,
-        )
-
-    auto_c1s13 = c1s13_canvas_refresh_auto_enabled(gold_path=gold_path, gold=gold)
-    forced_c1s13 = bool(args.c1s13_canvas_tsx)
-    would_c1s13 = (not args.skip_c1s13_canvas_refresh) and (auto_c1s13 or forced_c1s13)
-    if args.skip_c1s13_canvas_refresh and (auto_c1s13 or forced_c1s13):
-        report["c1s13_canvas_refresh"] = {
-            "enabled": False,
-            "reason": "skipped_by_flag",
-            "targets": [],
-            "updated": [],
-            "unchanged": [],
-            "errors": [],
-        }
-    elif would_c1s13:
-        c13_paths = (
-            list(args.c1s13_canvas_tsx)
-            if args.c1s13_canvas_tsx
-            else [_DEFAULT_C1S13_BENCHMARK_CANVAS]
-        )
-        report["c1s13_canvas_refresh"] = refresh_c1s13_benchmark_canvases(
-            report=report,
-            gold=gold,
-            report_path=out,
-            canvas_paths=c13_paths,
-        )
+        if result is not None:
+            report[f"{lane}_canvas_refresh"] = result
 
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
 

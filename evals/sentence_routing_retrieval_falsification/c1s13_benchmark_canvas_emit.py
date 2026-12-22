@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inject C1S13 breadcrumb harness review data into the Cursor canvas .tsx file."""
+"""Inject C1S13 breadcrumb harness review data into the review canvas .tsx file."""
 
 from __future__ import annotations
 
@@ -9,15 +9,15 @@ import re
 from pathlib import Path
 from typing import Any
 
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     ensure_canvas_file_for_patch,
 )
 
 BLOCK_BEGIN = "// BEGIN GENERATED C1S13_HARNESS_DETAIL"
 BLOCK_END = "// END GENERATED C1S13_HARNESS_DETAIL"
 
-_DEFAULT_CANVAS = default_cursor_canvas_path("c1s13-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_CANVAS = default_canvas_path("c1s13-breadcrumb-query-benchmark-review.canvas.tsx")
 
 
 def _token_in_answer_ci(token: str, answer: str) -> bool:
@@ -458,7 +458,7 @@ def main() -> None:
         default=None,
         help=(
             "Target .canvas.tsx (repeat to patch several files). "
-            f"Default: Cursor-managed {_DEFAULT_CANVAS} (set DMB_CURSOR_CANVAS_DIR to override the parent canvases/ dir)."
+            f"Default: checkout-local {_DEFAULT_CANVAS} (set DMB_CANVAS_DIR to override the parent canvases/ dir)."
         ),
     )
     args = p.parse_args()

@@ -15,6 +15,8 @@ if str(ROOT) not in sys.path:
 
 from live_play.ingested_corpus_library import build_library  # noqa: E402
 
+from evals.sentence_routing_retrieval_falsification.canvas_paths import default_canvas_path  # noqa: E402
+
 DEFAULT_LIBRARY = ROOT / "Docs/data/ingested-corpus-library/ingested_corpus_library.json"
 TEMPLATE = ROOT / "evals/c2_live_prep/canvas_templates/ingested-corpus-library.canvas.tsx"
 CANVAS_NAME = "ingested-corpus-library.canvas.tsx"
@@ -147,15 +149,6 @@ def _compact_payload(lib: dict) -> dict:
     }
 
 
-def _canvas_targets() -> list[Path]:
-    home = Path.home()
-    bases = [
-        home / ".cursor/projects/home-drakosfire-Projects-DungeonOverMind-DungeonMindBuddy/canvases",
-        home / ".cursor/projects/home-drakosfire-Projects-DungeonOverMind/canvases",
-    ]
-    return [b for b in bases if b.is_dir()] or [bases[0]]
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--library", type=Path, default=DEFAULT_LIBRARY)
@@ -172,26 +165,28 @@ def main() -> int:
 
     payload = _compact_payload(lib)
     sidecar_body = {"ingestedCorpusPayload": payload}
-    report: dict = {"targets": [], "session_count": len(payload["sessions"])}
-
-    for canvases_dir in _canvas_targets():
-        canvases_dir.mkdir(parents=True, exist_ok=True)
-        canvas_tsx = canvases_dir / CANVAS_NAME
-        data_json = canvases_dir / CANVAS_NAME.replace(".canvas.tsx", ".canvas.data.json")
-        shell_action = "canvas_unchanged"
-        if not canvas_tsx.is_file() and TEMPLATE.is_file():
-            shutil.copy2(TEMPLATE, canvas_tsx)
-            shell_action = "canvas_created"
-        data_json.write_text(json.dumps(sidecar_body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        report["targets"].append(
+    canvas_tsx = default_canvas_path(CANVAS_NAME)
+    canvas_tsx.parent.mkdir(parents=True, exist_ok=True)
+    data_json = canvas_tsx.with_name(
+        CANVAS_NAME.replace(".canvas.tsx", ".canvas.data.json")
+    )
+    shell_action = "canvas_unchanged"
+    if not canvas_tsx.is_file() and TEMPLATE.is_file():
+        shutil.copy2(TEMPLATE, canvas_tsx)
+        shell_action = "canvas_created"
+    data_json.write_text(json.dumps(sidecar_body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    report = {
+        "session_count": len(payload["sessions"]),
+        "targets": [
             {
-                "canvases_dir": str(canvases_dir),
+                "canvases_dir": str(canvas_tsx.parent),
                 "canvas_tsx": str(canvas_tsx),
                 "canvas_shell": shell_action,
                 "canvas_data_json": str(data_json),
                 "data_updated": True,
             }
-        )
+        ],
+    }
 
     print(json.dumps(report, indent=2))
     return 0

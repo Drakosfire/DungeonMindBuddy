@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Inject C1S3 scripted statblock benchmark fixture metadata into the Cursor canvas.
+"""Inject C1S3 scripted statblock benchmark fixture metadata into the review canvas.
 
 Reads the three ``scenario_c1s3_*_statblock_context*.json`` planner fixtures and replaces
 the region between ``BEGIN GENERATED C1S3_STATBLOCK_SCENARIO_CANVAS`` /
 ``END GENERATED C1S3_STATBLOCK_SCENARIO_CANVAS`` in the target canvas.
 
-By default patches the Cursor-managed canvas (see ``cursor_canvas_paths.default_cursor_canvas_path``).
+By default patches the checkout-local canvas (see ``canvas_paths.default_canvas_path``).
 
 Example::
 
@@ -20,8 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     ensure_canvas_file_for_patch,
 )
 
@@ -29,7 +29,7 @@ BLOCK_BEGIN = "// BEGIN GENERATED C1S3_STATBLOCK_SCENARIO_CANVAS"
 BLOCK_END = "// END GENERATED C1S3_STATBLOCK_SCENARIO_CANVAS"
 
 _CANVAS_BASENAME = "c1s3-statblock-benchmark-scenarios.canvas.tsx"
-_DEFAULT_IDE_CANVAS = default_cursor_canvas_path(_CANVAS_BASENAME)
+_DEFAULT_CANVAS = default_canvas_path(_CANVAS_BASENAME)
 
 _FIXTURE_NAMES = (
     "scenario_c1s3_pippa_statblock_context.json",
@@ -128,8 +128,8 @@ def patch_statblock_canvas_paths(block: str, paths: list[Path]) -> list[dict[str
 
 
 def default_statblock_benchmark_canvas_targets() -> list[Path]:
-    """Cursor-managed canvas path for this workspace."""
-    return [_DEFAULT_IDE_CANVAS]
+    """checkout-local canvas path for this workspace."""
+    return [_DEFAULT_CANVAS]
 
 
 def main() -> None:
@@ -142,7 +142,7 @@ def main() -> None:
         default=None,
         help=(
             "Target .canvas.tsx (repeat to patch several files). "
-            f"Default: Cursor-managed {_DEFAULT_IDE_CANVAS}."
+            f"Default: checkout-local {_DEFAULT_CANVAS}."
         ),
     )
     args = p.parse_args()
