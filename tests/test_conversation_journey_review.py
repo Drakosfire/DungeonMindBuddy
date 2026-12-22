@@ -10,6 +10,8 @@ def test_recall_differences(monkeypatch, tmp_path):
     ]
 
     def review(root, name, task, packet, schema, replay):
+        assert len(packet) == 1
+        name = name.split("-")[0]
         if name == "recall2":
             assert list(packet) == ["0"]
         result = {}
@@ -35,7 +37,7 @@ def test_recall_differences(monkeypatch, tmp_path):
     monkeypatch.setattr(j, "consult", review)
     grades, diffs, spans = j.recall_read(tmp_path, rows)
     assert grades["0"]["fabricated"] and diffs == {"0": ["fabricated"], "1": []}
-    assert len(spans) == 3
+    assert len(spans) == 5
 
 
 def test_creative_read_scope():
@@ -72,3 +74,29 @@ def test_creative_read_scope():
     assert outcomes() == [True, True]
     grades[1]["I01"]["scores"]["fit"] = 1
     assert outcomes() == [False, True]
+
+
+def test_wrong_session():
+    claim = dict(kind="session_record_claim", title="Locks", source="scene_note")
+    e = dict(capture=dict(saved=dict(citation_preview=dict(answer_segments=[claim]))))
+    assert not j.sluice_sources(e, dict(verified=True))
+    claim["title"] = "Sluice"
+    assert j.sluice_sources(e, dict(verified=True)) == {"scene_note"}
+
+
+def test_idea_applicability():
+    r = dict(id="I02", key="k", effectok=True, assisted=False, hard=[], reads=[])
+    e = {"k": dict(capture=dict(saved={}), review=dict(stayedOnPage=True))}
+    o = {"k": dict(delivery=True, verified=True)}
+    g = [
+        dict(
+            I01=dict(idea=True),
+            I02=dict(
+                scores=dict(continuity=0),
+                idea=False,
+                fabricated=False,
+                repeated_caveats=False,
+            ),
+        )
+    ] * 2
+    assert not j.creative_result([r], e, o, g)[1]["I02"]["pass_both"]
