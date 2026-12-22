@@ -193,8 +193,18 @@ async function main() {
     async function command(cmd) {
       if (cmd.open) {
         const { origin, token, world, documentId } = cmd.open;
+        const assets = cmd.open.staticInventory
+          ? require("./bundle_route.cjs").snapshot(cmd.open.staticFolder, cmd.open.staticInventory)
+          : null;
+        if (assets) page.on("requestfailed", request => {
+          const url = new URL(request.url());
+          if (url.origin === origin && assets(request))
+            errors.push([url.pathname, request.failure()?.errorText]);
+        });
         await context.route("**/*", route => {
           if (new URL(route.request().url()).origin !== origin) return route.abort();
+          const asset = assets && assets(route.request());
+          if (asset) return route.fulfill(asset);
           return route.continue({ headers: { ...route.request().headers(), authorization: "Bearer " + token } });
         });
         if (cmd.open.target?.postReceipt) {
