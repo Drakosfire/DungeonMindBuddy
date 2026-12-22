@@ -11,10 +11,11 @@ code own their respective contracts. Check the serving revision for deployed beh
    and [assembler](../../apps/live_control_server/services/agent_context_assembler.py).
    The [turn service](../../apps/live_control_server/services/agent_turn_service.py)
    calls the assembler and selects an execution path.
-3. Selection depends on the turn: an injected runtime or factory can take
-   precedence; Build, Plan and Play have conditional Jev paths; Hermes is a
-   fallback. Read the current selection code and its tests for the surface being
-   changed instead of assuming one universal runtime.
+3. Follow the [World runtime contract](../Design/DESIGN-pi-execution-ownership.md#world-runtime-contract).
+   With no explicit runtime injection, a World question selects WorldPiRuntime
+   before work-bound Build, Plan, Play or SavedDiscussion. Hermes is not a World
+   fallback. Check the admitted request and recovery state before inferring
+   execution from the page name. Test doubles can have explicit precedence.
 4. [World architecture](../Design/ARCHITECTURE-campaign-supergraph.md) describes
    the ownership boundary: Buddy owns product interaction and context policy;
    DungeonMind owns durable World identity, evidence and governed publication;

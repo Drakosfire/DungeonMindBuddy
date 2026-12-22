@@ -10,6 +10,29 @@ Use the [current capability map](../Guides/GUIDE-surface-contributor-map.md#worl
 for current owners. Historical function names below refer to the Plan-owned
 controller unless a different owner is named. Test filenames identify repository paths by basename.
 
+## Slice 8 host inventory
+
+Audited main `3d9c1b20eef` against the [entry contract](DESIGN-pi-execution-ownership.md#slice-8-entry-audit).
+[BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) wraps the selected page once
+for signed-in and local operator access outside guest Build. The
+[host](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx)
+sits above page selection. Its placement is unchanged from release `0470fc34831`.
+The [sender](../../apps/live-control-ui/src/agentInteraction/conversationDelivery.ts)
+uses the original message key for both client identifiers. A saved origin is a pointer,
+not a read. The World must still be authorized.
+
+| [Route keys](../../apps/live-control-ui/src/chrome/appChromeConfig.ts) | Registration when admitted | Check |
+| --- | --- | --- |
+| index, graph, players, combat, ingest, statblock, surface | Neutral placement with optional workspace binding | Continue the same chat with no selected entity. Do not infer graph focus, participant or active combat from the page. |
+| build | Build origin | Unavailable draft preserves chat. Only a requested read may acquire authorized prose. |
+| plan, play | Adventure document and active session origins | Keep the same conversation while starting play. Preserve origin through delayed replies and edits. |
+| Pending page admission | Neutral placement, pending origin for Build or Adventure | No implied object access. Test a deliberate Send during page change and after settlement. |
+
+Retain the [mounted shell tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx).
+The compile-checked routes table covers every AppRouteKey. Keep its empty and additional workspace controls.
+CONVERSATION owns this coverage and the signed-in serving-revision journeys.
+Guest access and deterministic domain controls do not establish personal World coverage.
+
 ## Shared conversation regression checks
 
 The [query-and-answer contract](../../ci/contracts.json) runs the [World discussion cases](../../tests/test_plan_jev_harness.py) with a disposable App database and controlled providers. Verify that an empty workspace can converse, a broken offer stays local and a GM without Graph write permission can still ask. Check useful creative answers during partial lookup and saved-page discovery without an open document across Home, Build and both Adventure contexts. The [contract test](../../tests/test_ci_contract.py) checks that these cases remain scheduled. Simulated account responses exercise the HTTP boundary. Real sign-in and creative qualification remain separate.

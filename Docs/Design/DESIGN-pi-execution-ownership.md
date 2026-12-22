@@ -2,6 +2,54 @@
 
 Started at Slice 4A on Buddy main at `ba137a1604a`. Updated as each entry moves. This inventory covers live conversation entry points and the operations they reach. It does not establish that every legacy entry is reachable from the current World composer. Use the [roadmap](../Roadmaps/ROADMAP-conversation-first.md#4-retire-the-remaining-competing-orchestration) for acceptance.
 
+## World runtime contract
+
+Canonical ownership and extension rules for personal World chat. Follow the
+[runtime decision](DECISION-agent-runtime-and-semantic-adjudication.md),
+[Jev-first contract](DESIGN-jev-first-pi.md), [context decision](DECISION-agent-context-compilation.md),
+[prompt standard](DESIGN-prompt-composition.md) and [recovery contract](../Roadmaps/ROADMAP-conversation-recovery.md).
+The [host design](DESIGN-unified-world-conversation.md) owns admission and delivery.
+Apply the same rules to local operator exercise of the personal host.
+
+1. Add a page by registering identity, authorized references and optional capabilities.
+   Never introduce another Send path, intent classifier or editor prerequisite.
+   The absence of capabilities leaves dialogue, correction and recovery available.
+2. Admit the original World, conversation, client key, actor and origin once.
+   For each attempt requiring semantic work, enter one Pi invocation before the first
+   decision. Pi schedules Jev, reasoning, tools and continuation. The bridge may
+   validate the expected protocol event and reject drift. It may not synthesize
+   an unrequested decision or open a second loop. Trace the event that caused each
+   dispatch. Deterministic receipt replay, authorization and direct UI controls
+   need no new model call.
+3. Add a tool at its domain authority. Resolve model aliases on the host, recheck
+   actor, scope, target and budget at use, record the actual outcome and return
+   the observation to Pi. Keep proposals distinct from committed effects.
+   Reconcile uncertain effects by original identity before attempting another write.
+4. Extend context through the authorized compiler and dispatch through GenerationEngine.
+   Preserve speaker, source, omissions, selection and evidence links. Test the final
+   serialized request. Keep operator IDs and diagnostics outside the model request.
+5. CONVERSATION maintains the runtime, local-only configuration and private event
+   export contracts. THINK WITH ME owns their independent consumption, scoring
+   and tuning. New controls need versioned defaults, validation, authority and
+   serialization tests, and replay examples. Never accept experiment settings
+   through a browser or production request. Keep private exports out of ordinary
+   telemetry. See the [handoff requirements](../Roadmaps/ROADMAP-conversation-first.md#working-agreement-with-think-with-me).
+   These are requirements. Acceptance still needs independent evidence.
+
+## Slice 8 entry audit
+
+Compared main `3d9c1b20eef` with the latest [successful deployment record](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50879236342)
+targeting `0470fc34831`. The workflow revision is distinct from its target.
+Both targets select the World runtime before work-bound defaults, but the bridge
+and worker differ. This source audit cannot certify the currently serving image.
+
+| Boundary | Finding and disposition | Proof still required |
+| --- | --- | --- |
+| [HTTP entry](../../apps/live_control_server/routes/agent.py) | The UI sends World mode with no primary work. [World question](../../apps/live_control_server/models/agent_turn.py) covers build, plan, play and workspace. The route can inject agent_turn_runtime from app state. No production assignment found in apps. Preserve explicit test doubles. | Guard all four origins at the actual default selector, including factory precedence and failure without fallback. |
+| [Default selection](../../apps/live_control_server/services/agent_turn_service.py) | The default [World runtime](../../apps/live_control_server/services/play_jev_harness.py) calls run_conversation. SavedDiscussion and work-bound branches are separate request shapes. Retain until their own consumers are audited. | Disable legacy alternatives under a mounted request. Keep [no-capability and draft tests](../../tests/test_plan_jev_harness.py). |
+| [Bridge](../../apps/live_control_server/services/pi_world_loop.py) | The World opening predicts read, placement, revision, session and action events from the accepted selection. The [worker](../../apps/pi-worker/main.ts) resolves tools and prepareNextTurn. Event validation alone does not prove which side directed continuation. | Compare actual ordered frames and model IDs for direct, optional read, follow-up, denial, clarification, action, interruption and recovery. Fail on unsolicited dispatch or double start. |
+| [Writer](../../apps/live_control_server/services/plan_jev_writer.py) | Pi projection, provider construction, authorization and retained-writer recovery share the execution boundary. Current [capture](../../evals/think_with_me/pi_capture.py) is evaluator-specific. | Provide supported local configuration and private export at the runtime boundary. Verify actual bytes, negative cases, cold bootstrap and offline replay before retiring any current reader. |
+
 ## Entry and exit map
 
 | Entry | Current execution | Required disposition |
