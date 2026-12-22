@@ -72,6 +72,18 @@ matching PostgreSQL clients on PATH; local checks may use isolated task-local
 clients. Keep the ownership receipt and qualifying output, parity, latency and
 failure evidence; omit credentials and connection strings from reports.
 
+## Buddy test conversations
+
+Create a dedicated conversation for chat tests and hosted dogfood. Prefix its visible title with `[TEST]` and include the workstream or fixture name. Keep a list of the exact conversation IDs created by the run. Use a disposable World when it can exercise the required behavior.
+
+Save the evidence needed for review or replay, then permanently delete the exact test conversation IDs you created for this run. The user has already authorized this cleanup. Proceed without asking for permission again. Prefer Buddy’s authenticated deletion API when available.
+
+**Both [conversation deletion controls](../Design/DESIGN-conversation-experience.md) submit immediately.** There is no confirmation dialog. In the browser, stage cleanup by selecting only the owned conversations and checking their IDs and count against the run inventory. Stop before clicking either **Delete permanently** or **Delete selected permanently**.
+
+If the browser tool independently requires action-time user confirmation, request it once for that exact selection before clicking. Carry it across turns. Once authorized, recheck the selection and click the applicable deletion control yourself. Never hand the browser to the user to perform that click. Verify that every recorded ID is gone before marking cleanup complete.
+
+If testing Trash, restore, or permanent deletion, complete the required checks before cleanup. If a failed run needs its chat for debugging, keep its test label and record the reason and cleanup trigger. Leave user conversations and shared fixtures outside the run alone.
+
 ## Frontend and exact-source evidence
 
 The [frontend guide](../../apps/live-control-ui/README.md#commands) lists local

@@ -5,6 +5,10 @@
 **Foundational law:** [`AGENTS.md`](../../AGENTS.md)
 **Historical example:** [external-agent handoff template](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md)
 
+Routine user-scoped work follows AGENTS.md and may proceed without a handoff.
+Use the activation and lease steps below when the assignment explicitly
+establishes a bounded design and review cycle.
+
 Responsibilities derive from the bounded assignment, not a standing Steward role. This wording grants no additional merge, runtime, provider, or model authority. This document covers **assignment judgment**: what to read, how to decompose work, when parallel lanes are safe, what belongs in one handoff, how to make it durable, how to activate/dispatch it, what PR topology is authorized, how to review findings, and when the next slice may be dispatched.
 
 It does not redefine repository law from `AGENTS.md`, provide the exact GitHub command runbook, or carry facts that belong in one slice's HANDOFF.

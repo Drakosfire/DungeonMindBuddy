@@ -41,11 +41,12 @@ this export changed.
 
 20. `CORPUS-ANCHOR.md`
 
-### `PROCESS/`
+### Process authority
 
-21. `AGENTS.md`
-22. `STEWARD-CYCLE.md`
-23. `HANDOFF.template.md`
+Use the live [repository policy](../../../AGENTS.md) and
+[bounded assignment guide](../../Process/STEWARD-CYCLE.md). The
+[historical process snapshot](HISTORICAL_PROCESS/) preserves the previous
+process export and template. Keep those copies out of the active upload set.
 
 ## Explicit removals from prior bundles
 
@@ -63,8 +64,8 @@ The Campaign roadmap remains excluded from this export. Its canonical path is a
 historical forwarding record with the complete former body pinned in Git.
 The bounded settlement contract and caller dispositions are recorded in
 `Docs/Plans/HANDOFF-SETTLEMENT-retire-campaign-supergraph-roadmap.md`.
-Current work follows domain contracts and explicitly active bounded handoffs;
-this export does not provide a replacement global sequence.
+Current work follows the repository policy, the owning domain contracts and
+any holds or dependencies recorded for the assignment.
 
 ## Maintenance rule
 
