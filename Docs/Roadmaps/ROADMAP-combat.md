@@ -225,3 +225,17 @@ Unchanged lifting fell from 57 to 38 supported requirements out of 74.
 Cross-class retrieval bypassed owner boundaries. Test compact delivery
 with explicit ownership before considering another qualification.
 Both panels are now closed. Preserve source, graph and execution holds.
+
+[SL6 uncapped replay](https://github.com/Drakosfire/RulesIngestion/blob/0a2177a/evals/semantic_lifting/srd_effects/SL6-uncapped.md)
+recovered all 58 rejected requirements. Preserve that control for SL7.
+
+### SL7 · Reconcile source identity before lifting
+
+**Offline research.** Join 3B claims to native source occurrences and
+provisional 4F structure. Follow the Animal Friendship continuation across
+pages 107–108, separate local Actions sections and stop before Animal Messenger.
+Require all five evidence requirements and five supported lifted results,
+valid citations throughout, no unrelated creature actions, neighbor leakage
+or invented consequences. Preserve uncertainty. Replay both closed panels
+as regressions with unchanged lifting and no arbitrary delivery ceilings.
+No admission, runtime, encounter or resolver changes.
