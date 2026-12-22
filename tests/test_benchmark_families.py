@@ -3574,3 +3574,6 @@ def test_b09_delivery_credit(stage):
     assert not world_loss(stage, events + ["commit"], outcome)
     assert not world_loss(stage, events, dict(outcome, attempt=2))
     assert not world_loss(stage, events, dict(outcome, assistant_text=None if delivered else "invented"))
+    assert not world_loss(stage, events, dict(outcome, attempt=True))
+    assert not world_loss(stage, events, dict(outcome, assistant_text="  "))
+    assert not world_loss(stage, events, dict(outcome, assistant_text=True))

@@ -136,10 +136,12 @@ def world_loss(stage, events, outcome):
         and (stage != "commit" or events.index("writer") < events.index("commit"))
         and set(counts)
         <= {"opening", "query", "retrieval", "selection", "writer", "handoff", "commit"}
+        and type(outcome["attempt"]) is int
         and outcome["attempt"] == 1
         and outcome["status"] == expected
         and (
-            bool(outcome["assistant_text"])
+            isinstance(outcome["assistant_text"], str)
+            and bool(outcome["assistant_text"].strip())
             if expected == "completed"
             else outcome["assistant_text"] is None
         )
