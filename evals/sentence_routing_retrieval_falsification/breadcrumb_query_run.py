@@ -61,8 +61,8 @@ from evals.sentence_routing_retrieval_falsification.c1s13_benchmark_canvas_emit 
     c1s13_canvas_refresh_auto_enabled,
     refresh_c1s13_benchmark_canvases,
 )
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     ensure_canvas_file_for_patch,
 )
 from evals.sentence_routing_retrieval_falsification.breadcrumb_normalize import (
@@ -658,11 +658,11 @@ def _generate_breadcrumb_artifact_routing_only(
     }
 
 
-_DEFAULT_BREADCRUMB_QUERY_SEMANTIC_CANVAS = default_cursor_canvas_path("breadcrumb-query-semantic-review.canvas.tsx")
-_DEFAULT_C1S1_BENCHMARK_CANVAS = default_cursor_canvas_path("c1s1-breadcrumb-query-benchmark-review.canvas.tsx")
-_DEFAULT_C1S2_BENCHMARK_CANVAS = default_cursor_canvas_path("c1s2-breadcrumb-query-benchmark-review.canvas.tsx")
-_DEFAULT_C1S3_BENCHMARK_CANVAS = default_cursor_canvas_path("c1s3-breadcrumb-query-benchmark-review.canvas.tsx")
-_DEFAULT_C1S13_BENCHMARK_CANVAS = default_cursor_canvas_path("c1s13-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_BREADCRUMB_QUERY_SEMANTIC_CANVAS = default_canvas_path("breadcrumb-query-semantic-review.canvas.tsx")
+_DEFAULT_C1S1_BENCHMARK_CANVAS = default_canvas_path("c1s1-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_C1S2_BENCHMARK_CANVAS = default_canvas_path("c1s2-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_C1S3_BENCHMARK_CANVAS = default_canvas_path("c1s3-breadcrumb-query-benchmark-review.canvas.tsx")
+_DEFAULT_C1S13_BENCHMARK_CANVAS = default_canvas_path("c1s13-breadcrumb-query-benchmark-review.canvas.tsx")
 
 
 def main() -> None:
@@ -770,8 +770,8 @@ def main() -> None:
         help=(
             "After the report is written, regenerate the breadcrumb query semantic review canvas "
             "(breadcrumb_query_canvas_payload). Pass a path, or pass the flag alone to use the default "
-            f"Cursor-managed file: {_DEFAULT_BREADCRUMB_QUERY_SEMANTIC_CANVAS} "
-            "(override canvases parent with DMB_CURSOR_CANVAS_DIR). Omit the flag to skip."
+            f"checkout-local file: {_DEFAULT_BREADCRUMB_QUERY_SEMANTIC_CANVAS} "
+            "(override canvases parent with DMB_CANVAS_DIR). Omit the flag to skip."
         ),
     )
     parser.add_argument(
@@ -795,8 +795,8 @@ def main() -> None:
         metavar="PATH",
         help=(
             "C1S1 benchmark review canvas (.canvas.tsx). Repeat to patch multiple files. "
-            "When omitted, auto C1S1 runs use the Cursor-managed default "
-            f"(override parent with DMB_CURSOR_CANVAS_DIR): {_DEFAULT_C1S1_BENCHMARK_CANVAS}. "
+            "When omitted, auto C1S1 runs use the checkout-local default "
+            f"(override parent with DMB_CANVAS_DIR): {_DEFAULT_C1S1_BENCHMARK_CANVAS}. "
             "Passing this flag once or more also forces C1S1 canvas refresh for non-C1S1 gold."
         ),
     )
@@ -814,8 +814,8 @@ def main() -> None:
         metavar="PATH",
         help=(
             "C1S2 benchmark review canvas (.canvas.tsx). Repeat to patch multiple files. "
-            "When omitted, auto C1S2 runs use the Cursor-managed default "
-            f"(override parent with DMB_CURSOR_CANVAS_DIR): {_DEFAULT_C1S2_BENCHMARK_CANVAS}. "
+            "When omitted, auto C1S2 runs use the checkout-local default "
+            f"(override parent with DMB_CANVAS_DIR): {_DEFAULT_C1S2_BENCHMARK_CANVAS}. "
             "Passing this flag once or more also forces C1S2 canvas refresh for non-C1S2 gold."
         ),
     )
@@ -833,8 +833,8 @@ def main() -> None:
         metavar="PATH",
         help=(
             "C1S3 benchmark review canvas (.canvas.tsx). Repeat to patch multiple files. "
-            "When omitted, auto C1S3 runs use the Cursor-managed default "
-            f"(override parent with DMB_CURSOR_CANVAS_DIR): {_DEFAULT_C1S3_BENCHMARK_CANVAS}. "
+            "When omitted, auto C1S3 runs use the checkout-local default "
+            f"(override parent with DMB_CANVAS_DIR): {_DEFAULT_C1S3_BENCHMARK_CANVAS}. "
             "Passing this flag once or more also forces C1S3 canvas refresh for non-C1S3 gold."
         ),
     )
@@ -852,8 +852,8 @@ def main() -> None:
         metavar="PATH",
         help=(
             "C1S13 benchmark review canvas (.canvas.tsx). Repeat to patch multiple files. "
-            "When omitted, auto C1S13 runs use the Cursor-managed default "
-            f"(override parent with DMB_CURSOR_CANVAS_DIR): {_DEFAULT_C1S13_BENCHMARK_CANVAS}. "
+            "When omitted, auto C1S13 runs use the checkout-local default "
+            f"(override parent with DMB_CANVAS_DIR): {_DEFAULT_C1S13_BENCHMARK_CANVAS}. "
             "Passing this flag once or more also forces C1S13 canvas refresh for non-C1S13 gold."
         ),
     )

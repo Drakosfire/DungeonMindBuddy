@@ -12,8 +12,8 @@ from evals.c1s4_preplanning_vertical_slice.expected_context_canvas_payload impor
     update_canvas_text,
     validate_payload,
 )
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import (
-    default_cursor_canvas_path,
+from evals.sentence_routing_retrieval_falsification.canvas_paths import (
+    default_canvas_path,
     ensure_canvas_file_for_patch,
 )
 
@@ -27,7 +27,7 @@ def main() -> int:
     parser.add_argument(
         "--canvas-tsx",
         type=Path,
-        default=default_cursor_canvas_path("c1s4-expected-context-benchmark.canvas.tsx"),
+        default=default_canvas_path("c1s4-expected-context-benchmark.canvas.tsx"),
     )
     args = parser.parse_args()
     if args.check and args.payload_out:

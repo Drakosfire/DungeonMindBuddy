@@ -1,74 +1,39 @@
-"""Resolve Cursor IDE-managed canvas file paths (``~/.cursor/projects/<slug>/canvases/``).
+"""Resolve paths for checkout-local benchmark review artifacts.
 
-Cursor stores workspace-local canvases under a directory derived from the absolute
-workspace root. This matches the layout described in ``.cursor/skills-cursor/canvas/SKILL.md``.
-
-Override the **canvases directory** (not a single file) with env ``DMB_CURSOR_CANVAS_DIR``
-if your Cursor install uses a different layout.
-
-Emitters default to :func:`default_cursor_canvas_path` (IDE-managed ``.../canvases/``). Before patching,
-:func:`ensure_canvas_file_for_patch` creates the parent directory if missing. The target file must
-already exist (create it once in Cursor from the canvas template, or pass ``--canvas-tsx`` to an
-existing path); there is **no** repo-local ``canvases/`` bootstrap copy.
+DMB_CANVAS_DIR can select an alternate directory. Commands accepting
+--canvas-tsx can also write to an explicit path.
 """
 
 from __future__ import annotations
 
-import os
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 
-def _repo_root_from_eval_file() -> Path:
-    """DungeonMindBuddy repo root (parent of ``evals/``)."""
-    return Path(__file__).resolve().parents[2]
-
-
-def workspace_folder_slug(workspace_root: Path) -> str:
-    """Slug used under ``~/.cursor/projects/<slug>/`` for this workspace."""
-    s = workspace_root.resolve().as_posix()
-    if len(s) >= 2 and s[1] == ":":
-        s = s[2:].lstrip("/")
-    else:
-        s = s.lstrip("/")
-    return s.replace("/", "-")
-
-
-def cursor_canvases_dir(workspace_root: Path | None = None) -> Path:
-    """Directory where Cursor expects ``*.canvas.tsx`` for this repo."""
-    override = (os.environ.get("DMB_CURSOR_CANVAS_DIR") or "").strip()
+def canvases_dir() -> Path:
+    """Return the override or the current checkout's ignored output directory."""
+    override = os.environ.get("DMB_CANVAS_DIR", "").strip()
     if override:
         return Path(override).expanduser().resolve()
-    root = workspace_root if workspace_root is not None else _repo_root_from_eval_file()
-    slug = workspace_folder_slug(root)
-    return Path.home() / ".cursor" / "projects" / slug / "canvases"
+    return Path(__file__).resolve().parents[2] / "out" / "canvases"
 
 
-def default_cursor_canvas_path(filename: str, *, workspace_root: Path | None = None) -> Path:
-    """Full path to one canvas file in the IDE-managed canvases directory."""
-    return cursor_canvases_dir(workspace_root) / filename
+def default_canvas_path(filename: str) -> Path:
+    return canvases_dir() / filename
 
 
 def ensure_canvas_file_for_patch(canvas_path: Path) -> Path:
-    """Prepare ``canvas_path`` for marker-based patching.
-
-    - Creates the parent directory (typically ``.../canvases/``) if missing.
-    - If the file does not exist, raises ``FileNotFoundError`` with guidance to create the canvas
-      in Cursor or pass an explicit ``--canvas-tsx`` path.
-
-    Returns the resolved path.
-    """
+    """Resolve a canvas path and ensure its shell exists before patching."""
     path = canvas_path.expanduser().resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file():
         return path
     raise FileNotFoundError(
-        f"Canvas file {path} does not exist. Create it in Cursor (canvas view) or pass "
-        f"--canvas-tsx to an existing .canvas.tsx. Default directory: {path.parent} "
-        f"(override parent with DMB_CURSOR_CANVAS_DIR)."
+        f"Canvas file {path} does not exist. Copy a review template to that path "
+        "or pass --canvas-tsx to an existing .canvas.tsx."
     )
-
 
 
 def replace_generated_block(

@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Run the C1S4 Step 2C benchmark, generate the Step 2D canvas payload,
-# copy the repo-local canvas shell into Cursor's managed canvas directory,
-# and patch the generated data block so Cursor can render the current canvas.
+# copy the historical viewer shell into the checkout's canvas output directory,
+# and patch its generated data block.
 #
 # Usage:
 #   scripts/run_local_lab.sh c1s4-canvas bash scripts/c1s4_update_expected_context_canvas.sh
@@ -37,8 +37,8 @@ fi
 
 if [[ -z "${CANVAS_PATH:-}" ]]; then
   CANVAS_PATH="$(uv run python - <<'PY'
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import default_cursor_canvas_path
-print(default_cursor_canvas_path("c1s4-expected-context-benchmark.canvas.tsx"))
+from evals.sentence_routing_retrieval_falsification.canvas_paths import default_canvas_path
+print(default_canvas_path("c1s4-expected-context-benchmark.canvas.tsx"))
 PY
 )"
 fi
@@ -64,7 +64,7 @@ uv run python evals/c1s4_preplanning_vertical_slice/step2c_expected_context_benc
   --all-modes \
   --output-json "$REPORT_OUT"
 
-echo "==> Updating Cursor canvas generated data block"
+echo "==> Updating the generated canvas data block"
 uv run python -m evals.c1s4_preplanning_vertical_slice.step2d_expected_context_canvas_emit \
   --report "$REPORT_OUT" \
   --gold "$GOLD_PATH" \
@@ -85,7 +85,7 @@ printf 'Report:  %s\n' "$REPORT_OUT"
 printf 'Payload: %s\n' "$PAYLOAD_OUT"
 printf 'Canvas:  %s\n' "$CANVAS_PATH"
 echo
-echo "Open the Canvas path in Cursor (beside chat)."
+echo "The payload JSON is available for review without a viewer."
 echo "Use mode + question filters; inspect PR66 affordance and PR67 admission diagnostics before per-question cards."
 echo "Useful sanity grep:"
 echo "  grep -n \"AdmissionDiagnosticsPanel\\|PlannerAffordanceDiagnosticsPanel\\|SupportFieldPolicyPanel\\|Rendered LLM context\" \"$CANVAS_PATH\" | head -20"

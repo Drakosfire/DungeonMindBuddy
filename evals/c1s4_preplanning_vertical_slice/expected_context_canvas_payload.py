@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from evals.sentence_routing_retrieval_falsification.cursor_canvas_paths import replace_generated_block
+from evals.sentence_routing_retrieval_falsification.canvas_paths import replace_generated_block
 
 from evals.c1s4_preplanning_vertical_slice.beat_question_answer_harness import (
     iter_target_questions,

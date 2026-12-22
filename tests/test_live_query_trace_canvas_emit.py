@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from evals.c2_live_prep.live_query_trace_canvas_emit import (
+    TraceSpec,
     canvas_data_path,
     emit_from_trace,
     emit_from_traces,
@@ -73,6 +76,20 @@ def test_load_fresh_telemetry_payload_quality_drift() -> None:
     assert payload["format"] == "telemetry"
     assert payload["quality"]["label"] == "drift"
     assert payload["quality"]["conical_hill_drift_signal"] is True
+
+
+def test_emit_without_explicit_target_uses_canvas_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("DMB_CANVAS_DIR", str(tmp_path))
+    summary = emit_from_traces(trace_specs=[TraceSpec(path=_TUNED_TELEMETRY)])
+    assert summary["errors"] == []
+    [target] = summary["targets"]
+    canvas = tmp_path / "live-query-telemetry-trace-session22.canvas.tsx"
+    assert Path(target["canvas_tsx"]) == canvas
+    assert canvas.is_file()
+    sidecar = json.loads(canvas_data_path(canvas).read_text(encoding="utf-8"))
+    assert len(sidecar["liveQueryTracePayload"]["queries"]) == 1
 
 
 def test_emit_writes_data_sidecar(tmp_path: Path) -> None:
