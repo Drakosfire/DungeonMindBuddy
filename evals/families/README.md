@@ -1,6 +1,6 @@
 # Buddy benchmark families
 
-[Pinned product baseline plan](current-674202b.md) · Scope and admission requirements only.
+[Nine-family product results](baselines-674202b.md) · [Pinned product baseline plan](current-674202b.md).
 
 ## Find a score or choose a benchmark
 
@@ -36,8 +36,9 @@ Its six turns remain outside the measured schedules.
   positions directly and two through sequence vetoes. Three Adventure demos
   sit outside this schedule. Earlier fixture notes saying unmeasured predate
   this report. Local operator evidence cannot qualify hosted access.
-- B03–B09 have no common new release baseline here. Keep historical reports,
-  including incomplete and failed attempts. Never average across suites.
+- The separate `pinned_study` section on each card identifies the 674202b
+  baseline, including incomplete and failed attempts. Historical metrics
+  retain their original meanings. Never average across suites.
 
 ### Retirement review
 

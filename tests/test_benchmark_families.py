@@ -3884,3 +3884,19 @@ def test_b07_mill_replay_rejects_swapped_passage_and_missing_receipt():
     wire.get = lambda *a, **kw: httpx.Response(404)
     failed = _read(wire, "", record, tid, 0, claim)
     assert reopened(record, turn, dict(turn_id=tid, citations=[failed])) == ["unavailable"]
+
+
+def test_pinned_study_has_separate_scopes_and_detects_report_drift(monkeypatch):
+    from evals.families import scorecard as sc
+
+    cards = sc.cards()
+    assert all(card["pinned_study"]["product"] == sc.STUDY for card in cards.values())
+    assert len(cards["B07"]["pinned_study"]["reports"]) == 2
+    assert cards["B08"]["pinned_study"]["external_report"]["revision"].startswith("e1305910")
+    with monkeypatch.context() as ctx:
+        ctx.delitem(sc.STUDY_REPORTS, "B04")
+        with pytest.raises(ValueError, match="Missing study family"):
+            sc.cards()
+    monkeypatch.setitem(sc.STUDY_PINS, sc.OVERVIEW, "bad")
+    with pytest.raises(ValueError, match="changed study report"):
+        sc.cards()
