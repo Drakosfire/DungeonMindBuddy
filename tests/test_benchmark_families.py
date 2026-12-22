@@ -3839,3 +3839,48 @@ def test_b07_mill_opening_binding_and_isolation():
             home.steps(previous[0], campaign=True)
     assert home.schedule(campaign=True) == previous and m.home_wire.LIMIT == 6
     assert m.campaign_pages.sources is previous_pages
+
+def test_b07_mill_replay_history(tmp_path):
+    import json
+    from types import SimpleNamespace
+    from evals.families.mill_opening import completed
+
+    gate = SimpleNamespace(load=lambda p: json.loads(p.read_text()))
+    first, second = tmp_path / "a.json", tmp_path / "b.json"
+    first.write_text('{"status":"blocked"}')
+    second.write_text('{"status":"completed"}')
+    assert completed(gate, tmp_path, "b") == second
+    first.write_text(second.read_text())
+    with pytest.raises(ValueError, match="dispatch history"):
+        completed(gate, tmp_path, "b")
+
+
+def test_b07_mill_replay_rejects_swapped_passage_and_missing_receipt():
+    import httpx
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from evals.families.mill_opening import reopened
+    from evals.think_with_me.citations import _read
+
+    pin = dict(document_id="doc", revision=2, sha256=sha256(b"abc").hexdigest())
+    record = dict(world="world", source_text={"a":"abc"}, sources={"a":pin})
+    page = dict(title="a", world_id="world", document_id="doc", registry_revision=2, content_sha256=pin["sha256"])
+    claim = dict(kind="related_page_claim", read_id=str(uuid4()), page=page,
+                 passages=[dict(start_byte=0, end_byte=3, content_sha256=pin["sha256"])])
+    tid = str(uuid4())
+    turn = dict(turn_id=tid, plan_context=dict(completion=dict(answer_segments=[claim])))
+    body = dict(schema="dmb_agent_related_page_passage_read_v1", world_id="world", turn_id=tid,
+                read_id=claim["read_id"], segment_index=0, title="a · saved revision 2",
+                passages=claim["passages"], excerpts=["abc"])
+    wire = SimpleNamespace(get=lambda *a, **kw: httpx.Response(200, json=body))
+    row = _read(wire, "", record, tid, 0, claim)
+    assert reopened(record, turn, dict(turn_id=tid, citations=[row])) == ["verified"]
+    for bad in (None, dict(turn_id="other", citations=[row]),
+                dict(turn_id=tid, citations=[dict(row, body=dict(body, excerpts=["xyz"]))]),
+                dict(turn_id=tid, citations=[dict(row, segment_index=1)])):
+        with pytest.raises(ValueError):
+            reopened(record, turn, bad)
+    wire.get = lambda *a, **kw: httpx.Response(404)
+    failed = _read(wire, "", record, tid, 0, claim)
+    assert reopened(record, turn, dict(turn_id=tid, citations=[failed])) == ["unavailable"]

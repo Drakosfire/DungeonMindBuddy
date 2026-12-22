@@ -119,6 +119,72 @@ def protocol():
         yield
 
 
+def completed(gate, folder, ident):
+    files = list(folder.glob("*.json"))
+    matches = [p for p in files if p.stem == ident]
+    if len(matches) != 1 or any(
+        gate.load(p)["status"] != "blocked" for p in files if p.stem != ident
+    ):
+        raise ValueError("Different dispatch history")
+    return matches[0]
+
+
+def reopened(record, turn, proof):
+    import httpx
+    from evals.think_with_me import citations
+
+    claims = [
+        (i, c)
+        for i, c in enumerate(turn["plan_context"]["completion"]["answer_segments"])
+        if c.get("kind") == "related_page_claim"
+    ]
+    if not claims and proof is None:
+        return []
+    if not claims or not proof or proof["turn_id"] != turn["turn_id"]:
+        raise ValueError("Missing or wrong passage receipt")
+    statuses = []
+    for (index, claim), row in zip(claims, proof["citations"], strict=True):
+
+        class Playback:
+            def get(self, url, params):
+                if "http_status" not in row:
+                    error = getattr(httpx, row["error"], None)
+                    if not isinstance(error, type) or not issubclass(
+                        error, httpx.RequestError
+                    ):
+                        raise ValueError("Unexpected read error")
+                    raise error("recorded")
+                if "body" not in row:
+                    return httpx.Response(row["http_status"])
+                return httpx.Response(row["http_status"], json=row["body"])
+
+        rebuilt = citations._read(Playback(), "", record, turn["turn_id"], index, claim)
+        if json.dumps(rebuilt, sort_keys=True) != json.dumps(row, sort_keys=True):
+            raise ValueError("Changed passage evidence")
+        statuses.append(row["status"])
+    return statuses
+
+
+def passages(path, record):
+    from evals.think_with_me.scorecard import _world_ledger_turn, unique
+
+    def load(p):
+        return json.loads(p.read_text(), object_pairs_hook=unique)
+
+    history = load(path / "final-history.json")
+    report = {}
+    for event in load(path / "delivery.json"):
+        (turn,) = [t for t in history["turns"] if t["turn_id"] == event["turn_id"]]
+        if turn["lifecycle_status"] == "completed":
+            directory = path / event["case"]
+            key = directory / "related-citation-reopen.json"
+            preview = _world_ledger_turn(directory, history, turn, load)
+            report[event["case"]] = reopened(
+                record, preview, load(key) if key.exists() else None
+            )
+    return report
+
+
 def replay(root):
     report = home_replay.replay(root, campaign=True)
     for i in range(len(GROUPS)):
@@ -126,6 +192,7 @@ def replay(root):
         fixture = runner.load(path, "fixture")
         if fixture["record"]["source_text"] != sources():
             raise ValueError("Changed pages")
+        report.setdefault("readbacks", {}).update(passages(path, fixture["record"]))
         for label in ("app", "core"):
             home_replay.compare(
                 path.with_name(path.name + "-data"), label + "-removed", fixture[label]
@@ -148,10 +215,12 @@ def main():
         actual, frozen = identity(gate, args.bundle, campaign=True)
         entry, plan = registration(gate, actual, frozen)
         gate.validate(entry, plan, actual, frozen)
-        (receipt,) = (
-            gate.ROOT / "receipts" / gate.fingerprint(FAMILY, actual, frozen)
-        ).glob("*.json")
         verified = runner.load(args.output, "verified")
+        receipt = completed(
+            gate,
+            gate.ROOT / "receipts" / gate.fingerprint(FAMILY, actual, frozen),
+            verified["id"],
+        )
         record = verified["receipt"]
         if (
             gate.load(args.plan) != plan
