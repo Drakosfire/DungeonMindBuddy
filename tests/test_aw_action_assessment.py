@@ -1312,3 +1312,33 @@ def test_b04_synthetic_smoke_replay(monkeypatch):
         monkeypatch.setattr(smoke, "load", changed)
         with pytest.raises(ValueError):
             replay()
+
+
+def test_world_plan_replay(monkeypatch):
+    import os
+    from pathlib import Path
+    import pytest
+    from evals.families import agency_plan as plan
+
+    if "B04_PLAN" not in os.environ:
+        pytest.skip("Optional synthetic mounted Adventure evidence")
+    directory = Path(os.environ["B04_PLAN"])
+    result = plan.assess(directory)
+    assert result["status"] == "unproven"
+    assert result["selection_only_writer_messages"] is True
+    assert result["checks"]["selected_source_only"] is None
+    assert all(v for k, v in result["checks"].items() if k != "selected_source_only")
+    data = plan.load(directory, "review")
+    load = plan.load
+    monkeypatch.setattr(plan, "load", lambda path, name: data if name == "review" else load(path, name))
+    receipt = data["receipt"]
+    receipt["enabled"] = False
+    data["after"]["object_revision"] += 1
+    receipt["proposal"]["capture"]["from"] += 1
+    changed = plan.assess(directory)
+    assert changed["status"] == "fail"
+    assert {k for k, v in changed["checks"].items() if v is False} == {
+        "exact_selection", "rendered_review", "committed_plan_unchanged"}
+    receipt["proposal"]["origin"]["action_id"] = "wrong"
+    with pytest.raises(ValueError, match="Unbound proposal"):
+        plan.assess(directory)
