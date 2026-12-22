@@ -419,7 +419,7 @@ WORLD_RESULTS = MappingProxyType({
 
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
                            capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
-                           suggestion_origin=None, result_format=None):
+                           suggestion_origin=None, result_format=None, source_scope=None):
     """Ask about the requested work and, when offering a proposal, its intended result together."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
@@ -461,6 +461,18 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
     questions = [ChoiceDecisionQuestion(
         name="requested_work", options=tuple(menu), option_descriptions=menu, question=question,
     )]
+    if source_scope is not None:
+        if surface != "world" or source_scope != "optional_v1" or world_opening_version != "v4":
+            raise ValueError("Unknown optional research contract")
+        questions.append(ChoiceDecisionQuestion(
+            name="source_scope", options=("include", "exclude"),
+            question="May the answer consult saved World records if a campaign fact is missing? "
+                     "Respect the user's source restrictions independently of the reply destination.",
+            option_descriptions={
+                "include": "World records are in scope if needed. This does not request a lookup.",
+                "exclude": "Avoid lookup, use only specified material, or stay within the conversation.",
+            },
+        ))
     if result_format is not None:
         if not suggestion_origin or result_format != "proposal_v1":
             raise ValueError("Result checks require a registered suggestion")

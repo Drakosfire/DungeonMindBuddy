@@ -1150,3 +1150,38 @@ def test_world_review_requires_actual_current_read():
     assert not review_basis(None, execution, second.event_id)
     execution.events = [selection, SimpleNamespace(event_id=read.event_id)]
     assert not review_basis(None, execution, read.event_id)
+
+
+@pytest.mark.parametrize("work,scope,probability,offered", [
+    ("discuss", "include", 0.95, True),
+    ("discuss", "exclude", 0.1, None),
+    ("discuss", "include", 0.5, None),
+    ("discuss", "include", None, None),
+    ("read_source", "include", 1.0, None),
+    ("read_saved_work", "include", 1.0, None),
+])
+def test_optional_research_is_bound_to_a_single_discussion_ballot(work, scope, probability, offered):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    values = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="Who was there?", source_authority_status="unavailable", source_revision=None,
+        graph_revision=None, candidates=(), allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v4", saved_origin="plan")
+    old = c.NativeRetrievalDecisionInputV2(**values)
+    current = c.NativeRetrievalDecisionInputV2(**values, source_scope="optional_v1")
+    assert old.digest != current.digest and "source_scope" not in old.model_dump()
+    assert [q.name for q in prepare_decision(current).questions] == ["requested_work", "source_scope"]
+    answers = {"requested_work": ChoiceDecisionAnswer(selected=work)}
+    assert c.optional_research(old, result(answers=answers)) is None
+    with pytest.raises(ValueError):
+        decode_selection(current, result(answers=answers))
+    probabilities = None if probability is None else {"include": probability, "exclude": 1-probability}
+    vote = result(answers=dict(answers, source_scope=ChoiceDecisionAnswer(selected=scope, probabilities=probabilities)))
+    if offered:
+        for probabilities in ({"include": .75, "exclude": .75}, {"include": .6, "exclude": .9},
+                              {"include": .75, "exclude": .35}, {"include": .7}):
+            ambiguous = ChoiceDecisionAnswer(selected="include", probabilities=probabilities)
+            assert c.optional_research(current, result(answers=dict(answers, source_scope=ambiguous))) is None
+    assert c.optional_research(current, vote) is offered
+    assert decode_selection(current, vote).operation == ("discover_more" if work=="read_source" else "finish_retrieval")
+    with pytest.raises(ValueError):
+        decode_selection(old, vote)

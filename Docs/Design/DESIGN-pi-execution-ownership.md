@@ -69,3 +69,13 @@ These are structural checks. Dynamic dispatch, an extra iteration at one call si
 The [release measurement](../../evals/think_with_me/pi-single-loop-2026-12-21.md) bound each of 79 Slice 4 World replies to one Pi start, the ordered event chain and a written terminal. All 79 writer inputs were projected by Pi. The paired correction stayed in chat. The explicit Adventure proposal passed through placement and writing in the original invocation. Two supplemental turns used both evidence reviews.
 
 The benchmark ran the mounted World composer. Legacy callers, injected runtimes, domain writes, clarification and interrupted commits need separate coverage. The observed trajectories do not establish that every callable runtime enters Pi, that every answer is correct or that the release is ready for production.
+
+## Slice 7 optional research scope
+
+The optional `source_scope=optional_v1` contract adds one question to the
+existing World opening. Keep the original `requested_work` vote. Only a raw
+discussion with an independent `include` vote above half can offer optional
+research. Ties, missing probabilities, historical openings, actions and
+revision continuations confer no offer. Reconstruct that decision on replay.
+It never selects a read or grants access. The host must separately check
+authority, budget and the actual native tool call before reading anything.
