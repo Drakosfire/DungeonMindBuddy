@@ -119,7 +119,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     # Host-only offer. It changes the menu without including editor content.
     suggestion_origin: Literal["plan", "build"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    # Bind the second question to the original request. Existing receipts keep their exact menu.
+    # Bind optional questions to the original request. Existing receipts keep their exact menu.
+    source_scope: Literal["optional_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     result_format: Literal["proposal_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
@@ -128,6 +129,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
             raise ValueError("Selected references require the current World opening")
         if self.history_format and (self.world_opening_version not in ("v2", "v3", "v4") or not self.dialogue):
             raise ValueError("Completed dialogue belongs to a World follow-up")
+        if self.source_scope and (self.world_opening_version != "v4" or self.revision_objective):
+            raise ValueError("Optional research requires a fresh World discussion")
         if self.result_format and not self.suggestion_origin:
             raise ValueError("A proposal check requires an offered suggestion")
         if self.suggestion_origin and (
@@ -398,7 +401,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
                                           draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                           world_opening_version=request.world_opening_version,
-                                          suggestion_origin=request.suggestion_origin, result_format=request.result_format)
+                                          suggestion_origin=request.suggestion_origin, result_format=request.result_format,
+                                          source_scope=request.source_scope)
         decision = with_revision_questions(decision, request.revision_objective)
         if bounded and request.revision_objective:
             decision = decision.model_copy(update={"state": dict(
@@ -636,6 +640,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         )
     world_opening = type(request) is NativeRetrievalDecisionInputV2 and _world_opening(request)
     expected = {"requested_work" if world_opening else "operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
+    if world_opening and request.source_scope:
+        expected.add("source_scope")
     if world_opening and request.result_format:
         expected.add("requested_result")
     if _planned_input(request):
@@ -653,6 +659,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             SUGGESTIONS_WITH_SOURCE, DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_WITH_SOURCE, WORLD_RESULTS, opening_action_menu,
         )
 
+        if request.source_scope and choices["source_scope"] not in ("include", "exclude"):
+            raise ValueError("Unknown World research scope")
         if request.result_format and choices["requested_result"] not in WORLD_RESULTS:
             raise ValueError("Unknown World proposal result")
         work = choices["requested_work"]
@@ -669,6 +677,17 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             selected_handles=(),
         )
     return _selection_from_choices(request, choices)
+
+
+def optional_research(request, result):
+    """An eligible discussion can ask for evidence. This never selects a read."""
+    if type(request) is not NativeRetrievalDecisionInputV2 or not request.source_scope:
+        return None
+    scope = result.answers["source_scope"]
+    if (result.answers["requested_work"].selected == "discuss" and scope.selected == "include"
+            and scope.probabilities and 0.5 < scope.probabilities.get("include", 0) <= 1):
+        return True
+    return None
 
 
 def _selected_context(request, result, origin, options):

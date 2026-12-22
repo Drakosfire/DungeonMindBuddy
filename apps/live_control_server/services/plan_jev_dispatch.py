@@ -808,8 +808,9 @@ class PlanJevDispatch:
                     event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
                 else:
                     from application_state.agent_conversation.jev_retrieval_contract import (
-                        selected_draft_origin, selected_saved_origin, selected_world_action,
+                        optional_research, selected_draft_origin, selected_saved_origin, selected_world_action,
                     )
+                    selected_fields["optional_research"] = optional_research(self.parent, result)
                     selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)

@@ -59,6 +59,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -587,6 +588,9 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         raise ValueError("Preview differs from the World opening")
     if event.graph_guidance != graph_guidance(work.selected if work else None, event.revision_response):
         raise ValueError("Graph guidance differs from the World opening")
+    from .jev_retrieval_contract import optional_research
+    if event.optional_research != optional_research(parent, result):
+        raise ValueError("Optional research differs from the opening scope")
     if event.saved_origin != selected_saved_origin(parent, result):
         raise ValueError("Saved read differs from the controller choice")
     if event.draft_origin != selected_draft_origin(parent, result):
