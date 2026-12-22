@@ -13,7 +13,7 @@ Code the meaning of recall answers independently in reverse orders with the avai
 
 Each launch child owns a separate disposable cluster and waits for release. Bind both builds and compare paired inventories before releasing the ordinary socket pair. Each worker retains the existing registration, construction, refusal of spent receipts, and failure behavior. Only copy provider settings from local configuration, never a database address. Keep all recipes and output private.
 
-Run `python -m evals.conversation_first.command --run` from the clean Buddy checkout with the locked interpreter, local Codex CLI, offline npm cache, local model settings, disposable seed, Core migrations, Docker, Chrome and adjacent OverMind at c11b99f82f90. Use --help to locate installation options. --check prepares a separate fresh lab without releasing workers. --verify PATH only replays closed evidence. Private results live under the printed temporary directory. Never restart a spent schedule. A new comparison or an unused-only diagnostic needs its own reviewed admission.
+Run `python -m evals.conversation_first.command --run` from the clean Buddy checkout with the locked interpreter, local Codex CLI, offline npm cache, local model settings, disposable seed, Core migrations, Docker, Chrome and adjacent OverMind at b7722bbc2a06. Use --help to locate installation options. --check prepares a separate fresh lab without releasing workers. --verify PATH only replays closed evidence. Private results live under the printed temporary directory. Never restart a spent schedule. A new comparison or an unused-only diagnostic needs its own reviewed admission.
 
 Order is paired 40, supplemental 59. Blind reading of closed blocks can overlap primary work. Exclude only measured reviewer turns and verified provider waits. The evaluation wrapper uses the HTTP trace callback on the existing two model transports to time waiting for response headers. Join only exact payload hashes to retained prompt references. Count unmatched and streamed body time as overhead. No request headers or content are logged. Human and machine reports are written and checked before the final timing record. No interactive sign-in or production evidence.
 
@@ -30,6 +30,6 @@ Keep the evaluator commit reachable in the local checkout. The command records t
 Run the command from a clean Buddy checkout using the candidate Python and
 the registered OverMind revision. Supply DMB_SLICE_FIVE_PYTHON with the absolute
 path of the control interpreter. Use --check before release. The frozen evaluator
-is 5d41c13da49d. Both workers and the supplemental build are constructed again
+is 07a9e3de6b23. Both workers and the supplemental build are constructed again
 for the one admitted dispatch. Keep prior runs separate. Report measured overhead
 without treating timing as a release decision.
