@@ -1401,6 +1401,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                                     probabilities={"include": float(include), "exclude": float(not include)})
                         continue
                     if world_page:
+                        if first_read and review_move:
+                            include = candidate["label"] == ("Canals" if len(self.calls) == 2 else "Canals ledger")
+                            item.update(choice="include" if include else "exclude",
+                                        probabilities={"include": float(include), "exclude": float(not include)})
+                            continue
                         if review_move == "read_source" and (len(self.calls) == 2 or (third_read and len(self.calls) == 3)):
                             include = candidate["label"] == ("Forest" if len(self.calls) == 2 else "Meadow")
                             item.update(choice="include" if include else "exclude",
@@ -1468,7 +1473,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         arguments=json.dumps(dict(detail="Where did Névé hide it?")))
                     assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
                     assert set(json.loads(initial["content"])) == {"question", "dialogue_reference"}
-                    assert json.loads(output["output"])["saved_pages"]
+                    seen = json.loads(output["output"])
+                    observed, = seen["saved_pages"]
+                    assert observed["title"] == "Canals"
+                    assert [x["label"] for x in seen["remaining"]] == ["Canals ledger"]
+                    scripted_move = {
+                        "Névé hid the silver bell.": "finish",
+                        "Névé hid the silver bell.\n\nTwo accounts disagree about which canal.": "clarify",
+                        "The unhelpful first read.": "read_source",
+                    }[observed["text"]]
+                    assert scripted_move == review_move
                     assert "dialogue_reference" not in output["output"]
                 if reconsider:
                     initial, call, output = packet["input"]
@@ -1477,7 +1491,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
                     assert "unhelpful first read" in initial["content"] and "unhelpful first read" not in output["output"]
                     assert "dialogue_reference" not in json.loads(output["output"])
-                response_move = "finish" if reconsider and not third_read else review_move
+                response_move = scripted_move if first_read else ("finish" if reconsider and not third_read else review_move)
                 detail = "Where is the bell?" if reconsider else "Which canal?"
                 result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else detail))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
@@ -2310,6 +2324,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             state = json.loads(decisions.calls[1].content)["state"]
             assert state["missing_detail"] == "Where did Névé hide it?"
             assert "public_rules_lookup" not in str(state)
+            from application_state.agent_conversation.native_retrieval import native_follow_up
+            follow = native_follow_up(turn.graph_context_execution.events)
+            assert (follow.detail if follow else None) == ("Which canal?" if review_move == "read_source" else None)
             from application_state.agent_conversation.first_read import witness
             from application_state.agent_conversation.native_writer import recoverable_writer_handoff
             execution = turn.graph_context_execution
@@ -2409,7 +2426,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         for mutation in ("foreign", "revision", "duplicate"):
             data = execution.model_dump(mode="json", by_alias=True)
             pages = next(e["world_pages"] for e in data["events"] if e.get("world_pages"))
-            pointer = next(row for row in pages if row["title"].startswith("Canals"))
+            pointer = next(row for row in pages if row["document_id"] == str(claim.page.document_id))
             if mutation == "foreign":
                 pointer["world_id"] = "elsewhere"
             elif mutation == "revision":
@@ -3740,11 +3757,13 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
                 lost.setattr(self.adapter, "authorize_saved_context", lambda _: False)
                 return start(self, *args)
         monkeypatch.setattr(EvidenceReview, "start", revoke)
-    for title, body in [("Canals", "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."),
-                        ("Forest", "The unhelpful first read.")]:
+    known = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
+    observed = {"read_source": "The unhelpful first read.",
+                "clarify": known + "\n\nTwo accounts disagree about which canal."}.get(move, known)
+    for title, body in [("Canals", observed), ("Canals ledger", known)]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
         save_page(tmp_path, page.document_id, body)
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page", request,
-        first_read="read", review_move=move, message_override="What did Névé hide?")
+        first_read="read", review_move=move, message_override="What did Névé hide and where?")

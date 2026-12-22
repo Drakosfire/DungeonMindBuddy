@@ -1082,6 +1082,13 @@ def test_world_evidence_review_only_narrows_navigation():
     with pytest.raises(ValidationError):
         c.NativePlanBatchDecisionInputV3(**{**fields, "candidates": [hint]}, world_review=review)
     parent = c.NativePlanBatchDecisionInputV3(**fields, world_review=review)
+    continued = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True,
+                                               continued_review=review)
+    assert c.prepare_decision(continued).state["missing_detail"] == review.detail
+    assert all(str(v) not in c.prepare_decision(continued).model_dump_json() for v in proof.values())
+    with pytest.raises(ValidationError, match="one accepted native request"):
+        c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True,
+                                        continued_review=review, world_review=review)
     actual = c.prepare_decision(parent)
     assert actual.state["missing_detail"] == review.detail
     assert actual.questions == c.prepare_decision(original).questions
