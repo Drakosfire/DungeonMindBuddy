@@ -1,0 +1,69 @@
+name: World conversation runtime
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - apps/live_control_server/**
+      - apps/pi-worker/**
+      - src/application_state/agent_conversation/**
+      - tests/test_world_experiment.py
+      - tests/test_jev_retrieval_contract.py
+      - tests/test_plan_jev_harness.py
+      - tests/test_pi_execution_ownership.py
+      - tests/application_state/test_conversation_passage.py
+      - tests/application_state/test_scene_roster_postgres.py
+      - tests/conftest.py
+      - scripts/ci_app_postgres.sh
+      - scripts/ci_app_database.py
+      - tests/application_state/database_fixture.py
+      - .github/actions/install-locked-python/**
+      - .github/actions/setup-python-toolchain/**
+      - .github/workflows/world-conversation-runtime.yml
+      - pyproject.toml
+      - uv.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: world-conversation-runtime-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  world-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      DMB_APPLICATION_STATE_TEST_DATABASE_URL: postgresql://dungeonmind@127.0.0.1:54329/postgres
+      DMB_CI_APP_TEMPLATE_DATABASE: dungeonbuddy_app_state_test_seed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.23.0'
+          package-manager-cache: false
+      - uses: ./.github/actions/setup-python-toolchain
+      - uses: ./.github/actions/install-locked-python
+      - name: Build the ordinary worker
+        working-directory: apps/pi-worker
+        run: npm ci --ignore-scripts && npm run build
+      - name: Verify provider and effect boundaries with synthetic providers
+        env:
+          DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
+        run: |
+          source scripts/ci_app_postgres.sh
+          uv run --locked python -m pytest -q tests/test_pi_execution_ownership.py tests/test_world_experiment.py tests/test_jev_retrieval_contract.py
+          uv run --locked python -m pytest -q \
+            tests/test_plan_jev_harness.py::test_local_observer_parity \
+            tests/test_plan_jev_harness.py::test_local_opening_sections \
+            tests/test_plan_jev_harness.py::test_world_native_observation \
+            tests/test_plan_jev_harness.py::test_world_local_voice \
+            tests/test_plan_jev_harness.py::test_private_attempt_recovery \
+            tests/test_plan_jev_harness.py::test_world_discussion_without_capabilities \
+            tests/test_plan_jev_harness.py::test_world_discussion_with_failed_offer \
+            tests/test_plan_jev_harness.py::test_world_draft_opening \
+            tests/application_state/test_conversation_passage.py::test_direct_from_anywhere \
+            tests/application_state/test_scene_roster_postgres.py::test_conversation_revocation_during_card_selection_returns_no_command

@@ -209,3 +209,20 @@ Never reuse the old authorization for changed bytes. Same-version recovery
 does not establish recovery across releases. After new-format turns are
 written, recover forward with readers for those turns. Slice 6 remains
 a comparison baseline only.
+
+## Maintained regression boundaries
+
+The inventory job runs tests/test_pi_execution_ownership.py. It counts known
+server entry points, provider constructors, native generation calls, private
+exports and saved-context checks by owner. It detects moved, missing or extra
+sites and imported aliases. It cannot establish runtime control flow.
+
+The World conversation runtime job complements that inventory. It builds the
+ordinary worker and exercises the mounted host with synthetic providers and
+disposable App data. test_local_observer_parity compares the exact Jev and
+writer request bytes and saved prose with no installation and with the
+version-only observer on all four origins. Other cases cover review limits,
+tool selection, denied reads, worker recovery, unavailable capabilities,
+draft access, passage execution and revocation during roster selection.
+No model quality judgment or production claim follows from those checks.
+The existing worker and World UI checks own protocol and browser regressions.
