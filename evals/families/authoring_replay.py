@@ -140,6 +140,31 @@ def usage(path, seen):
     return result
 
 
+def measurements(path, turn, decision):
+    result = dict(
+        delivery=decision["delivery"],
+        effects=decision["changes"],
+        browser_events=decision["events"],
+    )
+    if turn["interrupted"]:
+        return dict(result, first_ms=None, visible_ms=None)
+    display = load(path, "verified-display")
+    browser = load(path, "browser")
+    saved = load(path, "reload-evidence")["saved"]
+    require(
+        display["turn"] == saved["turn_id"] == turn["delivery"]["turn_id"]
+        and display["thread"] == saved["conversation_id"]
+        and display["reloadMismatch"] is ("reload_mismatch" in decision["delivery"])
+        and display["first_prose_ms"] == browser["first"]["ms"]
+        and display["visible_ms"] == browser["completion"]["ms"]
+        and 0 <= display["first_prose_ms"] <= display["visible_ms"],
+        "Unbound B05 display",
+    )
+    return dict(
+        result, first_ms=display["first_prose_ms"], visible_ms=display["visible_ms"]
+    )
+
+
 def replay(obs):
     status, roots, results = closed(obs)
     packets = load(obs.parent, "reader-packets")
@@ -161,7 +186,6 @@ def replay(obs):
         )
         pos = job["position"]
         path = root / "sample" / pos["id"]
-        display = {} if turn["interrupted"] else load(path, "verified-display")
         proposal = None
         if result["review"] and "checks" in result["review"]:
             proposal = preview(
@@ -179,10 +203,7 @@ def replay(obs):
                 result=turn["vote"].get("requested_result"),
                 action=turn["selection"].get("world_action"),
                 draft=turn["draft"],
-                first_ms=display.get("first_prose_ms"),
-                visible_ms=display.get("visible_ms"),
-                delivery=decision["delivery"],
-                effects=decision["changes"],
+                **measurements(path, turn, decision),
                 review=result["review"],
                 proposal=proposal,
                 reader=rendered.get(str(i)),

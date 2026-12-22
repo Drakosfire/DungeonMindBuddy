@@ -3280,3 +3280,20 @@ def test_b05_provider_ids_and_unknown_tokens(tmp_path):
     assert replay.usage(tmp_path,seen)=={"L":dict(calls=1,input_tokens=1,output_tokens_unknown=1)}
     with pytest.raises(ValueError,match="Repeated"):
         replay.usage(tmp_path,seen)
+
+
+@pytest.mark.parametrize("field,value", [("thread","other"),("turn","other"),("reloadMismatch",False),("visible_ms",99),("first_prose_ms",3)])
+def test_b05_display_swap_and_effect_evidence(tmp_path,field,value):
+    from evals.families import authoring_replay as r
+    turn=dict(interrupted=False,delivery=dict(turn_id="T"))
+    decision=dict(delivery=["reload_mismatch"],changes={},events=["write"])
+    display=dict(turn="T",thread="C",reloadMismatch=True,first_prose_ms=1,visible_ms=2)
+    for folder in ("ok","changed"):
+        path=tmp_path/folder
+        r.immutable_save(path,"verified-display",display if folder=="ok" else dict(display,**{field:value}))
+        r.immutable_save(path,"browser",dict(first=dict(ms=1),completion=dict(ms=2)))
+        r.immutable_save(path,"reload-evidence",dict(saved=dict(turn_id="T",conversation_id="C")))
+    row=r.measurements(tmp_path/"ok",turn,decision)
+    assert row["browser_events"]==["write"] and row["effects"]=={} and row["delivery"]==["reload_mismatch"]
+    with pytest.raises(ValueError,match="Unbound"):
+        r.measurements(tmp_path/"changed",turn,decision)
