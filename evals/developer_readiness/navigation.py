@@ -38,6 +38,9 @@ def checkout_revision(path: Path) -> str:
     root = Path(os.fsdecode(git(path, "rev-parse", "--show-toplevel")).rstrip("\n"))
     if root.resolve() != path.resolve():
         raise ValueError("Use the root of an isolated Buddy checkout")
+    index_entries = git(path, "ls-files", "-v", "-z").split(b"\0")
+    if any(entry.startswith(b"S ") or entry[:1].islower() for entry in index_entries):
+        raise ValueError("Use a full checkout without sparse or assume-unchanged paths")
     if git(path, "status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching"):
         raise ValueError("Use a fresh checkout without changes, generated files or local data")
     return git(path, "rev-parse", "HEAD").decode("ascii").strip()
@@ -80,21 +83,27 @@ def run_case(
     events = output / f"{case['id']}.jsonl"
     errors = output / f"{case['id']}.stderr"
     started = time.monotonic()
-    with events.open("xb") as stdout, errors.open("xb") as stderr:
-        result = subprocess.run(
-            [*command, f"{TASK_SCOPE}\n\n{case['prompt']}"],
-            cwd=checkout,
-            stdout=stdout,
-            stderr=stderr,
-            timeout=TIMEOUT_SECONDS,
-            check=False,
-        )
-    if result.returncode:
-        raise ValueError(f"Case {case['id']} exited {result.returncode}; see {errors}")
+    try:
+        with events.open("xb") as stdout, errors.open("xb") as stderr:
+            result = subprocess.run(
+                [*command, f"{TASK_SCOPE}\n\n{case['prompt']}"],
+                cwd=checkout,
+                stdout=stdout,
+                stderr=stderr,
+                timeout=TIMEOUT_SECONDS,
+                check=False,
+            )
+        if result.returncode:
+            raise ValueError(f"Codex exited {result.returncode}; see {errors.name}")
+        outcome = {"status": "completed", **summarize_events(events)}
+    except subprocess.TimeoutExpired:
+        outcome = {"status": "failed", "error": f"Codex exceeded {TIMEOUT_SECONDS} seconds"}
+    except (KeyError, ValueError) as exc:
+        outcome = {"status": "failed", "error": str(exc)}
     return {
         "case": case["id"],
         "elapsed_seconds": round(time.monotonic() - started, 3),
-        **summarize_events(events),
+        **outcome,
     }
 
 
@@ -124,10 +133,12 @@ def main() -> None:
         ]
         frozen = {
             "tasks": sha256(CASES), "answer_schema": sha256(SCHEMA), "rubric": sha256(RUBRIC),
-            "launcher": sha256(Path(__file__)), "baseline": sha256(EVIDENCE),
+            "launcher": sha256(Path(__file__)), "git_inventory": sha256(ROOT / "snapshot.py"),
+            "baseline": sha256(EVIDENCE),
         }
         actual = {
-            "revision": revision, "model": args.model, "reasoning": args.reasoning, "codex": version,
+            "revision": revision, "requested_model": args.model,
+            "requested_reasoning": args.reasoning, "codex": version,
         }
         observation = {"family": FAMILY, "actual": actual, "freeze": frozen}
         if args.describe:
@@ -164,10 +175,13 @@ def main() -> None:
             metadata = {
                 **observation,
                 "gate_receipt": str(gate_receipt), "timeout_seconds": TIMEOUT_SECONDS,
+                "case_order": [case["id"] for case in cases],
             }
             (output / "run.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
             with (output / "results.jsonl").open("x", encoding="utf-8") as results:
                 for case in cases:
+                    if checkout_revision(checkout) != revision:
+                        raise ValueError("Trial checkout changed during the run")
                     outcome = run_case(command, case, checkout, output)
                     results.write(json.dumps(outcome) + "\n")
                     results.flush()

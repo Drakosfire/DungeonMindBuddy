@@ -17,7 +17,9 @@ For the historical authority case:
 - **Owner:** locates the current Plan implementation entry.
 - **Evidence:** cites the historical ladder and the basis for its disposition.
 
-Mark a case complete only when all three items pass. Mark incomplete or missing
+Invalidate a case if the event log shows the agent reading outside the pinned
+checkout or inspecting another revision. Mark a case complete only when all
+three items pass. Mark incomplete or missing
 agent receipts explicitly. Compare scores alongside elapsed time, total input
 and output tokens, cached input tokens, and completed command count. Review the
 recorded commands for avoidable reads or tool calls. Report material
