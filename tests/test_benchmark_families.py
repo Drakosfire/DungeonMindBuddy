@@ -2202,3 +2202,44 @@ def test_b04_changed_original_vetoes_owner_pass():
     from evals.families.agency_score import owner_status
 
     assert owner_status(dict(owner=dict(status="pass"), original_unchanged=False)) == "fail"
+
+
+@pytest.mark.parametrize("fault", ["missing", "order", "gold", "verdict", None])
+def test_b06_offline_scoring(tmp_path, monkeypatch, fault):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    from evals.canon_layering import run_benchmarks as runner
+    from evals.families.canon_run import evaluate
+
+    monkeypatch.setattr(runner, "SCENARIOS_DIR", tmp_path)
+    scenarios = [dict(id=str(i), campaign_id="test") for i in range(7)]
+    empty = dict(entities={}, conflicts=[], metrics={}, campaign_id=None)
+    monkeypatch.setattr(runner, "_load_json", lambda path: empty)
+    rows = []
+    for _ in range(6):
+        for s in scenarios:
+            rows.append({
+                "scenario_id": s["id"], "campaign_id": "test", "elapsed_ms": 1,
+                "world_projection": empty, "campaign_projection": empty,
+                "expected_world": empty, "expected_campaign": empty,
+                "world_match": True, "campaign_match": True, "pass": True,
+            })
+    if fault == "missing":
+        rows.pop()
+    if fault == "order":
+        rows.reverse()
+    if fault == "gold":
+        rows[0]["world_projection"] = dict(empty, campaign_id="drift")
+    if fault == "verdict":
+        rows[-1]["pass"] = False
+    args = runner, rows, dict(scenarios=scenarios)
+    thresholds = dict.fromkeys((
+        "layer_isolation_accuracy", "decision_scope_correctness", "provenance_completeness",
+        "conflict_detection_seeded", "determinism_hash_match_rate",
+    ), 1.0)
+    thresholds["determinism_runs"] = 5
+    if fault:
+        with pytest.raises(ValueError, match="B06"):
+            evaluate(*args, thresholds)
+    else:
+        score, det = evaluate(*args, thresholds)
+        assert score["phase_pass"] and det["stable"] and len(det["hashes"]) == 5
