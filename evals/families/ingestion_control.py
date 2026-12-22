@@ -170,7 +170,22 @@ def anchors(seeds, units, texts):
     return result
 
 
-def evaluate(runner, out, gate):
+def outside(folder):
+    path = folder.resolve()
+    require(not path.is_relative_to(Path.cwd()), "private output inside product")
+    return path
+
+
+def exact_outputs(out, produced, extra):
+    require(
+        all(f.is_file() and not f.is_symlink() for f in out.iterdir())
+        and {f.name for f in out.iterdir()}
+        == set(produced) | {"receipt.json", "timing.json"} | set(extra),
+        "unexpected outputs",
+    )
+
+
+def evaluate(runner, out, gate, extra=()):
     from ingestion import event_sourced_slice as engine
 
     payload = gate.load(out / "run_payload.json")
@@ -188,6 +203,7 @@ def evaluate(runner, out, gate):
             patch.object(runner, "run_slice", lambda: payload),
         ):
             code = runner.main()
+        exact_outputs(out, [f.name for f in Path(tmp).iterdir()], extra)
         for f in Path(tmp).iterdir():
             require(f.read_bytes() == (out / f.name).read_bytes(), "replay " + f.name)
     report = gate.load(out / "gate_report.json")
@@ -219,7 +235,7 @@ def main():
 
     gate = srd_research.policy()
     actual, frozen, entry, plan = identify(gate, runner)
-    folder = args.folder.resolve()
+    folder = outside(args.folder)
     manifest = folder / "plan.json"
     if args.mode == "prepare":
         folder.mkdir()
@@ -243,7 +259,10 @@ def main():
         }
 
     def audit():
-        result = evaluate(runner, out, gate)
+        extra = ["summary.json"]
+        if args.mode == "replay":
+            extra.append("inventory.json")
+        result = evaluate(runner, out, gate, extra)
         require(result == gate.load(out / "summary.json"), "score")
         return result
 

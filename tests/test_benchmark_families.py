@@ -3365,3 +3365,27 @@ def test_b08_manifest_drift(tmp_path,monkeypatch):
     (root/"world_markdown").write_text("changed")
     with pytest.raises(ValueError,match="bytes"):
         sources(runner,gate)
+
+
+def test_b08_private_outputs(tmp_path,monkeypatch):
+    from evals.families.ingestion_control import outside,exact_outputs
+    product=tmp_path/"product"
+    product.mkdir()
+    monkeypatch.chdir(product)
+    alias=tmp_path/"alias"
+    alias.symlink_to(product,target_is_directory=True)
+    for root in (alias,product):
+        with pytest.raises(ValueError,match="inside product"):
+            outside(root/"inputs")
+    out=outside(tmp_path/"lab")
+    out.mkdir()
+    for name in ("report.md","receipt.json","timing.json"):
+        (out/name).touch()
+    exact_outputs(out,["report.md"],[])
+    (out/"gold_score.json").touch()
+    with pytest.raises(ValueError,match="unexpected outputs"):
+        exact_outputs(out,["report.md"],[])
+    exact_outputs(out,["report.md","gold_score.json"],[])
+    (out/"unrelated.json").touch()
+    with pytest.raises(ValueError,match="unexpected outputs"):
+        exact_outputs(out,["report.md","gold_score.json"],[])
