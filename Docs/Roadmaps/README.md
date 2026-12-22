@@ -23,9 +23,9 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 ## Completed delivery
 
-- [Combat — Ongoing Effects](ROADMAP-combat-ongoing-effects.md#delivery-evidence) shipped 2026-12-19. Concentration and recurring effects share the same GM controls.
+- [Combat — Ongoing Effects](ROADMAP-combat.md#delivery-evidence) shipped 2026-12-19. Concentration and recurring effects share the same GM controls.
 
-- [Semantic character interpretation](ROADMAP-semantic-character-interpretation.md#delivery-evidence) shipped 2026-12-18. Players, pinned combat references, saved creature details, cited availability and level-free sheets. Keep explicit review and the compatible rollback reader.
+- [Semantic character interpretation](../Plans/ROADMAP-players.md#delivery-evidence) shipped 2026-12-18. Players, pinned combat references, saved creature details, cited availability and level-free sheets. Keep explicit review and the compatible rollback reader.
 
 - [World-first retrieval and execution](archive/ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) closed 2026-12-13. All four routes reached 71/72 with signed-in Build and Prep verification. Q06 remains open against the earlier 72/72 target.
 - [World-first conversation and authoring](ROADMAP-world-first-authoring.md#a8-final-reconciliation) closed 2026-12-12. Build and Adventure share World chat from blank drafts through first save and Play. The independent [performance audit](ROADMAP-world-first-authoring.md#workspace-lifecycle-and-performance-lane) continues.

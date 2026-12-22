@@ -1,6 +1,6 @@
 # Character interpretation evaluation v1
 
-[C3–C4 roadmap](../../Docs/Roadmaps/ROADMAP-semantic-character-interpretation.md)
+[C3–C4 roadmap](../../Docs/Plans/ROADMAP-players.md#semantic-character-interpretation)
 · [Contract](../../Docs/Design/DESIGN-character-interpretation-v1.md)
 
 **Decision pending.** Does structure alone or one interpreter improve correct,

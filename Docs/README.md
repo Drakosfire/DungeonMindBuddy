@@ -19,7 +19,7 @@ describes is implemented or deployed.
 | Understand source ingestion, evidence and publication | [Source ingestion contributor map](Guides/GUIDE-source-ingestion-and-evidence.md) and [source-to-World authoring contract](Design/DESIGN-source-to-world-authoring-interaction-contract.md) |
 | Find the shipped Toolbox and parked Precision work | [Global Rules Lawyer](Roadmaps/ROADMAP-global-rules-lawyer.md) |
 | Run, prepare and plan Combat Tracker work | [Combat surface roadmap](Roadmaps/ROADMAP-combat.md) |
-| Track concentration and recurring effects in Combat | [Ongoing Effects](Roadmaps/ROADMAP-combat-ongoing-effects.md) |
+| Track concentration and recurring effects in Combat | [Ongoing Effects](Roadmaps/ROADMAP-combat.md#ongoing-effects) |
 | Trace Buddy’s extraction passes and their use in the SRD pilot | [Buddy corpus ingestion and the rules pilot](Guides/GUIDE-corpus-ingestion-and-rules-pilot.md) |
 | See what a GM can delegate and which actions exist only in the app | [Agent action matrix](Reports/REPORT-agent-actions.md) · [Filterable CSV](Reports/agent-actions.csv) |
 | Compose model requests for first and continuing turns | [Canonical philosophy of prompt composition](Design/DESIGN-prompt-composition.md) |

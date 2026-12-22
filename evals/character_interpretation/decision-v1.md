@@ -1,6 +1,6 @@
 # Keep source-first character review
 
-2026-12-18 · [Protocol](README.md) · [Roadmap](../../Docs/Roadmaps/ROADMAP-semantic-character-interpretation.md)
+2026-12-18 · [Protocol](README.md) · [Roadmap](../../Docs/Plans/ROADMAP-players.md#semantic-character-interpretation)
 
 **Decision for C5. No semantic arm qualifies for automatic use.** Keep the
 original wording and the deterministic formatting draft. Treat list membership,

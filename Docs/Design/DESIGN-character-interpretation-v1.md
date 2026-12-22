@@ -1,6 +1,6 @@
 # Character interpretation v1
 
-[C1 of semantic character interpretation](../Roadmaps/ROADMAP-semantic-character-interpretation.md).
+[C1 of semantic character interpretation](../Plans/ROADMAP-players.md#semantic-character-interpretation).
 Freeze the following interchange for C2 fixtures. This is a private Buddy
 design. It neither changes the saved sheet nor authorizes new World writes.
 
@@ -106,7 +106,7 @@ row using the same components. An empty Heat box would instead be blank.
 scope and revision via the authorized store. Keep the legacy level
 constraint at that boundary. #7625 supports a null level on read. #7626
 requires explicit level-free intent on write. If supplied, a level must still
-be an integer from 1 through 20. Check the [release evidence](../Roadmaps/ROADMAP-semantic-character-interpretation.md#delivery-evidence)
+be an integer from 1 through 20. Check the [release evidence](../Plans/ROADMAP-players.md#delivery-evidence)
 before choosing a rollback image.
 [Manual profiles](../../src/application_state/combat_encounters/manual_profiles.py)
 supply named statistics and bounds without treating labels as mechanics.
