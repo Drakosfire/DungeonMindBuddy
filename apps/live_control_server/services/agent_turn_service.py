@@ -7711,6 +7711,40 @@ def _prepare_pending_build_startup(request, *, world_id, principal, durable_turn
     return observed, conversation, _pending_build_app_access(world_id, authorize_world, principal)
 
 
+def _select_turn_runtime(
+    request: AgentTurnRequest, *, runtime, runtime_factory, build_runtime_factory,
+    idle_jev, native_surface_sources, policy_bootstrap,
+):
+    """Select once after admission. A World conversation never falls through to a work adapter."""
+    if runtime is not None:
+        return runtime
+    if runtime_factory is not None:
+        injected = runtime_factory()
+        if injected is not None:
+            return injected
+    if request.world_question:
+        from .play_jev_harness import default_discussion_runtime
+        return default_discussion_runtime()
+
+    # Saved Build and Rules remain usable before source ingestion.
+    source_ready = native_surface_sources or policy_bootstrap is not None
+    if _governed_build_turn(request) and source_ready:
+        from .build_jev_runtime import PreparedBuildJevRuntime
+        selected = (build_runtime_factory or PreparedBuildJevRuntime()).create()
+        if isinstance(build_runtime_factory, PreparedBuildJevRuntime):
+            selected.idle_jev = idle_jev
+        return selected
+    if request.surface.surface_id == "plan" and request.plan_context_policy is not None and source_ready:
+        from .plan_jev_harness import default_plan_jev_runtime
+        selected = default_plan_jev_runtime()
+        selected.idle_jev = idle_jev
+        return selected
+    if request.surface.surface_id == "play" and native_surface_sources:
+        from .play_jev_harness import default_play_pi_runtime
+        return default_play_pi_runtime()
+    return SavedDiscussion()
+
+
 def execute_agent_turn(
     request: AgentTurnRequest,
     *,
@@ -9115,30 +9149,12 @@ def execute_agent_turn(
     try:
         with trace.phase("runtime_creation"):
             from .build_jev_harness import BuildJevHarness
-            from .plan_jev_harness import default_plan_jev_runtime
-            from .play_jev_harness import default_play_pi_runtime, default_discussion_runtime
-            from .build_jev_runtime import BuildJevRuntimeUnavailable as unavailable_type, PreparedBuildJevRuntime
-            # Saved Build and Rules remain usable before source ingestion. The
-            # current driver validates discovery status; never silently switch to
-            # a different runtime without its Rules capability.
-            default_build_jev = _governed_build_turn(request) and (native_surface_sources or policy_bootstrap is not None)
-            default_plan_jev = (request.surface.surface_id == "plan"
-                and request.plan_context_policy is not None and (native_surface_sources or policy_bootstrap is not None))
-            selected_runtime = runtime or (runtime_factory() if runtime_factory is not None else None)
-            if selected_runtime is None:
-                if request.world_question:
-                    selected_runtime = default_discussion_runtime()
-                elif default_build_jev:
-                    selected_runtime = (build_runtime_factory or PreparedBuildJevRuntime()).create()
-                    if isinstance(build_runtime_factory, PreparedBuildJevRuntime):
-                        selected_runtime.idle_jev = idle_jev
-                elif default_plan_jev:
-                    selected_runtime = default_plan_jev_runtime()
-                    selected_runtime.idle_jev = idle_jev
-                elif request.surface.surface_id == "play" and native_surface_sources:
-                    selected_runtime = default_play_pi_runtime()
-                else:
-                    selected_runtime = SavedDiscussion()
+            from .build_jev_runtime import BuildJevRuntimeUnavailable as unavailable_type
+            selected_runtime = _select_turn_runtime(
+                request, runtime=runtime, runtime_factory=runtime_factory,
+                build_runtime_factory=build_runtime_factory, idle_jev=idle_jev,
+                native_surface_sources=native_surface_sources, policy_bootstrap=policy_bootstrap,
+            )
             descriptor = descriptor_for_runtime(selected_runtime)
     except Exception as exc:
         running_turn = _stop_claim_renewer(renewer, running_turn)

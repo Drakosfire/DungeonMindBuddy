@@ -10,9 +10,10 @@ SERVER = Path(__file__).resolve().parents[1] / "apps/live_control_server"
 # One row per call site. Removing a migrated path also removes its exception.
 BOUNDARIES = {
     "routes/agent._execute_turn_in_session": "execute_agent_turn",
-    "services/agent_turn_service.execute_agent_turn": (
+    "services/agent_turn_service.execute_agent_turn": "_select_turn_runtime execute_response execute_response",
+    "services/agent_turn_service._select_turn_runtime": (
         "default_discussion_runtime default_plan_jev_runtime default_play_pi_runtime "
-        "execute_response execute_response SavedDiscussion"
+        "SavedDiscussion"
     ),
     "services/pi_world_loop._lease": "_Worker _Worker",
     "services/pi_world_loop.prestart_worker": "_lease",
