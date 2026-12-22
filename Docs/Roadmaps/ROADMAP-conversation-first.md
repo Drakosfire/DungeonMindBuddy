@@ -2,7 +2,7 @@
 
 **Slice 8 · Final delivery · December 22, 2026 · Open**
 
-[Slice 8 engineering handoff and independent tuning proof](../Reports/REPORT-conversation-slice-eight.md#independent-tuning-proof) completed. The separate 99-Send assessment, release decision and signed-in production proof remain open.
+[Slice 8 engineering handoff and independent tuning proof](../Reports/REPORT-conversation-slice-eight.md#independent-tuning-proof) completed. The [99-Send report](../Reports/REPORT-conversation-slice-eight.md#verified-assessment) verified all original turns. Quality remains on HOLD. Release disposition and signed-in production proof remain open.
 
 ## Goal
 
@@ -121,7 +121,7 @@ Close only when the published completion report links all of the following for t
 - [ ] One registered conversation lifecycle across the inventory, including empty and additional workspaces. No editor prerequisite.
 - [ ] Pi owns every semantic attempt. Removed paths, retained infrastructure and regression checks are documented.
 - [ ] Context, tools, authority, provenance, fault recovery and original-target integrity pass maintained tests. No unresolved unauthorized access, duplicate effects, fabricated receipts or lost valid Sends.
-- [ ] Versioned configuration, private observation, clean bootstrap and offline verification work independently. THINK WITH ME signs off with the two-arm evidence.
+- [x] Versioned configuration, private observation, clean bootstrap and offline verification work independently. THINK WITH ME signs off with the two-arm evidence.
 - [ ] Full 99-Send assessment, verified report and quality backlog are linked. Holds and release disposition are explicit.
 - [ ] Production defaults and recovery are verified. Signed-in desktop and phone evidence, remaining limitations, owners and cleanup are recorded.
 - [ ] Update the roadmap index, living architecture guide, contributor instructions and handoff. Transfer ongoing quality experiments to THINK WITH ME. Keep runtime compatibility and production regressions with CONVERSATION.
