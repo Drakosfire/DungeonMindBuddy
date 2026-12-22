@@ -223,6 +223,10 @@ def _replay(directory, wire, targets, job):
     ):
         raise ValueError("Unbound execution receipt")
     if turn["lifecycle_status"] == "interrupted":
+        with patch.object(interrupted, "immutable_save", compare):
+            interrupted.retain(
+                path, load(directory, "final-browser"), "candidate", world_host=True
+            )
         # History provides no completed outcome revision for this failed attempt.
         return dict(
             result,
@@ -235,6 +239,10 @@ def _replay(directory, wire, targets, job):
         outcome["status"] != "found"
         or status != 200
         or saved["status"] != "completed"
+        or load(path, "browser")["status"] != 200
+        or response["conversation"]["turn_id"] != request["turn_id"]
+        or response["conversation"]["client_thread_id"] != request["turn_id"]
+        or response["answer"]["status"] != "ok"
         or response["saved_turn"] != saved
         or response["client_thread_id"] != request["turn_id"]
         or response["conversation"]["conversation_id"] != thread

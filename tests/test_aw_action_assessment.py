@@ -1427,3 +1427,55 @@ def test_agency_bound_decisions(monkeypatch):
         row = load(directory, "execution")
         with pytest.raises(ValueError, match="Changed effective"):
             b.decision(directory, request, row["conversation_id"], row, attempt, result["bindings"])
+
+
+def test_b04_original_browser_and_interruption_replay(monkeypatch):
+    from pathlib import Path
+    import os
+    import pytest
+    from evals.families import agency_binding as b
+
+    if not os.environ.get("B04_BOUND_4"):
+        pytest.skip("Requires isolated synthetic browser captures")
+    for position, label, name, field in (
+        (4, "4", "browser", "status"),
+        (4, "4", "conversation", "turn_id"),
+        (4, "4", "conversation", "client_thread_id"),
+        (4, "4", "answer", "status"),
+        (1, "failed_writer", "browser", "reply"),
+        (1, "failed_writer", "final-browser", "reply"),
+        (1, "failed_writer", "interrupted-world-reloaded", "turn_id"),
+    ):
+        root = Path(os.environ["B04_BOUND_" + label])
+        job = b.schedule()[position]
+        directory = root / "sample"
+        path = directory / job["id"]
+        request = b.load(path, "request")
+        targets = {"build": (request["owner_scope"]["world_id"], request["origin_work"]["work"])}
+        load = b.load
+        terminal = b.build_browser_terminal
+
+        def changed(folder, key):
+            packet = load(folder, key)
+            if key == name:
+                if "world" in name:
+                    packet["messages"][0][field] = "wrong"
+                elif field == "reply":
+                    packet["turns"][0][field] = "unexpected answer"
+                else:
+                    packet[field] = 503
+            if key == "answer-http" and name in ("conversation", "answer"):
+                packet["body"][name][field] = "wrong"
+            return packet
+
+        def altered_terminal(*args):
+            body, status = terminal(*args)
+            if name in ("conversation", "answer"):
+                body[name][field] = "wrong"
+            return body, status
+
+        with monkeypatch.context() as m, pytest.raises(ValueError):
+            m.setattr(b, "load", changed)
+            m.setattr(b.interrupted, "load", changed)
+            m.setattr(b, "build_browser_terminal", altered_terminal)
+            b.replay(directory, root / "wire" / job["id"], targets, job)
