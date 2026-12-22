@@ -108,7 +108,7 @@ def prepare_plan_scope(adapter, intent, *, prepare_graph, decide_graph_need):
     return None
 
 
-def continue_after_selection(adapter, selection, arguments):
+def continue_after_selection(adapter, selection, arguments, *, unavailable_pages=()):
     """Resolve an outstanding read plan against the current, untried offer."""
     from application_state.agent_conversation.native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
     from application_state.agent_conversation.native_retrieval import (
@@ -128,8 +128,9 @@ def continue_after_selection(adapter, selection, arguments):
         reason = "no_progress"
     else:
         return True
+    missing = tuple(h for h in selection.selected_handles if h in unavailable_pages) if reason == "exhausted" else ()
     stop = NativeSchedulerStopV1(reason=reason, basis_event_id=execution.events[-1].event_id,
-                                eligible_offer_sha256=offer)
+                                eligible_offer_sha256=offer, unavailable_pages=missing)
     if not conclude_final_batch(adapter, selection.event_id, scheduler_stop=stop):
         raise ValueError("Retrieval stop requires its acknowledged native selection")
     return False
