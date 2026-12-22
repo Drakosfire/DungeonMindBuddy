@@ -215,3 +215,16 @@ grants to actor, cast and target IDs. Resolve consequences within one
 fictional tick before advancing or asking for another save. Check remaining
 prompts, undo, independent conditions and summon review. Neither research
 milestone changes saved encounters or authorizes production execution.
+
+### SL6 · Bounded dependency discovery and evidence selection
+
+**Research only.** [SL5](https://github.com/Drakosfire/RulesIngestion/blob/1ed1e20/evals/semantic_lifting/srd_effects/SL5-results.md)
+completed seven of twenty positive chains. Seven cases stopped before lifting.
+Use the closed 24 to distinguish missing automatic premises, graph reachability,
+printed references and packet selection. Compare the original librarian,
+bounded traversal and incremental source references under the same limits.
+Freeze before opening twelve reserves. Require 95% recovery of available
+requirements, 85% complete evidence chains and zero hard budget stops,
+invalid references or unsupported scope crossings. Measure unchanged
+generalized lifting separately. Keep graph admission, Combat execution
+and source hierarchy holds intact.
