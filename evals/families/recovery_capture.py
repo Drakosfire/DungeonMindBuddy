@@ -25,6 +25,10 @@ def grade(case, row):
         ),
         "B09 phase evidence",
     )
+    require(
+        "original_ns" not in row or phases.get("call", {}).get("outcome") == "passed",
+        "B09 follow-up capture error",
+    )
     result = dict(original="unknown", followup="unknown" if case["followup"] else None)
     if (
         phases["setup"]["outcome"] != "passed"
@@ -32,7 +36,6 @@ def grade(case, row):
     ):
         return result
     call = phases["call"]["outcome"]
-    require("original_ns" not in row or call == "passed", "B09 follow-up capture error")
     if call != "passed":
         if call == "failed":
             result["original"] = "fail"

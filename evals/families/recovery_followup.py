@@ -116,6 +116,9 @@ def succeeded(evidence):
         and second["turn_id"] != first["turn_id"]
         and second["world_id"] == first["world_id"]
         and second["user_text"] == MESSAGE
+        and second["provenance"]["surface_id"] == first["provenance"]["surface_id"]
+        and evidence["reopened"].get("graph_write_receipt")
+        == first.get("graph_write_receipt")
         and second["sequence"] == first["sequence"] + 1
         and not second["attachments"]
         and not second.get("graph_write_receipt")

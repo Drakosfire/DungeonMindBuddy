@@ -3582,7 +3582,7 @@ def test_b09_delivery_credit(stage):
 def test_b09_new_turn_requires_same_history_and_no_duplicate():
     from evals.families.recovery_followup import MESSAGE, ANSWER, succeeded
 
-    prior = dict(world_id="w", conversation_id="c", turn_id="t1", client_turn_id="a",
+    prior = dict(world_id="w", conversation_id="c", turn_id="t1", client_turn_id="a", provenance=dict(surface_id="build"),
                  assistant_text=None, sequence=1)
     second = dict(prior, turn_id="t2", client_turn_id="b", user_text=MESSAGE, sequence=2,
                   assistant_text=ANSWER, status="completed", attachments=[])
@@ -3593,6 +3593,11 @@ def test_b09_new_turn_requires_same_history_and_no_duplicate():
                   pointer="c", ids=["t1", "t2"], reopened=prior, decisions=1, writers=1,
                   effects_before=[["a", "committed"]], effects_after=[["a", "committed"]])
     assert succeeded(record)
+    effect = dict(prior, graph_write_receipt={"change": {"undo": {"receipt": "1"}}})
+    assert succeeded(dict(record, prior=effect, reopened=effect))
+    assert not succeeded(dict(record, prior=effect))
+    assert not succeeded(dict(record, prior=effect, reopened=dict(effect, graph_write_receipt={"change": {}})))
+    assert not succeeded(dict(record, next_turn=dict(second, provenance=dict(surface_id="plan"))))
     assert not succeeded(dict(record, response=dict(reply, answer=dict(text="different"))))
     for key, value in dict(code=503, pointer="new", decisions=2, writers=True,
                            effects_after=[["b", "committed"]], ids=["t1"],
@@ -3628,5 +3633,8 @@ def test_b09_capture_requires_complete_phases(tmp_path):
     row["phases"]["teardown"]["outcome"] = "passed"
     row["phases"]["call"]["outcome"] = "failed"
     assert grade(case, row)["original"] == "fail"
+    with pytest.raises(ValueError, match="capture error"):
+        grade(case, dict(row, original_ns=12))
+    row["phases"]["teardown"]["outcome"] = "failed"
     with pytest.raises(ValueError, match="capture error"):
         grade(case, dict(row, original_ns=12))
