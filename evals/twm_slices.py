@@ -161,6 +161,10 @@ def products(spec):
         r"evals/think_with_me/[a-z0-9_-]+\.md", spec["evidence"]
     ):
         raise ValueError("Invalid slice manifest")
+    if spec["evidence"] in (DIAGNOSTIC_REPORT, FULL_REPORT) and tuple(
+        spec[arm]["revision"] for arm in ARMS
+    ) != SLICE_FIVE:
+        raise ValueError("Mismatched prior report products")
     check_release_options(spec)
     result = {}
     for arm in ARMS:

@@ -45,3 +45,51 @@ def test_unregistered_product(tmp_path):
             tmp_path, tmp_path / "lab", baseline="1", candidate="2", harness="3"
         )
     assert not (tmp_path / "lab").exists()
+
+
+def test_direct_manifest_mismatch():
+    with pytest.raises(ValueError, match="report products"):
+        paired.products(
+            dict(
+                control=dict(revision=paired.SLICE_FOUR[0]),
+                candidate=extra.PRIOR,
+                evidence=paired.FULL_REPORT,
+            )
+        )
+
+
+def test_prepare_only(tmp_path, monkeypatch):
+    runs = []
+    lab = tmp_path / "lab"
+
+    def prep(*args, **kwargs):
+        lab.mkdir()
+        return {"control": "base"}
+
+    def build(folder, arm):
+        if arm == "supplemental":
+            return
+        (folder / arm).mkdir()
+        (folder / arm / "release.json").write_text("{}")
+        (folder / arm / "build.json").write_text(
+            '{"browser_capture":{"bundle":"' + arm + '"}}'
+        )
+
+    monkeypatch.setattr(assembly, "prepare", prep)
+    monkeypatch.setattr(assembly, "build", build)
+    monkeypatch.setattr(assembly, "environment", lambda _: {})
+    monkeypatch.setattr(
+        assembly.subprocess, "run", lambda args, **kw: runs.append(args)
+    )
+    assert assembly.plans(
+        tmp_path,
+        lab,
+        baseline=extra.PRIOR["revision"],
+        candidate=extra.PRODUCT["revision"],
+        harness="test",
+    ) == {"control": "base"}
+    assert len(runs) == 3
+    assert sorted(r[4] for r in runs if "--prepare" in r) == ["candidate", "control"]
+    (single,) = [r for r in runs if "--series" in r]
+    assert single[3:6] == ["prepare", "--series", "automation"]
+    assert single[-2:] == ["--bundle", "candidate"]
