@@ -10,3 +10,5 @@ Independent Codex reviewers run in separate ephemeral read-only sessions in empt
 Each review sees a single position. When earlier exchanges differ, issue two independent trajectory assessments and omit the preference.
 
 Code the meaning of recall answers independently in reverse orders with the available session sources. Resolve disputed fields with a separate reader and apply recall.cjs to reopened citations, history and effects. Attribution and bridge readers first record decisions or repairs and retain both grades. Keep hosted access unknown in local runs.
+
+Each launch child owns a separate disposable cluster and waits for release. Bind both builds and compare paired inventories before releasing the ordinary socket pair. Each worker retains the existing registration, construction, refusal of spent receipts, and failure behavior. Only copy provider settings from local configuration, never a database address. Keep all recipes and output private.
