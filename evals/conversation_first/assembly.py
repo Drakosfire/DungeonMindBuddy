@@ -53,16 +53,9 @@ def build(lab, arm):
     folder = lab / (arm + "-src")
     env = environment(folder)
     if arm in ARMS:
-        from evals.twm_slices import SLICE_FIVE
+        from evals.twm_slices import SIX_UI
 
-        catalog = json.loads(
-            (
-                Path(env["DUNGEON_RESEARCH_ROOT"]) / "Research/preflight/catalog.json"
-            ).read_bytes()
-        )
-        env["DMB_LOCAL_UI_DIGEST"] = catalog["buddy-think-slices-" + SLICE_FIVE[1]][
-            "freeze"
-        ]["products"]["candidate"]["bundle"]
+        env["DMB_LOCAL_UI_DIGEST"] = SIX_UI
     with (lab / (arm + ".log")).open("x") as log:
         for app in ("pi-worker", "live-control-ui"):
             subprocess.run(
