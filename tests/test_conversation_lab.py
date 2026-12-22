@@ -58,6 +58,7 @@ def test_dirty_migrations(tmp_path, monkeypatch):
         lab.verify_migrations(tmp_path)
 
 
+@lab.patch.dict(lab.os.environ)
 def test_process_overrides(monkeypatch):
     for key in ("ALEMBIC_CONFIG", "PYTEST_ADDOPTS", "GIT_DIR", "PGHOSTADDR"):
         monkeypatch.setenv(key, "--collect-only")
