@@ -1388,6 +1388,11 @@ function apiRequestTarget(
 }
 
 function hostedGraphHeaders(path: string, headers: Record<string, string>): Record<string, string> {
+  const draftChannel = () => {
+    const normalized = new Headers(headers);
+    return normalized.get("prefer") === "return=saved-turn" && normalized.get("accept") === "text/event-stream"
+      && normalized.get("x-buddy-draft-stream") === "1" && !guestBuildActive();
+  };
   // Do not allow local bearer/session credentials or caller identity headers into
   // this cookie-authenticated request. Ownership comes only from the server.
   return Object.fromEntries(Object.entries(headers).filter(([key, value]) =>
@@ -1399,8 +1404,7 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
       || (key.toLowerCase() === "x-pdf-created-at" && HOSTED_PDF_UPLOAD_PATH.test(path))
       // Advertise the reply channel only. A draft still requires an authorized request for this Send.
       || (path === "/api/live/agent/turn" && key.toLowerCase() === "x-buddy-draft-stream"
-        && value === "1" && !guestBuildActive() && headers.Prefer === "return=saved-turn"
-        && headers.Accept === "text/event-stream")
+        && value === "1" && draftChannel())
       || (key.toLowerCase() === "prefer" && value === "return=saved-turn" && path === "/api/live/agent/turn")
       || (["x-buddy-activity-stream", "x-buddy-reply-stream", "x-buddy-retrieval-stream"].includes(key.toLowerCase()) && path === "/api/live/agent/turn")));
 }

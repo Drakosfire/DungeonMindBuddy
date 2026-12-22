@@ -1918,12 +1918,19 @@ it.each([[true, true], [true, false], [false, true]])(
   });
   for (const [,init] of fetch.mock.calls.slice(1)) expect(new Headers(init?.headers).has("Prefer")).toBe(false);
   const optIn = {Prefer:"return=saved-turn", Accept:"text/event-stream", "X-Buddy-Draft-Stream":"1"};
+  fetch.mockResolvedValueOnce(Response.json({}));
+  await api.authenticatedApiFetch("/api/live/agent/turn", {
+    method:"POST", body:JSON.stringify(request), headers:new Headers(optIn),
+  });
+  expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get("X-Buddy-Draft-Stream")).toBe("1");
   for (const headers of [{...optIn, "X-Buddy-Draft-Stream":"2"}, {...optIn, Accept:"application/json"}, optIn]) {
     if (headers === optIn) vi.spyOn(await import("../guestWorld/guestBuildSession"), "guestBuildActive").mockReturnValue(true);
     fetch.mockResolvedValueOnce(Response.json({}));
     await api.authenticatedApiFetch("/api/live/agent/turn", {method:"POST", body:JSON.stringify(request), headers});
   }
-  for (const [,init] of fetch.mock.calls.slice(1)) expect(new Headers(init?.headers).has("X-Buddy-Draft-Stream")).toBe(false);
+  for (const [,init] of [...fetch.mock.calls.slice(1,3), ...fetch.mock.calls.slice(4)]) {
+    expect(new Headers(init?.headers).has("X-Buddy-Draft-Stream")).toBe(false);
+  }
 });
 
 it("preserves hosted stream opt-ins only on the exact Build turn request", async () => {
