@@ -31,15 +31,80 @@ else
   UI_PORT="${BUDDY_UI_PORT:-5173}"
 fi
 
+log() { printf '[run] %s\n' "$*"; }
+die() { printf '[run] ERROR: %s\n' "$*" >&2; exit 1; }
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
+}
+
+RUN_DIR="$ROOT/.run"
+
+lock_checkout() {
+  mkdir -p "$RUN_DIR"
+  require_cmd flock
+  exec {launch_lock}>>"$RUN_DIR/launcher.lock"
+  flock -n "$launch_lock" || die "another launcher owns $RUN_DIR; stop it before starting another from this checkout"
+}
+
+require_node_22() {
+  local node_version
+  require_cmd node
+  node_version="$(node --version)" || die "Could not read the Node.js version. Install Node 22 and retry."
+  [[ "$node_version" =~ ^v22\.[0-9]+\.[0-9]+$ ]] || die "Buddy requires Node 22. Found $node_version. Switch to Node 22 and retry."
+}
+
+prepare_buddy_ui_dependencies() {
+  local ui="$ROOT/apps/live-control-ui"
+  local stamp="$ui/node_modules/.buddy-package-lock.sha256"
+  local fingerprint
+  fingerprint=$(sha256sum "$ui/package-lock.json") || die "cannot fingerprint UI lockfile"
+  if [[ -f "$stamp" && "$(<"$stamp")" == "$fingerprint" ]]; then
+    return 0
+  fi
+  log "installing UI deps (npm ci)…"
+  rm -f -- "$stamp" || die "cannot invalidate UI dependency stamp"
+  npm --prefix "$ui" ci "$@" || die "UI dependency installation failed"
+  printf '%s\n' "$fingerprint" >"$stamp"
+}
+
+setup_buddy() {
+  local offline=()
+  case "${1:-}" in
+    --offline) offline=(--offline) ;;
+    -h|--help) printf '%s\n' 'Usage: ./run setup [--offline]'; return ;;
+    "") ;;
+    *) die "usage: ./run setup [--offline]" ;;
+  esac
+  (( $# <= 1 )) || die "usage: ./run setup [--offline]"
+  require_cmd uv
+  require_node_22
+  require_cmd npm
+  lock_checkout
+  log "installing locked Buddy Python dependencies"
+  uv sync --locked "${offline[@]}"
+  log "installing locked Pi worker dependencies"
+  npm --prefix "$ROOT/apps/pi-worker" ci --ignore-scripts "${offline[@]}"
+  log "building the Pi worker"
+  npm --prefix "$ROOT/apps/pi-worker" run build
+  prepare_buddy_ui_dependencies "${offline[@]}"
+  log "Buddy setup complete"
+}
+
 case "${1:-}" in
   doctor)
     shift
     exec python3 "$ROOT/scripts/dev_doctor.py" --server-root="$DMS_ROOT" \
       --ports "$DMS_PORT" "$API_PORT" "$UI_PORT" "$@"
     ;;
+  setup)
+    shift
+    setup_buddy "$@"
+    exit
+    ;;
   -h|--help)
-    printf '%s\n' 'Usage: ./run [doctor [--json]]' \
-      'Run Buddy locally with ./run or report prerequisites with ./run doctor.'
+    printf '%s\n' 'Usage: ./run [doctor [--json] | setup [--offline]]' \
+      'Use ./run setup to install dependencies and ./run doctor to check prerequisites.'
     exit 0
     ;;
 esac
@@ -52,9 +117,6 @@ export DMB_AUTH_MODE="${DMB_AUTH_MODE:-local_operator}"
 source "$ROOT/scripts/local_pdf_ocr_env.sh"
 configure_local_pdf_ocr "$ROOT"
 
-log() { printf '[run] %s\n' "$*"; }
-die() { printf '[run] ERROR: %s\n' "$*" >&2; exit 1; }
-
 for port in "$DMS_PORT" "$API_PORT" "$UI_PORT"; do
   if [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
     die "service ports must be decimal integers from 1 to 65535 (received: $port)"
@@ -64,11 +126,7 @@ if [[ "$DMS_PORT" == "$API_PORT" || "$DMS_PORT" == "$UI_PORT" || "$API_PORT" == 
   die "DungeonMindServer, Buddy API, and Buddy UI require distinct ports"
 fi
 
-RUN_DIR="$ROOT/.run"
-mkdir -p "$RUN_DIR"
-command -v flock >/dev/null 2>&1 || die "missing required command: flock"
-exec {launch_lock}>>"$RUN_DIR/launcher.lock"
-flock -n "$launch_lock" || die "another launcher owns $RUN_DIR; stop it before starting another from this checkout"
+lock_checkout
 
 PIDS=()
 PID_FILES=()
@@ -94,10 +152,6 @@ port_listening() {
   else
     die "listener detection requires ss or lsof"
   fi
-}
-
-require_cmd() {
-  command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
 }
 
 cleanup() {
@@ -130,9 +184,7 @@ trap 'exit 143' TERM
 require_cmd setsid
 require_cmd python3
 require_cmd uv
-require_cmd node
-node_version="$(node --version)" || die "Could not read the Node.js version. Install Node 22 and retry."
-[[ "$node_version" =~ ^v22\.[0-9]+\.[0-9]+$ ]] || die "Buddy requires Node 22. Found $node_version. Switch to Node 22 and retry."
+require_node_22
 require_cmd npm
 require_cmd curl
 
@@ -204,23 +256,6 @@ start_buddy_api() {
   PIDS+=("$pid")
   echo "$pid" >"$RUN_DIR/buddy-api.pid"
   PID_FILES+=("$RUN_DIR/buddy-api.pid")
-}
-
-prepare_buddy_ui_dependencies() {
-  if port_listening "$UI_PORT"; then
-    return 0
-  fi
-  local ui="$ROOT/apps/live-control-ui"
-  local stamp="$ui/node_modules/.buddy-package-lock.sha256"
-  local fingerprint
-  fingerprint=$(sha256sum "$ui/package-lock.json") || die "cannot fingerprint UI lockfile"
-  if [[ -f "$stamp" && "$(<"$stamp")" == "$fingerprint" ]]; then
-    return 0
-  fi
-  log "installing UI deps (npm ci)…"
-  rm -f -- "$stamp" || die "cannot invalidate UI dependency stamp"
-  npm --prefix "$ui" ci || die "UI dependency installation failed"
-  printf '%s\n' "$fingerprint" >"$stamp"
 }
 
 start_buddy_ui() {
@@ -299,7 +334,9 @@ wait_http() {
 log "Buddy root: $ROOT"
 log "DungeonMindServer: $DMS_ROOT"
 
-prepare_buddy_ui_dependencies
+if ! port_listening "$UI_PORT"; then
+  prepare_buddy_ui_dependencies
+fi
 start_dms
 start_buddy_api
 start_buddy_ui
