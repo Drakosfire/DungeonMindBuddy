@@ -4,6 +4,8 @@ from collections import Counter
 from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 import json
+import re
+from uuid import UUID
 from threading import Lock
 from time import monotonic_ns
 from unittest.mock import patch
@@ -34,6 +36,36 @@ def identify(method, url, body):
             SCHEMA,
         )
 
+        messages = data.get("input")
+        if (
+            not isinstance(messages, list)
+            or len(messages) != 1
+            or messages[0].get("role") != "user"
+            or set(messages[0]) != {"role", "content"}
+        ):
+            raise ValueError("Unexpected evidence message")
+        state = json.loads(messages[0]["content"])
+        if (
+            not isinstance(state, dict)
+            or set(state)
+            != {
+                "question",
+                "dialogue_reference",
+                "saved_pages",
+                "completed_sessions",
+                "remaining",
+            }
+            or not state["question"]
+            or state["dialogue_reference"] != []
+            or not state["remaining"]
+            or state["completed_sessions"]["truncated"] is not False
+            or not (state["saved_pages"] or state["completed_sessions"]["records"])
+            or len(
+                json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode()
+            )
+            > 24000
+        ):
+            raise ValueError("Missing evidence for fresh review")
         if (
             data
             != dict(
@@ -86,6 +118,7 @@ class PacketWire:
         self.lock = Lock()
         self.open = False
         self.failed = False
+        self.pending = None
 
     def deny(self, *args):
         self.failed = True
@@ -104,6 +137,11 @@ class PacketWire:
                     body_hex=request.content.hex(),
                     started_ns=monotonic_ns(),
                 )
+                if str(request.url) == "https://api.openai.com/v1/responses":
+                    if self.pending is None or self.pending.body != request.content:
+                        self.deny()
+                    row.update(review_id=self.pending.attempt_id)
+                    self.pending = None
                 self.rows.append(row)
                 key = f"provider-{len(self.rows)}"
                 immutable_save(self.directory, key + "-request", row)
@@ -125,7 +163,23 @@ class PacketWire:
 
     @contextmanager
     def guard(self):
+        from apps.live_control_server.services.pi_evidence_review import EvidenceReview
+
+        admit = EvidenceReview.admit
+
+        def observe(review, prepared):
+            admit(review, prepared)
+            if (
+                not self.open
+                or self.pending is not None
+                or json.loads(json.loads(prepared.body)["input"][0]["content"])
+                != review.state
+            ):
+                self.deny()
+            self.pending = prepared
+
         with ExitStack() as stack:
+            stack.enter_context(patch.object(EvidenceReview, "admit", observe))
             for cls in {httpx.HTTPTransport, httpx2.HTTPTransport}:
                 stack.enter_context(patch.object(cls, "handle_request", self.deny))
             for cls in {httpx.AsyncHTTPTransport, httpx2.AsyncHTTPTransport}:
@@ -135,7 +189,7 @@ class PacketWire:
                     )
                 )
             yield
-            if self.failed or self.open or not self.rows:
+            if self.failed or self.open or not self.rows or self.pending is not None:
                 raise ValueError("Incomplete B03 provider boundary")
 
     @contextmanager
@@ -158,7 +212,9 @@ def verify(rows, events, ready, prepared):
     if not rows or not check(rows):
         raise ValueError("Missing provider receipts")
     groups = {}
-    for event in events:
+    for index, event in enumerate(events):
+        if type(event["sequence"]) is not int or event["sequence"] != index:
+            raise ValueError("Invalid trace sequence")
         if event["kind"] in ("prompt_reference", "provider_call"):
             key = event["provider_attempt_id"]
             if not key or key in groups and key != next(reversed(groups)):
@@ -210,10 +266,24 @@ def verify(rows, events, ready, prepared):
             basis = auth.get("review_basis")
             if (
                 not basis
+                or str(UUID(basis)) != basis
+                or str(UUID(key)) != key
+                or row.get("review_id") != key
+                or auth.get("review_response_sha256") is not None
+                or any(
+                    usage.get(k) is not None
+                    for k in (
+                        "review_basis",
+                        "review_request_sha256",
+                        "review_response_sha256",
+                    )
+                )
                 or basis in bases
                 or receipt.get("review_basis") != basis
                 or any(e.get("review_request_sha256") != digest for e in group[:2])
-                or not receipt.get("review_response_sha256")
+                or not re.fullmatch(
+                    "[a-f0-9]{64}", receipt.get("review_response_sha256") or ""
+                )
             ):
                 raise ValueError("Unbound evidence review")
             bases.add(basis)

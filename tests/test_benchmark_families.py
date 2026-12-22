@@ -1141,7 +1141,22 @@ def test_b03_wire_budget_and_sink():
     def structured(n):
         data = dict(
             model=w.LUNA,
-            input=[dict(role="user", content=str(n))],
+            input=[
+                dict(
+                    role="user",
+                    content=json.dumps(
+                        dict(
+                            question=str(n),
+                            dialogue_reference=[],
+                            saved_pages=[
+                                dict(role="source", title="title", text="body")
+                            ],
+                            completed_sessions=dict(records=[], truncated=False),
+                            remaining=[dict(label="source", kind="page")],
+                        )
+                    ),
+                )
+            ],
             instructions=review.INSTRUCTIONS,
             max_output_tokens=1024,
             tools=[],
@@ -1161,6 +1176,77 @@ def test_b03_wire_budget_and_sink():
 
     full = [row(i) for i in range(24)] + [structured(24), structured(25)]
     assert w.check(full) == w.LIMITS
+    data = json.loads(bytes.fromhex(full[-1]["body_hex"]))
+    data["input"][0]["content"] = "Write the answer"
+    with pytest.raises(ValueError):
+        w.identify("POST", luna, json.dumps(data).encode())
+
+    from hashlib import sha256
+    from uuid import uuid4
+
+    key, basis = str(uuid4()), str(uuid4())
+    rows = [row(1), dict(structured(2), review_id=key)]
+    for r in rows:
+        r["status"] = 200
+
+    def digest(r):
+        return sha256(bytes.fromhex(r["body_hex"])).hexdigest()
+
+    def call(i, outcome, **kw):
+        return dict(
+            provider_attempt_id=i,
+            provider="openai" if i != "first" else "typesafe",
+            model=w.JEV if i == "first" else w.LUNA,
+            kind="provider_call",
+            outcome=outcome,
+            **kw,
+        )
+
+    def prompt(i, sha):
+        return dict(call(i, None), kind="prompt_reference", payload_sha256=sha)
+
+    got = "response_received"
+    info = dict(review_request_sha256=digest(rows[1]), review_basis=basis)
+    usage = dict(input_tokens=3, output_tokens=2)
+    events = [
+        prompt("first", digest(rows[0])),
+        call("first", "authorized"),
+        call("first", got),
+        call("first", got, **usage),
+        call(key, "authorized", **info),
+        call(key, got, review_response_sha256="a" * 64, **info),
+        call(key, got, **usage),
+        prompt("writer", "sink"),
+        call("writer", "authorized"),
+        call("writer", "unknown"),
+        call("writer", "failed"),
+    ]
+    for n, e in enumerate(events):
+        e["sequence"] = n
+
+    def replay(items):
+        return w.verify(
+            rows,
+            items,
+            dict(
+                provider_attempt_id="writer",
+                request_started_monotonic_ns=0,
+                ready_monotonic_ns=4,
+            ),
+            dict(body_sha256="sink"),
+        )
+
+    assert len(replay(events)) == 2
+    for index, change in [
+        (4, dict(sequence=3)),
+        (4, dict(review_basis="bad")),
+        (5, dict(review_response_sha256="bad")),
+        (6, info),
+    ]:
+        with pytest.raises(ValueError):
+            replay(
+                events[:index] + [dict(events[index], **change)] + events[index + 1 :]
+            )
     for extra in (
         structured(26),
         row(26),
@@ -1233,6 +1319,9 @@ def test_b03_bind_once_and_stop_writer():
     )
     events[-1].update(input_tokens=7, output_tokens=8)
     events += group(w.LUNA, "b", "sink", ["authorized", "unknown", "failed"])
+
+    for n, event in enumerate(events):
+        event["sequence"] = n
 
     def replay(rows):
         return w.verify(
