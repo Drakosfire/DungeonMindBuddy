@@ -51,3 +51,36 @@ Use the historical reader for Slice 7. On Slice 8 install only `{"version":"worl
 1. Run one isolated paired proof with only writer_voice changed. Require an exercised change, unchanged upstream inputs and offers, exact request differences, first visible and saved text, reload, no effects and offline replay. Reject missing evidence, configuration or authority drift.
 2. Separately admit the matched 40 then the 59 supplemental Sends once. Bind both evaluator overlays and report every outcome including interruptions, independent blind grades, timing, usage, costs if available and unmeasured values. No sealed transfer. Keep any failures for their owner.
 3. The previous production activation [published and served e4da52152e1](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50918397297). Verify the live parent again before release. The main successor check refused the divergent release history. A dedicated reviewed serving-branch port is required. New durable event types require a compatible reader after the first write. Use the [forward-only activation procedure](../Runbooks/RUNBOOK-buddy-actions-cutover.md#forward-only-activation-on-the-current-app-schema) and a compatible forward successor. Never point an older reader at new durable turns. Resolve active holds and verify recovery before activation.
+
+## Independent tuning proof
+
+THINK WITH ME ran the [two-Send proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/8470)
+at `a69b8dd6c15` with [separate registration](https://github.com/Drakosfire/DungeonOverMind/pull/234)
+at `4d3f40d6ad5d`. Receipt `2a8a74fbaba33b4b63fcc93d` completed.
+Both arms used the same executable and fixed prefix. Each made two provider
+calls. The opening request matched byte for byte. Only the configured
+writer voice changed in the second request. Both answers appeared, saved
+and reopened without a domain effect. Independent offline replay passed.
+The private verified request digest list has SHA256
+`8a5364760decd388776081e318db06dc4f9bc143f5abfbb1d0521a2e21eb9ab3`.
+One direct pair establishes that the local instruction control works.
+It cannot establish a quality change or a latency advantage.
+
+## Serving comparison
+
+[Port #8471](https://github.com/Drakosfire/DungeonMindBuddy/pull/8471)
+preserves the last serving parent. All 66 carried files match the reviewed
+product and tests. The only differences under apps, src and the two Python
+dependency files from the main candidate are UI contributor instructions
+and unrelated comments and docstrings. Independent review found no product
+drift. The release branch passed 246 focused Python tests, 77 mounted cases,
+508 browser component tests and 33 worker tests. The ordinary UI and worker
+hashes matched the candidate.
+
+The [host App rehearsal](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518)
+covered the current App schema. The [forward-only workflow](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50879236342)
+succeeded with the same deployment helpers. No migration, WorldGraph or
+managed file layout change is included. Finish or reconcile outstanding
+Sends on the predecessor before switching. A changed prompt cannot reclaim
+an old authorization with different request bytes. Publish without automatic
+activation and use the separate forward-only deployment after clearance.

@@ -2,6 +2,8 @@
 
 **Slice 8 · Final delivery · December 22, 2026 · Open**
 
+[Slice 8 engineering handoff and independent tuning proof](../Reports/REPORT-conversation-slice-eight.md#independent-tuning-proof) completed. The separate 99-Send assessment, release decision and signed-in production proof remain open.
+
 ## Goal
 
 Close Conversation First by shipping Slice 8. Deliver one Pi-owned conversation across every signed-in Buddy surface. A GM can ask, continue and recover without an editor, a document or a tool. Prove that THINK WITH ME can independently benchmark and tune that same runtime from a clean checkout. Deploy the reviewed default configuration and verify the signed-in experience in production.
