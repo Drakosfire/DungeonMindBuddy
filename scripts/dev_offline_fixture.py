@@ -13,6 +13,7 @@ from apps.live_control_server.services.tiptap_markdown_write import (
 )
 from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentRegistryError,
+    WorldOwnedPlanSnapshotV2,
     create_world_owned_plan_v2,
     get_workspace_document_snapshot,
 )
@@ -37,9 +38,17 @@ def seed_fixture(root: Path) -> dict:
         )
         snapshot = get_workspace_document_snapshot(root, PLAN_ID)
 
-    if snapshot.record.world_id != world.world_id:
-        raise ValueError("The fixture Plan identity belongs to another World")
-    if snapshot.record.content_status != "committed":
+    if not isinstance(snapshot, WorldOwnedPlanSnapshotV2) or snapshot.record.world_id != world.world_id:
+        raise ValueError("The fixture identity does not belong to a Plan owned by this World")
+    # A persisted autosave is also projected as a draft and increments the
+    # object revision. Only initialize an untouched allocation, including
+    # one left by an interrupted first seed.
+    if (
+        snapshot.record.status == "active"
+        and snapshot.record.content_status == "draft"
+        and snapshot.loaded_revision == 1
+        and not snapshot.markdown
+    ):
         scope = {
             "scope_mode": "world", "document_id": PLAN_ID, "world_id": world.world_id,
             "title": snapshot.record.title, "markdown": MARKDOWN,

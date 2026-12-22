@@ -89,7 +89,7 @@ The start command migrates owned App state and reports the checkout revision,
 port, schema and directory containing a private dotenv file. It does not start
 the API. The seed command prepares the synthetic Lantern Harbor World and a
 committed starter Plan through Buddy's App write services. Reseeding retains
-an existing saved Plan and its edits. A repeated start on the same checkout
+a saved Plan and any persisted working copy. A repeated start on the same checkout
 and live lease reuses that database. Down verifies the lease and exact container
 before removing it and clearing the generated credentials. Closing the
 container discards its disposable data. If a Docker allocation was interrupted
