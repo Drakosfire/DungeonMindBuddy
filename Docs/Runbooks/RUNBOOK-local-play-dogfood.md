@@ -70,6 +70,28 @@ exit code 2 when Play is not `READY`. A freshly migrated application-state
 schema with no committed Runbook reports application state `READY` and Play
 `NOT READY`; that result does not mean the schema migration failed.
 
+## Disposable App database for development
+
+After locked dependency setup, use the development database helper from the
+Buddy checkout root. It uses a local Docker Unix socket and the cached image
+pinned in the repository's App-state Compose file. It provisions an independent
+container with tmpfs data and a Docker-assigned loopback port. Run it from each
+checkout that needs independent state.
+
+```sh
+uv run --locked python scripts/dev_app_database.py start
+uv run --locked python scripts/dev_app_database.py status
+uv run --locked python scripts/dev_app_database.py down
+```
+
+The start command migrates owned App state and reports the checkout revision,
+port, schema and directory containing a private dotenv file. It does not start
+the API or create a World or Runbook. A repeated start on the same checkout and
+live lease reuses that database. Down verifies the lease and exact container
+before removing it and clearing the generated credentials. Closing the
+container discards its disposable data. Use the live Play runbook above for
+operator state.
+
 ## Normal runtime
 
 Terminal 1:
