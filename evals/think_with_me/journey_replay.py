@@ -98,6 +98,16 @@ def source_pins(events, record, fixtures):
     return pins, reads
 
 
+def review_moves(pi):
+    """Display decisions after check_turn verifies original calls and receipts."""
+    from .pi_capture import _decision
+
+    answers = [json.loads(r["response"]) for r in pi.get("reviews", [])]
+    if pi.get("native_calls") is True:
+        answers = [_decision(row) for row in answers]
+    return [answer["move"] for answer in answers]
+
+
 def audit_loop(path, events):
     identity = load(path, "pi-verified")
     (trace,) = load(path, "context-trace")["body"]["attempts"]
@@ -116,7 +126,7 @@ def audit_loop(path, events):
                     for b in a["passages"]
                 )
                 writer_inputs.extend(r["kind"] for r in records)
-    reviews = [json.loads(r["response"])["move"] for r in pi.get("reviews", [])]
+    reviews = review_moves(pi)
     chain = identity["events"]
     require(
         len(reviews)

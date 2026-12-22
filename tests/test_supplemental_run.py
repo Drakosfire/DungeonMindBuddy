@@ -177,3 +177,16 @@ def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
     for change in [dict(series="proof"), dict(schedule="0" * 64)]:
         with pytest.raises(ValueError):
             run.registration(gate, values, dict(frozen, **change))
+
+
+def test_native_review_reporting():
+    from evals.think_with_me.journey_replay import review_moves
+
+    read = dict(name="read_source", call_id="call_first", arguments='{"detail":"Where?"}')
+    finish = dict(move="finish", detail="")
+    raw = [dict(response=json.dumps(r)) for r in (read, finish)]
+    assert review_moves(dict(native_calls=True, reviews=raw)) == ["read_source", "finish"]
+    legacy = dict(reviews=[dict(response=json.dumps(dict(move="read_source", detail="Where?")))])
+    assert review_moves(legacy) == ["read_source"]
+    with pytest.raises(ValueError, match="unbound native read"):
+        review_moves(dict(legacy, native_calls=True))
