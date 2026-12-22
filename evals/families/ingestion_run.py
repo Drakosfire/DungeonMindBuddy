@@ -28,7 +28,7 @@ from evals.families.inventory import require  # noqa: E402
 FAMILY = "buddy-mirathorn-publication-674202b"
 EVIDENCE = HERE / "ingestion-control-2026-12-21.md"
 SCHEMAS = ["20261220_0293", "0029_deletion_decision"]
-COUNTS = dict(databases=2, pages=2, reader=1)
+COUNTS = dict(databases=2, pages=2, reader=1, verified_inputs=2)
 
 
 def registration(gate):
@@ -107,16 +107,18 @@ def registration(gate):
         known=[],
         capabilities=base,
         construction={
-            k: {
-                base[k]: [] if base[k] == "absent" else ["verified_inputs"],
-                v: [metric],
-            }
-            for (k, v), metric in zip(
-                actual.items(), ("databases", "pages", "reader"), strict=True
-            )
+            "source": {actual["source"]: ["verified_inputs"]},
+            "reader": {
+                base["reader"]: ["verified_inputs"],
+                actual["reader"]: ["databases", "pages"],
+            },
+            "model": {"absent": [], actual["model"]: ["reader"]},
         },
     )
-    gate.requirements(entry, base)
+    require(
+        gate.requirements(entry, base) == {"verified_inputs"},
+        "B08 seeded construction checks",
+    )
     require(
         set(gate.requirements(entry, actual)) == set(COUNTS), "B08 construction checks"
     )
