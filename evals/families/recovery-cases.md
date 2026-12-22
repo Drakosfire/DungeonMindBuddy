@@ -45,3 +45,25 @@ of the eight World losses and four Graph positions, measure a fresh
 same-thread Send separately. Do not repair an original miss with a later
 answer. The earlier [10/40 stop](../think_with_me/c3-interrupted-stop.md)
 and Old Bath House timing remain independent.
+
+## Follow-up observations
+
+The recovery capture plugin requires the exact collected order. It runs
+the original tests unchanged before asking one independent discussion
+question in each of the twelve forced-loss cases. Use the same App,
+surface, World and active conversation. Provide controlled decision and
+writer replies for that new request only. The Graph probe supplies a
+WorldPiRuntime for discussion after the original action assertions end.
+Its measurement includes any prior Undo in the original test.
+
+Check the HTTP answer, saved reply, distinct client and server IDs, sequence,
+active pointer and reopened original. Compare Graph operation IDs and
+statuses before and after. This comparison detects repeated operations in
+that journal. It gives no general guarantee about other side effects.
+An unconfirmed original cannot earn delivery credit from the fresh answer.
+A failed original assertion leaves the probe unknown. Stop grading on
+a broken observation after the original assertions pass.
+
+Run the managed test wrapper with
+`python -m pytest tests/test_benchmark_families.py -k b09_` for focused
+grader checks. Use a separate reviewed registration for the actual cases.
