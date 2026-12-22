@@ -107,11 +107,18 @@ def registration(gate):
         known=[],
         capabilities=base,
         construction={
-            k: {v: [metric]}
+            k: {
+                base[k]: [] if base[k] == "absent" else ["verified_inputs"],
+                v: [metric],
+            }
             for (k, v), metric in zip(
                 actual.items(), ("databases", "pages", "reader"), strict=True
             )
         },
+    )
+    gate.requirements(entry, base)
+    require(
+        set(gate.requirements(entry, actual)) == set(COUNTS), "B08 construction checks"
     )
     plan = dict(
         common,
