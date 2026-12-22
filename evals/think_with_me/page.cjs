@@ -209,6 +209,7 @@ async function main() {
       if (cmd.message) {
         await cleanBoundary(page);
         const reopened = await ensureComposer(composer, launcher, ready);
+        const agency = cmd.agency && await require("../families/agency_browser.cjs").prepare(page, cmd.agency);
         await composer.fill(cmd.message);
         try {
           await readyToSend(composer, send, cmd.message);
@@ -216,6 +217,9 @@ async function main() {
           if (error.name !== "TimeoutError") throw error;
           return blockedSend(page, composer, cmd.message, reopened);
         }
+        if (agency) require("node:fs").writeFileSync(cmd.evidence + "/editor-selection.json",
+          JSON.stringify(await agency()), {flag:"wx", mode:0o600});
+        if (agency && cmd.checkOnly) return require("../families/agency_browser.cjs").intercept(page, send);
         const observation = shared && await shared.startTiming(page);
         const started = performance.now();
         const [response] = await Promise.all([
