@@ -4483,6 +4483,7 @@ class AgentConversationService:
                     actual = read_selected_page_body_in_transaction(
                         conn, page.document_id, world_id=world_id, object_revision=page.registry_revision,
                         title=page.title, visibility=page.visibility,
+                        expected_recap=(page.recap.campaign_id, page.recap.session) if page.recap else None,
                     )
                     if actual is None:
                         raise ApplicationStateConflictError("Selected saved page is no longer available at its exact revision")

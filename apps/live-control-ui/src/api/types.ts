@@ -1396,7 +1396,7 @@ export interface WorldBuildDraftContextCompletionV1 extends Omit<WorldBuildNamed
 export interface WorldBuildRelatedPageCompletionV1 extends Omit<WorldBuildDraftContextCompletionV1,'schema'|'answer_segments'> {
   schema:'dmb_build_related_page_completion_v1';
   answer_segments:(WorldBuildDraftContextCompletionV1['answer_segments'][number]
-    | {kind:'related_page_claim'; text:string; read_id:string; page:{world_id:string;document_id:string;registry_revision:number;title:string;visibility:'internal'|'player_safe';content_sha256:string};
+    | {kind:'related_page_claim'; text:string; read_id:string; page:{world_id:string;document_id:string;registry_revision:number;title:string;visibility:'internal'|'player_safe';content_sha256:string;recap?:{document_class:'recap';campaign_id:string;session:number}};
         passages?: {start_byte:number;end_byte:number;content_sha256:string}[]})[];
 }
 export type ConversationQuestions = {kind:'questions';questions:{text:string;options?:string[]|null}[]};

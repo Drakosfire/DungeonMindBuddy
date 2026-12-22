@@ -14,12 +14,21 @@ class Frozen(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class SavedRecap(Frozen):
+    """A saved page designation, scoped to the owning pointer and revision."""
+
+    document_class: Literal["recap"]
+    campaign_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    session: int = Field(strict=True, ge=1, le=2147483647)
+
+
 class PagePointer(Frozen):
     world_id: str = Field(min_length=1)
     document_id: UUID
     registry_revision: int = Field(strict=True, ge=1)
     title: str = Field(min_length=1)
     visibility: Literal["internal", "player_safe"]
+    recap: SavedRecap | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PageReference(PagePointer):

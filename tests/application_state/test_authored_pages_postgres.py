@@ -1562,3 +1562,61 @@ def test_page_snapshot_borrows_idle_turn_connection_without_reusing_snapshot(wor
                 assert pages._find_page(third, document_id).page.current_revision_id == revision.work_revision_id
     finally:
         idle.close()
+
+
+def test_saved_recap_binding_follows_committed_revision_only(world, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import build_related_pages as owner
+    from application_state.agent_conversation.build_related_pages import PagePointer, PageReference
+
+    monkeypatch.setattr(owner, "root", lambda: tmp_path)
+    request = SimpleNamespace(
+        owner_scope=SimpleNamespace(world_id=world), primary_work=None, world_question=True
+    )
+    page = pages.create_page(
+        world_id=world, title="Session 31 recap", require_processing_intent=True,
+        metadata=pages.PageMetadata(document_class="lore"),
+    )
+    body = "Two scouts entered the warehouse."
+    committed, _ = pages.commit_page(
+        ident(page), body, world_id=world, expected_revision=page.page.object_revision,
+        expected_working_copy_revision=None,
+    )
+    old, = owner.discover_world_pages(request)
+    assert old.recap is None and "recap" not in old.model_dump()
+    assert PagePointer.model_validate_json(old.model_dump_json()) == old
+
+    changed = pages.update_page(
+        ident(page), world_id=world, expected_revision=committed.page.object_revision,
+        title="Warehouse", recap_session=31, recap_campaign_id="east",
+    )
+    with pytest.raises(ValueError, match="no newer page"):
+        owner.materialize(old)
+    pointer, = owner.discover_world_pages(request)
+    assert pointer.recap.model_dump() == dict(document_class="recap", campaign_id="east", session=31)
+    assert pointer.registry_revision == changed.page.object_revision
+    revisions = {pointer.document_id: pointer.registry_revision}
+    assert not pages.saved_paragraph_matches(world, revisions, {"scouts"})
+    for binding in [("west", 31), ("east", 30), ("east", 31)]:
+        hits = pages.saved_paragraph_matches(world, revisions, {"scouts"}, recaps={pointer.document_id: binding})
+        assert hits == ({pointer.document_id: ["scouts"]} if binding == ("east", 31) else {})
+    actual = owner.materialize(pointer)
+    assert actual.pop("markdown") == body
+    assert PageReference.model_validate(actual).recap == pointer.recap
+
+    with pages.world_read_transaction() as conn:
+        def read(binding):
+            return pages.read_selected_page_body_in_transaction(
+                conn, pointer.document_id, world_id=world, object_revision=pointer.registry_revision,
+                title=pointer.title, visibility=pointer.visibility, expected_recap=binding,
+            )
+        assert read(("east", 31)) == (body, actual["content_sha256"])
+        assert read(("west", 31)) is None
+        assert read(("east", 30)) is None
+
+    for field, value in (("campaign_id", "west"), ("session", 30)):
+        forged = pointer.model_copy(update={"recap": pointer.recap.model_copy(update={field: value})})
+        with pytest.raises(ValueError, match="no newer page"):
+            owner.materialize(forged)
+    request.world_question = False
+    assert "recap" not in owner.discover(request)[0]

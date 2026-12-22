@@ -167,7 +167,7 @@ it.each(['world','turn','read','page','hash'])('refuses a changed related-page %
   expect(screen.queryByText('Changed source')).toBeNull();
 });
 
-it.each(['valid','bytes','offset','revision'])('verifies the indexed saved passage (%s)',async mode=>{
+it.each(['valid','recap','bytes','offset','revision'])('verifies the indexed saved passage (%s)',async mode=>{
   const {preview,answer,claim}=await relatedFixture();
   const before='Préface\n\n', passage='The old bath house stands by the river.';
   const markdown=before+passage+'\n\nUnrelated notes.';
@@ -177,6 +177,7 @@ it.each(['valid','bytes','offset','revision'])('verifies the indexed saved passa
     return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
   }
   const page={...claim.page,content_sha256:await digest(markdown)};
+  if (mode==='recap') Object.assign(page,{recap:{document_class:'recap',campaign_id:'east',session:31}});
   const span={start_byte:encoder.encode(before).length,end_byte:encoder.encode(before+passage).length,
     content_sha256:await digest(passage)};
   preview.answer_segments=[{...claim,page,passages:[span]}];
@@ -193,7 +194,7 @@ it.each(['valid','bytes','offset','revision'])('verifies the indexed saved passa
   expect(read).toHaveBeenCalledWith('world','turn',claim.read_id,0);
   const marker=screen.getByRole('button',{name:'Read supporting passage · Edge · saved revision 3'});
   fireEvent.click(marker);
-  if (mode==='valid') {
+  if (mode==='valid'||mode==='recap') {
     expect(await screen.findByText(passage)).toBeVisible();
     fireEvent.click(marker);
     fireEvent.click(marker);
