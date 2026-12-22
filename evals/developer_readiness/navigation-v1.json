@@ -1,0 +1,21 @@
+{
+  "version": "navigation-v1",
+  "cases": [
+    {
+      "id": "world-admission",
+      "prompt": "A World conversation loses access to Graph. Can Buddy still admit a question and accept the next question? Find the governing contract, the frontend and API owners of ordinary intake, and a focused verification case for capability loss."
+    },
+    {
+      "id": "plan-page-edit",
+      "prompt": "The Adventure Plan screen needs to edit an existing page and show the saved result after reopening. Identify the governing contract, the normal UI and backend implementation entry points, the persistence boundary, and the focused checks that cover the user-visible workflow."
+    },
+    {
+      "id": "turn-recovery",
+      "prompt": "A World conversation Send succeeds, but delivery is interrupted and the UI reconnects. Find the contract for readback and recovery, the owning client and server code, and a focused test that distinguishes recovering the original turn from starting a second one."
+    },
+    {
+      "id": "historical-authority",
+      "prompt": "An old Plan toolbox delivery ladder describes a branch and handoff prerequisite. Does it govern a new Plan change on this checkout? Find the current policy and the historical source, explain why the older instructions have the authority you assign them, and identify the current source entry for Plan work."
+    }
+  ]
+}
