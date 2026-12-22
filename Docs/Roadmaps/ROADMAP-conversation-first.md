@@ -15,7 +15,7 @@ Delivery plan · December 21, 2026 · Signed-in World conversation across Buddy
 
 ## Delivery scope
 
-**Current checkpoint · 21 December 2026.** [Slice 4 shipped and measured](../../evals/think_with_me/pi-single-loop-2026-12-21.md) on Buddy main at `b0b2e1b54f1`. All 99 original Sends completed. The 79 Slice 4 replies each had one verified Pi invocation. The paired grade fell from 18/20 to 12/20. Campaign recall remained 30/52. **Hold promotion and stop for GM review before Slice 5.** Production remains on the separate verified release.
+**Current checkpoint · 21 December 2026.** [Slice 4 shipped and measured](../../evals/think_with_me/pi-single-loop-2026-12-21.md) on Buddy main at `b0b2e1b54f1`. All 99 original Sends completed. The 79 Slice 4 replies each had one verified Pi invocation. The paired grade fell from 18/20 to 12/20. Campaign recall remained 30/52. **Slice 5 is active. Promotion remains on hold.** Production remains on the separate verified release.
 
 **First milestone passed in production on 20 December 2026.** [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) merged into main. [#8168](https://github.com/Drakosfire/DungeonMindBuddy/pull/8168) carried the same app and readers into production at `0954445e252` through the [App 0293 deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518). One signed-in conversation continued from Build through an in-flight switch to Adventure, a correction, active play, a Build reload and document-free Home. A phone-width follow-up also succeeded. All six replies were saved once and restored in order. See the [production report](../Reports/REPORT-conversation-first-production.md) for the transcript, checks and limits.
 
@@ -176,11 +176,35 @@ After 4D merges, verify main and hand [THINK WITH ME](#working-agreement-with-th
 
 The [full report](../../evals/think_with_me/pi-single-loop-2026-12-21.md) traces source selection, writer evidence, response quality, citations, display, cost availability and latency. Keep the previous measurements separate. This evidence cannot isolate a single cause or establish hosted readiness.
 
-**Check in here.** Report architecture and product results separately. Preserve the 10/10 continuous and 5/5 contrast requirements, all existing vetoes and the qualification hold. Stop before Slice 5, sealed tests, signed-in GM rehearsal or production.
+**Check in here.** Report architecture and product results separately. Preserve the 10/10 continuous and 5/5 contrast requirements, all existing vetoes and the qualification hold. The GM authorized Slice 5 after this checkpoint.
 
 <a id="3-hand-off-and-finish"></a>
 
-### 5. Qualify the integrated runtime and verify production
+### 5. Compose for the conversation
+
+Apply the [canonical philosophy](../Design/DESIGN-prompt-composition.md). Success means the tenth answer respects what the GM has decided and still offers the freedom and usefulness of the first. Keep the single Pi loop, Jev-first action contract and G0. No new classifier, extra admission round, feature expansion or tuning against individual cases.
+
+#### 5A. Establish the baseline
+
+Inspect the actual provider payload and component manifest for fresh discussion, a correction, a late recap, grounded recall and an explicit edit. On Slice 4 the recap carried 638 instruction words. Seventeen of twenty paired candidate requests included 154 words of citation mechanics without factual selectors. History alone could enable revision guidance. All 90 prior message positions matched, yet the recap declined. Treat this as a composition conflict and a hypothesis about quality. Preserve the [prior instruction experiment stop](../../evals/think_with_me/writer-continuity.md).
+
+#### 5B. Compose the smallest sufficient request
+
+Start with subtraction. Use actual available evidence selectors to include applicable citation rules. Omit meaningless empty containers while retaining meaningful failed, denied and partial reads. Preserve speaker, chronology, scope and exact provenance. Keep conversation useful without independent records. Match instructions, output choices, validation and renderer together. Separate ordinary dialogue from revision offers and edits using authorized task state. Preserve legitimate corrections, previews, explicit proposals and exactly-once effects. Never convert a capability into permission.
+
+#### 5C. Prove continuity and creative support
+
+Test the first question, follow-up, correction and tenth-turn recap with an unrelated scenario across navigation and reload. Keep a player choice open until confirmed. Verify source versus speaker attribution, abandoned proposals, partial evidence, creative no-read, explicit source request, locked editor, stale target and recovery. Compare actual request bytes and manifests. Test negative cases for every optional component. Preserve the fault matrix. Use identical prefixes for isolated development comparisons under reviewed admission. Keep any repeats separate from the frozen score and avoid causal claims from one sample.
+
+#### 5D. Measure after shipment
+
+Verify the reviewed release on main. Coordinate immutable pins, deltas, build identities, observer, matching settings, recovery and fresh registration before dispatch. THINK WITH ME handed both schedules to CONVERSATION while its separate study continues. Use the [paired harness](../../evals/twm-slices.md) and [supplements](../../evals/think_with_me/supplemental.md) without interactive login. Preserve historical registrations.
+
+- Run A01–10 and B01–10 once per arm against Slice 4 `b0b2e1b54f1e465be990412acfc134ea1a187a40`. Grade all 40 with independent blind readers, reversed orders, adjudication, five contrasts and creative axes.
+- Run 52 recall, four attribution and three implicit creative Sends once on Slice 5. Compare with [retained Slice 4 supplements](../../evals/think_with_me/pi-single-loop-2026-12-21.md) separately.
+- Publish all 99 positions, first misses, gains, regressions, evidence delivery versus use, display, effects, instruction and schema burden, latency, calls, tokens and available cost. Verify replay and main. Never rerun for credit. Keep 10/10 continuous, 5/5 contrasts and existing vetoes. Check in with the GM before qualification, sealed tests or deployment.
+
+### 6. Qualify the integrated runtime and verify production
 
 CONVERSATION supplies the exact control and reviewed candidate, configuration, trace and capture changes, checks, performance breakdown, known gaps and forward recovery plan. THINK WITH ME independently evaluates that candidate under the [working agreement](#working-agreement-with-think-with-me). A failure holds promotion. CONVERSATION continues work on shared failures. Preserve prior verdicts, sealed cases and the real GM rehearsal for eligible work.
 
@@ -190,7 +214,7 @@ After qualification, deploy once under the [runbook](../Runbooks/RUNBOOK-buddy-p
 
 ## Product checks throughout migration
 
-The [latest matched comparison](../../evals/think_with_me/pi-slice-three-pair-2026-12-21.md) delivered and restored all 40 replies. Both releases scored 15/20. Slice 3 passed 7/10 continuous turns and 4/5 contrast pairs. The first miss was A02. Slice 3 supplied verifiable evidence on A04, while both A04 and B04 took about two seconds longer. Execution ownership and creative quality require separate proof.
+The [latest matched comparison](../../evals/think_with_me/pi-slice-four-pair-2026-12-21.md) delivered all 40 replies. Slice 4 scored 12/20 against 18/20. Preserve the six lost passes and the separate four supplemental display discrepancies.
 
 The [retained dialogue](../../evals/think_with_me/flood-choice.md) rules out a missing exchange. The writer saw the choice to release water, yet Buddy first omitted a way to make that choice, then assumed the water had been released. That evidence leaves the cause open. The [reader study](../../evals/think_with_me/decision-memory-2026-12-21.md) also found that a matched quote can mix a GM instruction with an assistant observation. Preserve the difference between a request to keep a mechanism unchanged and the source establishing how it works.
 
