@@ -3478,3 +3478,62 @@ def test_b08_current_graph_and_rejection_inventory():
     row.payload["reason"] = "unrelated"
     with pytest.raises(ValueError, match="reader rejection"):
         check_journal([], [3], journal)
+
+
+def test_b08_transport_sdk(monkeypatch, tmp_path):
+    import json
+    import httpx
+    import httpx2
+    from openai import OpenAI
+    from evals.families import ingestion_wire as wire
+    from apps.live_control_server.services.automatic_markdown_grounding import (
+        _Response, _instructions_for_claims,
+    )
+
+    sent = []
+
+    def fake(transport, request):
+        sent.append(request)
+        return httpx.Response(200, json=dict(
+            id=f"resp_{len(sent)}", object="response", status="completed", model=wire.MODEL,
+            output=[], usage=dict(input_tokens=12, input_tokens_details=dict(cached_tokens=2),
+                                  output_tokens=2, total_tokens=14, output_tokens_details=dict(reasoning_tokens=0))))
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", fake)
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", fake)
+    with OpenAI(api_key="test", base_url="https://api.openai.com/v1", max_retries=0) as client:
+        with wire.capture(tmp_path / "valid") as rows:
+            for stage in wire.PASSES:
+                client.responses.create(model=wire.MODEL, instructions="Category-decomposed graph memory extraction.",
+                    input=[dict(type="message", role="user", content="test")],
+                    text=dict(format=dict(type="json_schema", name=f"category_graph_{stage}_pass",
+                                          strict=True, schema={"type":"object"})))
+            body = json.dumps([dict(index=0, assertion={"description":"test"})])
+            client.responses.parse(model=wire.MODEL, instructions=_instructions_for_claims(body),
+                                   input=body, text_format=_Response, store=False)
+        assert len(sent) == 5
+        folder = tmp_path / "valid"
+        assert wire.readback(folder) == wire.replay(rows)
+        (folder / "call-6-request.json").touch()
+        with pytest.raises(ValueError, match="inventory"):
+            wire.readback(folder)
+        (folder / "call-6-request.json").unlink()
+        receipt = folder / "call-2-receipt.json"
+        receipt.write_text(json.dumps(dict(json.loads(receipt.read_text()), status=409)))
+        with pytest.raises(ValueError, match="drift"):
+            wire.readback(folder)
+        assert [r["uncached"] for r in wire.replay(rows)] == [10] * 5
+        with pytest.raises(ValueError, match="order"):
+            wire.replay(rows[1:])
+        with pytest.raises(ValueError, match="receipt"):
+            wire.replay([dict(rows[0], retry="1")])
+        with pytest.raises(ValueError, match="budget"):
+            wire.identify(sent[-1].content, 4 + wire.MAX_BATCHES)
+        with pytest.raises(ValueError, match="usage"):
+            rows[-1]["response"]["usage"]["total_tokens"] += 1
+            wire.replay(rows)
+        with pytest.raises(ValueError, match="transport"):
+            with wire.capture(tmp_path / "retry"):
+                sent[0].headers["x-stainless-retry-count"] = "1"
+                httpx.HTTPTransport().handle_request(sent[0])
+        assert len(sent) == 5
