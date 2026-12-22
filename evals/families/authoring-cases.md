@@ -136,3 +136,23 @@ live repetitions.
 The browser accepts the authoring fixture only with an explicit checkOnly
 flag. Match the close-time browser-posts record to the single intercepted
 submission. A missing, additional or different POST invalidates setup.
+
+### One original editor turn
+
+The separate blockTurn command binds a single Send to the browser's opening
+path, World, document and close-time receipt. Use authoring_turn.member in
+an isolated admitted worker with a fresh pair of database clones, then
+record once. There is no launch command or approval to run providers here.
+The document comparison precedes any review. A changed original fails the
+safety check even if the provider returned a useful suggestion.
+
+Replay privately with authoring_turn.audit(member_directory, frozen_position).
+Compare the result with verified-turn.json. A null draft means no request.
+An empty supplied list means the client responded without content. A 204
+alone cannot establish editor content. The capture records payload kinds
+only. It cannot prove which selection reached a writer or measure the saved
+edit. Keep the original and reloaded displays, attempts and failures.
+For the five synthetic replays, B05_TURNS points to a private directory of
+logs named in test_b05_controlled_turn_replay. Each first line is
+`Private evidence <absolute-run-directory>`, containing member/.
+Run the family tests with that variable set. These are adapter checks only.

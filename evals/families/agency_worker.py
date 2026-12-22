@@ -55,15 +55,13 @@ def snapshot(session, journey):
 
 
 @contextmanager
-def member(pins, bundle, root, job):
+def _clones(pins, root):
     owner, reader = templates(pins)
     admin = owner._replace(path="/postgres").geturl()
     root.mkdir(mode=0o700, exist_ok=False)
-    directory = root / "sample"
     for folder in ("worlds", "sessions", "graphs"):
         (root / folder).mkdir(mode=0o700)
     with ExitStack() as stack:
-        stack.enter_context(binding.scope(job))
 
         def clone(name):
             return stack.enter_context(
@@ -87,7 +85,18 @@ def member(pins, bundle, root, job):
                 },
             )
         )
-        targets = seed(app, core, reader._replace(path="/" + core["database"]).geturl())
+        yield app, core, reader._replace(path="/" + core["database"]).geturl()
+
+
+@contextmanager
+def member(pins, bundle, root, job):
+    directory = root / "sample"
+    with (
+        binding.scope(job),
+        _clones(pins, root) as (app, core, reader),
+        ExitStack() as stack,
+    ):
+        targets = seed(app, core, reader)
         key = job["id"]
         journey = RecordingJourney(
             job, *targets[job["fixture"]["surface"]], directory / key
