@@ -3821,8 +3821,9 @@ def test_world_no_optional_lookup(application_state_dsn, monkeypatch, tmp_path, 
                       message_override="Invent a complication without checking my notes.", tied_scope=tied)
 
 
-@pytest.mark.parametrize("move", ["finish", "read_source", "clarify", "revoked"])
-def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, request, move):
+@pytest.mark.parametrize("move,variant", [
+    ("finish", True), ("finish", False), ("read_source", False), ("clarify", False), ("revoked", False)])
+def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, request, move, variant):
     from tests.page_fixtures import create_page_fixture, save_page
     from apps.live_control_server.services.pi_evidence_review import EvidenceReview
     if move == "revoked":
@@ -3844,6 +3845,9 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     evidence = []
+    profile = {"version": "world_experiment_v1"}
+    if variant:
+        profile.update(reasoning="Check timing.", synthesis="Be brief.", review_read_description="Find the missing timing.")
 
     def retain(wire):
         evidence.append(json.loads(wire))
@@ -3851,7 +3855,7 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
 
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page", request,
         first_read="read", review_move=move, message_override="What did Névé hide and where?",
-        experiment=({"version": "world_experiment_v1"}, [], retain))
+        experiment=(profile, [], retain))
     first, = [r["data"] for r in evidence if r["kind"] == "first_read"]
     assert first["allowed"] == (move != "revoked")
     assert first["call"]["call_id"] == "call_gap"
@@ -3859,6 +3863,18 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
     reviews = [r for r in evidence if r["kind"] == "review"]
     replies = [r for r in evidence if r["kind"] == "review_response"]
     assert len(reviews) == len(replies) == int(move != "revoked")
+    if move == "finish":
+        from apps.live_control_server.services.pi_evidence_review import INSTRUCTIONS, READ
+        review = json.loads(reviews[0]["data"]["body"])
+        assert review["instructions"] == INSTRUCTIONS + ("\n\nCheck timing." if variant else "")
+        tool, = review["tools"]
+        assert tool == dict(READ, type="function", strict=True,
+                            description=profile.get("review_read_description", READ["description"]))
+        writers = [json.loads(r["data"]["body"]) for r in evidence if r["kind"] == "writer"]
+        assert len(writers) == 2
+        for writer in writers:
+            assert writer["instructions"].endswith("Be brief.") == variant
+            assert "Check timing." not in writer["instructions"]
     for a, b in zip(reviews, replies):
         assert a["data"]["provider_attempt_id"] == b["data"]["provider_attempt_id"]
 
