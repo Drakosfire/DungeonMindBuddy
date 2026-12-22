@@ -96,3 +96,59 @@ def test_session_binding(monkeypatch, field):
         item["session"][field] = "2026-01-02"
     with pytest.raises(ValueError):
         pins()
+
+
+def test_writer_only_and_unavailable(monkeypatch, tmp_path):
+    import json
+
+    data = {
+        "pi-verified": dict(
+            writer_provider_attempt_ids=["w"],
+            review_provider_attempt_ids=["r"],
+            events=["review"],
+            invocation_count=1,
+            terminal_reason="written",
+            projected=False,
+            steps=[],
+            work="read_source",
+        ),
+        "context-trace": dict(
+            body=dict(
+                attempts=[
+                    dict(
+                        observations=[
+                            dict(
+                                kind="prompt_reference",
+                                api_mode="responses",
+                                provider_attempt_id=x,
+                            )
+                            for x in "rw"
+                        ]
+                    )
+                ]
+            )
+        ),
+        "pi-capture": dict(
+            reviews=[
+                dict(response='{"move":"stop"}', basis="e", selection='{"sequence":0}')
+            ]
+        ),
+    }
+    monkeypatch.setattr(journey, "load", lambda _, key: data[key])
+
+    def payload(_, o):
+        record = dict(kind=o["provider_attempt_id"], passages=[])
+        return dict(
+            input=[
+                dict(
+                    content=json.dumps(dict(completed_sessions=dict(records=[record])))
+                )
+            ]
+        )
+
+    monkeypatch.setattr(journey.world_projection, "payload", payload)
+    events = [dict(kind="world_session_read_v1", event_id="e", sequence=1, record=None)]
+    assert journey.source_pins(events, {}, {}) == ([], [])
+    summary = journey.audit_loop(tmp_path, events)
+    assert summary["writer_records"] == ["w"]
+    assert summary["unavailable_reads"] == ["e"]

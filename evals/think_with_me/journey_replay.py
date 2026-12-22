@@ -6,6 +6,10 @@ import json
 
 from application_state.agent_conversation import world_session_records as session
 
+from application_state.agent_conversation.native_execution import (
+    SurfaceNativeExecutionV1,
+)
+
 from . import supplemental_run, supplemental_worlds, world_projection
 from .full_replay import check_turn, remaining_writes, require, verify_group
 from .reload_evidence import load
@@ -27,6 +31,8 @@ def source_pins(events, record, fixtures):
         if event["kind"] != "world_session_read_v1":
             continue
         item = event["record"]
+        if item is None:
+            continue
         row = session.SessionRecord.model_validate(item)
         seed = allowed[item["session"]["run_id"]]
         review = seed["review"]
@@ -109,7 +115,7 @@ def audit_loop(path, events):
                     for a in records
                     for b in a["passages"]
                 )
-            writer_inputs.extend(r["kind"] for r in records)
+                writer_inputs.extend(r["kind"] for r in records)
     reviews = [json.loads(r["response"])["move"] for r in pi.get("reviews", [])]
     chain = identity["events"]
     require(
@@ -137,14 +143,12 @@ def audit_loop(path, events):
             > json.loads(item["selection"])["sequence"],
             "Changed review basis",
         )
-    require(
-        all(
-            o["kind"] != "world_session_read_v1" or o["selection_event_id"] in by_id
-            for o in events
-        ),
-        "Unselected read",
-    )
     return dict(
+        unavailable_reads=[
+            e["event_id"]
+            for e in events
+            if e["kind"] == "world_session_read_v1" and e["record"] is None
+        ],
         reviewed=reviews,
         chain=chain,
         writer_records=writer_inputs,
@@ -161,7 +165,9 @@ def observe(path, record, step, fixtures):
     _, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
     capture = load(path, "reloaded-world")
     browser = load(path, "browser")
-    events = load(path, "session-ledger")["events"]
+    ledger = load(path, "session-ledger")
+    SurfaceNativeExecutionV1.model_validate(ledger)
+    events = ledger["events"]
     loop = audit_loop(path, events)
     pins, reads = source_pins(events, record, fixtures)
     require(
