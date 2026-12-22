@@ -74,6 +74,20 @@ def audit():
 
 
 @contextmanager
+def closing_check(check):
+    try:
+        yield
+    except BaseException as original:
+        try:
+            check()
+        except Exception as failure:
+            original.add_note(f"B03 {check.__name__} failed: {type(failure).__name__}")
+        raise
+    else:
+        check()
+
+
+@contextmanager
 def application(directory, admin, pin, core):
     """One fresh clone. Caller installs the network boundary before entering."""
     from fastapi.testclient import TestClient
@@ -82,7 +96,9 @@ def application(directory, admin, pin, core):
         loopback(url)
     owner = urlsplit(admin)
     if (
-        owner.path != "/postgres"
+        set(pin) != {"host", "port", "database", "oid", "system_identifier"}
+        or type(pin["port"]) is not int
+        or owner.path != "/postgres"
         or owner.query
         or owner.fragment
         or not owner.port
@@ -133,7 +149,17 @@ def application(directory, admin, pin, core):
         immutable_save(directory, "clone", clone)
         for name in BACKGROUND:
             stack.enter_context(patch(name, return_value=None))
-        with probe.capture(directory):
+
+        def classify():
+            effects(json.loads((directory / "db-effects.json").read_text())["changes"])
+
+        def drain():
+            if probe.read() != probe.last:
+                raise ValueError("Late B03 database effects")
+
+        stack.enter_context(closing_check(drain))
+        stack.enter_context(closing_check(classify))
+        with probe.capture(directory), closing_check(audit):
             with TestClient(
                 main.create_app(),
                 client=("127.0.0.1", 43021),
@@ -142,8 +168,3 @@ def application(directory, admin, pin, core):
             ) as client:
                 client.get("/health/ready").raise_for_status()
                 yield client, len(probe.tables)
-            audit()
-
-        effects(json.loads((directory / "db-effects.json").read_text())["changes"])
-        if probe.read() != probe.last:
-            raise ValueError("Late B03 database effects")

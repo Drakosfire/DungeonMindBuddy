@@ -760,6 +760,28 @@ def test_b03_four_offline_packets(tmp_path, monkeypatch):
             with pytest.raises(FileExistsError):
                 capture.rehearse(client, tmp_path / route, cases, route, "Q01")
         assert (directory / "removed.json").exists()
+    import psycopg
+    from evals.buddy_benchmark.cohort_capture import APP_DSN
+
+    failed = tmp_path / "failed"
+    with (
+        pytest.raises(RuntimeError, match="fixture failure") as error,
+        capture.offline(),
+        retrieval_lab.application(failed, admin, pin, core),
+    ):
+        with psycopg.connect(os.environ[APP_DSN]) as conn:
+            conn.execute(
+                "UPDATE ingest.document_support_work SET completed_at=completed_at"
+            )
+            raise RuntimeError("fixture failure")
+    assert "B03 classify failed: ValueError" in error.value.__notes__
+    assert (
+        json.loads((failed / "db-effects.json").read_text())["changes"][
+            "ingest.document_support_work/update"
+        ]
+        > 0
+    )
+    assert (failed / "removed.json").exists()
     assert len(ids) == 4
 
 
@@ -1375,3 +1397,23 @@ def test_b03_effects_deny_background_and_campaign_writes():
             lab.effects({**expected, extra: 2})
     with pytest.raises(ValueError):
         lab.effects({})
+
+
+def test_b03_reject_private_pin_fields(tmp_path):
+    from evals.families.retrieval_lab import application
+
+    owner = "postgresql://127.0.0.1:12345/"
+    pin = dict(
+        database="benchmark_b03_app",
+        host="127.0.0.1",
+        port=12345,
+        oid="1",
+        system_identifier="2",
+        dsn="private",
+    )
+    with pytest.raises(ValueError, match="Wrong B03 lab"):
+        with application(
+            tmp_path / "lab", owner + "postgres", pin, owner + "benchmark_wave3"
+        ):
+            pytest.fail("accepted extra fields")
+    assert not (tmp_path / "lab").exists()
