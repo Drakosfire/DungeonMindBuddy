@@ -68,6 +68,43 @@ def _request(**updates: Any) -> AgentTurnRequest:
     return AgentTurnRequest.model_validate(payload)
 
 
+@pytest.mark.parametrize("origin", ["build", "plan", "play", "workspace"])
+@pytest.mark.parametrize("native", [False, True])
+def test_world_runtime_selection(monkeypatch, origin, native):
+    from apps.live_control_server.services import agent_turn_service as service, play_jev_harness as play
+
+    request = _request(
+        surface={"surface_id": origin, "instance_id": "original"},
+        owner_scope={"kind": "world", "world_id": "test-world"},
+        graph_request={"mode": "world", "world_id": "test-world", "campaign_id": None,
+                       "revision_pin": None, "focus": {"kind": "none", "campaign_id": None, "session_id": None}},
+    )
+    assert request.world_question
+
+    def forbidden(*args):
+        pytest.fail("World selection reached a work adapter or a second runtime")
+
+    def select(runtime=None, factory=None):
+        return service._select_turn_runtime(
+            request, runtime=runtime, runtime_factory=factory, build_runtime_factory=None,
+            idle_jev=None, native_surface_sources=native, policy_bootstrap=None,
+        )
+
+    monkeypatch.setattr(service, "_governed_build_turn", forbidden)
+    monkeypatch.setattr(service, "SavedDiscussion", forbidden)
+    assert type(select(factory=lambda: None)) is play.WorldPiRuntime
+    injected = object()
+    assert select(injected, forbidden) is injected
+    assert select(factory=lambda: injected) is injected
+
+    def unavailable():
+        raise RuntimeError("Pi unavailable")
+
+    monkeypatch.setattr(play, "default_discussion_runtime", unavailable)
+    with pytest.raises(RuntimeError, match="Pi unavailable"):
+        select()
+
+
 @pytest.mark.parametrize("surface_id", ["plan", "play"])
 def test_native_rules_are_enabled_on_plan_and_play(surface_id: str) -> None:
     request = _request(
