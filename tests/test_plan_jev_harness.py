@@ -2402,7 +2402,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     if first_read:
         assert len(optional_calls) == 1
-        assert len(native_observations) == int(bool(review_move))
+        assert len(native_observations) == int(bool(review_move) and review_move != "bounded")
         if first_read == "read":
             for request_call in decisions.calls[1:]:
                 assert "post_read_plan" not in json.loads(request_call.content)["questions"]
@@ -3839,7 +3839,7 @@ def test_world_no_optional_lookup(application_state_dsn, monkeypatch, tmp_path, 
 
 
 @pytest.mark.parametrize("move,variant", [
-    ("finish", True), ("finish", False), ("read_source", False), ("clarify", False), ("revoked", False)])
+    ("finish", True), ("finish", False), ("bounded", False), ("read_source", False), ("clarify", False), ("revoked", False)])
 def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, request, move, variant):
     from tests.page_fixtures import create_page_fixture, save_page
     from apps.live_control_server.services.pi_evidence_review import EvidenceReview
@@ -3863,8 +3863,11 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     evidence = []
     profile = {"version": "world_experiment_v1"}
+    if move == "bounded":
+        profile.update(review=dict(reads=1))
     if variant:
-        profile.update(reasoning="Check timing.", synthesis="Be brief.", review_read_description="Find the missing timing.")
+        profile.update(reasoning="Check timing.", synthesis="Be brief.", review_read_description="Find the missing timing.",
+                       writer_effort="medium", review=dict(output_tokens=512, effort="medium", calls=1))
 
     def retain(wire):
         evidence.append(json.loads(wire))
@@ -3876,14 +3879,26 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
     first, = [r["data"] for r in evidence if r["kind"] == "first_read"]
     assert first["allowed"] == (move != "revoked")
     assert first["call"]["call_id"] == "call_gap"
-    assert first["remaining"] == (2 if move == "revoked" else 1)
+    assert first["remaining"] == (2 if move == "revoked" else 0 if move == "bounded" else 1)
     reviews = [r for r in evidence if r["kind"] == "review"]
     replies = [r for r in evidence if r["kind"] == "review_response"]
+    if move == "bounded":
+        assert len([e for e in evidence if e["kind"] == "ballot"]) == 1
+        assert not reviews and not replies
+        assert len([r for r in evidence if r["kind"] == "writer"]) == 2
+        return
     assert len(reviews) == len(replies) == int(move != "revoked")
     if move == "finish":
         from apps.live_control_server.services.pi_evidence_review import INSTRUCTIONS, READ
         review = json.loads(reviews[0]["data"]["body"])
         assert review["instructions"] == INSTRUCTIONS + ("\n\nCheck timing." if variant else "")
+        assert review["reasoning"]["effort"] == ("medium" if variant else "low")
+        assert review["max_output_tokens"] == (512 if variant else 1024)
+        if variant:
+            assert all(json.loads(e["data"]["body"])["reasoning"]["effort"] == "medium"
+                       for e in evidence if e["kind"] == "writer")
+            budget, = [e["data"] for e in evidence if e["kind"] == "review_budget"]
+            assert budget["remaining"]["calls"] == budget["remaining"]["reads"] == 1
         tool, = review["tools"]
         assert tool == dict(READ, type="function", strict=True,
                             description=profile.get("review_read_description", READ["description"]))

@@ -150,3 +150,25 @@ def test_legacy_dump_and_redundant_tool(app):
 def test_opening_overrides_rejected(app, settings):
     with pytest.raises(ValueError):
         install(app, world_id="a", manifest={**DEFAULT,"opening":settings})
+
+
+@pytest.mark.parametrize("settings", [{}, {"output_tokens":1025}, {"calls":3}, {"reads":3},
+    {"effort":"high"}, {"admission_ms":0}, {"calls":False}, {"endpoint":"other"},
+    {"calls":0,"output_tokens":512}, {"admission_ms":None}])
+def test_reject_review_expansion(app, settings):
+    with pytest.raises(ValueError):
+        install(app, world_id="a", manifest={**DEFAULT, "review":settings})
+
+
+def test_review_stops(monkeypatch):
+    from apps.live_control_server.services import pi_evidence_review as review
+    from apps.live_control_server.services.world_experiment import ReviewLimits
+    reviewer = review.EvidenceReview(SimpleNamespace(adapter=None), None, None)
+    monkeypatch.setattr(review, "monotonic", lambda: reviewer.review_started + 1)
+    assert not reviewer._within_limits(ReviewLimits(admission_ms=1000))
+    assert reviewer._within_limits(ReviewLimits(admission_ms=1001))
+    reviewer.continued["optional"] = "first"
+    assert not reviewer._within_limits(ReviewLimits(reads=1))
+    reviewer.review_calls = 1
+    assert not reviewer._within_limits(ReviewLimits(calls=1))
+    assert reviewer._within_limits(ReviewLimits())

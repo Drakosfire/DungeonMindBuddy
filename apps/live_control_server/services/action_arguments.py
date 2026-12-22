@@ -33,7 +33,9 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             text={"format": dict(type="json_schema", name=name, schema=schema, strict=True)},
         )
         if turn is not None:
-            from .world_experiment import review_prompt
+            from .world_experiment import review_prompt, review_limits
+            limits = review_limits(evidence.trace)
+            expected.update(max_output_tokens=limits.output_tokens, reasoning={"effort": limits.effort})
             expected["instructions"], read = review_prompt(evidence.trace)
             frames = [m.model_dump() for m in turn.messages]
             for exchange in turn.history:
