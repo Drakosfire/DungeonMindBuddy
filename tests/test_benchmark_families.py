@@ -1057,3 +1057,47 @@ def test_b03_mismatched_readback_blocks_credit(monkeypatch, field):
             {"body_sha256": "body"},
             {},
         )
+
+
+def test_b03_single_packet_scores_only_its_question(monkeypatch, tmp_path):
+    import json
+    from unittest.mock import Mock
+    from evals.families import retrieval_readback as reader, retrieval_score as scorer
+
+    cases = [dict(id="Q01"), dict(id="Q02")]
+    oracle = tmp_path / "oracle"
+    oracle.write_text(
+        json.dumps(
+            [
+                dict(
+                    case=c["id"],
+                    id=c["id"],
+                    groups={
+                        "required": [[dict(source=["a", "r", "d"], start=i, end=i + 1)]]
+                    },
+                )
+                for i, c in enumerate(cases)
+            ]
+        )
+    )
+    monkeypatch.setattr(scorer, "CASES", scorer.digest(cases))
+    monkeypatch.setattr(
+        scorer, "ORACLE", scorer.sha256(oracle.read_bytes()).hexdigest()
+    )
+    span = dict(artifact="a", revision="r", body_sha256="d", start=1, end=2)
+    proof = dict(
+        turn_id="t",
+        body="b",
+        frame="f",
+        rows=[dict(kind="passage", whole=False, proofs=[span])],
+    )
+    monkeypatch.setattr(reader, "reopen", lambda *args: proof)
+    for key, covered in [("Q01", 0), ("Q02", 1)]:
+        pos = Mock(case=key)
+        pos.verify.return_value = {"turn_id": "t", "case": key}
+        result = scorer.score_position(
+            oracle, cases, pos, {}, {}, {"frame_sha256": "f"}, {"body_sha256": "b"}, {}
+        )
+        score = result["evidence_coverage"]
+        assert score["required"] == 1 and score["covered"] == covered
+        assert score["missing"] == ([] if covered else [key])
