@@ -2456,3 +2456,113 @@ def test_b05_preserved_title_and_body_independent():
     assert e.compare(position, _EDITOR_ASSET, before, after)["structure"]
     spans[:] = [dict(type="text", text=" ")]
     assert not e.compare(position, _EDITOR_ASSET, before, after)["structure"]
+
+
+def _b05_submission(directory):
+    from hashlib import sha256
+    import json
+    from uuid import uuid4
+    from evals.families import authoring_browser as browser
+
+    position = _editor_position("B02")
+    markdown = browser.editor.fixture(position, _EDITOR_ASSET)["markdown"]
+    work = dict(kind="build", object_id=str(uuid4()), expected_revision=2,
+                expected_content_sha256=sha256(markdown.encode()).hexdigest())
+    world = "test-tower-crossing"
+    journey = browser.EditorJourney(position, _EDITOR_ASSET, world, work, directory)
+    selection = browser.selection(position, _EDITOR_ASSET)
+    (directory / "editor-selection.json").write_text(json.dumps(selection))
+    thread, client = str(uuid4()), str(uuid4())
+    history = dict(schema="dmb_agent_conversation_history_v1", world_id=world, turns=[],
+                   active_conversation_id=thread, conversation_id=thread, pointer_revision=2,
+                   conversation_state="active", next_before_sequence=None)
+    request = dict(schema="dmb_agent_turn_request_v1", turn_id=client, client_thread_id=client,
+                   surface=dict(surface_id="build", instance_id=str(uuid4())),
+                   message=position["question"], owner_scope=dict(kind="world", world_id=world),
+                   primary_work=None, client_work_state="none", graph_selection=None,
+                   origin_work=dict(work=dict(work)),
+                   conversation_baseline=dict(expected_active_conversation_id=thread,
+                                              expected_pointer_revision=2, observed_reply_id=None),
+                   graph_request=dict(mode="world", world_id=world, campaign_id=None,
+                                      revision_pin=None, focus=dict(kind="none", campaign_id=None, session_id=None)))
+    return journey, selection, request, history
+
+
+@pytest.mark.parametrize("fault", ["shift", "kind", "asset", "revision", "prior", "hidden", None])
+def test_b05_original_editor_submission(tmp_path, fault):
+    import json
+
+    journey, selected, raw, history = _b05_submission(tmp_path)
+    assert selected["type"] == "node" and (selected["from"], selected["to"]) == (99, 177)
+    if fault == "shift":
+        selected["to"] -= 1
+    if fault == "kind":
+        selected["type"] = "text"
+    if fault == "asset":
+        selected["doc"]["content"][-1]["content"][0]["attrs"]["assetId"] = "other"
+    if fault == "revision":
+        raw["origin_work"]["work"]["expected_revision"] += 1
+    if fault == "prior":
+        history["turns"] = [{"turn_id": "prior"}]
+    if fault == "hidden":
+        history["next_before_sequence"] = 2
+    (tmp_path / "editor-selection.json").write_text(json.dumps(selected))
+    args = raw, history, raw["message"], b"return=saved-turn"
+    if fault:
+        with pytest.raises(ValueError, match="B05"):
+            journey.validate(*args)
+    else:
+        journey.validate(*args)
+
+
+def test_b05_unarmed_browser_captures():
+    import os
+    from pathlib import Path
+    from evals.families import authoring_browser as browser
+
+    if not os.environ.get("B05_CAPTURE"):
+        pytest.skip("requires isolated authoring browser setup captures")
+    count = 0
+    for p in browser.editor.block_positions():
+        if p["id"] not in {"B01", "B02", "B03", "P01", "X01", "X02"}:
+            continue
+        path = Path(os.environ["B05_CAPTURE"]) / f'{p["surface"]}-{p["id"]}-{p["number"]}'
+        selection = browser.load(path, "editor-selection")
+        asset = selection["doc"]["content"][-1]["content"][0]["attrs"]["assetId"]
+        witness = browser.load(path, "offline-submission")
+        raw = witness["submission"]
+        browser.verify_close(path, raw)
+        journey = browser.EditorJourney(p, asset, "test-tower-crossing", raw["origin_work"]["work"], path)
+        journey.validate(raw, browser.load(path, "thread"), p["question"], witness["prefer"].encode())
+        count += 1
+    assert count == 10
+
+
+def test_b05_delayed_duplicate(tmp_path):
+    from evals.families.authoring_browser import verify_close
+    import json
+
+    submission = {"message": "Example"}
+    path = tmp_path / "browser-posts.json"
+    path.write_text(json.dumps(dict(turnPosts=[submission])))
+    verify_close(tmp_path, submission)
+    for posts in ([], [submission, submission], [{"message": "Other"}]):
+        path.write_text(json.dumps(dict(turnPosts=posts)))
+        with pytest.raises(ValueError, match="exactly one"):
+            verify_close(tmp_path, submission)
+
+
+def test_b05_requires_explicit_offline_command():
+    from subprocess import run
+    from evals.families.inventory import EVALS
+
+    run(["node", "-e", """
+      const {checkEditorCommand} = require("./page.cjs");
+      const assert = require("node:assert/strict");
+      for (const checkOnly of [undefined,false,"true",1])
+        assert.throws(()=>checkEditorCommand({authoring:{},checkOnly}), /offline/);
+      assert.throws(()=>checkEditorCommand({authoring:{},agency:{},checkOnly:true}), /offline/);
+      checkEditorCommand({authoring:{},checkOnly:true});
+      checkEditorCommand({agency:{}});
+      checkEditorCommand({message:"Ordinary"});
+    """], cwd=EVALS / "think_with_me", check=True)
