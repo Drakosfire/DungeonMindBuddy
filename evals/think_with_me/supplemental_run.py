@@ -37,7 +37,15 @@ from . import (
 )
 from .reload_evidence import load
 
-FAMILIES = {"supplemental": "buddy-pi-composition-supplemental"}
+FAMILIES = {"supplemental": "buddy-pi-composition-supplemental",
+            "automation": "buddy-pi-composition-automation"}
+AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
+
+
+def evidence(series):
+    return AUTOMATION if series=="automation" else EVIDENCE
+
+
 EVIDENCE = Path(__file__).with_name("pi-single-loop-2026-12-21.md")
 LOCAL = dict(
     DMB_DEPLOYMENT_ENVIRONMENT="local",
@@ -157,7 +165,7 @@ def registration(gate, actual, frozen):
         raise ValueError("Unregistered supplemental comparison")
     base = dict(
         baseline=prior["revision"],
-        evidence_sha256=gate.digest(EVIDENCE),
+        evidence_sha256=gate.digest(evidence(frozen["series"])),
         freeze=frozen,
     )
     record = dict(
@@ -189,6 +197,12 @@ def registration(gate, actual, frozen):
         success="Observe 52 recall, four attribution and three bridge replies once with reload and effect evidence. Apply original rubrics and preserve failures.",
         repeat_reason="First unchanged 59 on shipped Slice 5. Whole product only. No rerun of Slice 4.",
     )
+    if frozen["series"]=="automation":
+        plan.update(
+            question="Can the single command verify all 59 mounted supplemental Sends?",
+            prior_work="All 59 were previously measured with separate preparation, dispatch and private offline grading.",
+            repeat_reason="First fresh measurement of full automation overhead. Preserve original exposures and holds.",
+        )
     return record, plan
 
 
@@ -474,7 +488,7 @@ def main():
     ):
         raise ValueError("Unreviewed plan or registration")
     if args.mode == "check":
-        with gate.experiment(family, args.plan, EVIDENCE, actual, frozen, check=True):
+        with gate.experiment(family, args.plan, evidence(args.series), actual, frozen, check=True):
             return
     if not args.templates or not args.output:
         parser.error("run requires templates and output")
@@ -494,7 +508,7 @@ def main():
             return run.construct()
 
         with gate.experiment(
-            family, args.plan, EVIDENCE, actual, frozen, construct=construct
+            family, args.plan, evidence(args.series), actual, frozen, construct=construct
         ) as receipt:
             finish(run, receipt, stack)
 
