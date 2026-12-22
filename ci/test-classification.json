@@ -35,6 +35,7 @@
       "tests/test_conversation_assembly.py",
       "tests/test_conversation_replay.py",
       "tests/test_conversation_readers.py",
+      "tests/test_conversation_journey_review.py",
       "tests/test_conversation_releases.py",
       "tests/test_creative_partner.py",
       "tests/test_creative_baseline.py",
