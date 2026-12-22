@@ -448,6 +448,26 @@ def test_single_invocation_receipt_chain():
         return pc._loop_events(record, "What next?", "discuss", False, 2)[0]
 
     assert verify()["terminal_reason"] == "written"
+    old = rows.pop()
+    record["native_calls"] = True
+    text = "Névé [1]\nNext"
+    row("complete", dict(sequence=3, result={"written": text}))
+    assert (
+        pc._loop_events(record, "What next?", "discuss", False, 2, text)[0][
+            "terminal_reason"
+        ]
+        == "written"
+    )
+    for wrong in (None, "later answer", text + " "):
+        with pytest.raises(ValueError):
+            pc._loop_events(record, "What next?", "discuss", False, 2, wrong)
+    rows.pop()
+    with pytest.raises(ValueError):
+        pc._loop_events(record, "What next?", "discuss", False, 2, text)
+    rows.append(old)
+    with pytest.raises(ValueError):
+        pc._loop_events(record, "What next?", "discuss", False, 2, text)
+    del record["native_calls"]
     record["starts"].append(record["starts"][0])
     with pytest.raises(ValueError, match="invocation count"):
         verify()
@@ -503,3 +523,47 @@ def test_registered_receipt_needs_the_original_owner(outcome):
     rows[-1]["result"]["owner"] = "another_owner"
     with pytest.raises(ValueError, match="action receipt"):
         verify("prepare_combat")
+
+
+def test_native_delta():
+    def observation(pages, records):
+        return json.dumps(
+            dict(
+                question="Where?",
+                dialogue_reference=[],
+                saved_pages=pages,
+                completed_sessions=dict(records=records, truncated=False),
+                remaining=["B"],
+            )
+        )
+
+    a = observation(["old"], [1])
+    b = observation(["old", "new"], [1, 2])
+    call = dict(
+        call_id="call_a", name="read_source", arguments='{"detail": "What next?"}'
+    )
+    record = dict(
+        events=[dict(event="review", review_input=x) for x in (a, b)],
+        reviews=[dict(response=json.dumps(call))],
+    )
+    assert pc._native_history(record, 0) == [dict(role="user", content=a)]
+    history = pc._native_history(record, 1)
+    assert history[1] == dict(type="function_call", **call)
+    assert history[2]["call_id"] == "call_a"
+    assert json.loads(history[2]["output"]) == dict(
+        saved_pages=["new"],
+        completed_sessions=dict(records=[2], truncated=False),
+        remaining=["B"],
+    )
+    for wrong in (observation(["other"], [1, 2]), observation(["old"], [2])):
+        record["events"][1]["review_input"] = wrong
+        with pytest.raises(ValueError, match="changed evidence"):
+            pc._native_history(record, 1)
+    for invalid in (
+        dict(call, call_id=""),
+        dict(call, name="write"),
+        dict(call, arguments='{"detail":"a","detail":"b"}'),
+        dict(move="read_source", detail="a"),
+    ):
+        with pytest.raises(ValueError):
+            pc._decision(invalid)

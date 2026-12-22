@@ -156,6 +156,7 @@ def observe(
     projection,
     registered_reads=None,
     single_loop=False,
+    native_calls=False,
     max_reviews=1,
 ):
     """One original Send in an isolated worker process, including its async callbacks."""
@@ -167,6 +168,10 @@ def observe(
     _pin(expected_scheduler)
     _require(type(projection) is bool, "invalid projection setting")
     _require(not (directory / "pi-capture.json").exists(), "duplicate Send")
+    _require(
+        type(native_calls) is bool and (not native_calls or single_loop),
+        "native contract",
+    )
     record = dict(
         scheduler=expected_scheduler,
         projection=projection,
@@ -184,6 +189,8 @@ def observe(
     )
     if single_loop:
         record.update(starts=[], max_reviews=max_reviews)
+    if native_calls:
+        record["native_calls"] = True
     exchange, decide, authorize = (
         _Worker.exchange,
         PlanJevDispatch.run,
@@ -204,6 +211,15 @@ def observe(
                     sequence=worker.sequence + 1,
                 )
             )
+        projections = []
+        if native_calls and kwargs.get("review_input") is not None:
+            callback = kwargs["review_input"]
+
+            def capture(value):
+                projections.append(value)
+                return callback(value)
+
+            kwargs["review_input"] = capture
         result = exchange(worker, payload, expected, digest, **kwargs)
         if frame.get("phase") == "world" or (
             record["events"]
@@ -227,6 +243,8 @@ def observe(
                 row["wire"] = payload.decode()
                 if "result" in frame:
                     row["result"] = frame["result"]
+            if native_calls and result == "review":
+                (row["review_input"],) = projections
             record["events"].append(row)
         return result
 
@@ -268,7 +286,9 @@ def observe(
         immutable_save(directory, "pi-capture", record)
 
 
-def _check_reads(active, bound, interrupted, *, target="context", max_reviews=1):
+def _check_reads(
+    active, bound, interrupted, *, target="context", max_reviews=1, native=False
+):
     """Verify every edge before the common context/write/complete suffix."""
     expected = "read"
     offers = []
@@ -278,9 +298,10 @@ def _check_reads(active, bound, interrupted, *, target="context", max_reviews=1)
         if i > 1:
             result = row["result"]
             if expected == "review":
-                move, detail = result["move"], result["detail"]
+                decision = _decision(result) if native else result
+                move, detail = decision["move"], decision["detail"]
                 _require(
-                    set(result) == {"move", "detail"}
+                    set(decision) == {"move", "detail"}
                     and move in offers
                     and isinstance(detail, str)
                     and len(detail) <= 320
@@ -289,7 +310,9 @@ def _check_reads(active, bound, interrupted, *, target="context", max_reviews=1)
                     and bool(detail) == (move != "finish"),
                     "invalid review",
                 )
-                bound = _digest([bound, dict(move=move, detail=detail)])
+                bound = _digest(
+                    [bound, result if native else dict(move=move, detail=detail)]
+                )
                 expected = "read" if move == "read_source" else "context"
             elif expected == "choose":
                 _require(set(result) == {"operation", "selection"}, "read vote")
@@ -464,7 +487,7 @@ def _loop_writer(material, messages):
     ]
 
 
-def _loop_events(record, question, work, interrupted, max_reviews):
+def _loop_events(record, question, work, interrupted, max_reviews, saved=None):
     """Replay the sole World invocation against the exact ordered IPC inputs."""
     rows = record["events"]
     count = len(record["starts"])
@@ -625,7 +648,12 @@ def _loop_events(record, question, work, interrupted, max_reviews):
     i = 1
     if work in reads or (proposal and proposal["source"]):
         i, bound = _check_reads(
-            active, bound, interrupted, target=target, max_reviews=max_reviews
+            active,
+            bound,
+            interrupted,
+            target=target,
+            max_reviews=max_reviews,
+            native=record.get("native_calls", False),
         )
 
     def expect(event):
@@ -671,6 +699,9 @@ def _loop_events(record, question, work, interrupted, max_reviews):
             "writer material mismatch",
         )
     if expect("complete"):
+        if record.get("native_calls") and not revision:
+            _require(isinstance(saved, str) and bool(saved), "missing saved reply")
+            terminal = {"written": saved}
         _require(
             active[-1]["result"] == terminal and i == len(active) and not interrupted,
             "unexpected terminal",
@@ -854,6 +885,12 @@ def _verify_reviews(record, observations, interrupted, question, *, max_reviews=
         and [r["provider"] for r in reviews] == list(groups),
         "review count",
     )
+    if record.get("native_calls"):
+        for i in indexes:
+            _require(
+                rows[i]["review_input"] == rows[i]["result"]["observation"],
+                "review projection",
+            )
     if not indexes:
         return
     for n, index in enumerate(indexes):
@@ -867,6 +904,67 @@ def _verify_reviews(record, observations, interrupted, question, *, max_reviews=
             index,
             reviews[n : n + 1],
         )
+
+
+def _decision(raw):
+    if "call_id" not in raw:
+        _require(raw.get("move") in ("finish", "clarify"), "unbound native read")
+        return raw
+    _require(
+        set(raw) == {"name", "call_id", "arguments"}
+        and raw["name"] == "read_source"
+        and isinstance(raw["call_id"], str)
+        and raw["call_id"].strip()
+        and isinstance(raw["arguments"], str),
+        "native tool identity",
+    )
+    from application_state.agent_conversation.source_writer_output import strict_json
+
+    args = strict_json(raw["arguments"])
+    _require(isinstance(args, dict) and set(args) == {"detail"}, "native arguments")
+    return dict(move="read_source", detail=args["detail"])
+
+
+def _native_history(record, index):
+    frames = [
+        r["review_input"]
+        for r in record["events"][: index + 1]
+        if r["event"] == "review"
+    ]
+    history = [dict(role="user", content=frames[0])]
+    if len(frames) == 1:
+        return history
+    _require(len(frames) == 2, "native review limit")
+    call = json.loads(record["reviews"][0]["response"])
+    _require(_decision(call)["move"] == "read_source", "review after stop")
+    old, new = map(json.loads, frames)
+    for key in ("question", "dialogue_reference"):
+        _require(old[key] == new[key], "changed review objective")
+
+    def suffix(a, b):
+        _require(
+            isinstance(a, list) and isinstance(b, list) and b[: len(a)] == a,
+            "changed evidence",
+        )
+        return b[len(a) :]
+
+    sessions = new["completed_sessions"]
+    output = dict(
+        saved_pages=suffix(old["saved_pages"], new["saved_pages"]),
+        completed_sessions=dict(
+            sessions,
+            records=suffix(old["completed_sessions"]["records"], sessions["records"]),
+        ),
+        remaining=new["remaining"],
+    )
+    return history + [
+        dict(type="function_call", **call),
+        dict(
+            type="function_call_output",
+            call_id=call["call_id"],
+            output=json.dumps(output, ensure_ascii=False, separators=(",", ":")),
+        ),
+    ]
 
 
 def _verify_review(
@@ -904,6 +1002,23 @@ def _verify_review(
             "format": dict(type="json_schema", name=FORMAT, schema=SCHEMA, strict=True)
         },
     )
+    native = record.get("native_calls", False)
+    if native:
+        from apps.live_control_server.services.pi_evidence_review import READ
+
+        expected.update(
+            store=False,
+            parallel_tool_calls=False,
+            tools=[dict(type="function", strict=True, **READ)],
+            input=_native_history(record, index),
+        )
+        envelope = json.loads(review["body"])
+        _require(
+            envelope.get("store") is False
+            and envelope.get("parallel_tool_calls") is False
+            and envelope.get("stream") is False,
+            "native flags",
+        )
     _require(
         state["question"] == question
         and json.loads(review["body"]) == expected
@@ -949,6 +1064,8 @@ def _verify_review(
         return
     answer = json.loads(review["response"])
     _require(following and answer == following[0]["result"], "review move")
+    if native:
+        answer = _decision(answer)
     if answer["move"] == "read_source" and len(following) > 1:
         _require(
             following[1]["event"] == "choose"
@@ -968,6 +1085,7 @@ def verify(
     projection,
     registered_reads=None,
     single_loop=False,
+    native_calls=False,
     max_reviews=1,
 ):
     """Recheck from files only. Interruptions attest observed prefixes, never success."""
@@ -977,7 +1095,10 @@ def verify(
     _pin(expected_scheduler)
     record = json.loads((directory / "pi-capture.json").read_bytes())
     _require(
-        record["scheduler"] == expected_scheduler
+        type(native_calls) is bool
+        and (not native_calls or single_loop)
+        and record.get("native_calls", False) is native_calls
+        and record["scheduler"] == expected_scheduler
         and record["projection"] is projection
         and record["request"] == _digest(request, sort=True),
         "arm or Send",
@@ -1062,7 +1183,12 @@ def verify(
     )
     if single_loop:
         details, messages, ordinary, projected = _loop_events(
-            record, request["message"], work, interrupted, max_reviews
+            record,
+            request["message"],
+            work,
+            interrupted,
+            max_reviews,
+            turn.get("assistant_text"),
         )
         result.update(details, **identity)
     elif record["events"]:
@@ -1123,7 +1249,17 @@ def verify(
             "missing writer",
         )
         for writer in writers:
-            inputs = bodies[writer["provider"]]["input"]
+            body = bodies[writer["provider"]]
+            if native_calls:
+                _require(
+                    body.get("store") is False
+                    and body.get("parallel_tool_calls") is False
+                    and body.get("tools") == []
+                    and body.get("service_tier") == "fast"
+                    and type(body.get("stream")) is bool,
+                    "direct envelope",
+                )
+            inputs = body["input"]
             _require(
                 len(inputs) == 3
                 and all(m["role"] == "user" for m in inputs)

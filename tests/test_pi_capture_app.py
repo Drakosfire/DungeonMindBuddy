@@ -45,6 +45,7 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
         projection=True,
         registered_reads=True,
         single_loop=True,
+        native_calls=True,
         max_reviews=2,
     )
     placement = evidence in ("propose", "correct")
@@ -129,6 +130,7 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
         turn = dict(
             turn_id=str(row.turn_id),
             user_text=row.user_text,
+            assistant_text=row.assistant_text,
             idempotency_key=str(row.idempotency_key),
             lifecycle_status=attempts[0].terminal_status,
         )
