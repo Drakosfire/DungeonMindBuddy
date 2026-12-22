@@ -264,6 +264,16 @@ class PlanJevDispatch:
             if readonly_batch_enabled(adapter.fence.turn.graph_context_execution):
                 from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
                 codec = NativePlanBatchDecisionInputV3
+                from application_state.agent_conversation.first_read import witness
+                if first := witness(adapter.fence.turn.graph_context_execution):
+                    fields["first_gap"] = first.detail
+                    from application_state.agent_conversation.native_retrieval import native_follow_up
+                    fields["observe_result"] = True
+                    from .world_experiment import stage_settings
+                    settings = stage_settings(getattr(adapter, "trace", None))
+                    if settings and settings.review and settings.review.final_first_batch:
+                        fields["final_first_batch"] = True
+                    fields["continued_review"] = native_follow_up(adapter.fence.turn.graph_context_execution.events)
                 fields['graph_relevance_version'] = 'v1'
                 if source_expansion_selected(adapter.fence.turn):
                     fields['expanded_relevance_version'] = 'v1'
@@ -284,6 +294,9 @@ class PlanJevDispatch:
                 # Only an authorized GM with the conversation draft routes can reopen drafts.
                 fields["world_opening_version"] = ("v4" if callable(getattr(adapter, "authorize_saved_context", None))
                                                     else "v2")
+                if (fields["world_opening_version"] == "v4" and not fields.get("revision_objective")
+                        and not fields["reference_kinds"]):
+                    fields["source_scope"] = "optional_v1"
                 if getattr(adapter, "resolve_saved_context", None) is not None:
                     fields["saved_origin"] = adapter.request.surface.surface_id
                 if getattr(adapter, "draft_reader", None) is not None and not adapter.request.working_text:
@@ -291,6 +304,9 @@ class PlanJevDispatch:
                     from .conversation_placement import available
                     if fields.get("saved_origin") == fields["draft_origin"] and available(adapter):
                         fields["suggestion_origin"] = fields["draft_origin"]
+                        fields["result_format"] = "proposal_v1"
+                from .world_experiment import configure_opening
+                configure_opening(getattr(adapter, "trace", None), fields)
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
@@ -308,6 +324,9 @@ class PlanJevDispatch:
         self.authorization = None
         self.selection = None
         self.selection_event = None
+        self._world_request = None
+        self._read_request = None
+        self.world_work = None
         self.call = None
         self.response_received = False
         self._sdk_preparation = ExitStack()
@@ -371,6 +390,50 @@ class PlanJevDispatch:
             target_available=capture is not None, placement_catalog=adapter.request.plan_placement_catalog, original_capture=capture,
             **navigation)
         return dispatch
+
+    @property
+    def session_opening(self):
+        from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
+        return type(self.parent) is NativePlayIntentDecisionInputV1
+
+    @property
+    def session_basis(self):
+        # The provider ID and scope are assigned during authorization. Everything
+        # else, including the immutable session projection, must already be fixed.
+        if not self.session_opening:
+            return None
+        payload = self.parent.model_dump_json(by_alias=True, exclude={"parent_attempt_id", "scope_sha256"})
+        return sha256(payload.encode()).hexdigest()
+
+    def world_menu(self):
+        """Give Pi the exact labels of the opening we will authorize and send."""
+        session = self.session_opening
+        if self._world_request is not None or not (session or getattr(self.parent, "world_opening_version", None)
+                                                   or getattr(self.parent, "opening_menu", None)):
+            raise ValueError("World opening requires a fresh ballot")
+        self._world_request = prepare_decision(self.parent, controller_accounting=self._native_accounting())
+        from application_state.agent_conversation.surface_action_catalog import (
+            DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS,
+        )
+        menu = next(q.options for q in self._world_request.questions if q.name == "requested_work")
+        reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
+        proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
+        from application_state.agent_conversation.surface_action_catalog import (
+            ACCENT_PREVIEWS, EDITABLE_CHAT,
+        )
+        session_responses = ("clarify_request", "play_edit", "different_destination") if session else ()
+        responses = tuple(k for k in menu if k in ACCENT_PREVIEWS or k == EDITABLE_CHAT or k in session_responses)
+        from .conversation_opening import registered_actions
+        actions = registered_actions(self.adapter, menu)
+        return menu, reads, proposals, actions, responses
+
+    def world_observation(self):
+        """Expose the exact model-safe ballot, never its authority or private handles."""
+        if (self._read_request is not None or self._world_request is not None
+                or getattr(self.parent, "world_opening_version", None)):
+            raise ValueError("World read requires a fresh retrieval ballot")
+        self._read_request = prepare_decision(self.parent, controller_accounting=self._native_accounting())
+        return self._read_request.state
 
     def _native_accounting(self):
         if self.adapter.fence is None:
@@ -614,6 +677,8 @@ class PlanJevDispatch:
 
                 capture_draft_context(a)
             self.prepared, self.authorization = prepared, auth
+            from .world_observation import provider
+            provider("opening" if self._world_request is not None else "ballot", self, prepared)
             return True
 
     def record(self, event):
@@ -721,6 +786,8 @@ class PlanJevDispatch:
             planned = type(self.parent) in (NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1, NativeBuildBatchDecisionInputV1)
             if planned:
                 selected_fields['post_read_plan'] = selected.post_read_plan
+                if getattr(self.parent, "observe_result", None) and self.parent.world_review:
+                    selected_fields["native_follow_up"] = self.parent.world_review
             if opening:
                 selected_fields.update(operation=first_batch.operation if first_batch is not None else None,
                     selected_handles=list(first_batch.selected_handles) if first_batch is not None else [],
@@ -760,8 +827,9 @@ class PlanJevDispatch:
                     event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
                 else:
                     from application_state.agent_conversation.jev_retrieval_contract import (
-                        selected_draft_origin, selected_saved_origin, selected_world_action,
+                        optional_research, selected_draft_origin, selected_saved_origin, selected_world_action,
                     )
+                    selected_fields["optional_research"] = optional_research(self.parent, result)
                     selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
@@ -803,6 +871,22 @@ class PlanJevDispatch:
                     a.context_capture.observe({"kind": "failure", "phase": "graph_retrieval",
                                                "code": "controller_finished_with_gaps"})
                 self.selection_event = event
+                if self._world_request is not None:
+                    # Retain the raw vote in the receipt. For work with no read, use
+                    # the admitted action (a split effect vote stays in discussion).
+                    from application_state.agent_conversation.surface_action_catalog import (
+                        GRAPH_LOOKUP, SUGGESTIONS_WITH_SOURCE, opening_choice,
+                    )
+                    if event.operation != "finish_retrieval" or event.draft_origin or event.saved_origin:
+                        self.world_work = result.answers["requested_work"].selected
+                        # Source lookup can survive a split vote on proposing an edit.
+                        # Only the retained action authorizes placement.
+                        if (self.world_work == GRAPH_LOOKUP
+                                or (self.world_work in SUGGESTIONS_WITH_SOURCE and not event.world_action)):
+                            self.world_work = "read_source"
+                    else:
+                        # A preview without a registered proposal stays in chat.
+                        self.world_work = opening_choice(event) or "discuss"
                 self.selection = selected_fields["requested_work"] if placement else selected
                 return self.selection
 
@@ -864,7 +948,11 @@ class PlanJevDispatch:
                     from application_state.agent_conversation.native_plan_opening import (
                         NativePlanAuthorScopeParentV1, prepare_author_scope_decision,
                     )
-                    if type(self.parent) is NativePlanAuthorScopeParentV1:
+                    if self._world_request is not None:
+                        request = self._world_request
+                    elif self._read_request is not None:
+                        request = self._read_request
+                    elif type(self.parent) is NativePlanAuthorScopeParentV1:
                         request = prepare_author_scope_decision(self.parent)
                     else:
                         request = (prepare_requested_work_decision(self.parent)
@@ -913,6 +1001,8 @@ class PlanJevDispatch:
                 raise
             finally:
                 try:
+                    from .world_observation import selection
+                    selection(self)
                     if self.call is not None:
                         self.call.setdefault("duration_ms", (perf_counter() - started) * 1000)
                         with measure_interval("controller_usage_capture"):

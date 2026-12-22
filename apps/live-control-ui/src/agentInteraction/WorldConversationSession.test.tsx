@@ -1336,7 +1336,9 @@ it("keeps the latest answer readable on resize without moving a reader in scroll
     let top = 420;
     Object.defineProperties(viewport,{scrollHeight:{get:()=>height},clientHeight:{value:100}});
     send("Show the moon.");
-    const reply = await screen.findByText("Answer 1");
+    const text = await screen.findByText("Answer 1");
+    // Resize follows the entire rendered reply, including multiline Markdown.
+    const reply = text.closest<HTMLElement>("[data-conversation-reply]")!;
     vi.spyOn(reply,"getBoundingClientRect").mockImplementation(() =>
       new DOMRect(0,top - viewport.scrollTop,200,height - top));
     expect(viewport.scrollTop).toBe(400);

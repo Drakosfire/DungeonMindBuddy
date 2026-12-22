@@ -530,3 +530,20 @@ it('keeps the reader when only the continuation page is empty',async()=>{
  expect(screen.getByText('Current question')).toBeVisible();
  expect(api.readConversationMessages).toHaveBeenCalledTimes(1);
 });
+
+it("keeps reply qualifications in the saved preview and full details",async()=>{
+ const limit="The retrieved evidence does not establish all the requested details.";
+ const assistant_text="The **crossing** is closed.\n"+limit;
+ vi.mocked(api.readConversationMessages).mockResolvedValueOnce({...messages(),messages:[{...messages().messages[0],assistant_text}]});
+ vi.mocked(api.readConversationTurns).mockResolvedValueOnce({...page(),turns:[{...page().turns[0],assistant_text}]});
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText("Current question");
+ const check=()=>{
+  const title=screen.getByText("crossing",{selector:"strong"});
+  expect(title.closest("p")).toHaveTextContent(limit);
+ };
+ check();
+ fireEvent.click(screen.getByRole("button",{name:"Load saved details"}));
+ await screen.findByText("Full saved details");
+ check();
+});

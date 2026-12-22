@@ -1307,6 +1307,25 @@ def test_hosted_generated_image_placement_reaches_validation_only_for_world_owne
     assert post("world-alpha").status_code == 401
 
 
+def test_explicit_fixture_frontend_requires_local_operator(tmp_path, monkeypatch):
+    from apps.live_control_server import main
+
+    (tmp_path / "index.html").write_text("<html>Fixture Buddy</html>")
+    path = "/adventure"
+    headers = {"Accept": "text/html"}
+
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    assert _AsyncASGITestClient(main.create_app()).get(path, headers=headers).status_code == 404
+    fixture_client = _AsyncASGITestClient(main.create_app(local_frontend=tmp_path))
+    assert fixture_client.get(path, headers=headers).text == "<html>Fixture Buddy</html>"
+
+    monkeypatch.setenv("DMB_AUTH_MODE", "hosted")
+    assert fixture_client.get(path, headers=headers).status_code == 404
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
+    assert fixture_client.get(path, headers=headers).status_code == 404
+
+
 def test_hosted_cache_headers_follow_asset_fingerprints(tmp_path, monkeypatch):
     from apps.live_control_server import main
 

@@ -36,6 +36,13 @@ class Binding:
             return False
 
 
+@dataclass(frozen=True)
+class Resolution:
+    """An owner's receipt after the transaction closes. No arguments can be replayed from it."""
+    turn: object
+    outcome: str
+
+
 class ReceiptUnavailable(RuntimeError):
     """The owner cannot currently read its journal."""
 
@@ -127,16 +134,33 @@ def pending_offer(adapter, candidates, examined_candidates):
     return available(adapter)
 
 
-def selected(event):
+def registered_actions(adapter, menu):
+    """Issue an exact label and owner pair for each admitted operation."""
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+    actions = []
+    pending = getattr(getattr(adapter.request, "_admission", None), "question_capability", None)
+    for capability in CAPABILITIES.values():
+        for label in (capability.key, capability.preview_key if capability.proposal_type else None):
+            if label and label in menu:
+                actions.append(dict(work=label, owner=capability.key))
+        if pending == capability.key:
+            actions.append(dict(work=None, owner=capability.key))
+    return actions
+
+
+def selected(event, *, work=...):
     """A recorded choice remains an action even if its runtime binding disappears."""
     from application_state.agent_conversation.surface_action_catalog import CAPABILITIES, opening_choice
 
     choice = opening_choice(event)
-    return next((c for c in CAPABILITIES.values() if type(event) is c.reply_type
-                 or choice == c.key or (c.proposal_type and choice == c.preview_key)), None)
+    owner = next((c for c in CAPABILITIES.values() if type(event) is c.reply_type
+                  or choice == c.key or (c.proposal_type and choice == c.preview_key)), None)
+    if owner and work is not ... and (choice != work or (work is None) != (type(event) is owner.reply_type)):
+        return None
+    return owner
 
 
-def dispatch(adapter, event, dialogue, calls, transport):
+def dispatch(adapter, event, dialogue, calls, transport, *, receipt=False, run_action=None):
     capability = selected(event)
     admission = getattr(adapter.request, "_admission", None)
     if capability is not None and admission is not None:
@@ -144,10 +168,11 @@ def dispatch(adapter, event, dialogue, calls, transport):
         principal = adapter.native_principal
         continuation = event if type(event) is capability.reply_type else None
         if binding and binding.allows(adapter.request, principal, start=None if continuation else adapter):
-            return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport)
+            return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport, receipt, run_action)
         authorize = getattr(adapter, "authorize_conversation", None)
         if callable(authorize) and getattr(principal, "role", None) == "gm":
-            return _decline_unavailable(adapter, capability, event, continuation, authorize, calls)
+            turn = _decline_unavailable(adapter, capability, event, continuation, authorize, calls)
+            return Resolution(turn, "declined") if receipt else turn
 
     from .agent_turn_service import AgentTurnServiceError
     raise AgentTurnServiceError("This operation is unavailable.",
@@ -176,7 +201,7 @@ def _decline_unavailable(adapter, capability, event, continuation, authorize, ca
     return adapter.turn
 
 
-def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport):
+def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport, receipt, run_action):
     from .agent_turn_service import _require_fresh_execution_append
 
     fence = adapter.fence
@@ -189,10 +214,12 @@ def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport):
     try:
         if turn.status == "completed":
             fence.stop()
-            adapter.turn = turn
+            result = Resolution(turn, "declined")
         else:
-            adapter.turn = binding.execute(adapter, turn, decision, transfer[2], dialogue, calls, transport)
-        return adapter.turn
+            options = dict(run_action=run_action) if run_action else {}
+            result = binding.execute(adapter, turn, decision, transfer[2], dialogue, calls, transport, **options)
+        adapter.turn = result.turn if isinstance(result, Resolution) else result
+        return result if receipt else adapter.turn
     finally:
         adapter.fence = None
 

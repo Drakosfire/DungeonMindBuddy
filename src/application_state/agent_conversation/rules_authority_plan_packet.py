@@ -199,7 +199,8 @@ def _frame_in_actual_request(body, *, allow_build=False, prose_rules=None) -> Pl
     return frames[0]
 
 
-def packet_input_records(execution, prepared_request_json, *, expected_envelope_sha256, allow_build=False):
+def packet_input_records(execution, prepared_request_json, *, expected_envelope_sha256, allow_build=False,
+                         first_read_offer=False):
     """Prove physically supplied Rules text once; callers own scope and carrier joins."""
     if sha256(prepared_request_json.encode()).hexdigest() != expected_envelope_sha256:
         raise ValueError("Plan Rules envelope differs from the actual request")
@@ -212,7 +213,13 @@ def packet_input_records(execution, prepared_request_json, *, expected_envelope_
     is_plan_prose = (not allow_build and isinstance(last, dict) and last.get("role") == "user"
         and isinstance(last.get("content"), str) and last["content"].startswith(PLAN_EVIDENCE_HEADING))
     prose_rules = model_rules_frame(build_plan_rules_frame(execution, tuple(observed_calls))) if is_plan_prose else None
-    frame = _frame_in_actual_request(body, allow_build=allow_build, prose_rules=prose_rules)
+    messages_body = body
+    if first_read_offer:
+        from .first_read import tools
+        if allow_build or body.get("tools") != tools() or "tool_choice" in body:
+            raise ValueError("Unexpected World research menu")
+        messages_body = dict(body, tools=[])
+    frame = _frame_in_actual_request(messages_body, allow_build=allow_build, prose_rules=prose_rules)
     if any(item.lookup >= len(observed_calls) for item in frame.lookups):
         raise ValueError("Plan Rules frame names an unread lookup")
     call_ids = tuple(observed_calls[item.lookup] for item in frame.lookups)
@@ -339,6 +346,8 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
             or expected_envelope_sha256 != writer.envelope_sha256):
         raise ValueError('Shared Rules scope differs from its actual native submission')
     auth, included = _validate_bound_native_packet_writer(execution,provider_attempt_id)
+    from .first_read import verify_provider_outcome
+    verify_provider_outcome(graph_execution, execution)
     if writer.prior_empty_wording is not None:
         from .revision_output import verified_reassessment
         if not verified_reassessment(graph_execution, execution):
@@ -347,6 +356,7 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
     # the exact request. Recovery and readback prove it against committed state.
     if fresh_packet_proof is None:
         fresh_packet_proof = packet_input_records(execution,prepared_request_json,
+            first_read_offer=writer.first_read_offer,
             expected_envelope_sha256=expected_envelope_sha256,allow_build=isinstance(action,NativeBuildActionV1))
     body, frame, outputs, supports = fresh_packet_proof
     from .build_intentional_response import placement_question, selected_action
@@ -395,7 +405,13 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
         needs_variant_format = evidence.build_local and not frame.lookups and variant_sources(evidence.work_frame)
         from .revision_offer import DIALOGUE_FORMAT, FORMAT as OFFER_FORMAT, enabled as offers_enabled, offer_version
         version = 1 if retained else 2
-        if (not needs_variant_format and offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution,
+        # World input and its reconstructed host digest have already been verified.
+        # Older sealed requests can carry the original history-based offer format.
+        from .source_writer_output import strict_json
+        direct = (not allow_retained_format and graph_execution.policy.action.surface_id == "world"
+                  and not frame.lookups and len(body["input"]) == 3
+                  and set(strict_json(body["input"][2]["content"])) == {"user_question"})
+        if (not direct and not needs_variant_format and offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution,
                 history=bool(getattr(receipt.assembled_input, "included_history", ())))
                 # Run guests use the ordinary answer format even with cited history.
                 and (actual_format in (OFFER_FORMAT, DIALOGUE_FORMAT) or (not allow_retained_format

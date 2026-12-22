@@ -17,7 +17,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from . import types as t
 from .revision_objective import RevisionResponse, decide_response
 from .revision_destination import Destination
-from .jev_retrieval_contract import parse_native_retrieval_input
+from .jev_retrieval_contract import WorldEvidenceReview, parse_native_retrieval_input
 
 
 class NativeBuildDecisionContextV1(t.StrictModel):
@@ -59,6 +59,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -95,6 +96,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
 
 class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
     kind: Literal['native_retrieval_selected_v2'] = 'native_retrieval_selected_v2'
+    native_follow_up: WorldEvidenceReview | None = Field(default=None, exclude_if=lambda value: value is None)
     post_read_plan: Literal['review_after_reads', 'finish_if_selected_reads_succeed']
     exhausted_continuation_offer: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None)
@@ -147,9 +149,24 @@ def play_read_batch_enabled(execution, *, before_sequence=None):
 
 
 class NativeSchedulerStopV1(t.StrictModel):
-    reason: Literal['exhausted', 'no_progress']
+    reason: Literal['exhausted', 'no_progress', 'reviewed']
     basis_event_id: UUID
     eligible_offer_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+    review: WorldEvidenceReview | None = Field(default=None, exclude_if=lambda value: value is None)
+    unavailable_pages: tuple[str, ...] = Field(default=(), exclude_if=lambda pages: not pages)
+
+    @model_validator(mode="after")
+    def reviewed_stop(self):
+        if self.unavailable_pages and (self.reason != "exhausted"
+                or len(set(self.unavailable_pages)) != len(self.unavailable_pages)
+                or any(not h.startswith("saved-authored-page:") for h in self.unavailable_pages)):
+            raise ValueError("Unavailable pages can only close exhausted research")
+        if ((self.reason == "reviewed") != (self.review is not None)
+                or self.review and (self.review.basis_event_id != self.basis_event_id
+                                    or self.review.move not in ("finish", "clarify"))):
+            raise ValueError("A review stop must close the same evidence prefix")
+        return self
 
 
 class NativeReadBatchConcludedV1(t.StrictModel):
@@ -353,6 +370,15 @@ def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False):
     return parent
 
 
+def native_follow_up(events):
+    """Only the original navigation decision records the accepted second call."""
+    accepted = [e.native_follow_up for e in events
+                if type(e) is NativeRetrievalSelectedV2 and e.native_follow_up]
+    if len(accepted) > 1:
+        raise ValueError("A third native request is outside the research budget")
+    return accepted[0] if accepted else None
+
+
 def _matching_input(turn, receipt, execution, auth, proof, pins):
     """Bind producer bytes and parent to the current authorized scope."""
     from .source_writer_output import strict_json
@@ -426,8 +452,22 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
                             for event in execution.events[:auth.sequence]):
         raise ValueError("Play intent ballot requires the first conversational request")
     if type(parent) is NativePlanBatchDecisionInputV3:
+        from .first_read import witness
+        first = witness(execution)
+        from .plan_jev_rules_lookup import RULES_HANDLE
+        if first and any(c.handle == RULES_HANDLE for c in parent.candidates):
+            raise ValueError("Post-writer research cannot reopen Rules")
+        if parent.continued_review != native_follow_up(execution.events[:auth.sequence]):
+            raise ValueError("Navigation lost its acknowledged follow-up")
+        if parent.first_gap != (first.detail if first else None):
+            raise ValueError("Research question changed before selection")
         if not readonly_batch_enabled(execution, before_sequence=auth.sequence):
             raise ValueError("Prospective read plans require readonly Plan work or settled World discovery")
+    if type(parent) is NativePlanBatchDecisionInputV3 and parent.world_review:
+        from .native_batch_completion import review_basis
+
+        if not review_basis(receipt, execution, parent.world_review.basis_event_id, before_sequence=auth.sequence):
+            raise ValueError("Navigation request lacks its preceding World evidence")
     if type(parent) is NativePlanBatchDecisionInputV3 and parent.bounded_continuation:
         from .native_batch_completion import selected_read_closure
 
@@ -572,6 +612,9 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         raise ValueError("Preview differs from the World opening")
     if event.graph_guidance != graph_guidance(work.selected if work else None, event.revision_response):
         raise ValueError("Graph guidance differs from the World opening")
+    from .jev_retrieval_contract import optional_research
+    if event.optional_research != optional_research(parent, result):
+        raise ValueError("Optional research differs from the opening scope")
     if event.saved_origin != selected_saved_origin(parent, result):
         raise ValueError("Saved read differs from the controller choice")
     if event.draft_origin != selected_draft_origin(parent, result):
@@ -607,6 +650,8 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         or tuple(event.selected_handles) != selected.selected_handles
         or event.actual_input_tokens != result.observation.input_tokens
         or event.actual_output_tokens != result.observation.output_tokens
+        or type(event) is NativeRetrievalSelectedV2 and event.native_follow_up != (
+            parent.world_review if getattr(parent, "observe_result", None) else None)
         or type(event) is NativeRetrievalSelectedV2 and event.post_read_plan != selected.post_read_plan
     ):
         raise ValueError(
@@ -727,8 +772,16 @@ def validate_decision_phases(execution):
         if opening is None:
             raise ValueError('Pending retrieval requires its admitted source or saved-page scope')
         events = events[opening.sequence + 1:]
+    from .native_play_source_settlement import NativePlaySourceStartedV1
+    from .first_read import witness
     for event in events:
-        if isinstance(event, NativeReadBatchConcludedV1):
+        if type(event) is NativePlaySourceStartedV1 and event.first_read:
+            if witness(execution).provider_attempt_id != writer or not retrieval_finished:
+                raise ValueError("Research requires its acknowledged first response")
+            writer = None
+            retrieval_finished = False
+            auth = outcome = selected = None
+        elif isinstance(event, NativeReadBatchConcludedV1):
             # Exact read closure joins the real query at context binding;
             # this phase owner checks the actual controller intent and order.
             if (retrieval_finished or writer is not None or pending_sources

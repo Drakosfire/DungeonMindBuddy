@@ -395,6 +395,11 @@ class ConnectChoice(TraceModel):
 
 
 class TraceProviderCall(TraceEvent):
+    # Optional structured World review. Keep the body private. This observation
+    # does not grant a read, close a batch or authorize a writer.
+    review_basis: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    review_request_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda v: v is None)
+    review_response_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda v: v is None)
     connect_resolution: Literal["connect", "named_role", "resolve", "role", "identify", "search", "missing_relationship",
                                 "ungrounded_predicate", "replace_predicate"] | None = Field(default=None, exclude_if=lambda v: v is None)
     connect_choice: ConnectChoice | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -411,6 +416,11 @@ class TraceProviderCall(TraceEvent):
 
     @model_validator(mode="after")
     def validate_input_accounting(self) -> TraceProviderCall:
+        if any((self.review_basis, self.review_request_sha256, self.review_response_sha256)):
+            if (not self.review_basis or not self.review_request_sha256 or not self.provider_attempt_id
+                    or self.provider != "openai" or self.outcome not in ("authorized", "response_received", "failed")
+                    or (self.outcome == "response_received") != bool(self.review_response_sha256)):
+                raise ValueError("Unbound evidence review observation")
         if (self.input_upper_bound is None) != (self.input_estimator is None):
             raise ValueError("input estimate requires both bound and estimator")
         return self

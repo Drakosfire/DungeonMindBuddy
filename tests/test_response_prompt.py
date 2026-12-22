@@ -122,3 +122,122 @@ def test_scene_evidence_applies_only_to_adventure_discussion(task):
     for profile in ({"world_discussion": True}, {"run_discussion": True},
                     {"plan_discussion": True, "rules_instructions": "Use rules."}):
         assert "shortest offered authored_excerpt" not in compose_response_prompt(**profile).instructions
+
+
+@pytest.mark.parametrize("extra", [None, "native_body_claim", "related_page_claim", "future_claim"])
+def test_world_citation_guidance_tracks_actual_output_choices(extra):
+    kinds = ["discussion", "proposal", "revision_offer"]
+    if extra:
+        kinds.append(extra)
+    choices = [{"properties": {"kind": {"const": kind}}} for kind in kinds]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    prompt = compose_response_prompt(world_discussion=True, prior_dialogue=True,
+                                    revision_offers=True, answer_schema=schema)
+    names = [item["name"] for item in prompt.manifest()["components"]]
+    assert ("citations" in names) == bool(extra)
+    assert ("Each factual segment" in prompt.instructions) == bool(extra)
+    assert {"evidence", "dialogue_recall", "revision_offer"} <= set(names)
+
+
+def test_world_unknown_schema_preserves_citation_guidance():
+    prompt = compose_response_prompt(world_discussion=True, answer_schema={})
+    assert "Each factual segment" in prompt.instructions
+
+
+def test_direct_dialogue_has_only_applicable_components():
+    choices = [{"properties": {"kind": {"const": kind}}} for kind in ("discussion", "proposal")]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    options = dict(world_discussion=True, answer_schema=schema, direct_dialogue=True)
+    first = compose_response_prompt(**options)
+    later = compose_response_prompt(**options, prior_dialogue=True)
+    assert [c.name for c in first.components] == ["voice", "direct_dialogue"]
+    assert "Leave limitations and requested_detail_gaps empty." in first.instructions
+    assert later.components[:-1] == first.components
+    assert later.components[-1].name == "dialogue_recall"
+    for key in ("revision_offers", "graph_guidance", "rules_instructions", "saved_work", "completed_sessions"):
+        with pytest.raises(ValueError):
+            compose_response_prompt(**options, **{key: True})
+
+
+def test_compact_discussion_preserves_evidence_and_replay_boundaries():
+    from types import SimpleNamespace as Record
+
+    from application_state.agent_conversation.native_evidence_view import (
+        discussion_wire_frame, restore_discussion_frame,
+    )
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+
+    direct = NativeRetrievalSelectedV1.model_construct(operation="finish_retrieval", selected_handles=[])
+    execution = Record(policy=Record(action=Record(surface_id="world")), events=[direct])
+    work = dict(requested_work="discuss", dialogue_reference=[])
+    brief = {"user_question": "Who decided?"}
+    full = restore_discussion_frame(brief, work, execution)
+    assert full["native_body_evidence"]["source_access"] == "unavailable"
+    assert discussion_wire_frame(full, work, execution) == brief
+    changed = restore_discussion_frame({"user_question": "Something else"}, work, execution)
+    assert changed != full
+    assert restore_discussion_frame(brief | {"extra": True}, work, execution) is None
+    for patch in ({"input_status": "partial"}, {"native_assertions": {"assertions": [1]}},
+                  {"native_body_evidence": {"excerpts": ["text"]}},
+                  {"native_statements": {"status": "denied"}}):
+        source = full | patch
+        assert discussion_wire_frame(source, work, execution) is source
+    for events in ([], [direct, direct], [direct.model_copy(update={"operation": "discover_more"})],
+                   [direct.model_copy(update={"world_action": "edit"})]):
+        execution.events = events
+        assert discussion_wire_frame(full, work, execution) is full
+        assert restore_discussion_frame(brief, work, execution) is None
+
+def test_session_and_dialogue_guidance_follow_available_evidence():
+    plain = compose_response_prompt(world_discussion=True)
+    choices = [{"properties": {"kind": {"const": "session_record_claim"}}}]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    recall = compose_response_prompt(world_discussion=True, prior_dialogue=True, completed_sessions=True,
+                                     answer_schema=schema)
+    empty = compose_response_prompt(world_discussion=True, completed_sessions=True, answer_schema={})
+    assert "session_record_claim" not in empty.instructions
+    assert "No usable session passage" in empty.instructions
+    for fragment in ("session_group", "GM chose or adopted", "For each premise drawn from a session passage"):
+        assert fragment not in plain.instructions
+        assert recall.instructions.count(fragment) == 1
+    assert "session_group" not in compose_response_prompt(world_discussion=True, prior_dialogue=True).instructions
+
+
+def test_session_aliases_are_stable_without_disclosing_storage_keys(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation import world_session_answers as answers
+    from application_state.agent_conversation.world_session_records import (
+        Preparation, SessionRecord, WorldSessionPointer,
+    )
+
+    first = WorldSessionPointer(run_id=uuid4(), review_revision=1, title="The crossing",
+                                ended_at=datetime.now(timezone.utc), source_count=0)
+    other = first.model_copy(update={"run_id": uuid4()})
+    newer = first.model_copy(update={"review_revision": 2})
+
+    def records(pointers):
+        return [SimpleNamespace(record=SessionRecord(world_id="world", session=p,
+                  source=Preparation(rosters=()))) for p in pointers]
+
+    monkeypatch.setattr(answers, "selected_records", records)
+    before = answers.writer_records([first])["records"]
+    after = answers.writer_records([first, other, first, newer])["records"]
+    assert before == after[:1]
+    assert [row["session_group"] for row in after] == [1, 2, 1, 3]
+    assert str(first.run_id) not in str(after) and str(other.run_id) not in str(after)
+    assert "review_revision" not in str(after)
+
+@pytest.mark.parametrize("has_passage", [False, True])
+def test_rules_answer_preserves_the_base_session_contract(has_passage):
+    kinds = ["discussion"] + (["session_record_claim"] if has_passage else [])
+    choices = [{"properties": {"kind": {"const": kind}}} for kind in kinds]
+    base = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    schema = {"properties": {"base_output": {"anyOf": [{"$ref": "#/$defs/Base"}, {"type": "null"}]}},
+              "$defs": {"Base": base}}
+    prompt = compose_response_prompt(world_discussion=True, answer_schema=schema,
+                                     completed_sessions=True, rules_instructions="Use rules support.")
+    assert ("session_record_claim" in prompt.instructions) == has_passage
+    assert ("No usable session passage" in prompt.instructions) != has_passage
+    assert "Each factual segment" in prompt.instructions
