@@ -234,3 +234,53 @@ With B05_BUILD_REVIEWS and B05_PLAN_REVIEWS also set, the tests replay
 the twelve independent controlled owner pairs. The selected Build rewrite
 with no suggestion verifies only the original page. All these inputs use
 controlled responses or canonical fixtures and carry no live writer credit.
+
+## Unmarked editor cohort at 674202b
+
+Inspect without admission or model traffic using
+`python -c 'from evals.families.authoring_cohort import matrix,schedule;print(matrix()); print(len(schedule()))'`.
+Keep the 14 original IDs and 18 surface/prompt combinations. This cohort
+covers ten combinations through the ordinary World dock. Eight other
+combinations still need their own fixtures. Neither the alternate writers
+nor marked scenes, Play, Home, selected Graph, Ingest or Combat can take
+credit from these observations.
+
+Run exactly three rounds in manifest order. Each round uses independent
+Save then Dismiss copies for B01, B02, B03, P01, both Build X02 prompts
+and both Plan X02 prompts. Between P01 and X02 run X01 once on Build
+and once on Plan with discussion only. Restore empty conversations, fresh
+App and Core clones, new documents and the pinned synthetic image per
+copy. Keep each position and choice out of model input except for the
+original GM question and product-selected context. The upper bounds are
+54 original Sends (24 Save, 24 Dismiss, six discussion), 27 provider
+requests per Send including at most two evidence reviews. No replacement
+attempts. The first B01 Save is the first observation. Count it once.
+This schedule is not an admission. Freeze exact product, overlay,
+assets, inputs, roles and limits in a separate reviewed registration.
+
+Use `authoring_cohort.record` inside the already admitted member. Keep
+the release order and independently verify each original attempt,
+delivery, database journal, browser events, reopened transcript, owner
+and clone removal before continuing. A discussion never opens an owner.
+A changed original, interruption, display veto, unexpected mutation,
+other action or mismatched editor evidence cannot proceed to an owner
+click. Missing offers count as missing even when the text looks right.
+A transient reservation still counts on discussion. Preserve observed
+failures, including wrong blocks, wrong targets and privacy violations,
+and assess independent copies separately. Stop on lost isolation,
+a changed original before review, missing or contradictory evidence,
+reuse, incomplete accounting, cap or worker failure. Retain the closed
+prefix and original stopped attempt. Leave unreached positions unknown.
+
+Report initial choice, actual writer route, suggestion, reviewed target,
+Save, Dismiss, structure and disclosure separately. Use three planned
+observations per choice per eligible combination. Keep route misses in
+that denominator. Never treat a successful Dismiss as evidence of a
+successful Save. No automatic quality credit. Blind human speech and
+privacy judgments remain separate from diagnostic model reviews. A
+structurally correct passage still needs semantic and safety checks.
+
+For offline tests run the focused family tests under the frontend lock.
+The controlled cohort check reconstructs assignment metadata only on
+temporary copies of the first eight synthetic journeys, deletes them
+on exit and never supplies registration credit.
