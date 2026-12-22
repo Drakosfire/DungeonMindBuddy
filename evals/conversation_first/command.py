@@ -20,7 +20,7 @@ from evals.think_with_me import score, journey_replay
 
 HOME = Path.home()
 SOURCE = Path(__file__).resolve().parents[2]
-OM = "970f0295329ecfec61bcc27c180c15e4ccee6592"
+OM = "4980fc60796e7e7513f1a985b557369fa14cabed"
 
 
 def clean():
@@ -86,27 +86,46 @@ def collect(root, children):
 
     with ThreadPoolExecutor(2) as pool:
         release("pair")
-        for block in range(6):
+        full_report.pair_review.order(root, list(score.messages())[10:], False)
+        for block in range(11):
             while not all(
-                (lab / a / "run" / f"pair-{block}.json").exists() for a in assembly.ARMS
+                (lab / a / "run" / f"group-{block:02}" / "removed.json").exists()
+                for a in assembly.ARMS
             ):
                 if children["pair"].poll() is not None:
                     raise RuntimeError("Pair stopped before group closure")
                 sleep(0.08)
             jobs.append(pool.submit(full_report.pair_batch, root, block, False))
-            print("Paired block", block + 1, flush=True)
+            print("Closed paired group", block, flush=True)
         completed("pair")
         for arm in assembly.ARMS:
             full_report.receipt(lab, arm)
         release("journey")
+        groups, _ = journey_replay.supplemental_worlds.schedule("node")
+        iterator = enumerate(groups.values())
+        for start, end in full_report.BOUNDS:
+            batch = []
+            count = start
+            while count < end:
+                index, group = next(iterator)
+                batch.append((index, group))
+                count += len(group)
+            if count != end:
+                raise ValueError("Split conversation")
+            last = lab / "supplemental/run" / f"group-{index:02}"
+            while not all(
+                (last / (k + "-removed.json")).exists() for k in ("app", "core")
+            ):
+                if children["journey"].poll() is not None:
+                    raise RuntimeError("Incomplete journey")
+                sleep(0.08)
+            jobs.append(pool.submit(full_report.early_recall, root, start, batch))
+            print("Closed recall positions", end, flush=True)
         completed("journey")
         full_report.receipt(lab, "supplemental")
         _, rows = journey_replay.replay(lab / "supplemental/run")
         print("Closed 99 positions, completing blind review", flush=True)
-        jobs.extend(
-            pool.submit(full_report.journey_batch, root, rows, b, False)
-            for b in (False, True)
-        )
+        jobs.append(pool.submit(full_report.journey_batch, root, rows, True, False))
         for job in jobs:
             job.result()
 
