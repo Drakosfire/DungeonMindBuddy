@@ -260,14 +260,14 @@ definition is curated from the PHB. The SRD replay remains offline.
 The original reconstruction capstone covers Sleep, Mira and compound
 retrieval. It remains deferred pending the original acceptance decisions.
 
-### SL11 · Reconstruct casting sources offline
+### SL11 · Casting sources verified offline
 
-Use Mira and Sleep to distinguish list eligibility, book membership,
-class preparation and a separate always-prepared feat grant. Reuse
-[SL10 source bindings](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL10-results.md).
-Require both source-specific DCs, independent rejection of invalid
-preparation and abstention on lost evidence. No new inference, named
-spell exceptions, live sheet edits, resource spending or promotion.
+[Mira results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL11-results.md)
+matched all four development cases and 45 controls without new inference.
+Sleep retained Wizard INT DC 13 and Magic Initiate WIS DC 11 together.
+An invalid preparation left the feat available.
+Combat should carry the chosen source and DC into resolution.
+Limited to the level-one profile. Live binding, spending and promotion remain held.
 
 ### SL10 · Offline diagnostic complete, execution held
 
