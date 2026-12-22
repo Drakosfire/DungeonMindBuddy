@@ -80,3 +80,76 @@ def test_reject_drift(monkeypatch, tmp_path, mutation):
     monkeypatch.setattr(study, "CASES", ["trial"])
     with pytest.raises(ValueError, match="SDK equality"):
         study.construct(SimpleNamespace(), {"trial": (None, f)}, None, False)
+
+
+def test_only_count_actual_prose():
+    chunks = [
+        (1, '{"answer_segments":['),
+        (2, '{"kind":"discussion","text":"'),
+        (3, "A ship"),
+    ]
+    assert study.first_prose(chunks[:2]) is None
+    assert study.first_prose(chunks) == 3
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "provider_response_id",
+        "provider_request_id",
+        "response_model",
+        "provider_attempt_count",
+        "input_tokens",
+        "output_tokens",
+        "retry_count",
+        "state",
+        "tool",
+    ],
+)
+def test_stop_before_next_call(bad):
+    usage = dict(
+        provider="openai",
+        state="completed",
+        requested_model="gpt-6-luna",
+        response_model="gpt-6-luna",
+        provider_request_id="req",
+        provider_response_id="resp",
+        provider_attempt_count=1,
+        retry_count=0,
+        input_tokens=22,
+        output_tokens=45,
+    )
+    result = dict(
+        output='{"answer_segments":[{"text":"yes"}]}',
+        usage=usage,
+        events=["sending", "response_received"],
+    )
+    ids = set()
+    study.account(result, ids)
+    with pytest.raises(ValueError):
+        study.account(result, ids)
+    if bad == "tool":
+        result["output"] = {"name": "read_source"}
+    else:
+        usage[bad] = None
+    with pytest.raises(ValueError):
+        study.account(result, set())
+
+
+def test_tool_removal_cannot_reorder_fields(tmp_path, monkeypatch):
+    packet = dict(fixture(), tools=[{"name": "read_source"}])
+    f = tmp_path / "wire"
+
+    def encode(b):
+        return json.dumps(b, separators=(",", ":")).encode()
+
+    f.write_bytes(encode(packet))
+    monkeypatch.setattr(study, "assemble", lambda *args: (packet, packet))
+    monkeypatch.setattr(study, "CASES", ["A01"])
+
+    async def serialize(body):
+        return encode(body if body["tools"] else dict(reversed(body.items())))
+
+    monkeypatch.setattr(study, "send", serialize)
+    with pytest.raises(ValueError, match="one menu delta"):
+        study.construct(SimpleNamespace(), {"A01": (None, f)}, None, True)

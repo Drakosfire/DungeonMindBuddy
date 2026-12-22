@@ -189,6 +189,24 @@ def assemble(g, case, files, worker):
     return [dict(body, input=entries) for entries in (a, b)]
 
 
+def first_prose(deltas):
+    from pydantic_core import from_json
+
+    partial = ""
+    for elapsed, text in deltas:
+        partial += text
+        try:
+            value = from_json(partial, allow_partial="trailing-strings")
+        except ValueError:
+            continue
+        if isinstance(value, dict) and any(
+            isinstance(s, dict) and str(s.get("text", "")).strip()
+            for s in value.get("answer_segments") or []
+        ):
+            return elapsed
+    return None
+
+
 async def send(body, network=None):
     from generationengine.tool_turn import (
         AnswerFormat,
@@ -225,6 +243,8 @@ async def send(body, network=None):
             "wire mismatch",
         )
         seen.append(r.body)
+        if network is not None:
+            save(network[2], dict(attempt=r.attempt_id, digest=r.body_sha256))
         if network is None:
             return False
         return r.body == network[0]
@@ -236,21 +256,39 @@ async def send(body, network=None):
     async def denied(_):
         raise RuntimeError("no egress")
 
+    deltas = []
+
+    def note(text):
+        deltas.append((time.monotonic() - start, text))
+
     start = time.monotonic()
     try:
         result = await generate_tool_turn(
             turn,
             gate=TextDispatchGate(admit, record),
-            on_delta=lambda *_: None,
+            on_delta=note,
             transport=None if network else httpx.MockTransport(denied),
             api_key=network[1] if network else "offline",
         )
-    except GenerationEngineError:
+    except GenerationEngineError as exc:
+        if network is not None:
+            save(
+                network[2].with_suffix(".interrupted.json"),
+                dict(
+                    events=events,
+                    first_seconds=first_prose(deltas),
+                    seconds=time.monotonic() - start,
+                    usage=exc.observation.model_dump(mode="json")
+                    if exc.observation
+                    else None,
+                ),
+            )
         if network is not None or len(seen) != 1:
             raise
         return seen[0]
     need(network and len(seen) == 1, "unexpected response")
     return dict(
+        first_seconds=first_prose(deltas),
         output=result.output
         if isinstance(result.output, str)
         else result.output.model_dump(),
@@ -313,9 +351,43 @@ def construct(g, cases, worker, live):
         jobs[case, "offer"] = wire
         if live:
             stripped = asyncio.run(send(dict(b, tools=[])))
-            need((stripped != wire) == (case in LIVE), "one menu delta")
+            menu = (
+                b'"tools":'
+                + json.dumps(
+                    json.loads(wire)["tools"], ensure_ascii=False, separators=(",", ":")
+                ).encode()
+            )
+            need(
+                wire.count(menu) == 1
+                and stripped == wire.replace(menu, b'"tools":[]')
+                and (stripped != wire) == (case in LIVE),
+                "one menu delta",
+            )
             jobs[case, "empty"] = stripped
     return jobs
+
+
+def account(result, ids):
+    need(isinstance(result["output"], str), "tool request; stop")
+    usage = result["usage"]
+    need(
+        result["events"] == ["sending", "response_received"]
+        and usage["retry_count"] == 0
+        and usage["provider_attempt_count"] == 1
+        and usage["provider"] == "openai"
+        and usage["state"] == "completed"
+        and usage["requested_model"] == usage["response_model"] == "gpt-6-luna"
+        and all(
+            type(usage[field]) is int and usage[field] > 0
+            for field in ("input_tokens", "output_tokens")
+        ),
+        "accounting",
+    )
+    for field in ("provider_response_id", "provider_request_id"):
+        value = usage[field]
+        need(isinstance(value, str) and value.strip() and value not in ids, field)
+        ids.add(value)
+    need(json.loads(result["output"])["answer_segments"], "no answer")
 
 
 def execute(lab, out, mode, stage):
@@ -339,12 +411,25 @@ def execute(lab, out, mode, stage):
     )
     live = stage == "visibility"
     if live:
-        name, _, _, previous = register(g, frozen, "bypass")
+        name, _, oldplan, previous = register(g, frozen, "bypass")
         root = g.ROOT / "receipts" / g.fingerprint(name, previous, frozen)
         (receipt,) = root.glob("*.json")
         need(
-            g.load(receipt)["status"] == "completed"
-            and g.load(out / "bypass.json")["receipt"] == receipt.name,
+            g.load(receipt)
+            == dict(
+                family=name,
+                actual=previous,
+                frozen=frozen,
+                plan=oldplan,
+                measurements=dict(original_wires=10, equal_bypass=10),
+                status="completed",
+            )
+            and g.load(out / "bypass.json")
+            == dict(
+                receipt=receipt.name,
+                schedule=[],
+                pins={c + "-offer": g.digest(cases[c][1]) for c in CASES},
+            ),
             "offline not complete",
         )
     history = g.ROOT / "receipts" / g.fingerprint(family, actual, frozen)
@@ -384,21 +469,30 @@ def execute(lab, out, mode, stage):
             Path.home() / "Projects/DungeonOverMind/DungeonMindBuddy/.env"
         )["OPENAI_API_KEY"]
         need(bool(key), "missing configured provider")
+        need(len(schedule()) == 24 and len(set(schedule())) == 24, "call count")
+        ids = set()
         for i, (n, c, k) in enumerate(schedule()):
             wire = jobs[c, k]
             save(
                 out / f"{i:02}.start.json",
                 dict(case=c, arm=k, repeat=n, digest=hash_bytes(wire)),
             )
-            result = asyncio.run(send(json.loads(wire), (wire, key)))
-            save(out / f"{i:02}.result.json", result)
-            need(isinstance(result["output"], str), "tool request; stop")
-            need(
-                result["events"] == ["sending", "response_received"]
-                and result["usage"]["retry_count"] == 0,
-                "accounting",
+            try:
+                result = asyncio.run(
+                    send(json.loads(wire), (wire, key, out / f"{i:02}.attempt.json"))
+                )
+            except Exception as exc:
+                save(out / f"{i:02}.failure.json", dict(error=type(exc).__name__))
+                raise
+            result["output_sha256"] = hash_bytes(
+                (
+                    result["output"]
+                    if isinstance(result["output"], str)
+                    else json.dumps(result["output"], sort_keys=True)
+                ).encode()
             )
-            need(json.loads(result["output"])["answer_segments"], "no answer")
+            save(out / f"{i:02}.result.json", result)
+            account(result, ids)
             print(i + 1, flush=True)
 
 
