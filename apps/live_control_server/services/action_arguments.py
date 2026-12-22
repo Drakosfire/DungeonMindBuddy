@@ -8,12 +8,14 @@ from .build_jev_writer import MODEL
 
 
 async def resolve_arguments(action, state, *, instructions, schema, name, effort, validate,
-                            evidence=None):
+                            evidence=None, turn=None):
     from generationengine import GenerationClient, TextRequest
     from generationengine.text_dispatch import TextDispatchGate
     from .plan_jev_writer import PlanWriterProvider
 
     messages = [dict(role="user", content=json.dumps(state, ensure_ascii=False))]
+    if (evidence is None) != (turn is None):
+        raise ValueError("Native evidence dispatch requires a registered turn")
     admitted = None
     call = None
 
@@ -30,6 +32,14 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             reasoning={"effort": effort},
             text={"format": dict(type="json_schema", name=name, schema=schema, strict=True)},
         )
+        if turn is not None:
+            from .pi_evidence_review import READ
+            frames = [m.model_dump() for m in turn.messages]
+            for exchange in turn.history:
+                frames.extend([dict(type="function_call", **exchange.call.model_dump()),
+                    dict(type="function_call_output", call_id=exchange.call.call_id, output=exchange.output)])
+            expected.update(input=frames, tools=[dict(type="function", strict=True, **READ)],
+                            store=False, parallel_tool_calls=False)
         if (
             admitted is not None
             or prepared.url != "https://api.openai.com/v1/responses"
@@ -66,29 +76,42 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             evidence.record(event)
         return True
 
-    options = evidence.options if evidence is not None else {}
-    provider = PlanWriterProvider(dispatch_gate=TextDispatchGate(authorize, record), **options)
-    client = GenerationClient(text_providers={"openai": provider})
+    gate = TextDispatchGate(authorize, record)
+    client = None
     started = perf_counter()
     result = None
     try:
-        result = await client.generate_structured(
-            TextRequest(
-                provider="openai",
-                model=MODEL,
-                user_prompt=json.dumps(messages),
-                system_prompt=instructions,
-                temperature=None,
-                reasoning_effort=effort,
-                max_output_tokens=1024,
-                max_transport_retries=0,
-                max_conformance_retries=0,
-                json_schema=schema,
-                schema_name=name,
+        if turn is not None:
+            from generationengine.tool_turn import ToolCall, generate_tool_turn
+            result = await generate_tool_turn(turn, gate=gate, **evidence.options)
+            if call is None:
+                raise ValueError("Unbound native call")
+            if isinstance(result.output, ToolCall):
+                evidence.native_call = result.output
+                raw = result.output.model_dump_json()
+            else:
+                raw = result.output
+        else:
+            provider = PlanWriterProvider(dispatch_gate=gate)
+            client = GenerationClient(text_providers={"openai": provider})
+            result = await client.generate_structured(
+                TextRequest(
+                    provider="openai",
+                    model=MODEL,
+                    user_prompt=json.dumps(messages),
+                    system_prompt=instructions,
+                    temperature=None,
+                    reasoning_effort=effort,
+                    max_output_tokens=1024,
+                    max_transport_retries=0,
+                    max_conformance_retries=0,
+                    json_schema=schema,
+                    schema_name=name,
+                )
             )
-        )
-        if call is None or provider.consume_completed_text(provider.actual_response, MODEL) != result.text:
-            raise ValueError("Unverified action interpretation")
+            if call is None or provider.consume_completed_text(provider.actual_response, MODEL) != result.text:
+                raise ValueError("Unverified action interpretation")
+            raw = result.text
         obs = result.observation
         elapsed = (perf_counter() - started) * 1000
         call.update(
@@ -101,9 +124,9 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
                 output_tokens=obs.output_tokens,
             ),
         )
-        answer = strict_json(result.text)
+        answer = strict_json(raw)
         if evidence is not None:
-            return evidence.accept(admitted, result.text, answer, call)
+            return evidence.accept(admitted, raw, answer, call)
         data, fields = validate(answer)
         if action.observe:
             action.observe(
@@ -130,7 +153,8 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             call.setdefault("duration_ms", (perf_counter() - started) * 1000)
             if action.trace:
                 action.trace.capture_accounting(model_calls=action.calls)
-        await client.aclose()
+        if client is not None:
+            await client.aclose()
 
 
 async def decide_arguments(action, request, project):

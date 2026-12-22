@@ -33,6 +33,11 @@ function fields(value: unknown, ...keys: string[]): asserts value is Record<stri
       || Object.keys(value).length !== keys.length || keys.some(k => !Object.hasOwn(value, k))) throw Error();
 }
 
+function validDetail(value: unknown): value is string {
+  return typeof value === "string" && !!value && value.trim() === value
+    && !value.includes("\0") && [...value].length <= 320;
+}
+
 // Pi's transport is local. Only Buddy meters and authorizes real model calls.
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const model = { id: "world", name: "World", api: "buddy", provider: "host",
@@ -227,12 +232,19 @@ async function invoke(start: unknown) {
     let settledBatch = false;
     let sourceScope = false;
     type Observation = {observation: string, offers: string[]};
+    const usedCalls = new Set<string>();
+    let pendingRead: {id:string, detail:string} | undefined;
     function readTool(name: string, request = false): AgentTool {
       return {
         name, label: name, description: "Execute only the bound, authorized read batch.",
         parameters: request ? obj({detail:str()}) : obj({}), replay: "never",
-        async execute() {
+        async execute(id, args) {
           try {
+            if (request) {
+              fields(args, "detail");
+              if (!pendingRead || pendingRead.id !== id || pendingRead.detail !== args.detail) throw Error();
+              pendingRead = undefined;
+            }
             const result = await ask("read", binding);
             if (resumed || document) return {content:[],details:result};
             fields(result, "observation", "offers");
@@ -529,6 +541,7 @@ async function invoke(start: unknown) {
       },
     }, async () => {}, controller.signal, async (_, context) => {
       let call: string | undefined;
+      let callId: string | undefined;
       let args = {};
       if (stage === "opening") {
         const opening = initial(textEntries(context.messages));
@@ -595,16 +608,27 @@ async function invoke(start: unknown) {
         if (observation?.role !== "toolResult" || observation.content.length !== 1 ||
             observation.content[0].type !== "text") throw Error();
         const result = await ask("review", binding, observation.content[0].text);
-        fields(result, "move", "detail");
-        const {move, detail} = result;
-        if (typeof move !== "string" || !allowed.includes(move) || typeof detail !== "string"
-            || detail.trim() !== detail || detail.includes("\0") || [...detail].length > 320
-            || (move === "finish") !== !detail) throw Error();
+        if (result && typeof result === "object" && Object.hasOwn(result, "call_id")) {
+          fields(result, "call_id", "name", "arguments");
+          const id = result.call_id;
+          if (typeof id !== "string" || !id.trim() || id !== id.trim() || /^\d+$/.test(id)
+              || usedCalls.has(id) || pendingRead || result.name !== "read_source"
+              || !allowed.includes(result.name) || typeof result.arguments !== "string") throw Error();
+          const parsed: unknown = JSON.parse(result.arguments);
+          fields(parsed, "detail");
+          if (!validDetail(parsed.detail)) throw Error();
+          usedCalls.add(id);
+          pendingRead = {id, detail:parsed.detail};
+          callId = id;
+          call = result.name;
+          args = parsed;
+        } else {
+          fields(result, "move", "detail");
+          if (result.move === "finish" ? result.detail !== "" :
+              result.move !== "clarify" || !validDetail(result.detail)) throw Error();
+          stage = "reply";
+        }
         binding = digestOf([binding, result]);
-        if (move === "read_source") {
-          call = move;
-          args = {detail};
-        } else stage = "reply";
       } else if (stage === "catalog") {
         if (!catalogCall) throw Error();
         call = catalogCall;
@@ -637,7 +661,7 @@ async function invoke(start: unknown) {
       } else throw Error();
       const stream = createAssistantMessageEventStream();
       const reason = call ? "toolUse" : "stop";
-      const message = assistant(call ? [{type:"toolCall", id:String(sequence), name:call, arguments:args}] : [], reason);
+      const message = assistant(call ? [{type:"toolCall", id:callId ?? String(sequence), name:call, arguments:args}] : [], reason);
       stream.push({type:"done", reason, message});
       return stream;
     });
