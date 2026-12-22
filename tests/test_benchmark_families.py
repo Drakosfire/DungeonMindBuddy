@@ -2115,3 +2115,53 @@ def test_b04_release_order(tmp_path, monkeypatch, stop):
     with pytest.raises(ValueError, match="Previously dispatched"):
         run.execute(args)
     assert events == expected
+
+
+@pytest.mark.parametrize("fault", ["revocation", "browser", "wire"])
+def test_b04_release_rechecks_after_audit(tmp_path, monkeypatch, fault):
+    from types import SimpleNamespace
+    from evals.families import agency_run as run
+
+    args = SimpleNamespace(plan=None, bundle=None, output=tmp_path)
+    wire = SimpleNamespace(used=set(), active=None, refused=False)
+    browser = SimpleNamespace(poll=lambda: None)
+    monkeypatch.setattr(run, "admitted", lambda *args: {})
+    state = ["verified"]
+
+    def receipt(*args):
+        if state[0] != "verified":
+            raise ValueError("revoked")
+
+    def audit(previous):
+        if fault == "revocation":
+            state[0] = "failed"
+        elif fault == "browser":
+            browser.poll = lambda: 1
+        else:
+            wire.refused = True
+        return previous
+
+    monkeypatch.setattr(run, "require_receipt", receipt)
+    monkeypatch.setattr(run.lab, "audit_batch", audit)
+    with pytest.raises(ValueError, match="revoked|Closed browser|Provider attempt"):
+        run._release(None, "receipt", {}, {}, args, 1, browser, wire)
+
+
+def test_b04_stalled_worker_never_releases(monkeypatch):
+    from unittest.mock import Mock, call
+    from evals.families import agency_run as run
+
+    ctx, parent, child = Mock(), Mock(), Mock()
+    ctx.Pipe.return_value = parent, child
+    parent.poll.return_value = False
+    process = ctx.Process.return_value
+    process.is_alive.side_effect = [True, False, False]
+    interrupt = Mock()
+    monkeypatch.setattr(run.os, "kill", interrupt)
+    monkeypatch.setattr(run, "get_context", lambda kind: ctx)
+    with pytest.raises(TimeoutError), run.ready(None, 0, {}, set()):
+        pytest.fail("Stalled worker released")
+    parent.send.assert_not_called()
+    interrupt.assert_called_once_with(process.pid, run.signal.SIGINT)
+    assert process.join.call_args_list == [call(10), call(60)]
+    process.terminate.assert_not_called()

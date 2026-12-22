@@ -5,6 +5,7 @@ import asyncio
 from contextlib import contextmanager, ExitStack
 from multiprocessing import get_context
 import os
+import signal
 from pathlib import Path
 from time import monotonic
 
@@ -15,6 +16,8 @@ from evals.think_with_me.reload_evidence import load
 from evals.think_with_me.supplemental_run import unused
 from . import agency_cases as cases, agency_worker as lab
 
+READY_SECONDS = 300
+FINISH_SECONDS = 900
 FAMILY = "buddy-right-action-world-674202b"
 EVIDENCE = admission.ROOT / "evals/right-action-baseline.md"
 BASE = dict(
@@ -58,6 +61,8 @@ def identity(gate, bundle):
         sends=len(jobs),
         max_requests_per_send=budgets,
         max_reviews=2,
+        readiness_seconds=READY_SECONDS,
+        finish_seconds=FINISH_SECONDS,
         app_schema="20261220_0293",
         core_schema="0029_deletion_decision",
         matrix=cases.MATRIX_SHA,
@@ -149,19 +154,47 @@ def _child(channel, args, position, expected):
             )
             channel.send((counts, history["active_conversation_id"]))
             receipt = channel.recv()
-            if receipt is None:
-                raise ValueError("Unreleased worker")
-            if admitted(gate, args.plan, args.bundle) != expected:
-                raise ValueError("B04 inputs changed before dispatch")
-            require_receipt(gate, receipt, expected, counts)
-            if position:
-                previous = [args.output / f"member-{i}" for i in range(position)]
-                if len(lab.audit_batch(previous)) != position:
-                    raise ValueError("Missing previous B04 evidence")
-            if wire.used or wire.active is not None or wire.refused:
-                raise ValueError("Provider attempt before release")
+            _release(gate, receipt, expected, counts, args, position, session[3], wire)
             (root / "released").touch(exist_ok=False)
             lab.record(session, journey, wire, root, job)
+
+
+def _release(gate, receipt, expected, counts, args, position, browser, wire):
+    if receipt is None:
+        raise ValueError("Unreleased worker")
+    if admitted(gate, args.plan, args.bundle) != expected:
+        raise ValueError("B04 inputs changed before dispatch")
+    require_receipt(gate, receipt, expected, counts)
+    if position:
+        previous = [args.output / f"member-{i}" for i in range(position)]
+        if len(lab.audit_batch(previous)) != position:
+            raise ValueError("Missing previous B04 evidence")
+    if wire.used or wire.active is not None or wire.refused:
+        raise ValueError("Provider attempt before release")
+    require_receipt(gate, receipt, expected, counts)
+    if browser.poll() is not None:
+        raise ValueError("Closed browser before release")
+
+
+def _finish(process, seconds):
+    process.join(seconds)
+    if not process.is_alive():
+        return
+    # Interrupt only this spawned child. Allow its browser and clone contexts to unwind.
+    try:
+        os.kill(process.pid, signal.SIGINT)
+    except ProcessLookupError:
+        pass
+    process.join(60)
+    if process.is_alive():
+        process.terminate()
+        process.join(10)
+    if process.is_alive():
+        process.kill()
+        process.join(10)
+    raise TimeoutError(
+        "B04 worker exceeded deadline. Verify cleanup and preserve the attempt."
+    )
 
 
 @contextmanager
@@ -171,15 +204,19 @@ def ready(args, position, expected, seen):
     process = ctx.Process(target=_child, args=(child, args, position, expected))
     process.start()
     child.close()
+    wait = 10
     try:
+        if not parent.poll(READY_SECONDS):
+            raise TimeoutError("B04 readiness deadline exceeded")
         counts, thread = parent.recv()
         if not thread or thread in seen:
             raise ValueError("Reused B04 conversation")
         seen.add(thread)
+        wait = FINISH_SECONDS
         yield parent, counts
     finally:
         parent.close()
-        process.join()
+        _finish(process, wait)
     if process.exitcode:
         raise ValueError(f"B04 member {position} failed")
 

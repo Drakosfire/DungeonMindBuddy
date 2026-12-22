@@ -275,3 +275,10 @@ For offline replay, use agency_worker.audit_batch on the ordered
 member-0 through member-6 directories of a completed run. For a stop,
 recheck only the closed prefix and report the original stopped attempt
 separately. A verified member file is evidence, not an answer grade.
+
+Each process has 300 seconds to signal readiness and 900 seconds to
+finish after release. A timeout stops the schedule. Interrupt only that
+worker, allow 60 seconds to unwind, then bound termination and kill waits
+to ten seconds each. Check removal receipts and outer lab teardown even
+on failure. Never treat a timeout as a closed member. Verify the gate
+receipt and browser again after auditing the previous members.
