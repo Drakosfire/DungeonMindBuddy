@@ -3532,8 +3532,13 @@ def test_b08_transport_sdk(monkeypatch, tmp_path):
         with pytest.raises(ValueError, match="usage"):
             rows[-1]["response"]["usage"]["total_tokens"] += 1
             wire.replay(rows)
-        with pytest.raises(ValueError, match="transport"):
+        with pytest.raises(ValueError, match="incomplete transport"):
             with wire.capture(tmp_path / "retry"):
+                transport = httpx.HTTPTransport()
+                transport.handle_request(sent[0])
                 sent[0].headers["x-stainless-retry-count"] = "1"
-                httpx.HTTPTransport().handle_request(sent[0])
-        assert len(sent) == 5
+                with pytest.raises(ValueError, match="unexpected transport"):
+                    transport.handle_request(sent[0])
+        assert len(sent) == 6
+        with pytest.raises(ValueError, match="failed transport"):
+            wire.readback(tmp_path / "retry")

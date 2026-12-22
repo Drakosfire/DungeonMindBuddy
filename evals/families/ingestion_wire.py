@@ -200,13 +200,21 @@ def capture(directory):
             yield rows
         finally:
             immutable_save(directory, "rows", rows)
+            immutable_save(
+                directory, "transport", dict(failed=failed, requests=len(rows))
+            )
         require(not failed and rows, "B08 incomplete transport")
 
 
 def readback(directory):
     """Bind the ordered summary to every private request and raw receipt."""
     rows = json.loads((directory / "rows.json").read_text())
-    files = {"rows.json"}
+    state = json.loads((directory / "transport.json").read_text())
+    require(
+        state["failed"] is False and state["requests"] == len(rows),
+        "B08 failed transport",
+    )
+    files = {"rows.json", "transport.json"}
     for index, row in enumerate(rows, 1):
         key = f"call-{index}"
         req, res = key + "-request.json", key + "-receipt.json"
