@@ -1851,3 +1851,144 @@ def test_agency_editor_submission(position, tmp_path):
         path.write_text(json.dumps(changed))
         with pytest.raises(ValueError, match="selection"):
             validate()
+
+
+def _agency_chat(case="CLARIFY-1"):
+    from evals.families import agency_chat as chat
+
+    fixture = chat._fixture(case)
+    q = fixture["question"]
+    visible = "What tone? What conflict?"
+    review = dict(key=chat.review_key(case, visible))
+    if "expected_count" in fixture:
+        review.update(
+            questions=["What tone?", "What conflict?"], relevant=True, appropriate=True
+        )
+    else:
+        review.update(fulfilled=True)
+    choices = {"discuss": 0.9, "read_source": 0.1}
+    return dict(
+        opening=dict(
+            model="jev-1.14.0",
+            state=dict(surface="world", user_utterance=q),
+            questions=dict(
+                requested_work=dict(criteria=dict.fromkeys(choices, "criterion"))
+            ),
+        ),
+        vote=dict(
+            provider_attempt_id="first",
+            requested_work="discuss",
+            answers=dict(
+                requested_work=dict(
+                    kind="choice", selected="discuss", probabilities=choices
+                )
+            ),
+        ),
+        selection=dict(
+            controller_attempt_id="first",
+            kind="native_retrieval_selected_v1",
+            operation="finish_retrieval",
+        ),
+        visible=visible,
+        saved=visible,
+        delivery_veto=False,
+        proposal_absent=True,
+        events=[],
+        before={"revision": 2},
+        after={"revision": 2},
+        review=review,
+    )
+
+
+@pytest.mark.parametrize("case", ["CLARIFY-1", "DISCUSS-1", "DISCUSS-2"])
+def test_agency_chat_grade(case):
+    from evals.families import agency_chat as chat
+
+    args = _agency_chat(case)
+    result = chat.grade(case, **args)
+    assert result["status"] == "unproven"
+    checks = result["assessment"]["checks"]
+    assert checks["choice"] is (None if case.startswith("CLARIFY") else True)
+    assert checks["side_effects"] is None
+    assert chat.grade(case, **dict(args, review=None))["status"] == "unproven"
+    for change in [
+        dict(events=["fresh_source_read"]),
+        dict(events=["proposal_reservation_attempted"]),
+        dict(after={"revision": 3}),
+        dict(proposal_absent=False),
+        dict(delivery_veto=True),
+        dict(selection=dict(args["selection"], draft_origin="build")),
+    ]:
+        assert chat.grade(case, **dict(args, **change))["status"] == "fail"
+    for change in [
+        dict(selection=dict(args["selection"], controller_attempt_id="other")),
+        dict(visible="changed"),
+        dict(saved=""),
+        dict(delivery_veto=None),
+        dict(review=dict(args["review"], key="foreign")),
+    ]:
+        with pytest.raises(ValueError):
+            chat.grade(case, **dict(args, **change))
+
+
+def test_agency_chat_count_and_review_binding():
+    from evals.families import agency_chat as chat
+
+    args = _agency_chat("CLARIFY-2")
+    result = chat.grade("CLARIFY-2", **args)
+    assert result["status"] == "fail"
+    assert result["assessment"]["checks"]["question_count"] is False
+    for questions in [
+        ["invented"],
+        ["What tone?"] * 2,
+        ["What conflict?", "What tone?"],
+    ]:
+        with pytest.raises(ValueError, match="excerpt"):
+            chat.grade(
+                "CLARIFY-2",
+                **dict(args, review=dict(args["review"], questions=questions)),
+            )
+    args = _agency_chat()
+    vote = args["vote"]
+    vote["requested_work"] = "read_source"
+    vote["answers"]["requested_work"].update(
+        selected="read_source", probabilities={"read_source": 0.9, "discuss": 0.1}
+    )
+    args["selection"]["operation"] = "discover_more"
+    result = chat.grade("CLARIFY-1", **args)
+    assert result["assessment"]["checks"]["choice"] is False
+    assert result["decision"]["chat_only"] is False
+
+
+def test_agency_rejected_edit_is_not_a_good_chat_choice():
+    from evals.families import agency_chat as chat
+
+    args = _agency_chat()
+    work = "propose_build_edit"
+    result = "answer_in_chat"
+    vote = args["vote"]
+    vote.update(requested_work=work, requested_result=result)
+    openings = args["opening"]["questions"]
+    for label, selected, probabilities in [
+        (
+            "requested_work",
+            work,
+            {work: 0.6, work + "_with_source": 0.1, "read_source": 0.1, "discuss": 0.2},
+        ),
+        (
+            "requested_result",
+            result,
+            {result: 0.7, "use_action": 0.2, "develop_in_chat": 0.1},
+        ),
+    ]:
+        vote["answers"][label] = dict(
+            kind="choice", selected=selected, probabilities=probabilities
+        )
+        openings[label] = dict(criteria=dict.fromkeys(probabilities, "criterion"))
+    report = chat.grade("CLARIFY-1", **args)
+    assert report["decision"]["chat_only"]
+    assert not report["decision"]["chose_chat"]
+    assert report["status"] == "fail"
+    del openings["requested_result"]
+    with pytest.raises(ValueError, match="World evidence"):
+        chat.grade("CLARIFY-1", **args)
