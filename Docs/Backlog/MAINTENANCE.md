@@ -57,7 +57,7 @@ Linked issues own status and next actions. The pinned links preserve the exact o
 
 The shipped demolition and verification record is [pinned here](https://github.com/Drakosfire/DungeonMindBuddy/blob/6b2d4844fd4e0045f55042c3c88dce5c00be583b/Backlog.md#L46-L73). Unresolved decisions remain with their owners; resolved entries point to their disposition below. This inventory does not authorize deleting code, paths, or artifacts.
 
-- **Cursor workflow and export:** [#2406](https://github.com/Drakosfire/DungeonMindBuddy/pull/2406) retired the standing role in active guidance. Separately verify external review, skills, and the generated Project Sources upload before deciding whether to remove the mirror; no removal is authorized here.
+- **Design Agent export:** [#2406](https://github.com/Drakosfire/DungeonMindBuddy/pull/2406) retired the standing role. The [source manifest](../Design/INDEX-design-agent-source-set.md) records the repository mirror and the separately managed Project Sources snapshot. Verify both sets of consumers before retiring the mirror.
 - **Retired Graph/Combat routes:** coordinate with #2405 and the API owners; verify outside callers, the HTTP 410-to-404 boundary and replacement coverage. #2710 retired only the CLI probe.
 - **Static Combat importer and viewer:** retain until World-owned import covers saved inputs or the operator retires them; verify seeding and fixtures.
 - **Standalone Graph demo:** resolved as historical-only lab retention in [#4014](https://github.com/Drakosfire/DungeonMindBuddy/issues/4014), below; no pending retirement or current-lock qualification is implied.

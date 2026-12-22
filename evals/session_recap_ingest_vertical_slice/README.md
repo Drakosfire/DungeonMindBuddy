@@ -2,10 +2,10 @@
 
 **What this slice grades:** the `recap-write` skill against the Session 20 raw notes, end-to-end through the live planner, with a mechanical Scope-B contract that is hard-gated.
 
-- **Spec:** [Docs/Plans/EXPERIMENT-Session-Recap-Ingest-Benchmark.md](../../Docs/Plans/EXPERIMENT-Session-Recap-Ingest-Benchmark.md)
-- **Live gate ledger:** [Docs/Plans/STATUS-Session-Recap-Ingest-Benchmark.md](../../Docs/Plans/STATUS-Session-Recap-Ingest-Benchmark.md)
-- **Skill under test:** [`.cursor/skills/recap-write/SKILL.md`](../../.cursor/skills/recap-write/SKILL.md)
-- **Backlog (Staff Designer follow-ups):** [Docs/Plans/BACKLOG-session-recap-benchmarking.md](../../Docs/Plans/BACKLOG-session-recap-benchmarking.md)
+- **Spec:** [Docs/Experiments/EXPERIMENT-Session-Recap-Ingest-Benchmark.md](../../Docs/Experiments/EXPERIMENT-Session-Recap-Ingest-Benchmark.md)
+- **Live gate ledger:** [Docs/Experiments/STATUS-Session-Recap-Ingest-Benchmark.md](../../Docs/Experiments/STATUS-Session-Recap-Ingest-Benchmark.md)
+- **Prompt fixture:** [recap-write protocol](fixtures/recap_write_skill.md), preserved byte for byte from the [original benchmark input](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/skills/recap-write/SKILL.md).
+- **Backlog (Staff Designer follow-ups):** [Docs/Experiments/BACKLOG-session-recap-benchmarking.md](../../Docs/Experiments/BACKLOG-session-recap-benchmarking.md)
 
 ---
 
@@ -154,7 +154,7 @@ uv run python -m evals.session_recap_ingest_vertical_slice.step1_recap_ingest_ru
 5. `write_corpus_file` phase shape satisfies the `preview_required` / `commit_required` knobs in the gold scenario (currently both `true` → `preview→commit` is required).
 6. Final assistant message contains a top-level `recap_write` field that parses + validates as `recap_write_v1` (`recap_preview.confirm_token` may be empty until after preview; schema allows `minLength: 0`).
 
-These map onto the original SCOPE-B-GOLD §J item-by-item gates as documented in [STATUS-Session-Recap-Ingest-Benchmark.md](../../Docs/Plans/STATUS-Session-Recap-Ingest-Benchmark.md).
+These map onto the original SCOPE-B-GOLD §J item-by-item gates as documented in [STATUS-Session-Recap-Ingest-Benchmark.md](../../Docs/Experiments/STATUS-Session-Recap-Ingest-Benchmark.md).
 
 ---
 
@@ -213,7 +213,7 @@ uv run pytest \
 - **Default verbosity is `-vv`** because long API rounds (~10–20s each) made earlier silent log gaps look like hangs.
 - **Per-run pre-state corpus** rebuilds on every iteration (`_build_corpus_for_run(i)`); cross-run isolation is preserved in both the sequential and parallel paths.
 - **`RecapContext` is snapshotted before any turn runs.** The same snapshot is passed to (a) the dispatch guard, (b) the followup turn, (c) the grader. This eliminates a temporal-coupling bug where a turn-1 commit would shift `max(session)` and rewrite turn-2's read allowlist.
-- **Parallel cohort speedup is bounded by tail latency.** With 5 workers, total wall time ≈ slowest per-run wall time. One slow OpenAI round dominates a cohort. There is currently **no soft-fail / continue on worker exception**; one timeout aborts the cohort. Tracked in [BACKLOG](../../Docs/Plans/BACKLOG-session-recap-benchmarking.md).
+- **Parallel cohort speedup is bounded by tail latency.** With 5 workers, total wall time ≈ slowest per-run wall time. One slow OpenAI round dominates a cohort. There is currently **no soft-fail / continue on worker exception**; one timeout aborts the cohort. Tracked in [BACKLOG](../../Docs/Experiments/BACKLOG-session-recap-benchmarking.md).
 - **Cost is reported, not gated.** Last 5×: $0.32 USD total. There is currently no `--max-cost-usd` ceiling. Tracked in BACKLOG.
 
 ---
