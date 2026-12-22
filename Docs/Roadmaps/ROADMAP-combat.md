@@ -260,6 +260,19 @@ definition is curated from the PHB. The SRD replay remains offline.
 The original reconstruction capstone covers Sleep, Mira and compound
 retrieval. It remains deferred pending the original acceptance decisions.
 
+### SL10 · Offline diagnostic complete, execution held
+
+[Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL10-results.md)
+and [archive recovery](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/PRIOR-WORK.md).
+Native rows lifted mapped availability from 84 to 92 of 97 groups. Reviewed
+L delivered 91 and automatic H delivered 64. All 28 losses had locations
+after row recovery. Investigate selection, relationship direction and scope
+before re-extracting. No new inference. Sleep preserved 14 cases using
+cached extraction and composition. Mira's reviewed cases replayed but
+automatic validation lacks typed bindings. The three spell packets retain
+22/22 evidence requirements. Keep full Goal 3, promotion and execution
+on hold. SL9a remains a screening result.
+
 ### SL9a · Extraction smoke complete
 
 [Masked review and receipts](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL9a-results.md)
