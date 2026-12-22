@@ -79,9 +79,9 @@ container with tmpfs data and a Docker-assigned loopback port. Run it from each
 checkout that needs independent state.
 
 ```sh
-uv run --locked python scripts/dev_app_database.py start
-uv run --locked python scripts/dev_app_database.py status
-uv run --locked python scripts/dev_app_database.py down
+./run app-db start
+./run app-db status
+./run app-db down
 ```
 
 The start command migrates owned App state and reports the checkout revision,
