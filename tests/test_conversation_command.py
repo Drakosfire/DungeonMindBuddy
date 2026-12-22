@@ -167,3 +167,16 @@ def test_closed_recall_only(tmp_path, monkeypatch):
     assert report.early_recall(tmp_path, 0, [(0, group)]) == [
         dict(title="Home", key="first", answer="A", prompt="What?")
     ]
+
+
+def test_closure_needs_complete_delivery_and_removal(tmp_path):
+    save(tmp_path / "clone.json", dict(id=1))
+    marker = tmp_path / "removed.json"
+    marker.write_text('{"id":1}')
+    assert not c.closed(tmp_path, ["B01"])
+    save(tmp_path / "delivery.json", [dict(case="B01", turn_id="id", evidence="sha")])
+    marker.write_text("")
+    assert not c.closed(tmp_path, ["B01"])
+    marker.write_text('{"id":1}')
+    assert c.closed(tmp_path, ["B01"])
+    assert not c.closed(tmp_path, ["B02"])

@@ -3,6 +3,7 @@
 from time import monotonic_ns, sleep
 from .entry_clock import START
 import argparse
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import os
@@ -70,6 +71,25 @@ def child(root, name, args, stack):
     )
 
 
+def closed(folder, cases, *, journey=False):
+    try:
+        if journey:
+            fixture = load(folder / "fixture.json")
+            if not all(
+                load(folder / (k + "-removed.json")) == fixture[k]
+                for k in ("app", "core")
+            ):
+                return False
+        elif load(folder / "removed.json") != load(folder / "clone.json"):
+            return False
+        rows = load(folder / "delivery.json")
+        return [r["case"] for r in rows] == cases and all(
+            r["turn_id"] and r["evidence"] for r in rows
+        )
+    except (FileNotFoundError, json.JSONDecodeError):
+        return False
+
+
 def collect(root, children):
     lab = root / "lab"
     jobs = []
@@ -88,11 +108,15 @@ def collect(root, children):
         release("pair")
         full_report.pair_review.order(root, list(score.messages())[10:], False)
         for block in range(11):
-            while not all(
-                (lab / a / "run" / f"group-{block:02}" / "removed.json").exists()
-                for a in assembly.ARMS
-            ):
-                if children["pair"].poll() is not None:
+            cases = [k for k, _ in full_report.admission.schedule()[block]]
+            while True:
+                stopped = children["pair"].poll() is not None
+                if all(
+                    closed(lab / a / "run" / f"group-{block:02}", cases)
+                    for a in assembly.ARMS
+                ):
+                    break
+                if stopped:
                     raise RuntimeError("Pair stopped before group closure")
                 sleep(0.08)
             jobs.append(pool.submit(full_report.pair_batch, root, block, False))
@@ -112,11 +136,18 @@ def collect(root, children):
                 count += len(group)
             if count != end:
                 raise ValueError("Split conversation")
-            last = lab / "supplemental/run" / f"group-{index:02}"
-            while not all(
-                (last / (k + "-removed.json")).exists() for k in ("app", "core")
-            ):
-                if children["journey"].poll() is not None:
+            while True:
+                stopped = children["journey"].poll() is not None
+                if all(
+                    closed(
+                        lab / "supplemental/run" / f"group-{i:02}",
+                        [t["id"] for t in steps],
+                        journey=True,
+                    )
+                    for i, steps in reversed(batch)
+                ):
+                    break
+                if stopped:
                     raise RuntimeError("Incomplete journey")
                 sleep(0.08)
             jobs.append(pool.submit(full_report.early_recall, root, start, batch))
