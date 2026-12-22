@@ -47,6 +47,21 @@ independently because an empty directory cannot prove recovery completeness.
 Reopen the guard at confirmation and hold it through the journal claim.
 Zero local counts still require native citation, publication and byte checks.
 
+### Private PDF preview
+
+After hosted authorization, the trusted host can call
+[preview_pdf_purge](../../apps/live_control_server/integrations/dungeonmind/pdf_purge_preview.py)
+with verified host publication and shared storage counts. Never take those
+counts from the browser or assume absent evidence means zero. The preview
+reads the bound native head under the Buddy guard and asks the provider to
+verify the selected revision and digest. A stale digest requires a fresh
+selection. A blocked preview has no native confirmation payload.
+
+Keep the native payload private. Preview writes no journal and grants no
+authority to commit. Recheck all counts, identity and versions before a
+durable claim. Production access remains disabled pending the coordinated
+release and evidence for all host dependencies.
+
 ## Backup and recovery
 
 Keep the application-state database, DungeonMind World data, and the file-backed
