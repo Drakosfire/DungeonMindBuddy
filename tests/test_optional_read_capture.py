@@ -89,3 +89,33 @@ def test_first_review():
     del state["remaining"]
     with pytest.raises(ValueError):
         check.history(call, json.dumps(state))
+
+
+def test_mass_and_sparse_vote():
+    raw = vote()
+    raw["source_scope"]["probabilities"] = dict(include=0.6, exclude=0.3999)
+    assert not check.offered(raw)
+    raw["source_scope"]["probabilities"] = dict(include=1)
+    assert check.offered(raw)
+
+
+@pytest.mark.parametrize("end", [[], [{"event": "failed", "result": "failed"}]])
+def test_vote_before_interruption(end):
+    record = dict(events=[{"event": "world"}, *end], openings=[{"provider": "id"}])
+    obs = [
+        dict(
+            kind="context_snapshot",
+            stage="after",
+            materials=[
+                dict(
+                    item_id="unvalidated-native-retrieval-result:id",
+                    text=json.dumps(dict(answers=vote())),
+                )
+            ],
+        )
+    ]
+    proof = check.verify(
+        record, obs, dict(questions={"source_scope": {}}, state={}), [], True
+    )
+    assert proof["scope"] == vote()["source_scope"]
+    assert proof["offered"] is None

@@ -17,16 +17,17 @@ def offered(answers):
     choice = scope["selected"]
     require(
         scope["kind"] == "choice"
-        and set(probabilities) == {"include", "exclude"}
+        and set(probabilities) <= {"include", "exclude"}
         and choice in probabilities
         and all(type(v) in (float, int) and 0 <= v <= 1 for v in probabilities.values())
-        and abs(sum(probabilities.values()) - 1) < 0.001
         and probabilities[choice] == max(probabilities.values())
     )
     return (
         answers["requested_work"]["selected"] == "discuss"
-        and probabilities["include"] > 0.5
-        and probabilities["exclude"] < 0.5
+        and choice == "include"
+        and abs(sum(probabilities.values()) - 1) <= 0.00001
+        and probabilities.get("include", 0) > 0.5
+        and probabilities.get("exclude", 0) < 0.5
     )
 
 
@@ -53,8 +54,13 @@ def verify(record, observations, opening, writers, interrupted):
         "attached_references"
     )
     require(("source_scope" in menu) == enabled)
-    if not votes and interrupted and len(rows) <= 2 and not writers:
-        return {}
+    if interrupted and (len(rows) < 2 or rows[1]["event"] in ("failed", "cancelled")):
+        require(not writers and len(rows) <= 2 and len(votes) <= 1)
+        return dict(
+            scope=votes[0].get("source_scope") if votes else None,
+            offered=None,
+            first_read=None,
+        )
     (vote,) = votes
     require(("source_scope" in vote) == enabled)
     if enabled:
