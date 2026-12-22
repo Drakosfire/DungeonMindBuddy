@@ -6,7 +6,7 @@ Rules Lawyer is the read path. Cited answers confer no mechanical authority. [Co
 
 [Precision L](https://github.com/Drakosfire/DungeonMindBuddy/pull/7991) serves SRD 5.2.1. Five other books retain published hybrid search. [Cited table scenes](https://github.com/Drakosfire/DungeonMindBuddy/pull/8020) are live. Revisit contextual follow-ups such as “What about magic?” after a Core Rules turn-order question when this work resumes.
 
-Combat continues with [Ongoing Effects](ROADMAP-combat-ongoing-effects.md). Previous qualification notes below describe earlier release gates. Automatic promotion and rules execution remain on hold.
+Combat continues with [Ongoing Effects](ROADMAP-combat.md#ongoing-effects). Previous qualification notes below describe earlier release gates. Automatic promotion and rules execution remain on hold.
 
 ## Local qualification checkpoint
 

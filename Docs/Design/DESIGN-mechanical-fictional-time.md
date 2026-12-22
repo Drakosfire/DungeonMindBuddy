@@ -1,6 +1,6 @@
 # Mechanical ticks in fictional time
 
-**Design and implementation notes · 20 December 2026** · [Combat delivery goal](../Roadmaps/ROADMAP-combat-ongoing-effects.md#mechanical-time-delivery-goal)
+**Design and implementation notes · 20 December 2026** · [Combat delivery goal](../Roadmaps/ROADMAP-combat.md#mechanical-time-delivery-goal)
 
 A GM should see exactly when the first check will happen before adding an effect. A routine Add takes one click after entering the name. Correcting the past takes one extra disclosure. Advancing a turn never waits for graph retrieval, AI or a rules service.
 
