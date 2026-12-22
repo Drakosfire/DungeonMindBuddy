@@ -90,7 +90,9 @@ indexed paths over stale root filenames.
 
 ## Archive (historical handoffs, reports, notes)
 
-Material moved out of this directory root lives under [`archive/`](archive/). Batch layout:
+Material moved out of this directory root lives under [`archive/`](archive/).
+[Completed Agent trace handoffs](archive/2026-12-22/agent-trace/README.md) link
+their original notes to the exact merges. The May 2026 archive uses this layout:
 
 | Subfolder (under `archive/2026-05-09/`) | Contents |
 | --------------------------------------- | -------- |

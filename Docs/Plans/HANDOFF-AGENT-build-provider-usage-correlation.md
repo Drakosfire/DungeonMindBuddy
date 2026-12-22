@@ -6,7 +6,7 @@ Measured gap: the real recovered image request completed in6seconds with two exa
 
 Invariant: after acknowledged sending, register the exact GE prepared attempt ID in the existing turn-local trace correlation registry with a generationengine: namespace. Carry that identity through the existing in-flight controller/writer record into actual/error telemetry. No order/model/time inference, new authority, rewriting historical traces, retries, model changes or limits.
 
-Writes: this handoff; factual predecessor settlement in HANDOFF-AGENT-native-completion-trace-order.md; services/build_jev_harness.py; tests/test_build_jev_image.py and tests/test_agent_build_jev_ordinary_harness.py. No APP schema, shared collector protocol, source routing or UI code changes.
+Writes: this handoff; factual predecessor settlement in [HANDOFF-AGENT-native-completion-trace-order.md](archive/2026-12-22/agent-trace/HANDOFF-AGENT-native-completion-trace-order.md); services/build_jev_harness.py; tests/test_build_jev_image.py and tests/test_agent_build_jev_ordinary_harness.py. No APP schema, shared collector protocol, source routing or UI code changes.
 
 Verify actual GE SDK + APP image and ordinary completion traces correlate all reported usage with acknowledged prepared requests, including structured writer failure; predispatch veto creates no call. Unknown/unentered telemetry remains uncorrelated. Review exact cumulative head, retain failures, deliver and verify saved state.
 
