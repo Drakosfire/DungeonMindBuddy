@@ -181,3 +181,26 @@ This measures persistence, not the requested semantics or human quality.
 Set B05_BUILD_REVIEWS to the private log directory for controlled replays
 with the same first-line convention and reviewed-{save,dismiss}-Build-{B01,B02,B03}-1.log
 names. These controlled responses are excluded from live denominators.
+
+### Adventure review after delivery
+
+Use the same sequence on fresh unmarked Plan copies with
+`authoring_plan.exercise` and `authoring_plan.audit`. The shared browser
+captures one review, its exact query and the complete list of commands
+through shutdown. Check the Plan basis, editor and selection against the
+original submission before choosing Save or Dismiss. The normal Save flow
+restores the original caret with a move command. A changed capture cannot
+pass. Require one saved application for the prepared editor and Markdown,
+matching the reopened revision, or a discarded review with no application
+and an unchanged document. Keep raw records private.
+
+A vote for Adventure editing, an editor reply and proposed text in chat
+are insufficient evidence of an editable suggestion. The controlled
+placement decision needs both the captured relation and the actual caret
+anchor. Missing placement in the original no-anchor control produced only
+chat text. Never supply these decisions in live runs.
+
+For optional controlled replays set B05_PLAN_REVIEWS to the private log
+directory with plan-replay-{save,dismiss}-Plan-{P01-1,X02-1,X02-2}.log
+using the first-line convention above. These tests cannot establish
+semantic quality, reader or Play rendering, or any live model score.
