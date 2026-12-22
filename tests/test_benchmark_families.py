@@ -954,3 +954,81 @@ def test_b03_historical_plan_requires_exact_frame(monkeypatch):
     )
     with pytest.raises(ValueError, match="frame mismatch"):
         _evidence(packet, None)
+
+
+def test_b03_coverage_requires_contiguous_bytes_and_one_source():
+    from evals.families.retrieval_score import _case
+
+    item = dict(
+        id="target", groups={"one": [[dict(source=["a", "r", "d"], start=2, end=9)]]}
+    )
+    span = dict(artifact="a", revision="r", body_sha256="d", start=2, end=6)
+    left = dict(kind="passage", whole=False, proofs=[span])
+    right = dict(kind="native_assertions", proofs=[span | dict(start=6, end=9)])
+    assert _case([item], [right, left]) == dict(
+        required=1,
+        covered=1,
+        missing=[],
+        graph_added=["target"],
+        reopened=2,
+        direct=0,
+        passages=1,
+        whole=0,
+    )
+    assert _case([item], [])["missing"] == ["target"]
+    for change in [
+        dict(start=7),
+        dict(revision="other"),
+        dict(artifact="other"),
+        dict(body_sha256="other"),
+    ]:
+        broken = right | dict(proofs=[right["proofs"][0] | change])
+        assert _case([item], [left, broken])["covered"] == 0
+    full = left | dict(whole=True, proofs=[span | dict(start=0, end=10)])
+    result = _case([item], [full, right])
+    assert result["direct"] == result["whole"] == 1 and not result["graph_added"]
+
+
+def test_b03_group_alternatives_do_not_pool_partial_bundles():
+    from evals.families.retrieval_score import _case
+
+    def part(n):
+        return dict(source=["a", "r", "d"], start=n, end=n + 1)
+
+    item = dict(
+        id="target",
+        groups={"one": [[part(1), part(2)], [part(3), part(4)]], "two": [[part(5)]]},
+    )
+
+    def row(*indices):
+        return dict(
+            kind="native_assertions",
+            proofs=[
+                dict(artifact="a", revision="r", body_sha256="d", start=n, end=n + 1)
+                for n in indices
+            ],
+        )
+
+    assert not _case([item], [row(1, 3, 5)])["covered"]
+    assert not _case([item], [row(1, 2, 3, 4)])["covered"]
+    score = _case([item], [row(3, 4, 5)])
+    assert score["covered"] == score["direct"] == 1
+
+
+def test_b03_route_score_fails_on_missing_reused_or_changed_inputs(
+    tmp_path, monkeypatch
+):
+    from evals.families import retrieval_score as score
+
+    cases = [dict(id="Q01"), dict(id="Q02")]
+    oracle = tmp_path / "oracle"
+    oracle.write_bytes(b"[]")
+    monkeypatch.setattr(score, "CASES", score.digest(cases))
+    monkeypatch.setattr(score, "ORACLE", score.sha256(oracle.read_bytes()).hexdigest())
+    packet = dict(turn_id="first", rows=[])
+    for packets in [{"Q01": packet}, {"Q01": packet, "Q02": packet}]:
+        with pytest.raises(ValueError, match="Incomplete or reused"):
+            score._matrix(oracle, cases, packets)
+    oracle.write_bytes(b"[ ]")
+    with pytest.raises(ValueError, match="Changed"):
+        score._matrix(oracle, cases, {})

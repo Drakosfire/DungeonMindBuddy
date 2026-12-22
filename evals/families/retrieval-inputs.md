@@ -153,3 +153,46 @@ pinned revision. No text leaves the lab. Unsupported statement handles,
 non-text assertion support, missing or changed bytes stop verification.
 A valid empty packet returns zero rows and earns no witness credit.
 Keep timing of readback outside the ordinary request.
+
+## Offline coverage scoring
+
+Keep the oracle outside every capture process. In the readback environment
+above, include retrieval_score.py in the evaluation overlay and use the
+following instead of the historical loop to check coverage.
+
+```python
+from evals.families.retrieval_score import replay
+
+for route in ARCHIVES:
+    folder = Path(environ["B03_" + route.upper().replace("-", "_")])
+    report = replay(route, folder, cases, Path(environ["B03_ORACLE"]))
+    print(route, report["totals"])
+```
+
+On 2026-12-21 the restored graph and the pinned reader reproduced the
+[historical comparison](../../Docs/Reports/REPORT-shared-retrieval-qualification.md#per-question-observations).
+All 60 original per-question coverage and reopening counts matched. Each
+route missed only the Q06 escape with Ephanna and offered zero whole bodies.
+
+| Archived route | Items | Exact options | Direct support | Passages |
+|---|---:|---:|---:|---:|
+| Saved Build | 71/72 | 4,149 | 168 | 476 |
+| World Build | 71/72 | 5,014 | 174 | 481 |
+| World Adventure | 71/72 | 5,275 | 179 | 479 |
+| Saved Adventure | 71/72 | 4,434 | 193 | 536 |
+
+Each required group needs one complete alternative. Within that alternative
+all intervals must be covered. Join overlapping or touching ranges only
+within the same artifact, revision and content digest. Direct support counts
+an option once when a single span covers at least one whole interval.
+This lower bound does not grade the usefulness of other options.
+
+For current packets call score_position with the frozen oracle, cases,
+original scheduled Position, initial fresh history, observed request,
+ready, prepared and terminal receipts. It rechecks first-attempt binding
+and reopens the packet. Empty evidence earns zero. Absent or unverified
+packets cannot enter the complete historical matrix. Keep missing positions,
+failed attempts and unobserved cases in the separate schedule ledger.
+This component does not determine admission, timing, recap limits or
+answer quality. All four Q01 simulated discussion packets scored zero
+coverage in a separate negative check.
