@@ -2935,3 +2935,148 @@ def test_b05_reader_rejects_review_activity_on_discussion(tmp_path, monkeypatch,
         (directory / artifact).write_text('[{"operation":"open"}]')
     with pytest.raises(ValueError, match="Unexpected review"):
         reader.documents(tmp_path,position,"discuss")
+
+
+def test_b05_unmarked_schedule_and_order():
+    from evals.families import authoring_cohort as cohort
+
+    rows = cohort.matrix()
+    assert len(rows) == 18
+    assert [row["position"]["id"] for row in rows if row["requirement"]] == [
+        "P02", "P03", "PL01", "PL02", "I01", "G01", "H01", "C01"
+    ]
+    jobs = cohort.schedule()
+    assert len(jobs) == 54
+    assert [(j["position"]["id"], j["position"]["surface"], j["position"]["number"], j["choice"])
+            for j in jobs] == [
+        (case, surface, n, choice)
+        for _ in range(3)
+        for case, surface, n in [
+            ("B01","Build",1), ("B02","Build",1), ("B03","Build",1), ("P01","Plan",1),
+            ("X01","Build",1), ("X01","Plan",1), ("X02","Build",1), ("X02","Build",2),
+            ("X02","Plan",1), ("X02","Plan",2)]
+        for choice in (["discuss"] if case == "X01" else ["save","dismiss"])]
+    assert [j["repetition"] for j in jobs] == [1]*18+[2]*18+[3]*18
+    for altered in [dict(jobs[0], repetition=True), dict(jobs[0], choice="discuss"),
+                    dict(jobs[0], position=dict(jobs[0]["position"], question="Another"))]:
+        with pytest.raises(ValueError, match="Unknown"):
+            cohort.validate(altered)
+
+
+@pytest.mark.parametrize("surface", ["Build","Plan"])
+def test_b05_offer_boundaries(surface):
+    from evals.families import authoring_cohort as cohort
+
+    job = next(j for j in cohort.schedule() if j["position"]["surface"] == surface)
+    kind = surface.lower()
+    family = kind+"_authoring"
+    saved = dict(turn_id="t", attachments=[dict(kind="action", family=family, turn_id="t", action_id="a")])
+    saved[kind+"_suggestion_id"] = "a"
+    draft = dict(status=204, purpose=family, supplied=["build" if surface == "Build" else "authoring"])
+    changes = ({"agent.build_proposal/insert":1} if surface == "Build"
+               else {"plan_action.action/insert":1, "plan_action.action/update":4})
+    evidence = dict(saved=saved, draft=draft, changes=changes,
+                    interrupted=False, hard=[], events=[], unchanged=True)
+    assert cohort.disposition(job, **evidence) == "review"
+    for patch, status in [
+        (dict(interrupted=True, saved=None),"interrupted"),
+        (dict(unchanged=False),"original_changed"),
+        (dict(hard=["reload"]),"delivery_veto"),
+        (dict(events=[{"kind":"document"}]),"browser_effect"),
+        (dict(draft=dict(draft,supplied=[])), "other_effect"),
+        (dict(draft=None), "other_effect"),
+        (dict(changes={}), "other_effect"),
+        (dict(changes={**changes,"content.work_revision/insert":1}), "other_effect"),
+        (dict(saved=dict(saved,turn_id="other")), "other_effect"),
+        (dict(saved=dict(saved, **{("plan" if surface=="Build" else "build")+"_suggestion_id":"second"})), "other_effect"),
+        (dict(saved=dict(attachments=[]),changes={}),"no_suggestion"),
+    ]:
+        assert cohort.disposition(job, **(evidence | patch)) == status
+    discussion = next(j for j in cohort.schedule() if j["choice"]=="discuss")
+    assert cohort.disposition(discussion, **evidence) == "discussion_effect"
+    journal = cohort.effects({"agent.turn/insert":1, "agent.build_proposal/insert":1,
+                              "agent.build_proposal/delete":1})
+    assert len(journal) == 2
+    assert cohort.disposition(discussion, **dict(evidence, saved=dict(attachments=[]),
+                                                 draft=None, changes=journal)) == "discussion_effect"
+
+
+def test_b05_replay_assignment_and_no_reuse(monkeypatch, tmp_path):
+    from evals.families import authoring_cohort as cohort
+
+    jobs = cohort.schedule()
+    roots = [tmp_path / f"member-{i}" for i in (0,1)]
+    def fixture(i):
+        return dict(work=dict(object_id=f"d{i}"), app=dict(database=f"app{i}"), core=dict(database=f"core{i}"))
+
+    def decision(i):
+        return dict(status=i, decision=dict(status="review"))
+
+    evidence = [dict(assignment=jobs[i],fixture=fixture(i),thread=dict(active_conversation_id=f"t{i}"),
+                     request=dict(turn_id=f"client{i}"),execution=dict(turn_id=f"turn{i}"),
+                     **{"verified-member":decision(i)}) for i in (0,1)]
+
+    def index(folder):
+        return next(i for i,r in enumerate(roots) if r==folder or r in folder.parents)
+
+    def audit(root, job):
+        i=index(root)
+        assert job == jobs[i]
+        return decision(i)
+
+    monkeypatch.setattr(cohort, "load", lambda folder,key: evidence[index(folder)][key])
+    monkeypatch.setattr(cohort, "audit", audit)
+    assert len(cohort.audit_batch(roots))==2
+    for key in ("fixture","request","thread","execution","verified-member"):
+        old = evidence[1][key]
+        evidence[1][key]=evidence[0][key]
+        with pytest.raises(ValueError, match="Reused|Changed"):
+            cohort.audit_batch(roots)
+        evidence[1][key]=old
+    stopped = dict(decision=dict(status="original_changed"))
+    evidence[0]["verified-member"] = stopped
+    monkeypatch.setattr(cohort, "audit", lambda *args: stopped)
+    assert cohort.audit_batch(roots[:1]) == [stopped]
+    with pytest.raises(ValueError, match="continues after a stop"):
+        cohort.audit_batch(roots)
+
+
+def test_b05_controlled_cohort_replay(tmp_path):
+    import os
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+    from evals.families import authoring_cohort as cohort
+    from evals.buddy_benchmark.artifacts import immutable_save
+
+    if not all(os.environ.get(k) for k in ("B05_BUILD_REVIEWS","B05_PLAN_REVIEWS")):
+        pytest.skip("requires private controlled Build and Plan copies")
+    with TemporaryDirectory(dir=tmp_path) as folder:
+        _check_b05_copies(Path(folder), cohort, immutable_save)
+
+
+def _check_b05_copies(tmp_path, cohort, immutable_save):
+    import os
+    import shutil
+    from pathlib import Path
+    # These developer copies predate the per-member assignment wrapper.
+    # Reconstruct only for tests. Never issue or reuse a provider receipt.
+    jobs = cohort.schedule()
+    roots = []
+    for i,job in enumerate(jobs[:8]):
+        p = job["position"]
+        surface = p["surface"]
+        env, prefix = (("B05_BUILD_REVIEWS","reviewed") if surface=="Build"
+                       else ("B05_PLAN_REVIEWS","plan-replay"))
+        log = Path(os.environ[env]) / f'{prefix}-{job["choice"]}-{surface}-{p["id"]}-1.log'
+        source = Path(log.read_text().splitlines()[0].split()[2]) / "member"
+        root = tmp_path / str(i)
+        shutil.copytree(source, root)
+        roots.append(root)
+        immutable_save(root, "assignment", job)
+        observation = cohort.observation(root, job)
+        assert observation["status"] == ("no_suggestion" if p["id"]=="B02" else "review")
+        immutable_save(root, "review-decision", observation)
+        immutable_save(root, "verified-member", cohort.audit(root, job))
+    assert len(cohort.audit_batch(roots)) == 8
+    with pytest.raises(ValueError, match="assignment"):
+        cohort.audit_batch(roots[::-1])
