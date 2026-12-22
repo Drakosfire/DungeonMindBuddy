@@ -152,6 +152,7 @@ async function main() {
     executablePath: process.env.DMB_BENCHMARK_CHROMIUM, headless: true,
   });
   let receiptPath;
+  let agencyScope;
   const turnPosts = [];
   try {
     const context = await browser.newContext({ serviceWorkers: "block" });
@@ -186,6 +187,7 @@ async function main() {
         });
         if (cmd.open.target?.postReceipt) {
           receiptPath = cmd.open.target.postReceipt;
+          agencyScope = cmd.open;
           context.on("request", request => {
             const url = new URL(request.url());
             if (request.method() === "POST" && url.pathname.replace(/\/+$/, "") === "/api/live/agent/turn") {
@@ -202,6 +204,7 @@ async function main() {
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
+      if (cmd.agencyBuild && agencyScope) return {confirmation:await require("../families/agency_build.cjs").exercise(page, agencyScope, cmd.agencyBuild)};
       if (cmd.arrive) return journey.arrive(cmd.arrive);
       if (cmd.sources) return journey.sources(cmd.sources);
       if (cmd.verify) return {measurement:shared.checkTurn(cmd.verify)};

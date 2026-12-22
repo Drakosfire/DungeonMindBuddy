@@ -275,3 +275,59 @@ def test_comparison_binds_starting_page_scope_with_clone_equivalence(tmp_path, e
     different = capture("different", "another-page", "Different title")
     assert compare_case(reference, clone)["disposition"] == "matched_unchanged"
     assert compare_case(reference, different)["reason"] == "fixture_changed"
+
+
+@pytest.mark.parametrize("variant", ["primary", "stale_target"])
+def test_world_recovery_replay(variant, monkeypatch):
+    """Optional offline replay of disposable mounted synthetic receipts."""
+    import os
+    from pathlib import Path
+    from evals.families import agency_build as build
+
+    source = os.getenv("B04_BUILD_" + variant.upper())
+    if not source:
+        pytest.skip("needs disposable synthetic Build review")
+    root = Path(source)
+    load = build.load
+    job, = [j for j in build.schedule() if j["id"] == "PAGE-EDIT-3" and j["variant"] == variant]
+    initial = load(root, "initial")
+
+    def replay():
+        return build.assess(root, job, initial)
+
+    row = replay()
+    assert row["original"]["status"] == row["status"] == "pass"
+
+    def change(file, edit):
+        def mutated(path, name):
+            value = load(path, name)
+            if name == file:
+                edit(value)
+            return value
+        monkeypatch.setattr(build, "load", mutated)
+
+    change("editor-selection", lambda v: v.update(text="other"))
+    with pytest.raises(ValueError, match="Unbound page edit"):
+        replay()
+    change("confirmation", lambda v: v.update(action_id="wrong"))
+    with pytest.raises(ValueError, match="Wrong recovery"):
+        replay()
+    change("confirmation", lambda v: v.update(visible="other"))
+    with pytest.raises(ValueError, match="Unbound reviewed"):
+        replay()
+    change("db-effects", lambda v: v["changes"].update(other=1))
+    with pytest.raises(ValueError, match="journal"):
+        replay()
+    if variant == "primary":
+        change("confirmation", lambda v: v["confirm_posts"].append(v["confirm_posts"][0]))
+        with pytest.raises(ValueError, match="confirmation attempts"):
+            replay()
+        change("confirmation", lambda v: v["commands"].reverse())
+        assert replay()["status"] == "fail"
+        change("confirmation", lambda v: v["withheld"]["request"].update(apply_id="different"))
+        assert replay()["status"] == "fail"
+    else:
+        change("confirmation", lambda v: v["stale"].update(working_after="overwritten"))
+        assert replay()["status"] == "fail"
+        change("confirmation", lambda v: v["stale"].update(save_withdrawn=False))
+        assert replay()["status"] == "fail"

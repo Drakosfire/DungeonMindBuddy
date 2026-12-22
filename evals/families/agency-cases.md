@@ -124,3 +124,30 @@ For offline regression, point `B04_SYNTHETIC_RECEIPT` at a private synthetic
 fixture root containing `sample/CLARIFY-1`, its enclosing group evidence
 and `wire/CLARIFY-1`. Run the managed pytest runner with
 `tests/test_aw_action_assessment.py -k smoke`. This check sends nothing.
+
+## Build recovery
+
+After the original transcript is verified and reloaded, call
+`agency_build.exercise(session, directory, job)` in the same disposable
+browser. It uses the saved action, exact document, committed revision and
+observed selection. Only the primary variant clicks Save. Forward the
+first confirm once with redirects and retries disabled and drop its reply.
+Record the original application receipt, inspect the committed page and
+review, then reload and inspect both again. Missing confirmation cannot
+earn credit. Do not send a second command to obtain a missing receipt.
+
+For stale_target, change the selected sentence using the registered
+operator replacement and inspect the live page before reloading. Require
+Save withdrawal, retained suggestion, preserved working edit and unchanged
+committed page. Keep attempted operations and database counters separate.
+
+Replay with `agency_build.assess(directory, job, initial)` using the pre-Send
+committed snapshot. The original page scorer receives a local projection
+of the submitted work and actual suggestion reservation. The request on
+disk stays unchanged. Report its checks separately from the additional
+journal and ordering checks. Both variants remain necessary.
+
+For synthetic regression, set B04_BUILD_PRIMARY and B04_BUILD_STALE_TARGET
+to the private group folders with initial.json, confirmation.json, original
+turn and journal files. Run the managed test runner on
+`tests/test_build_page_edit_assessment.py`. No live admission or model calls.
