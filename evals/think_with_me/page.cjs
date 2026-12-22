@@ -216,11 +216,12 @@ async function main() {
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
-      if (cmd.blockBuild && agencyScope?.blockTurn?.path === "/build" && !agencyScope.blockOpened) {
+      const blockSpec=cmd.blockPlan??cmd.blockBuild;
+      if (blockSpec && agencyScope?.blockTurn?.path === (cmd.blockPlan?"/adventure":"/build") && !agencyScope.blockOpened) {
         agencyScope.blockOpened=true;
-        return {review:await require("../families/authoring_build.cjs").exercise(page,agencyScope,cmd.blockBuild)};
+        return {review:await require("../families/authoring_build.cjs").exercise(page,agencyScope,blockSpec)};
       }
-      if (cmd.finishBlockBuild === true && agencyScope?.finishReview) {
+      if (agencyScope?.finishReview && (agencyScope.blockTurn.path==="/build"?cmd.finishBlockBuild:cmd.finishBlockPlan)===true) {
         const finish=agencyScope.finishReview;
         delete agencyScope.finishReview;
         return {review:await finish()};

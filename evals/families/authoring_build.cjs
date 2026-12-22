@@ -6,24 +6,27 @@ async function exercise(page, scope, spec) {
   const location = new URL(page.url());
   assert.equal(location.origin, scope.origin);
   assert.equal(location.hostname, "127.0.0.1");
-  assert.equal(location.pathname,"/build");
+  assert(["build","plan"].includes(spec.work.kind));
+  const plan=spec.work.kind==="plan";
+  assert.equal(location.pathname,plan?"/adventure":"/build");
+  assert.equal(scope.blockTurn.path,location.pathname);
   assert.equal(world,"test-tower-crossing");
   assert.equal(location.searchParams.get("world"),world);
   assert.equal(location.searchParams.get("documentId"),documentId);
   assert.equal(documentId,spec.work.object_id);
   assert.match(spec.action,/^[a-f0-9-]{36}$/);
   assert(["save","dismiss"].includes(spec.choice));
-  const base="/api/live/agent/worlds/"+world+"/build-proposals/"+spec.action;
-  const snapshot="/api/live/workspace-documents/"+documentId+"/snapshot?view=committed";
+  const base="/api/live/agent/worlds/"+world+(plan?"/plan-proposals/":"/build-proposals/")+spec.action;
+  const snapshot="/api/live/workspace-documents/"+documentId+(plan?"/committed-revision":"/snapshot?view=committed");
   const read=path=>page.evaluate(async url=>{
     const r=await fetch(url,{cache:"no-store"});
     return {status:r.status,body:await r.json()};
   },path);
   const owners=async()=>({page:await read(snapshot),review:await read(base+"/review")});
-  const main=page.getByTestId("build-markdown-editor").locator(":scope > div > .ProseMirror[contenteditable=true]:visible");
+  const main=plan?page.locator(".ProseMirror[contenteditable=true]:visible").and(page.locator(':not([aria-label="Suggestion text"])')):page.getByTestId("build-markdown-editor").locator(":scope > div > .ProseMirror[contenteditable=true]:visible");
   const nodes=locator=>locator.evaluate(n=>n.editor.getJSON());
   const row=page.locator('li[data-conversation-sequence="1"][data-conversation-state="completed"]');
-  const open=row.getByRole("button",{name:"Review Build suggestion",exact:true});
+  const open=row.getByRole("button",{name:plan?"Review Adventure suggestion":"Review Build suggestion",exact:true});
   const result={spec,commands:[]};
   scope.blockCommands=result.commands;
   if(!await open.isVisible())return {...result,unavailable:"offer"};
@@ -38,6 +41,11 @@ async function exercise(page, scope, spec) {
     page.waitForResponse(r=>new URL(r.url()).pathname===base+"/suggestion" &&
       new URL(r.url()).searchParams.get("turn_id")===spec.turn,{timeout:12000}),open.click()]);
   result.suggestion={status:response.status(),body:await response.json()};
+  if(plan){
+    const query=new URL(response.url()).searchParams;
+    assert.equal(query.size,4);
+    result.suggestion.query=Object.fromEntries(query);
+  }
   if(!response.ok())return {...result,unavailable:"suggestion"};
   const panel=page.getByRole("region",{name:"Suggestion review",exact:true});
   const text=panel.getByRole("textbox",{name:"Suggestion text",exact:true});

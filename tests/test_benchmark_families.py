@@ -2711,3 +2711,85 @@ def test_b05_controlled_build_reviews(choice, monkeypatch):
             assert not build.checks(data, verdict["changes"], selected, final)["identity"]
             data["preview"]["content"].clear()
             assert not build.checks(data, verdict["changes"], selected, final)["preview_matched"]
+
+
+def test_b05_adventure_review_scope(tmp_path):
+    from evals.families import authoring_plan as plan
+    from evals.families.authoring_cases import block_positions
+
+    for position in block_positions():
+        if position["id"] in {"X01", "B01", "P01"}:
+            with pytest.raises(ValueError, match="Wrong Adventure review case"):
+                plan.target_for(tmp_path, position, "both" if position["id"] == "P01" else "save")
+
+
+def test_b05_adventure_dismiss_receipt():
+    from evals.families import authoring_plan as plan
+
+    page = dict(document_id="page", world_id=plan.WORLD)
+    proposal = dict(origin={"id":1}, capture={"from":1}, replacement_markdown="A lantern.")
+    origin = plan.digest(proposal["origin"])
+    commands = [
+        dict(phase=phase, body=dict(operation=op, command_id=str(i), expected_revision=i,
+                                   origin_sha256=origin))
+        for i, (phase, op) in enumerate([("opening","open"), ("choice","discard")])
+    ]
+    identity = dict(action_id="a", world_id=plan.WORLD, origin_sha256=origin)
+    state = dict(identity, applications=[], state="discarded", revision=2, last_command_id="1",
+                 last_command_sha256=plan.digest(commands[-1]["body"]), markdown="A lantern.",
+                 markdown_sha256=plan.digest("A lantern."), capture=proposal["capture"])
+    pair = dict(page=dict(status=200, body=page),
+                review=dict(status=200, body=dict(identity, review=state)))
+    record = dict(spec=dict(work=dict(object_id="page"), choice="dismiss", action="a"),
+                  suggestion=dict(body=proposal), commands=commands, after=pair, final=pair,
+                  panelClosed=True, original={}, applied={}, reopened={})
+    changes = {"plan_action.action/update":2}
+    assert all(plan.checks(record, changes, page, page).values())
+    assert not plan.checks(dict(record, reopened=None), changes, page, page)["reopened"]
+    assert not plan.checks(record, dict(changes, other=1), page, page)["effects"]
+    commands[-1]["body"]["command_id"] = "0"
+    assert not plan.checks(record, changes, page, page)["identities"]
+    state["origin_sha256"] = "other"
+    with pytest.raises(ValueError, match="Unbound Adventure owner"):
+        plan.checks(record, changes, page, page)
+
+
+@pytest.mark.parametrize("choice", ["save", "dismiss"])
+def test_b05_adventure_controlled_receipts(choice, monkeypatch):
+    from copy import deepcopy
+    import os
+    from pathlib import Path
+    from evals.families import authoring_plan as plan, authoring_turn as turn
+
+    if not os.environ.get("B05_PLAN_REVIEWS"):
+        pytest.skip("requires controlled Adventure review captures")
+    for key in ("P01-1", "X02-1", "X02-2"):
+        log = Path(os.environ["B05_PLAN_REVIEWS"]) / f"plan-replay-{choice}-Plan-{key}.log"
+        root = Path(log.read_text().splitlines()[0].split()[2]) / "member"
+        position = turn.load(root, "fixture")["position"]
+        assert f'{position["id"]}-{position["number"]}' == key
+        assert turn.audit(root, position) == turn.load(root, "verified-turn")
+        verdict = plan.audit(root, position, choice)
+        assert all(verdict["checks"].values()), verdict
+        directory = root / "sample"
+        path = directory / position["id"]
+        opening = turn.load(directory, "opening")
+        opening["suggestion"]["query"]["revision"] = "0"
+        with pytest.raises(ValueError, match="Unbound Adventure suggestion"):
+            plan.before(directory, opening["spec"], opening, path)
+        with monkeypatch.context() as patch:
+            def duplicate(folder, name):
+                data = turn.load(folder, name)
+                return data + data[-1:] if name == "block-commands" else data
+
+            patch.setattr(plan, "load", duplicate)
+            with pytest.raises(ValueError, match="Late"):
+                plan.audit(root, position, choice)
+        if choice == "save":
+            record = turn.load(directory, "confirmation")
+            for field in ("saved_revision_n", "after_editor_sha256", "application_id"):
+                altered = deepcopy(record)
+                for phase in ("after", "final"):
+                    altered[phase]["review"]["body"]["review"]["applications"][0][field] = "other"
+                assert not plan.checks(altered, verdict["changes"], turn.load(directory,"initial"),
+                                       turn.load(directory,"post-review"))["saved"]
