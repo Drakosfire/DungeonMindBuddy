@@ -214,3 +214,13 @@ from all spent receipts. Its question concerns automation timing only.
 Preparation does not append to the catalog, construct workers or send
 messages. Check mode requires the approved catalog records and binds each
 paired build to its plan. Neither draft plans nor checks authorize dispatch.
+
+## Private normalization
+
+After receipt verification pass each closed run to [full replay](think_with_me/full_replay.py)
+with the registered arm and Pi options. Use [journey replay](think_with_me/journey_replay.py)
+for the 59 supplemental Sends. These read-only routines verify completed
+captures, database closure and delivery journals, bind provider and Pi
+records, and prepare inputs to the existing scorers. Keep their output private.
+They cannot certify an interrupted run or substitute for blinded grades.
+Reopening a native citation alone still does not earn related-page credit.
