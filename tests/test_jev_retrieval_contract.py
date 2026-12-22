@@ -1067,6 +1067,13 @@ def test_world_evidence_review_only_narrows_navigation():
     fields.update(source_authority_status="available", source_revision="private", graph_revision="private")
     original = c.NativePlanBatchDecisionInputV3(**fields)
     assert "world_review" not in original.model_dump()
+    with pytest.raises(ValidationError, match="native first request"):
+        c.NativePlanBatchDecisionInputV3(**fields, observe_result=True)
+    prior = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?")
+    observed = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True)
+    assert observed.digest != prior.digest
+    assert [q.name for q in c.prepare_decision(observed).questions] == [
+        q.name for q in c.prepare_decision(prior).questions if q.name != "post_read_plan"]
     proof = dict(provider_attempt_id=uuid4(), basis_event_id=uuid4(),
                  request_sha256="a" * 64, response_sha256="b" * 64)
     review = c.WorldEvidenceReview(**proof, move="read_source", detail="Who witnessed the crossing?")
@@ -1075,6 +1082,13 @@ def test_world_evidence_review_only_narrows_navigation():
     with pytest.raises(ValidationError):
         c.NativePlanBatchDecisionInputV3(**{**fields, "candidates": [hint]}, world_review=review)
     parent = c.NativePlanBatchDecisionInputV3(**fields, world_review=review)
+    continued = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True,
+                                               continued_review=review)
+    assert c.prepare_decision(continued).state["missing_detail"] == review.detail
+    assert all(str(v) not in c.prepare_decision(continued).model_dump_json() for v in proof.values())
+    with pytest.raises(ValidationError, match="one accepted native request"):
+        c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True,
+                                        continued_review=review, world_review=review)
     actual = c.prepare_decision(parent)
     assert actual.state["missing_detail"] == review.detail
     assert actual.questions == c.prepare_decision(original).questions

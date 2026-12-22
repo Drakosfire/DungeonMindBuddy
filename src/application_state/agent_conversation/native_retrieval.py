@@ -96,6 +96,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
 
 class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
     kind: Literal['native_retrieval_selected_v2'] = 'native_retrieval_selected_v2'
+    native_follow_up: WorldEvidenceReview | None = Field(default=None, exclude_if=lambda value: value is None)
     post_read_plan: Literal['review_after_reads', 'finish_if_selected_reads_succeed']
     exhausted_continuation_offer: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None)
@@ -364,6 +365,15 @@ def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False):
     return parent
 
 
+def native_follow_up(events):
+    """Only the original navigation decision records the accepted second call."""
+    accepted = [e.native_follow_up for e in events
+                if type(e) is NativeRetrievalSelectedV2 and e.native_follow_up]
+    if len(accepted) > 1:
+        raise ValueError("A third native request is outside the research budget")
+    return accepted[0] if accepted else None
+
+
 def _matching_input(turn, receipt, execution, auth, proof, pins):
     """Bind producer bytes and parent to the current authorized scope."""
     from .source_writer_output import strict_json
@@ -442,6 +452,8 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         from .plan_jev_rules_lookup import RULES_HANDLE
         if first and any(c.handle == RULES_HANDLE for c in parent.candidates):
             raise ValueError("Post-writer research cannot reopen Rules")
+        if parent.continued_review != native_follow_up(execution.events[:auth.sequence]):
+            raise ValueError("Navigation lost its acknowledged follow-up")
         if parent.first_gap != (first.detail if first else None):
             raise ValueError("Research question changed before selection")
         if not readonly_batch_enabled(execution, before_sequence=auth.sequence):
@@ -633,6 +645,8 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         or tuple(event.selected_handles) != selected.selected_handles
         or event.actual_input_tokens != result.observation.input_tokens
         or event.actual_output_tokens != result.observation.output_tokens
+        or type(event) is NativeRetrievalSelectedV2 and event.native_follow_up != (
+            parent.world_review if getattr(parent, "observe_result", None) else None)
         or type(event) is NativeRetrievalSelectedV2 and event.post_read_plan != selected.post_read_plan
     ):
         raise ValueError(

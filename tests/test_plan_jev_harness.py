@@ -1401,6 +1401,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                                     probabilities={"include": float(include), "exclude": float(not include)})
                         continue
                     if world_page:
+                        if first_read and review_move:
+                            include = candidate["label"] == ("Canals" if len(self.calls) == 2 else "Canals ledger")
+                            item.update(choice="include" if include else "exclude",
+                                        probabilities={"include": float(include), "exclude": float(not include)})
+                            continue
                         if review_move == "read_source" and (len(self.calls) == 2 or (third_read and len(self.calls) == 3)):
                             include = candidate["label"] == ("Forest" if len(self.calls) == 2 else "Meadow")
                             item.update(choice="include" if include else "exclude",
@@ -1420,6 +1425,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             return httpx2.Response(200, request=req, json=answer)
 
     optional_calls = []
+    native_observations = []
     class Answer(WriterWire):
         async def handle_async_request(self, req):
             packet = json.loads(req.content)
@@ -1460,6 +1466,24 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert ("unhelpful first read" in req.content.decode()) == (review_move == "read_source")
                 if review_timeout and reconsider:
                     raise httpx.ReadTimeout("Synthetic review timeout", request=req)
+                if first_read:
+                    native_observations.append(packet)
+                    initial, call, output = packet["input"]
+                    assert call == dict(type="function_call", call_id="call_gap", name="read_source",
+                        arguments=json.dumps(dict(detail="Where did Névé hide it?")))
+                    assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
+                    assert set(json.loads(initial["content"])) == {"question", "dialogue_reference"}
+                    seen = json.loads(output["output"])
+                    observed, = seen["saved_pages"]
+                    assert observed["title"] == "Canals"
+                    assert [x["label"] for x in seen["remaining"]] == ["Canals ledger"]
+                    scripted_move = {
+                        "Névé hid the silver bell.": "finish",
+                        "Névé hid the silver bell.\n\nTwo accounts disagree about which canal.": "clarify",
+                        "The unhelpful first read.": "read_source",
+                    }[observed["text"]]
+                    assert scripted_move == review_move
+                    assert "dialogue_reference" not in output["output"]
                 if reconsider:
                     initial, call, output = packet["input"]
                     assert call == dict(type="function_call", call_id="call_first", name="read_source",
@@ -1467,7 +1491,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
                     assert "unhelpful first read" in initial["content"] and "unhelpful first read" not in output["output"]
                     assert "dialogue_reference" not in json.loads(output["output"])
-                response_move = "finish" if reconsider and not third_read else review_move
+                response_move = scripted_move if first_read else ("finish" if reconsider and not third_read else review_move)
                 detail = "Where is the bell?" if reconsider else "Which canal?"
                 result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else detail))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
@@ -2076,6 +2100,23 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert first.status_code == 200, first.text[:500]
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
+    if first_read == "read" and review_move == "revoked":
+        assert events[-1]["kind"] == "error"
+        assert len(optional_calls) == len(decisions.calls) == 1
+        assert not wire.calls and not preparations and not queries
+        assert not any(e["kind"] == "draft_requested" for e in events)
+        initial = wire.adapter.fence.turn
+        first_read = review_move = None
+        world_page = research = False
+        again = asyncio.run(post(stream=True, overrides=dict(client_work_state="none", working_text=None,
+            surface=dict(surface_id="workspace", instance_id="empty"), origin_work=None,
+            client_thread_id=str(uuid4()), turn_id=str(uuid4()), conversation_baseline=capture_pointer(),
+            message="Give me another possibility.")))
+        frames = [json.loads(line[5:]) for line in again.text.splitlines() if line.startswith("data:")]
+        assert frames[-1]["kind"] == "result", frames[-1]
+        assert len(wire.calls) == 1 and len(decisions.calls) == 2
+        assert wire.adapter.fence.turn.conversation_id == initial.conversation_id
+        return
     if review_timeout:
         assert events[-1]["kind"] == "error" and not wire.calls
         assert all(event["kind"] != "draft_requested" for event in events)
@@ -2276,10 +2317,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     if first_read:
         assert len(optional_calls) == 1
+        assert len(native_observations) == int(bool(review_move))
         if first_read == "read":
+            for request_call in decisions.calls[1:]:
+                assert "post_read_plan" not in json.loads(request_call.content)["questions"]
             state = json.loads(decisions.calls[1].content)["state"]
             assert state["missing_detail"] == "Where did Névé hide it?"
             assert "public_rules_lookup" not in str(state)
+            from application_state.agent_conversation.native_retrieval import native_follow_up
+            follow = native_follow_up(turn.graph_context_execution.events)
+            assert (follow.detail if follow else None) == ("Which canal?" if review_move == "read_source" else None)
             from application_state.agent_conversation.first_read import witness
             from application_state.agent_conversation.native_writer import recoverable_writer_handoff
             execution = turn.graph_context_execution
@@ -2379,7 +2426,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         for mutation in ("foreign", "revision", "duplicate"):
             data = execution.model_dump(mode="json", by_alias=True)
             pages = next(e["world_pages"] for e in data["events"] if e.get("world_pages"))
-            pointer = next(row for row in pages if row["title"].startswith("Canals"))
+            pointer = next(row for row in pages if row["document_id"] == str(claim.page.document_id))
             if mutation == "foreign":
                 pointer["world_id"] = "elsewhere"
             elif mutation == "revision":
@@ -3697,3 +3744,26 @@ def test_world_optional_first_read(application_state_dsn, monkeypatch, tmp_path,
 def test_world_no_optional_lookup(application_state_dsn, monkeypatch, tmp_path, request, tied):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
                       message_override="Invent a complication without checking my notes.", tied_scope=tied)
+
+
+@pytest.mark.parametrize("move", ["finish", "read_source", "clarify", "revoked"])
+def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, request, move):
+    from tests.page_fixtures import create_page_fixture, save_page
+    from apps.live_control_server.services.pi_evidence_review import EvidenceReview
+    if move == "revoked":
+        start = EvidenceReview.start
+        def revoke(self, *args):
+            with monkeypatch.context() as lost:
+                lost.setattr(self.adapter, "authorize_saved_context", lambda _: False)
+                return start(self, *args)
+        monkeypatch.setattr(EvidenceReview, "start", revoke)
+    known = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
+    observed = {"read_source": "The unhelpful first read.",
+                "clarify": known + "\n\nTwo accounts disagree about which canal."}.get(move, known)
+    for title, body in [("Canals", observed), ("Canals ledger", known)]:
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, body)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page", request,
+        first_read="read", review_move=move, message_override="What did Névé hide and where?")

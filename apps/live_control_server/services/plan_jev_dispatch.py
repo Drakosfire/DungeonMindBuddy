@@ -267,6 +267,9 @@ class PlanJevDispatch:
                 from application_state.agent_conversation.first_read import witness
                 if first := witness(adapter.fence.turn.graph_context_execution):
                     fields["first_gap"] = first.detail
+                    from application_state.agent_conversation.native_retrieval import native_follow_up
+                    fields["observe_result"] = True
+                    fields["continued_review"] = native_follow_up(adapter.fence.turn.graph_context_execution.events)
                 fields['graph_relevance_version'] = 'v1'
                 if source_expansion_selected(adapter.fence.turn):
                     fields['expanded_relevance_version'] = 'v1'
@@ -775,6 +778,8 @@ class PlanJevDispatch:
             planned = type(self.parent) in (NativePlanBatchDecisionInputV3, NativePlayBatchDecisionInputV1, NativeBuildBatchDecisionInputV1)
             if planned:
                 selected_fields['post_read_plan'] = selected.post_read_plan
+                if getattr(self.parent, "observe_result", None) and self.parent.world_review:
+                    selected_fields["native_follow_up"] = self.parent.world_review
             if opening:
                 selected_fields.update(operation=first_batch.operation if first_batch is not None else None,
                     selected_handles=list(first_batch.selected_handles) if first_batch is not None else [],
