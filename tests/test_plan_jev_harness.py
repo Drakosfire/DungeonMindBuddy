@@ -518,6 +518,27 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     assert events.count("world") == 1 and "handoff" not in events
 
 
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+def test_world_saved_recap_reopens_on_original_revision(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    from application_state.content import pages
+    from tests.page_fixtures import create_page_fixture, save_page
+    from tests.hosted_world_discussion import hosted_discussion
+
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    saved = save_page(tmp_path, page.document_id,
+        "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    updated = pages.update_page(page.document_id, world_id="managed", expected_revision=saved.revision,
+        recap_campaign_id="east", recap_session=31)
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
+                                 message_override="What did Névé hide?", hosted=boundary)
+    claim, = turn.completion.answer_segments
+    assert claim.page.registry_revision == updated.page.object_revision
+    assert claim.page.recap.model_dump() == dict(document_class="recap", campaign_id="east", session=31)
+
+
 @pytest.mark.parametrize("move", ["finish", "clarify", "read_source", "second", "third_read", "timeout", "invalid", "revoked"])
 def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_path, request, move):
     from tests.page_fixtures import create_page_fixture, save_page

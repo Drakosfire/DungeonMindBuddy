@@ -14,16 +14,35 @@ class Frozen(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class SavedRecap(Frozen):
+    """A saved page designation, scoped to the owning pointer and revision."""
+
+    document_class: Literal["recap"]
+    campaign_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    session: int = Field(strict=True, ge=1, le=2147483647)
+
+
 class PagePointer(Frozen):
     world_id: str = Field(min_length=1)
     document_id: UUID
     registry_revision: int = Field(strict=True, ge=1)
     title: str = Field(min_length=1)
     visibility: Literal["internal", "player_safe"]
+    recap: SavedRecap | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PageReference(PagePointer):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @classmethod
+    def from_snapshot(cls, pointer: PagePointer, snapshot: dict):
+        expected = set(pointer.model_dump()) | {"content_sha256", "markdown"}
+        if type(snapshot) is not dict or set(snapshot) != expected:
+            raise ValueError("Pending page materialization must return the exact public App snapshot")
+        page = cls.model_validate({key: value for key, value in snapshot.items() if key != "markdown"})
+        if any(getattr(page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
+            raise ValueError("Pending page materialization changed the selected saved pointer")
+        return page
 
 
 class PlanSessionPin(Frozen):
