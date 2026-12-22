@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from evals.sentence_routing_retrieval_falsification.breadcrumb_query_run import _refresh_benchmark_canvas
 from evals.sentence_routing_retrieval_falsification.c1s1_benchmark_canvas_emit import (
     BLOCK_BEGIN,
     BLOCK_END,
@@ -356,3 +357,41 @@ def test_c1s13_canvas_refresh_emits_beat_scene_metrics(tmp_path: Path) -> None:
     assert "scene_beat_expansion" in text
     assert "scene_beat_packets" in text
     assert "beat-alpha" in text
+
+
+def test_benchmark_canvas_missing_implicit_shell_skips_but_explicit_target_errors(
+    tmp_path: Path,
+) -> None:
+    shell = tmp_path / "missing.canvas.tsx"
+    report = {"results": []}
+    gold = {"scenarios": []}
+    report_path = tmp_path / "report.json"
+
+    implicit = _refresh_benchmark_canvas(
+        report=report,
+        gold=gold,
+        report_path=report_path,
+        default_path=shell,
+        explicit_paths=None,
+        auto_enabled=True,
+        skip=False,
+        refresh=refresh_c1s1_benchmark_canvases,
+    )
+    assert implicit is not None
+    assert implicit["reason"] == "default_shell_missing"
+    assert implicit["errors"] == []
+
+    explicit = _refresh_benchmark_canvas(
+        report=report,
+        gold=gold,
+        report_path=report_path,
+        default_path=shell,
+        explicit_paths=[shell],
+        auto_enabled=True,
+        skip=False,
+        refresh=refresh_c1s1_benchmark_canvases,
+    )
+    assert explicit is not None
+    assert explicit["enabled"] is True
+    assert len(explicit["errors"]) == 1
+    assert "FileNotFoundError" in explicit["errors"][0]["error"]
