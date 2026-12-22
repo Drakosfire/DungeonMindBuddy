@@ -123,6 +123,11 @@ def score(out):
 
     schedule = cases.schedule()
     require(load("collection") == schedule, "B09 retained order")
+    require(
+        load("worker") == cases.PINS["apps/pi-worker/dist/worker.mjs"]
+        and load("fixture") == json.loads((out.parent / "owner.json").read_text()),
+        "B09 execution",
+    )
     totals = defaultdict(Counter)
     results = []
     for i, case in enumerate(schedule):
@@ -132,6 +137,9 @@ def score(out):
             if value is not None:
                 totals[case["series"] + "/" + kind][value] += 1
         results.append(dict(node=case["node"], **grade))
+    require(
+        any(r["original"] != "unknown" for r in results), "B09 no exercised positions"
+    )
     return dict(totals={k: dict(v) for k, v in totals.items()}, results=results)
 
 
@@ -155,6 +163,31 @@ def owner():
     assignment = existing_assignment()
     verify_assignment(assignment, idle=True)
     return assignment.locator
+
+
+def child_environment(folder):
+    root = folder / "observed" / "isolated" / "empty"
+    root.parent.mkdir(mode=0o700)
+    root.mkdir(mode=0o700)
+    keys = (
+        "PATH",
+        "HOME",
+        "LANG",
+        "TMPDIR",
+        "DUNGEON_RESEARCH_ROOT",
+        "DMB_CI_APP_OWNER_FILE",
+        "DMB_CI_APP_DATABASE_URL",
+        "LAB9_DATABASE",
+        "LAB9_DOCKER",
+    )
+    return dict(
+        {key: os.environ[key] for key in keys if key in os.environ},
+        PYTHONDONTWRITEBYTECODE="1",
+        DMB_DOTENV_ROOT=str(root),
+        B09_FOLDER=str(folder),
+        PYTHONPATH="src:.:" + str(HERE),
+        PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+    )
 
 
 def pytest_configure(config):
@@ -182,6 +215,36 @@ def pytest_configure(config):
 
     stack = ExitStack()
     config.add_cleanup(stack.close)
+    from scripts import ci_app_database as database
+    from apps.live_control_server.services import pi_world_loop as loop
+
+    assignment = database.existing_assignment
+
+    def checked():
+        actual = assignment()
+        require(
+            actual.locator == gate.load(out / "owner.json"), "B09 fixture assignment"
+        )
+        immutable_save(directory, "fixture", actual.locator)
+        return actual
+
+    stack.enter_context(patch.object(database, "existing_assignment", checked))
+    exchange = loop._Worker.exchange
+    bundle = "apps/pi-worker/dist/worker.mjs"
+
+    def observed(worker, *args, **kwargs):
+        value = exchange(worker, *args, **kwargs)
+        if not (directory / "worker.json").exists():
+            require(
+                loop._BUNDLE == ROOT / bundle
+                and worker.process.args[-1] == str(loop._BUNDLE)
+                and gate.digest(loop._BUNDLE) == cases.PINS[bundle],
+                "B09 live bundle",
+            )
+            immutable_save(directory, "worker", cases.PINS[bundle])
+        return value
+
+    stack.enter_context(patch.object(loop._Worker, "exchange", observed))
     for mod in (httpx, httpx2):
         stack.enter_context(patch.object(mod.HTTPTransport, "handle_request", deny))
         stack.enter_context(
@@ -278,12 +341,7 @@ def main():
                     cases.WORLD,
                     cases.GRAPH,
                 ],
-                env=dict(
-                    os.environ,
-                    B09_FOLDER=str(folder),
-                    PYTHONPATH="src:.:" + str(HERE),
-                    PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-                ),
+                env=child_environment(folder),
                 stdout=log,
                 stderr=subprocess.STDOUT,
             ).returncode

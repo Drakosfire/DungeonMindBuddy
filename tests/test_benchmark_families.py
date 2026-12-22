@@ -3641,6 +3641,8 @@ def test_b09_capture_requires_complete_phases(tmp_path):
 
 
 def test_b09_schedule_replay_requires_all_positions_in_order(tmp_path):
+    immutable_root = tmp_path
+    tmp_path = tmp_path / "observations"
     import json
     from evals.families.recovery_run import cases, immutable_save, score
 
@@ -3653,6 +3655,11 @@ def test_b09_schedule_replay_requires_all_positions_in_order(tmp_path):
             phases.update(setup=dict(outcome="passed", seconds=0),
                           call=dict(outcome="passed", seconds=1))
         immutable_save(tmp_path, f"case-{i:02}", dict(node=case["node"], phases=phases))
+    with pytest.raises(FileNotFoundError):
+        score(tmp_path)
+    immutable_save(tmp_path, "worker", cases.PINS["apps/pi-worker/dist/worker.mjs"])
+    immutable_save(tmp_path, "fixture", {"database":"synthetic"})
+    immutable_save(immutable_root, "owner", {"database":"synthetic"})
     result = score(tmp_path)
     assert len(result["results"]) == 88
     assert sum(r["followup"] == "unknown" for r in result["results"]) == 12
@@ -3664,3 +3671,37 @@ def test_b09_schedule_replay_requires_all_positions_in_order(tmp_path):
     (tmp_path / "case-87.json").unlink()
     with pytest.raises(FileNotFoundError):
         score(tmp_path)
+
+
+def test_b09_all_skips_never_certify(tmp_path):
+    from evals.families.recovery_run import cases, immutable_save, score
+
+    out = tmp_path / "observations"
+    immutable_save(tmp_path, "owner", {"database": "synthetic"})
+    immutable_save(out, "fixture", {"database": "synthetic"})
+    immutable_save(out, "worker", cases.PINS["apps/pi-worker/dist/worker.mjs"])
+    immutable_save(out, "collection", cases.schedule())
+    for i, case in enumerate(cases.schedule()):
+        phases = dict(setup=dict(outcome="skipped", seconds=0),
+                      teardown=dict(outcome="passed", seconds=0))
+        immutable_save(out, f"case-{i:02}", dict(node=case["node"], phases=phases))
+    with pytest.raises(ValueError, match="no exercised"):
+        score(out)
+
+
+def test_b09_child_excludes_ambient_and_dotenv(tmp_path, monkeypatch):
+    import os
+    from unittest.mock import patch
+    from bootstrap_env import load_dungeonmindbuddy_dotenv, LOCAL_GRAPH_PROFILE_ENV
+    from evals.families.recovery_run import child_environment
+
+    (tmp_path / "observed").mkdir()
+    (tmp_path / ".env").write_text("DMB_CI_APP_DATABASE_URL=unrelated")
+    monkeypatch.setenv("DMB_DOTENV_ROOT", str(tmp_path))
+    monkeypatch.setenv("DMB_CI_APP_DATABASE_URL", "owned")
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    monkeypatch.setenv(LOCAL_GRAPH_PROFILE_ENV, "unrelated")
+    with patch.dict(os.environ, child_environment(tmp_path), clear=True):
+        load_dungeonmindbuddy_dotenv()
+        assert os.environ["DMB_CI_APP_DATABASE_URL"] == "owned"
+        assert LOCAL_GRAPH_PROFILE_ENV not in os.environ and "OPENAI_API_KEY" not in os.environ
