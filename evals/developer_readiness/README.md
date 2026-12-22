@@ -39,6 +39,8 @@ for admission and provenance.
 
 ### Navigation pilot v1
 
+See the [paired baseline and after results](navigation-results-v1.md).
+
 [Navigation tasks](navigation-v1.json) cover World conversation admission, Plan
 editing, interrupted delivery, and handoff authority. The pilot exercises
 discovery only. Every task starts a fresh, ephemeral Codex session with a
