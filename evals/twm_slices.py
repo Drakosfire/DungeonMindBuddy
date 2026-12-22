@@ -13,6 +13,7 @@ import socket
 
 from evals.think_with_me import admission as a, c3, pi_capture
 from evals.twm_integrated import SCHEMAS, check_schemas
+from evals.think_with_me.paired import UNREACHED, FIRST_UNUSED
 
 ARMS = ("control", "candidate")
 PREFIX = "buddy-think-slices-"
@@ -271,10 +272,34 @@ def inspect_pair(gate, spec, arm):
         evidence=spec["evidence"],
         observer=gate.digest(Path(pi_capture.__file__)),
     )
+    if spec["evidence"] == DIAGNOSTIC_REPORT:
+        if tuple(pair[k]["revision"] for k in ARMS) != SLICE_FIVE:
+            raise ValueError("Diagnostic product drift")
+        freeze["unused_only"] = diagnostic_evidence(gate)
     return capabilities(actual, product), freeze
 
 
-def family(pair):
+DIAGNOSTIC_REPORT = ROOT + "pi-composition-2026-12-21.md"
+FAILED = {
+    "control": ("d01ed92794944b93b8a0d91def2180046313d9be52284ec0e88eaeaa5f01898c/25f6b03e554cd8fef31649e0.json",
+                "f5893152f03e65c0d3ec9bb4937935b36868d0b3b5566f983f1e044e61b74245"),
+    "candidate": ("5d9b8d3ba5f18128ad4ae6a9c9b4cbd4b6fbe4f725aa6d955cd92d40c4feb539/d37687e93668e1cb9b29472f.json",
+                  "729f698b8d830e63f382b8f35a355b0e9568f13797d339b3a085df6e1304c917"),
+}
+
+
+def diagnostic_evidence(gate):
+    for name, digest in FAILED.values():
+        path = gate.ROOT / "receipts" / name
+        if gate.digest(path) != digest or gate.load(path)["status"] != "failed":
+            raise ValueError("Original failed receipt changed")
+    return dict(first=FIRST_UNUSED, failed={k: v[1] for k, v in FAILED.items()},
+                audit="6f0d1aaa9bc730e48168aac396f65eddad7c34ed0e32bf333df803178b79de00")
+
+
+def family(pair, freeze=None):
+    if freeze and freeze.get("evidence") == DIAGNOSTIC_REPORT:
+        return UNREACHED
     return PREFIX + pair["candidate"]["revision"]
 
 
@@ -288,6 +313,7 @@ def plan(gate, actual, freeze):
         for name in ("apps", "src")
         if actual[name] != freeze["products"]["control"][name]
     }
+    diagnostic = freeze.get("evidence") == DIAGNOSTIC_REPORT
     return dict(
         baseline=base,
         evidence_sha256=gate.digest(a.ROOT / freeze["evidence"]),
@@ -297,9 +323,11 @@ def plan(gate, actual, freeze):
         changes=changes,
         question="Does the shipped release preserve conversation quality and delivery?",
         prior_work="Retain the registered prior report and all previous exposures.",
-        success="Ten continuous passes, five intact pairs, zero unknowns, regressions or vetoes.",
+        success="Capture only the 30 never submitted positions. No qualification or paired score." if diagnostic else
+        "Ten continuous passes, five intact pairs, zero unknowns, regressions or vetoes.",
         decision="Development evidence only. No isolated causal or release claim.",
-        repeat_reason="One fresh matched comparison against a distinct reviewed release.",
+        repeat_reason="Original pair stopped on control B06 reload. GM approved only unused positions." if diagnostic else
+        "One fresh matched comparison against a distinct reviewed release.",
     )
 
 
@@ -308,7 +336,7 @@ def check_receipt(gate, receipt, arm):
     pair = record["freeze"]["products"]
     actual = dict(record["capabilities"], apps=pair[arm]["apps"], src=pair[arm]["src"])
     if (
-        receipt["family"] != family(pair)
+        receipt["family"] != family(pair, record["freeze"])
         or receipt["status"] != "verified"
         or receipt["actual"] != actual
         or not same_record(receipt["frozen"], record["freeze"])
@@ -342,7 +370,7 @@ class ReleasePair(c3.LocalPair):
         super().__init__(arm, *args)
         self.release_spec = spec
         self.products = freeze["products"]
-        self.family = family(self.products)
+        self.family = family(self.products, freeze)
         self.options = options(self.products[arm])
 
     def open_group(self, index):
@@ -416,7 +444,7 @@ def main():
         with args.plan.open("x") as out:
             json.dump(expected, out, indent=2)
         return
-    name = family(freeze["products"])
+    name = family(freeze["products"], freeze)
     if not same_record(gate.load(args.plan), expected):
         raise ValueError("Unreviewed release plan")
     evidence = a.ROOT / spec["evidence"]

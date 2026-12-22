@@ -9,7 +9,11 @@ ARMS = ("control", "candidate")
 BLOCKS = ((0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10,))
 
 
-def run_pair(channel, spec, pins, output, run_group):
+UNREACHED = "buddy-think-slices-five-unreached"
+FIRST_UNUSED = {"control": 6, "candidate": 4}
+
+
+def run_pair(channel, spec, pins, output, run_group, *, diagnostic=False):
     """The launcher passes one SOCK_SEQPACKET endpoint to each process."""
     if channel.family != socket.AF_UNIX or channel.type != socket.SOCK_SEQPACKET:
         raise ValueError("Expected a private local packet socket")
@@ -33,7 +37,7 @@ def run_pair(channel, spec, pins, output, run_group):
     # No conversation content or credentials are sent between workers.
     header = " ".join(
         (
-            "paired-v1",
+            "unused-five-v1" if diagnostic else "paired-v1",
             first,
             plans["control"],
             plans["candidate"],
@@ -45,8 +49,12 @@ def run_pair(channel, spec, pins, output, run_group):
     channel.sendall((arm + " " + header).encode("ascii"))
     expect(other + " " + header)
     for index, groups in enumerate(BLOCKS):
+        if diagnostic and index < 2:
+            continue
         leader = ARMS[(ARMS.index(first) + index) % 2]
         for current in (leader, ARMS[1 - ARMS.index(leader)]):
+            if diagnostic and groups[0] < FIRST_UNUSED[current]:
+                continue
             for group in groups:
                 if current == arm:
                     channel.sendall(f"start {arm} {group}".encode("ascii"))

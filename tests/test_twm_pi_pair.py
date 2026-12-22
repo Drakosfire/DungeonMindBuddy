@@ -719,3 +719,46 @@ def test_composition_requires_both_single_loops(arm):
     spec[arm]["max_reviews"] = 1
     with pytest.raises(ValueError):
         s.check_release_options(spec)
+
+def test_unused_positions_only(tmp_path):
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+    from evals.think_with_me import admission, paired, worker
+
+    order = []
+    plans = {"control": "a" * 64, "candidate": "b" * 64}
+
+    def run(arm, peer, channel):
+        with channel:
+            spec = dict(arm=arm, first="control", peer_plan=plans[peer])
+            pins = dict(plan=plans[arm], catalog="c" * 64, gate="d" * 64)
+            paired.run_pair(channel, spec, pins, tmp_path / arm,
+                            lambda i: order.append((arm, i)), diagnostic=True)
+
+    left, right = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(run, "control", "candidate", left),
+                pool.submit(run, "candidate", "control", right)]
+        for job in jobs:
+            job.result(timeout=5)
+    assert order == [
+        ("candidate", 4), ("candidate", 5),
+        ("candidate", 6), ("candidate", 7), ("control", 6), ("control", 7),
+        ("control", 8), ("control", 9), ("candidate", 8), ("candidate", 9),
+        ("candidate", 10), ("control", 10),
+    ]
+    for arm, start in (("control", 6), ("candidate", 4)):
+        obj = SimpleNamespace(arm=arm, family=paired.UNREACHED)
+        assert worker.Worker.first_group(obj) == start
+        sent = [key for name, i in order if name == arm for key, _ in admission.schedule()[i]]
+        assert sent == [f"B{i:02}" for i in range(start + 1, 11)] + [f"A{i:02}" for i in range(1, 11)]
+
+
+def test_unused_rejects_receipt_drift():
+    from evals import twm_slices as s
+
+    from pathlib import Path
+    gate = SimpleNamespace(ROOT=Path("."), digest=lambda path: "changed")
+    with pytest.raises(ValueError, match="receipt changed"):
+        s.diagnostic_evidence(gate)
+    assert s.family({}, dict(evidence=s.DIAGNOSTIC_REPORT)) == s.UNREACHED
