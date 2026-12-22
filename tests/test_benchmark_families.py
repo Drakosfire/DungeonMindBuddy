@@ -3638,3 +3638,29 @@ def test_b09_capture_requires_complete_phases(tmp_path):
     row["phases"]["teardown"]["outcome"] = "failed"
     with pytest.raises(ValueError, match="capture error"):
         grade(case, dict(row, original_ns=12))
+
+
+def test_b09_schedule_replay_requires_all_positions_in_order(tmp_path):
+    import json
+    from evals.families.recovery_run import cases, immutable_save, score
+
+    schedule = cases.schedule()
+    immutable_save(tmp_path, "collection", schedule)
+    for i, case in enumerate(schedule):
+        phases = dict(setup=dict(outcome="skipped", seconds=0),
+                      teardown=dict(outcome="passed", seconds=0))
+        if not case["followup"]:
+            phases.update(setup=dict(outcome="passed", seconds=0),
+                          call=dict(outcome="passed", seconds=1))
+        immutable_save(tmp_path, f"case-{i:02}", dict(node=case["node"], phases=phases))
+    result = score(tmp_path)
+    assert len(result["results"]) == 88
+    assert sum(r["followup"] == "unknown" for r in result["results"]) == 12
+    assert result["totals"]["graph-original/original"] == {"unknown": 1}
+    (tmp_path / "collection.json").write_text(json.dumps(schedule[::-1]))
+    with pytest.raises(ValueError, match="retained order"):
+        score(tmp_path)
+    (tmp_path / "collection.json").write_text(json.dumps(schedule))
+    (tmp_path / "case-87.json").unlink()
+    with pytest.raises(FileNotFoundError):
+        score(tmp_path)
