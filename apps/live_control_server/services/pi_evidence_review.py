@@ -110,11 +110,19 @@ class EvidenceReview:
         adapter = self.adapter
         adapter.fence.renewer.renew_now()
         turn = adapter.fence.turn
+        from .world_observation import current
+        events = current()
         if (self.continued or not opening.optional_research or not self.driver.finished
                 or adapter.authorize_saved_context(turn.world_id) is not None):
+            if events is not None:
+                events.emit("first_read", provider_attempt_id=str(call.provider_attempt_id), allowed=False,
+                            call=call.wire(), remaining=MAX_REVIEWS-len(self.continued))
             raise PermissionError("World research scope changed")
         self.first_request = call
         self.continued[call.provider_attempt_id] = opening.event_id
+        if events is not None:
+            events.emit("first_read", provider_attempt_id=str(call.provider_attempt_id), allowed=True,
+                        call=call.wire(), remaining=MAX_REVIEWS-len(self.continued))
         self.driver._prepare_discussion_source(opening, capabilities, first_read=call)
         self.driver.finished = False
         return self.driver.prepare_rounds(**self.decision_options)
@@ -185,6 +193,10 @@ class EvidenceReview:
             raise ValueError("Duplicate or oversized evidence review")
         self.prepared = prepared
         self._observe("authorized")
+        from .world_observation import current, provider
+        if current() is not None:
+            provider("review", self, prepared, basis=str(self.identity[-1]),
+                     selection=self.selected.model_dump_json())
         self.adapter.context_capture.bind_provider_request("generationengine:" + prepared.attempt_id,
                                                            UUID(prepared.attempt_id))
 
@@ -244,6 +256,9 @@ class EvidenceReview:
             response_sha256=sha256(raw.encode()).hexdigest(), **answer)
         self.closed = True
         self._observe("response_received", review.response_sha256)
+        from .world_observation import current
+        if (events := current()) is not None:
+            events.emit("review_response", provider_attempt_id=prepared.attempt_id, raw=raw)
         self.adapter.context_capture.provider_usage([call])
         self.renew()
         self.review = review

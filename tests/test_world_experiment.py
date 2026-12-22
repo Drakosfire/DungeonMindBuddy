@@ -89,3 +89,43 @@ def test_specialist_writer_refuses_inactive_voice_before_dispatch(app, specialis
     adapter = SimpleNamespace(trace=turn(app), _broker_execution=lambda: pytest.fail("dispatch initialized"))
     with pytest.raises(ValueError, match="unavailable"):
         writer._initialize_dispatch(adapter)
+
+
+def test_observe_once_and_reject_drift(app):
+    import json
+    from hashlib import sha256
+    from apps.live_control_server.services import world_observation as obs
+
+    received = []
+
+    def retain(wire):
+        received.append(wire)
+        return sha256(wire).hexdigest()
+
+    key = install(app, world_id="a", manifest=DEFAULT, observe=retain)
+    token = obs.begin(turn(app), "client")
+    obs.current().emit("request", pid=9, sequence=4, wire="{}")
+    obs.end(token, False)
+    assert obs.current() is None
+    evidence = dict(client="client", world="a", profile_sha256=key, final_sha256=sha256(received[-1]).hexdigest())
+    assert obs.verify(received, **evidence)[-1]["data"]["unacknowledged"] == [9, 4]
+    for broken in (received[1:], received[:-1], received[::-1], received * 2,
+                   [*received[:2], received[-1].replace(b"false", b"true")],
+                   [received[0], received[1].replace(b"pid", b"qid"), received[2]]):
+        with pytest.raises(ValueError):
+            obs.verify(broken, **evidence)
+    assert json.loads(received[0])["sequence"] == 1
+
+
+def test_reject_observation_loss(app):
+    from hashlib import sha256
+    from apps.live_control_server.services import world_observation as obs
+
+    def lose_end(wire):
+        return sha256(wire).hexdigest() if b'"kind":"begin"' in wire else None
+
+    install(app, world_id="a", manifest=DEFAULT, observe=lose_end)
+    token = obs.begin(turn(app), "client")
+    with pytest.raises(RuntimeError, match="acknowledgment"):
+        obs.end(token, True)
+    assert obs.current() is None

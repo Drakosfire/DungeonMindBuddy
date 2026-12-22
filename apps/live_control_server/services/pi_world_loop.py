@@ -35,6 +35,7 @@ class _Worker:
         if not node or not _BUNDLE.is_file():
             raise PiUnavailable("Pi worker is not installed")
         self.sequence = 0
+        self.scheduler = sha256(_BUNDLE.read_bytes()).hexdigest()
         self.channel, child = socket.socketpair()
         try:
             with child:
@@ -57,6 +58,15 @@ class _Worker:
         if len(payload) > 1024 * 1024:
             raise PiUnavailable("Pi request exceeds the worker frame limit")
         self.channel.settimeout(_TIMEOUT)
+        from .world_observation import current
+        events_out = current()
+        if events_out is not None:
+            frame = json.loads(payload)
+            if "phase" in frame:
+                events_out.invocation += 1
+                events_out.emit("start", pid=self.process.pid, sequence=self.sequence + 1,
+                            phase=frame["phase"], scheduler=self.scheduler)
+            events_out.emit("request", pid=self.process.pid, sequence=self.sequence + 1, wire=payload.decode())
         self.channel.sendall(payload + b"\n")
         self.sequence += 1
         events = (expected,) if isinstance(expected, str) else expected
@@ -91,6 +101,8 @@ class _Worker:
                 messages = json.loads(received.decode("utf-8"))["input"]
                 frame = {"event": "write", "sequence": self.sequence, **binding, "input": messages}
                 if isinstance(messages, list) and received == _encode(frame) + b"\n":
+                    if events_out is not None:
+                        events_out.emit("exchange", pid=self.process.pid, wire=received.decode())
                     return messages
             except (ValueError, KeyError, TypeError, RecursionError):
                 pass
@@ -99,7 +111,10 @@ class _Worker:
             # The exact frame check above binds tool content to the authorized
             # snapshot before it can be used as reasoning input.
             review_input(json.loads(received)["input"])
-        return wanted[bytes(received)]
+        result = wanted[bytes(received)]
+        if events_out is not None:
+            events_out.emit("exchange", pid=self.process.pid, wire=received.decode())
+        return result
 
     def reply(self, result, expected, digest=None):
         return self.exchange(_encode({"sequence": self.sequence, "result": result}), expected, digest)

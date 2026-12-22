@@ -671,6 +671,8 @@ class PlanJevDispatch:
 
                 capture_draft_context(a)
             self.prepared, self.authorization = prepared, auth
+            from .world_observation import provider
+            provider("opening" if self._world_request is not None else "ballot", self, prepared)
             return True
 
     def record(self, event):
@@ -993,6 +995,8 @@ class PlanJevDispatch:
                 raise
             finally:
                 try:
+                    from .world_observation import selection
+                    selection(self)
                     if self.call is not None:
                         self.call.setdefault("duration_ms", (perf_counter() - started) * 1000)
                         with measure_interval("controller_usage_capture"):
