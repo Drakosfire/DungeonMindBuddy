@@ -129,7 +129,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
             raise ValueError("Selected references require the current World opening")
         if self.history_format and (self.world_opening_version not in ("v2", "v3", "v4") or not self.dialogue):
             raise ValueError("Completed dialogue belongs to a World follow-up")
-        if self.source_scope and (self.world_opening_version != "v4" or self.revision_objective):
+        if self.source_scope and (self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds):
             raise ValueError("Optional research requires a fresh World discussion")
         if self.result_format and not self.suggestion_origin:
             raise ValueError("A proposal check requires an offered suggestion")

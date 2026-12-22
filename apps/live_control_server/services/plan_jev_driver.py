@@ -225,7 +225,12 @@ class PlanJevDriver:
                     kind="Search other mentions of this explored World subject"))
                 seen.add(key)
         if self.rules is not None and not self.rules.selected:
-            result.append(rules_candidate())
+            # Rules lookups are sealed at writer entry. A native first read
+            # can only resume World discovery, never reopen Rules authority.
+            from application_state.agent_conversation.first_read import witness
+            if not (self.adapter.request.world_question and self.adapter.fence is not None
+                    and witness(self.adapter.fence.turn.graph_context_execution)):
+                result.append(rules_candidate())
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1, selection_handle
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
         query = getattr(self.adapter, 'native_query', None)

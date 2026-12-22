@@ -2277,7 +2277,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if first_read:
         assert len(optional_calls) == 1
         if first_read == "read":
-            assert json.loads(decisions.calls[1].content)["state"]["missing_detail"] == "Where did Névé hide it?"
+            state = json.loads(decisions.calls[1].content)["state"]
+            assert state["missing_detail"] == "Where did Névé hide it?"
+            assert "public_rules_lookup" not in str(state)
             from application_state.agent_conversation.first_read import witness
             from application_state.agent_conversation.native_writer import recoverable_writer_handoff
             execution = turn.graph_context_execution
@@ -2342,6 +2344,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 validate_claims(invalid, execution)
     if world_page:
         assert "Névé hid the silver bell." in saved["assistant_text"]
+        if not first_read:
+            assert "public_rules_lookup" in decisions.calls[1].content.decode()
         claim, = turn.completion.answer_segments
         assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
         for call in [*decisions.calls, *wire.calls]:

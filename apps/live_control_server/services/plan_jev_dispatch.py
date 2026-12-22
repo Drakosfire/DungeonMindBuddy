@@ -287,7 +287,8 @@ class PlanJevDispatch:
                 # Only an authorized GM with the conversation draft routes can reopen drafts.
                 fields["world_opening_version"] = ("v4" if callable(getattr(adapter, "authorize_saved_context", None))
                                                     else "v2")
-                if fields["world_opening_version"] == "v4" and not fields.get("revision_objective"):
+                if (fields["world_opening_version"] == "v4" and not fields.get("revision_objective")
+                        and not fields["reference_kinds"]):
                     fields["source_scope"] = "optional_v1"
                 if getattr(adapter, "resolve_saved_context", None) is not None:
                     fields["saved_origin"] = adapter.request.surface.surface_id

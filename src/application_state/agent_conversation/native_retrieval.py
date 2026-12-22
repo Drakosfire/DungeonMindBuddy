@@ -439,6 +439,9 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     if type(parent) is NativePlanBatchDecisionInputV3:
         from .first_read import witness
         first = witness(execution)
+        from .plan_jev_rules_lookup import RULES_HANDLE
+        if first and any(c.handle == RULES_HANDLE for c in parent.candidates):
+            raise ValueError("Post-writer research cannot reopen Rules")
         if parent.first_gap != (first.detail if first else None):
             raise ValueError("Research question changed before selection")
         if not readonly_batch_enabled(execution, before_sequence=auth.sequence):

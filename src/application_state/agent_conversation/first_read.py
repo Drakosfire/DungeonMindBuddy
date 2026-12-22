@@ -55,7 +55,8 @@ class FirstRead(Strict):
 
 def eligible(execution):
     from .native_retrieval import NativeRetrievalSelectedV1
-    if execution.policy.action.surface_id != "world" or not execution.events:
+    if (execution.policy.action.surface_id != "world" or not execution.events
+            or execution.policy.action.intent.reference_kinds):
         return False
     e = execution.events[-1]
     return (type(e) is NativeRetrievalSelectedV1 and e.optional_research is True
