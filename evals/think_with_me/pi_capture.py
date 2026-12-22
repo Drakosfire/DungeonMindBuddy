@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 import json
 import re
+from . import optional_read
 from threading import Lock
 from unittest.mock import patch
 from weakref import WeakKeyDictionary
@@ -624,7 +625,9 @@ def _loop_events(record, question, work, interrupted, max_reviews, saved=None):
     summary["revision"] = revision
     _require(
         type(revision) is bool
-        and choice == dict(work=work, revision=revision)
+        and choice == dict(work=work, revision=revision, **(
+            {"research": True} if record.get("scheduler")==optional_read.SCHEDULER
+            and choice.get("research") is True and work=="discuss" and not revision else {}))
         and (work in menu or work is None)
         and (
             not revision
@@ -701,6 +704,18 @@ def _loop_events(record, question, work, interrupted, max_reviews, saved=None):
             projected == _loop_writer(active[i - 1]["result"], messages),
             "writer material mismatch",
         )
+    if choice.get("research") and i<len(active) and active[i]["event"]=="read":
+        _require(i==3 and max_reviews==2, "first call order")
+        call = active[i]["result"]
+        bound = _digest([bound,call])
+        # The initial native request consumes one opportunity. The following
+        # read branch has the same binding rules as a selected source lookup.
+        branch = [first,dict(active[i],result={"work":"read_source"}),*active[i+1:]]
+        offset,bound = _check_reads(branch,bound,interrupted,max_reviews=1,native=True)
+        i += offset-1
+        if expect("context") and expect("write"):
+            projected = active[i-1]["input"]
+            _require(projected==_loop_writer(active[i-1]["result"],messages),"second writer material")
     if expect("complete"):
         if record.get("native_calls") and not revision:
             _require(isinstance(saved, str) and bool(saved), "missing saved reply")
@@ -934,6 +949,11 @@ def _native_history(record, index):
         for r in record["events"][: index + 1]
         if r["event"] == "review"
     ]
+    if record.get("scheduler")==optional_read.SCHEDULER:
+        call = optional_read.first_call(record["events"])
+        if call is not None:
+            _require(len(frames)==1,"first read budget")
+            return optional_read.history(call,frames[0])
     history = [dict(role="user", content=frames[0])]
     if len(frames) == 1:
         return history
@@ -1249,6 +1269,10 @@ def verify(
         "writer attempts",
     )
     _require(not writers or ordinary is not None, "writer without selection")
+    seven = expected_scheduler == optional_read.SCHEDULER
+    if seven:
+        result["optional_read"] = optional_read.verify(record,attempt["observations"],decision,
+            [bodies[w["provider"]] for w in writers],interrupted)
     if single_loop and result["revision"]:
         # A later comparison belongs to resolution, after all read votes.
         read_ids = {b["provider"] for b in record.get("ballots", [])}
@@ -1269,14 +1293,18 @@ def verify(
             and (not writers or not projection or projected is not None),
             "missing writer",
         )
-        for writer in writers:
+        if seven:
+            projected_inputs = [e["input"] for e in record["events"] if e["event"]=="write"]
+            _require(len(projected_inputs)==len(writers) or
+                     (interrupted and len(projected_inputs)==len(writers)+1),"writer count")
+        for position,writer in enumerate(writers):
             body = bodies[writer["provider"]]
             if native_calls:
                 _require(
                     writer.get("pi_direct") is True
                     and body.get("store") is False
                     and body.get("parallel_tool_calls") is False
-                    and body.get("tools") == []
+                    and (seven or body.get("tools") == [])
                     and body.get("service_tier") == "fast"
                     and type(body.get("stream")) is bool,
                     "direct envelope",
@@ -1292,6 +1320,6 @@ def verify(
                 "writer dialogue",
             )
             if projection:
-                _require(projected == inputs, "Pi/provider disagreement")
+                _require((projected_inputs[position] if seven else projected) == inputs, "Pi/provider disagreement")
     result.update(projected=projected is not None, message_count=len(messages))
     return result
