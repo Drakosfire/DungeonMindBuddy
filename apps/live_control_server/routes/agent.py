@@ -2706,6 +2706,9 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
         http_started_monotonic=timing.started_monotonic if timing is not None else None,
     )
     auth_span = trace.start_phase("route_auth")
+    from apps.live_control_server.services import world_observation as observation
+    observation_token = None
+    returned = False
     timing_token = active_turn_http_timing.set(timing)
     try:
         try:
@@ -2717,6 +2720,7 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
 
         from apps.live_control_server.services.world_experiment import bind
         bind(request.app, principal, body, trace)
+        observation_token = observation.begin(trace, body.turn_id)
 
         from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 
@@ -2791,6 +2795,7 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
             if saved is None:
                 raise HTTPException(503, detail="Saved outcome unavailable; check the original turn")
             payload["saved_turn"] = saved
+        returned = True
         return payload
     except AgentTurnServiceError as exc:
         _finalize_unlogged_agent_trace(trace, status="error")
@@ -2833,6 +2838,7 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
         raise
     finally:
         active_turn_http_timing.reset(timing_token)
+        observation.end(observation_token, returned)
 
 
 class BuildSourceWithdrawal(BaseModel):

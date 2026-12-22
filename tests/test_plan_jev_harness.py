@@ -1832,7 +1832,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
     if experiment is not None:
         from apps.live_control_server.services.world_experiment import install
-        install(app, world_id=world, manifest=experiment[0])
+        install(app, world_id=world, manifest=experiment[0], observe=experiment[2])
     client_options = ({"base_url": owner_headers["Origin"], "headers": owner_headers}
                       if hosted else {"base_url": "http://test"})
 
@@ -3840,8 +3840,28 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
         save_page(tmp_path, page.document_id, body)
+    from hashlib import sha256
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    evidence = []
+
+    def retain(wire):
+        evidence.append(json.loads(wire))
+        return sha256(wire).hexdigest()
+
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page", request,
-        first_read="read", review_move=move, message_override="What did Névé hide and where?")
+        first_read="read", review_move=move, message_override="What did Névé hide and where?",
+        experiment=({"version": "world_experiment_v1"}, [], retain))
+    first, = [r["data"] for r in evidence if r["kind"] == "first_read"]
+    assert first["allowed"] == (move != "revoked")
+    assert first["call"]["call_id"] == "call_gap"
+    assert first["remaining"] == (2 if move == "revoked" else 1)
+    reviews = [r for r in evidence if r["kind"] == "review"]
+    replies = [r for r in evidence if r["kind"] == "review_response"]
+    assert len(reviews) == len(replies) == int(move != "revoked")
+    for a, b in zip(reviews, replies):
+        assert a["data"]["provider_attempt_id"] == b["data"]["provider_attempt_id"]
+
 
 @pytest.mark.parametrize("with_notes", [True, False])
 def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes):
@@ -3887,16 +3907,83 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
             answers.open_quote(turn, "managed", turn.turn_id, index, claims[index-1].read_event_id)
 
 @pytest.mark.parametrize("custom", [False, True])
-def test_world_local_voice(application_state_dsn, monkeypatch, tmp_path, request, custom):
+@pytest.mark.parametrize("read", [False, True])
+def test_world_local_voice(application_state_dsn, monkeypatch, tmp_path, request, custom, read):
+    from hashlib import sha256
     from application_state.agent_conversation.response_prompt import VOICE
+    from apps.live_control_server.services.world_experiment import Profile
+    from apps.live_control_server.services.world_observation import verify
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     profile = {"version": "world_experiment_v1"}
     if custom:
         profile["writer_voice"] = "Keep the response concise."
-    wires = []
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
-                      check_empty_frame=True, experiment=(profile, wires))
-    wire, = wires
-    assert json.loads(wire)["instructions"].startswith(profile.get("writer_voice", VOICE.text) + "\n\n")
-    assert b"world_experiment_v1" not in wire
+    wires, exports = [], {}
+
+    def retain(raw):
+        row = json.loads(raw)
+        exports.setdefault(row["id"], []).append(raw)
+        return sha256(raw).hexdigest()
+
+    if read:
+        from tests.page_fixtures import create_page_fixture, save_page
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page" if read else "direct",
+                      request, check_empty_frame=not read, experiment=(profile, wires, retain),
+                      first_read="read" if read else None, message_override="What did Névé hide?" if read else None)
+    observed = []
+    for chunks in exports.values():
+        rows = verify(chunks, client=json.loads(chunks[0])["client"], world="managed",
+                      profile_sha256=Profile.model_validate(profile).digest(), final_sha256=sha256(chunks[-1]).hexdigest())
+        if any(row["kind"] == "start" for row in rows):
+            observed.append(rows)
+    rows, = observed
+    kinds = [row["kind"] for row in rows]
+    assert kinds.count("start") == kinds.count("opening") == 1
+    assert kinds.count("request") == kinds.count("exchange")
+    assert rows[-1]["data"]["unacknowledged"] is None
+    assert rows[-1]["data"]["returned"] is True
+    assert all(row["attempt"] == row["data"]["attempt"]
+               and row["durable_turn_id"] == row["data"]["turn"]
+               and row["conversation_id"] == row["data"]["conversation"]
+               for row in rows if row["kind"] in {"opening", "writer", "ballot", "review"})
+    assert kinds.count("writer") == len(wires) == 1 + read
+    assert kinds.count("review") == kinds.count("review_response")
+    writers = [row["data"] for row in rows if row["kind"] == "writer"]
+    assert [item["body"].encode() for item in writers] == wires
+    for wire in wires:
+        assert json.loads(wire)["instructions"].startswith(profile.get("writer_voice", VOICE.text) + "\n\n")
+        assert b"world_experiment_v1" not in wire
+
+@pytest.mark.parametrize("mode", ["pi_terminal_loss", "reclaim", "kill_writer"])
+def test_private_attempt_recovery(application_state_dsn, monkeypatch, tmp_path, request, mode):
+    from hashlib import sha256
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    journal = tmp_path / "private-observations.jsonl"
+
+    def retain(wire):
+        with journal.open("ab") as sink:
+            sink.write(wire + b"\n")
+        return sha256(wire).hexdigest()
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", mode, request,
+                      experiment=({"version": "world_experiment_v1"}, [], retain))
+    streams = {}
+    for wire in journal.read_bytes().splitlines():
+        row = json.loads(wire)
+        streams.setdefault(row["id"], []).append(row)
+    sends = [rows for rows in streams.values() if any(row["kind"] == "start" for row in rows)]
+    assert sends
+    if mode == "kill_writer":
+        assert sends[0][-1]["kind"] == "writer"
+        assert not any(row["kind"] == "end" for row in sends[0])
+        return
+    assert all(rows[-1]["kind"] == "end" for rows in streams.values())
+    if mode == "pi_terminal_loss":
+        assert sends[0][-1]["data"]["unacknowledged"] is not None
+    if mode == "reclaim":
+        assert any(other[0]["client"] == sends[0][0]["client"] for other in sends[1:])

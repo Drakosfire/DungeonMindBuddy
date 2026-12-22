@@ -1023,6 +1023,9 @@ class PlanJevWriter:
                 raise
             self.prepared, self.authorization, self._sdk_prepared = admitted, event, prepared
             self._composed_build_work = None
+            from .world_observation import provider
+            provider("writer", self, prepared, pi_direct=getattr(event, "pi_direct", None),
+                     components=self.prompt_components)
             self._note_timing("ready")
             return True
         native_plan = isinstance(a._broker_receipt(), t.PlanNativeContextReceiptV1)

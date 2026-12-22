@@ -40,18 +40,21 @@ class _Run:
     profile: Profile
     digest: str
     world_id: str
+    observe: object = None
 
 
-def install(app, *, world_id: str, manifest: dict) -> str:
+def install(app, *, world_id: str, manifest: dict, observe=None) -> str:
     """Trusted fixture bootstrap only, before starting the local ASGI application."""
     _local()
     if not isinstance(world_id, str) or not world_id.strip() or type(manifest) is not dict:
         raise ValueError("Expected one fixture World and a manifest")
     if getattr(app.state, "world_experiment", None) is not None or app.middleware_stack is not None:
         raise ValueError("Configure one experiment before serving")
+    if observe is not None and not callable(observe):
+        raise ValueError("Invalid private observation callback")
     profile = Profile.model_validate(manifest)
     digest = profile.digest()
-    app.state.world_experiment = _Run(profile, digest, world_id)
+    app.state.world_experiment = _Run(profile, digest, world_id, observe)
     return digest
 
 
