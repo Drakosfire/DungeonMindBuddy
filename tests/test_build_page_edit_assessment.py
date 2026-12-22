@@ -275,3 +275,114 @@ def test_comparison_binds_starting_page_scope_with_clone_equivalence(tmp_path, e
     different = capture("different", "another-page", "Different title")
     assert compare_case(reference, clone)["disposition"] == "matched_unchanged"
     assert compare_case(reference, different)["reason"] == "fixture_changed"
+
+
+@pytest.mark.parametrize("variant", ["primary", "stale_target"])
+def test_world_recovery_replay(variant, monkeypatch):
+    """Optional offline replay of disposable mounted synthetic receipts."""
+    import os
+    from pathlib import Path
+    from evals.families import agency_build as build
+
+    source = os.getenv("B04_BUILD_" + variant.upper())
+    if not source:
+        pytest.skip("needs disposable synthetic Build review")
+    root = Path(source)
+    load = build.load
+    job, = [j for j in build.schedule() if j["id"] == "PAGE-EDIT-3" and j["variant"] == variant]
+    initial = load(root, "initial")
+
+    def replay():
+        return build.assess(root, job, initial)
+
+    row = replay()
+    assert row["original"]["status"] == row["status"] == "pass"
+
+    def change(file, edit):
+        def mutated(path, name):
+            value = load(path, name)
+            if name == file:
+                edit(value)
+            return value
+        monkeypatch.setattr(build, "load", mutated)
+
+    def wrong_text(v):
+        v["visible"] = v["beforeSave"]["review"]["body"]["markdown"] = "Another road."
+        v["suggestion"]["body"]["record"]["proposal"]["replacement_markdown"] = v["visible"]
+        if "stale" in v:
+            v["afterReopen"]["review"]["body"]["markdown"] = v["visible"]
+
+    change("confirmation", wrong_text)
+    assert replay()["checks"]["exact_replacement"] is False
+    assert replay()["status"] == "fail"
+    change("editor-selection", lambda v: v.update(text="other"))
+    with pytest.raises(ValueError, match="Unbound page edit"):
+        replay()
+    change("confirmation", lambda v: v.update(action_id="wrong"))
+    with pytest.raises(ValueError, match="Wrong recovery"):
+        replay()
+    change("confirmation", lambda v: v.update(visible="other"))
+    with pytest.raises(ValueError, match="Unbound reviewed"):
+        replay()
+    change("db-effects", lambda v: v["changes"].update(other=1))
+    with pytest.raises(ValueError, match="journal"):
+        replay()
+    if variant == "primary":
+        change("confirmation", lambda v: v["confirm_posts"].append(v["confirm_posts"][0]))
+        with pytest.raises(ValueError, match="confirmation attempts"):
+            replay()
+        change("confirmation", lambda v: v["commands"].reverse())
+        with pytest.raises(ValueError, match="late Build"):
+            replay()
+        change("confirmation", lambda v: v["withheld"]["request"].update(apply_id="different"))
+        assert replay()["status"] == "fail"
+    else:
+        change("confirmation", lambda v: v["stale"].update(working_after="overwritten"))
+        assert replay()["status"] == "fail"
+        change("confirmation", lambda v: v["stale"].update(save_withdrawn=False))
+        assert replay()["status"] == "fail"
+
+
+def test_world_confirmation_guard_keeps_first_attempt_only():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("requires Node")
+    source = Path(__file__).resolve().parents[1] / "evals/families/agency_build.cjs"
+    subprocess.run([node, "-e", """
+const {guard} = require(process.argv[1]);
+const assert = require("node:assert/strict");
+async function check(variant) {
+  const result = {variant, phase:"opening", commands:[]};
+  const route = guard(result, "local", "/review", "/commit");
+  let posts = 0, blocked = 0, passed = 0;
+  const send = (operation) => route({
+    request:()=>({method:()=>"POST",url:()=>"http://127.0.0.1/" +
+      (operation==="commit"?"commit":"review"),headers:()=>({}),postDataJSON:()=>({operation})}),
+    abort:async()=>{blocked++;},
+    fallback:async()=>{passed++;},
+    fetch:async opts=>{
+      assert.equal(opts.maxRetries,0);
+      assert.equal(opts.maxRedirects,0);
+      posts++;
+      return {status:()=>200,json:async()=>({state:"applied"})};
+    },
+  });
+  await send("open");
+  for(const op of ["prepare","confirm","commit"]) await send(op);
+  assert.equal(posts,0);
+  assert.equal(passed,1);
+  result.phase="exercise";
+  await Promise.all([send("confirm"),send("confirm")]);
+  result.phase="reload";
+  await send("confirm");
+  assert.equal(posts,variant==="primary"?1:0);
+  assert.equal(passed,1);
+  assert.equal(blocked,6);
+  assert.equal(result.commands.length,7);
+}
+Promise.all(["primary","stale_target"].map(check)).catch(e=>{console.error(e);process.exitCode=1});
+""", str(source)], check=True)
