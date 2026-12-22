@@ -61,3 +61,28 @@ def test_threshold_is_strict():
 def test_invalid_span(row):
     with pytest.raises(ValueError):
         breakdown(1, 5, [Interval("model", "a", 1, 3), row])
+
+
+def test_exact_contract():
+    from evals.think_with_me import admission, supplemental_worlds
+
+    groups, _ = supplemental_worlds.schedule("node")
+    expected = [
+        f"supplemental/{step['key']}" for group in groups.values() for step in group
+    ]
+    expected.extend(
+        f"{arm}/{k}"
+        for arm in ("control", "candidate")
+        for group in admission.schedule()
+        for k, _ in group
+    )
+    verify_coverage([(k, str(i)) for i, k in enumerate(expected)])
+
+
+def test_clock_edges():
+    spans = [Interval("model", "a", 10, 50), Interval("reviewer", "b", 30, 60)]
+    assert breakdown(0, LIMIT_NS + 49, spans)["under_minute"]
+    assert not breakdown(0, LIMIT_NS + 50, spans)["under_minute"]
+    for start, end in [(-1, 2), (1, 1), (3, 2), (False, 2), (0, 2.0)]:
+        with pytest.raises(ValueError, match="command clock"):
+            breakdown(start, end, [])
