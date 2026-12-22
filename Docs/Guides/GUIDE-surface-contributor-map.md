@@ -166,7 +166,7 @@ exercise exact World saves and reopen. The [live writer tests](../../tests/test_
 verify the exact World boundary before preparation and commit.
 
 ```sh
-npm exec -- vitest run src/planSurface/PlanSurfacePage.test.tsx -t 'saves a blank managed World Plan through the exact World-scoped V2 contract'
+npm exec -- vitest run src/planSurface/PlanSurfacePage.test.tsx -t 'saves and reopens without another create'
 ```
 
 ```sh
