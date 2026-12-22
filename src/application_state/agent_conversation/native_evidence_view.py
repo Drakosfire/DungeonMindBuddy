@@ -50,6 +50,47 @@ _WORLD_CONTEXT_HOST_FIELDS = frozenset({
 })
 
 
+def _empty_world_evidence(question):
+    return dict(user_question=question, input_status="complete", native_assertions=None,
+                native_body_evidence=dict(excerpts=[], source_access="unavailable",
+                                          universal_absence_claimed=False),
+                native_statements=dict(statements=[], status="not_requested",
+                                       universal_absence_claimed=False))
+
+
+def _direct_discussion(work, execution):
+    from .native_retrieval import NativeRetrievalSelectedV1
+
+    if (execution.policy.action.surface_id != "world"
+            or set(work) != {"requested_work", "dialogue_reference"}
+            or work["requested_work"] != "discuss"):
+        return False
+    selections = [event for event in execution.events if isinstance(event, NativeRetrievalSelectedV1)]
+    if len(selections) != 1 or type(selections[0]) is not NativeRetrievalSelectedV1:
+        return False
+    choice = selections[0]
+    return (choice.operation == "finish_retrieval" and not choice.selected_handles
+            and not any((choice.world_action, choice.preview_capability, choice.graph_guidance,
+                         choice.draft_origin, choice.saved_origin, choice.revision_response,
+                         choice.revision_destination)))
+
+
+def discussion_wire_frame(frame, work, execution):
+    """Only an unsearched discussion can omit the canonical empty evidence slots."""
+    if (_direct_discussion(work, execution)
+            and frame == _empty_world_evidence(frame["user_question"])):
+        return {"user_question": frame["user_question"]}
+    return frame
+
+
+def restore_discussion_frame(frame, work, execution):
+    """Expand for exact comparison to the separately reconstructed host and frame hash."""
+    if (isinstance(frame, dict) and set(frame) == {"user_question"}
+            and isinstance(frame["user_question"], str) and _direct_discussion(work, execution)):
+        return _empty_world_evidence(frame["user_question"])
+    return None
+
+
 def is_semantic_frame(frame):
     return isinstance(frame, dict) and set(frame) == FIELDS
 
