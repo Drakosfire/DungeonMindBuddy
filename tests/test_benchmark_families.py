@@ -3326,3 +3326,42 @@ def test_b05_completed_editor_replay():
     saved = [row for row in rows if row["choice"]=="save" and row["reader"]["structural"]["changed"]]
     assert len(saved)==6 and all(all(row["review"]["checks"].values()) for row in saved)
     assert sum(row["reader"]["structural"]["structure"] for row in saved)==2
+
+
+@pytest.mark.parametrize("layer", ["world","campaign"])
+def test_b08_anchor_audit(layer):
+    from types import SimpleNamespace
+    from evals.families.ingestion_control import anchors
+    seed = SimpleNamespace(anchor="gate",canon_layer=layer,evidence_id="e",document_id="d",fallback_text="backup")
+    unit = dict(canon_layer=layer,evidence_id="e",document_id="d",text="Gate",line_span=dict(start=1,end=1))
+    result, = anchors([seed],[unit],{layer:"other\nGate\ngate"})
+    assert result["line"] == 2 and result["matches"] == 2 and not result["fallback"] and not result["span_exact"]
+    assert anchors([seed],[unit],{layer:"Gate"})[0]["span_exact"]
+    with pytest.raises(ValueError,match="identity"):
+        anchors([seed],[unit],{layer:"no passage"})
+    missing, = anchors([seed],[dict(unit,text="backup")],{layer:"no passage"})
+    assert missing["line"] is None and missing["fallback"] and not missing["span_exact"]
+    with pytest.raises(ValueError,match="identity"):
+        anchors([seed],[dict(unit,document_id="other")],{layer:"Gate"})
+    with pytest.raises(ValueError,match="count"):
+        anchors([seed,seed],[unit,unit],{layer:"Gate"})
+
+
+def test_b08_manifest_drift(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from evals.families.ingestion_control import sources
+    import hashlib
+    monkeypatch.chdir(tmp_path)
+    root=tmp_path/"corpus"
+    root.mkdir()
+    docs={}
+    for name in ("world_markdown","campaign_markdown"):
+        p=root/name
+        p.write_text(name)
+        docs[name]=dict(path=str(p),sha256=hashlib.sha256(p.read_bytes()).hexdigest())
+    gate=SimpleNamespace(load=lambda path:dict(sources=docs),digest=lambda path:hashlib.sha256(path.read_bytes()).hexdigest())
+    runner=SimpleNamespace(MANIFEST_PATH=None)
+    assert sources(runner,gate)==docs
+    (root/"world_markdown").write_text("changed")
+    with pytest.raises(ValueError,match="bytes"):
+        sources(runner,gate)
