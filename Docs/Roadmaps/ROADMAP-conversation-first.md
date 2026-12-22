@@ -1,8 +1,8 @@
 # Conversation First
 
-**Slice 8 · Final delivery · December 22, 2026 · Open**
+**Slice 8 · Deployed December 22, 2026 · Phone verification pending**
 
-[Slice 8 engineering handoff and independent tuning proof](../Reports/REPORT-conversation-slice-eight.md#independent-tuning-proof) completed. The [99-Send report](../Reports/REPORT-conversation-slice-eight.md#verified-assessment) verified all original turns. Quality remains on HOLD. Release disposition and signed-in production proof remain open.
+[Slice 8 engineering handoff and independent tuning proof](../Reports/REPORT-conversation-slice-eight.md#independent-tuning-proof) completed. The [99-Send report](../Reports/REPORT-conversation-slice-eight.md#verified-assessment) verified all original turns. Quality remains on HOLD. [Production verification](../Reports/REPORT-conversation-slice-eight.md#production-verification) covers the default deployment, desktop and narrow browser. Physical phone evidence and chat cleanup remain open.
 
 ## Goal
 
@@ -19,7 +19,7 @@ Follow the [Slice 8 roadmap](https://github.com/Drakosfire/DungeonMindBuddy/blob
 
 The architectural question is whether a GM can keep talking to Buddy while workspaces, available tools and connectivity change. The maintenance question is whether another team can improve the agent without rebuilding the conversation system. Both require demonstration.
 
-**Starting point.** The [production host](../Reports/REPORT-conversation-first-production.md) demonstrated cross-page conversation and recovery. The [Slice 7 assessment](../../evals/think_with_me/pi-optional-seven-2026-12-22.md) completed 99 local Sends, with matching initial and reopened displays. It recorded 15/20 paired positions, 6/10 continuous, 4/5 contrasts, 4/10 creative passes, 35/52 recall and 0/10 reuse. Preserve HOLD. These are separate revisions and environments. The latest Pi runtime still needs serving-revision proof.
+**Starting point.** The [production host](../Reports/REPORT-conversation-first-production.md) demonstrated cross-page conversation and recovery. The [Slice 7 assessment](../../evals/think_with_me/pi-optional-seven-2026-12-22.md) completed 99 local Sends, with matching initial and reopened displays. It recorded 15/20 paired positions, 6/10 continuous, 4/5 contrasts, 4/10 creative passes, 35/52 recall and 0/10 reuse. Preserve HOLD. These are separate revisions and environments. The Slice 8 release record below supersedes this starting point.
 
 The [Jev diagnostic](../../evals/think_with_me/jev-creative-results.md) found ten identical writer requests with the same route and offer, and no reliable creative preference for removing the tool. Keep Jev where the contract calls for it. Do not add model experiments, feature parity, per-surface conversation policies or repairs for individual benchmark prompts to this roadmap.
 
@@ -118,13 +118,13 @@ Repeat the [original signed-in journey](../Reports/REPORT-conversation-first-pro
 
 Close only when the published completion report links all of the following for the applicable revisions.
 
-- [ ] One registered conversation lifecycle across the inventory, including empty and additional workspaces. No editor prerequisite.
-- [ ] Pi owns every semantic attempt. Removed paths, retained infrastructure and regression checks are documented.
-- [ ] Context, tools, authority, provenance, fault recovery and original-target integrity pass maintained tests. No unresolved unauthorized access, duplicate effects, fabricated receipts or lost valid Sends.
+- [x] One registered conversation lifecycle across the inventory, including empty and additional workspaces. No editor prerequisite.
+- [x] Pi owns every semantic attempt. Removed paths, retained infrastructure and regression checks are documented.
+- [x] Context, tools, authority, provenance, fault recovery and original-target integrity pass maintained tests. No unresolved unauthorized access, duplicate effects, fabricated receipts or lost valid Sends.
 - [x] Versioned configuration, private observation, clean bootstrap and offline verification work independently. THINK WITH ME signs off with the two-arm evidence.
-- [ ] Full 99-Send assessment, verified report and quality backlog are linked. Holds and release disposition are explicit.
+- [x] Full 99-Send assessment, verified report and quality backlog are linked. Holds and release disposition are explicit.
 - [ ] Production defaults and recovery are verified. Signed-in desktop and phone evidence, remaining limitations, owners and cleanup are recorded.
-- [ ] Update the roadmap index, living architecture guide, contributor instructions and handoff. Transfer ongoing quality experiments to THINK WITH ME. Keep runtime compatibility and production regressions with CONVERSATION.
+- [x] Update the roadmap index, living architecture guide, contributor instructions and handoff. Transfer ongoing quality experiments to THINK WITH ME. Keep runtime compatibility and production regressions with CONVERSATION.
 
 ## Historical evidence
 

@@ -9,7 +9,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | --- | --- |
 | [Combat and rules graph](ROADMAP-combat.md#rules-graph-and-combat) | First mechanical consumer. Reviewed execution remains offline. Preserve curated actions and manual play. |
 | [World deletion and shared object management](ROADMAP-world-management.md) | Complete. Permanent World removal and recoverable batches verified in production. |
-| [Conversation first](ROADMAP-conversation-first.md) | Slice 8 open. Close the shared Pi runtime, independent tuning handoff and verified production delivery across all signed-in surfaces. |
+| [Conversation first](ROADMAP-conversation-first.md) | Slice 8 deployed. Independent tuning and assessment verified. Physical phone check and test chat cleanup remain. |
 | [Conversation latency](ROADMAP-conversation-latency.md) | Active. Restore trace inspection and measure desktop Send through visible preparation and reply delivery. |
 | [Adventure conversation parity](ROADMAP-adventure-conversation.md) | Start with composer and answer parity. Verify live before retrieval, authoring and session continuity. |
 | [Faster Buddy delivery](ROADMAP-ci-delivery.md) | Active. Trace SSH timeouts and 502s before optimizing routine releases and CI. |
