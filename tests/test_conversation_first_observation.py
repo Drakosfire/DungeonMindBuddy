@@ -87,3 +87,25 @@ def test_duplicate_and_partial(capture):
         journal.observe((journal.directory / events.id / "1").read_bytes())
     with pytest.raises(ValueError, match="Incomplete"):
         check(journal, journal.seal())
+
+
+def test_candidate_default_and_prior_worker():
+    from evals import twm_slices as s
+    from evals.think_with_me import observed
+    from evals.conversation_first.synthetic import fingerprint
+    from apps.live_control_server.services.world_experiment import Profile
+
+    assert observed.PAIRED == fingerprint(paired=True)
+    assert observed.EMPTY == fingerprint(paired=False)
+    assert observed.PROFILE == Profile(version="world_experiment_v1").digest()
+    spec = {arm:dict(revision=rev,scheduler=observed.SCHEDULER,bundle=s.SEVEN_UI[1],
+                     registered_reads=True,single_loop=True,max_reviews=2)
+            for arm,rev in zip(s.ARMS,s.SLICE_EIGHT,strict=True)}
+    spec["evidence"]=s.EIGHT_REPORT
+    s.check_release_options(spec)
+    for arm in s.ARMS:
+        assert s.options(spec[arm])["native_calls"]
+        with pytest.raises(ValueError):
+            s.check_release_options(dict(spec,**{arm:dict(spec[arm],scheduler="0"*64)}))
+    with pytest.raises(ValueError):
+        s.check_release_options(dict(spec,evidence=s.SEVEN_REPORT))

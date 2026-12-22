@@ -15,7 +15,8 @@ from evals.buddy_benchmark.artifacts import immutable_save, row_inventory
 from evals.buddy_benchmark.cohort_capture import readonly
 from evals.think_with_me import admission
 from .assembly import ARMS, environment, interpreter
-from .lab import templates, APP_DSN, CORE_DSN
+from .lab import APP_DSN, CORE_DSN
+from .synthetic import templates
 
 
 def load(path):
@@ -153,14 +154,13 @@ def settings(path):
     return {k: cfg[k] for k in names if cfg.get(k)}
 
 
-def lane(root, name, seed, migrations, envfile):
+def lane(root, name, migrations, envfile):
     lab = root / "lab"
     paired = name == "pair"
     if name not in ("pair", "journey"):
         raise ValueError("Unknown lane")
-    config = settings(envfile)
     with templates(
-        seed, migrations, root / (name + "-workspace"), paired=paired
+        migrations, root / (name + "-workspace"), paired=paired
     ) as pins:
         (root / (name + ".ready")).touch(exist_ok=False)
         deadline = monotonic() + 7200
@@ -174,7 +174,7 @@ def lane(root, name, seed, migrations, envfile):
             immutable_save(lab / "supplemental", "templates", pins)
         if (root / "abort").exists() or monotonic() > deadline:
             raise RuntimeError("Unreleased worker")
-        dispatch(lab, paired, config)
+        dispatch(lab, paired, settings(envfile))
     (root / (name + ".closed")).touch(exist_ok=False)
 
 

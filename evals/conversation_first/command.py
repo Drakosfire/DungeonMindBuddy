@@ -38,7 +38,7 @@ def clean():
 
 def prepare(root):
     lab = root / "lab"
-    base, candidate = twm_slices.SLICE_SEVEN
+    base, candidate = twm_slices.SLICE_EIGHT
     pins = assembly.plans(
         SOURCE, lab, baseline=base, candidate=candidate, harness=EVALUATOR
     )
@@ -55,7 +55,6 @@ def prepare(root):
 def child(root, name, args, stack):
     log = stack.enter_context((root / (name + ".log")).open("x"))
     env = assembly.environment(SOURCE)
-    env["DMB_SLICE_FIVE_PYTHON"] = os.environ["DMB_SLICE_FIVE_PYTHON"]
     env["TMPDIR"] = str(root)
     return subprocess.Popen(
         [
@@ -64,7 +63,6 @@ def child(root, name, args, stack):
             "evals.conversation_first.lanes",
             str(root),
             name,
-            str(args.seed.resolve()),
             str(args.migrations.resolve()),
             str(args.settings.resolve()),
         ],
@@ -233,11 +231,6 @@ def main():
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--run", action="store_true")
     mode.add_argument("--verify", type=Path)
-    parser.add_argument(
-        "--seed",
-        type=Path,
-        default=HOME / "Projects/.codex/buddy-check.IJ3t6t/tmp3t13ku51",
-    )
     parser.add_argument(
         "--migrations",
         type=Path,

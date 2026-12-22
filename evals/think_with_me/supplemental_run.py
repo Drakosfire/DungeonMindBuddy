@@ -37,8 +37,8 @@ from . import (
 )
 from .reload_evidence import load
 
-STATIC = Path(__file__).with_name("slice-seven-admission.md")
-FAMILIES = {"static": "buddy-pi-optional-seven","supplemental": "buddy-pi-composition-supplemental",
+STATIC = Path(__file__).with_name("slice-eight-admission.md")
+FAMILIES = {"static": "buddy-world-default-eight","supplemental": "buddy-pi-composition-supplemental",
             "automation": "buddy-pi-composition-automation"}
 AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
 
@@ -62,16 +62,16 @@ LEGACY = dict(
     scheduler="c215ad13ec3afd25a847f45657784b8e6d1f966825fd4e9c2b69edc2b98019b9",
 )
 PRIOR = dict(
-    revision="66fdc2a74b6eae2561039824da913b2470e83674",
-    apps="4ffcc99037e4f0097f0d76af9ff84c3f0973fb48",
-    src="810f370984fa81edfece8b65ab328dd55c918f46",
-    scheduler="3674cf2a402d6b29c9000e1619c4540578712d9bed10ca1679f314d0a674e87a",
-)
-PRODUCT = dict(
     revision="d3408baead2326ab8c679ceef0c7877db7bf9fbd",
     apps="a99ccba27cc2f2ceaae5ce7c490efb8cf8f674d3",
     src="d5b05c34457b9fff30b1d7ac32d467e5f0d5f75d",
     scheduler="ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5",
+)
+PRODUCT = dict(
+    revision="3572142b8e36d07b33661b1ac5e51df72534d1a0",
+    apps="bff3126064352da43d56eb5ac7a592034ea986d3",
+    src="7a7b454ed5d0428c52e48b4f7e591e83092bf0c8",
+    scheduler=PRIOR["scheduler"],
 )
 OPTIONS = dict(
     native_calls=True,
@@ -133,7 +133,9 @@ def identity(gate, bundle, series):
         for name in ("generationengine", "openai", "dungeonmind", "worldkeeper")
     }
     driver = Path(os.environ["DMB_BENCHMARK_PLAYWRIGHT"]).resolve()
+    from .observed import PROFILE, EMPTY
     frozen.update(
+        profile=PROFILE, empty_fixture=EMPTY,
         product=parent,
         series=series,
         evals=a.git("rev-parse", "HEAD:evals"),
@@ -213,9 +215,9 @@ def registration(gate, actual, frozen):
             repeat_reason="First fresh measurement of full automation overhead. Preserve original exposures and holds.",
         )
     if frozen["series"]=="static":
-        plan.update(question="How does Slice 6 perform on 52 recall, four attribution and three implicit creative turns?",
-            prior_work="Slice 5 supplemental evidence is retained separately.",
-            repeat_reason="First Slice 6 assessment with native source calls. Whole release only.")
+        plan.update(question="How does Slice 8 perform on 52 recall, four attribution and three implicit creative turns?",
+            prior_work="Slice 7 reached 35 of 52 recall, two of four attribution and one of three implicit creative turns.",
+            repeat_reason="First Slice 8 default with observation. Whole release only.")
     return record, plan
 
 
@@ -398,6 +400,7 @@ class Run:
                 directory,
                 arm="candidate",
                 journey=journey.Journey(record, steps),
+                experiment={"version":"world_experiment_v1"},
             )
         )
         immutable_save(
@@ -416,6 +419,9 @@ class Run:
             if digest(inventory_pin)!=self.frozen["bundle"]:
                 raise ValueError("Unexpected supplemental inventory")
         private = self.gate.load(self.args.templates)
+        from .observed import EMPTY
+        if private["logical_sha256"] != EMPTY:
+            raise ValueError("Wrong supplemental template")
         self.app, self.core = private["app"], private["core"]
         distinct(self.app, self.core)
         self.owner = urlsplit(fixture._database(self.app))

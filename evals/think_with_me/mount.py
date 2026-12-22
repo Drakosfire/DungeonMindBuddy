@@ -210,7 +210,7 @@ def browser(bundle, record, directory, *, arm=None, both_world=False, journey=No
         ):
             app = main.create_app()
             if experiment is not None:
-                from evals.conversation_first.observation import Journal
+                from .observation import Journal
 
                 journal = Journal(directory / "observations", app, world, experiment)
             mount = Mounted(app, bundle, record)
@@ -323,5 +323,7 @@ def browser(bundle, record, directory, *, arm=None, both_world=False, journey=No
             finally:
                 server.should_exit = True
                 thread.join(timeout=20)
+                if experiment is not None:
+                    immutable_save(directory, "observer-tips", journal.seal())
                 if thread.is_alive():
                     raise RuntimeError("Browser server did not stop")
