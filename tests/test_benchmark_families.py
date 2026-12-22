@@ -2573,19 +2573,23 @@ def test_b05_requires_explicit_offline_command():
     """], cwd=EVALS / "think_with_me", check=True)
 
 
-def test_b05_editor_exchange_identity():
+@pytest.mark.parametrize("kind,payload", [("plan", "authoring"), ("build", "build")])
+def test_b05_editor_exchange_identity(kind, payload):
     from evals.families.authoring_turn import WORLD, verify_draft
 
-    surface = dict(surface_id="plan", instance_id="instance")
-    request = dict(turn_id="client", surface=surface, origin_work=dict(work=dict(object_id="doc")),
+    from application_state.agent_conversation.types import world_turn_key
+
+    surface = dict(surface_id=kind, instance_id="instance")
+    request = dict(turn_id="client", surface=surface, origin_work=dict(work=dict(object_id="doc", expected_revision=2, expected_content_sha256="digest")),
                    conversation_baseline=dict(expected_active_conversation_id="chat", expected_pointer_revision=3))
     common = dict(client_turn_id="client", turn_id="server", request_id="request",
-                  attempt=1, purpose="plan_authoring", **surface)
-    event = dict(common, world_id=WORLD, target=dict(document_id="doc", conversation_id="chat", pointer_revision=3))
-    reply = dict(common, status=204, supplied=["authoring"],
+                  attempt=1, purpose=kind+"_authoring", **surface)
+    event = dict(common, world_id=WORLD, idempotency_key=str(world_turn_key(WORLD,"client")),
+                 target=dict(document_id="doc", revision=2, content_sha256="digest", conversation_id="chat", pointer_revision=3))
+    reply = dict(common, status=204, supplied=[payload],
                  path=f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply")
     row = dict(turn_id="server")
-    assert verify_draft(request, row, event, reply)["supplied"] == ["authoring"]
+    assert verify_draft(request, row, event, reply)["supplied"] == [payload]
     assert verify_draft(request, row, event, dict(reply, supplied=[]))["supplied"] == []
     for key in [*common, "path", "supplied", "status"]:
         with pytest.raises(ValueError, match="Unbound"):
@@ -2593,6 +2597,16 @@ def test_b05_editor_exchange_identity():
     for key in event["target"]:
         with pytest.raises(ValueError, match="target"):
             verify_draft(request, row, dict(event, target=dict(event["target"], **{key: "other"})), reply)
+
+
+    with pytest.raises(ValueError, match="target"):
+        verify_draft(request, row, dict(event, idempotency_key="other"), reply)
+    with pytest.raises(ValueError, match="target"):
+        verify_draft(request, row, dict(event, purpose="draft"), dict(reply, purpose="draft", supplied=[]))
+    if kind == "build":
+        with pytest.raises(ValueError, match="target"):
+            verify_draft(request, row, dict(common, world_id=WORLD, purpose="saved_scene"),
+                         dict(reply, purpose="saved_scene", supplied=[]))
 
 
 def test_b05_controlled_turn_replay():

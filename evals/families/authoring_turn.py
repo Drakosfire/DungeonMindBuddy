@@ -270,13 +270,27 @@ def verify_draft(request, row, event, reply):
         "Unbound editor reply",
     )
     if purpose.endswith("_authoring"):
+        from application_state.agent_conversation.types import world_turn_key
+
         target = event["target"]
+        work = request["origin_work"]["work"]
         baseline = request["conversation_baseline"]
         require(
             purpose == fields["surface_id"] + "_authoring"
-            and target["document_id"] == request["origin_work"]["work"]["object_id"]
+            and target["document_id"] == work["object_id"]
+            and target["revision"] == work["expected_revision"]
+            and target["content_sha256"] == work["expected_content_sha256"]
+            and event.get("idempotency_key")
+            == str(world_turn_key(WORLD, request["turn_id"]))
             and target["conversation_id"] == baseline["expected_active_conversation_id"]
             and target["pointer_revision"] == baseline["expected_pointer_revision"],
             "Unbound editor target",
+        )
+    else:
+        require(
+            "target" not in event
+            and "idempotency_key" not in event
+            and (purpose != "saved_scene" or fields["surface_id"] == "plan"),
+            "Unexpected editor target",
         )
     return dict(purpose=purpose, supplied=supplied, status=reply["status"])
