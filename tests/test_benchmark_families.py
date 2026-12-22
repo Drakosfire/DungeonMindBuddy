@@ -3196,3 +3196,44 @@ def test_b05_release_order(tmp_path, monkeypatch, stop):
     with pytest.raises(ValueError, match="Previously dispatched"):
         run.execute(args)
     assert events == expected
+
+
+@pytest.mark.parametrize("fault", ["revocation", "browser", "wire", "stop", "app", "core", "work", "thread", None])
+def test_b05_release_rechecks_after_audit(tmp_path, monkeypatch, fault):
+    from types import SimpleNamespace
+    from evals.families import authoring_run as run
+
+    args = SimpleNamespace(plan=None, bundle=None, output=tmp_path)
+    wire = SimpleNamespace(used=set(), active=None, refused=False)
+    browser = SimpleNamespace(poll=lambda: None)
+    monkeypatch.setattr(run, "admitted", lambda *args: {})
+    state = ["verified"]
+
+    def receipt(*args):
+        if state[0] != "verified":
+            raise ValueError("revoked")
+
+    def audit(previous):
+        if fault == "revocation":
+            state[0] = "failed"
+        elif fault == "browser":
+            browser.poll = lambda: 1
+        elif fault == "wire":
+            wire.refused = True
+        return [dict(decision=dict(status="original_changed" if fault == "stop" else "review"))]
+
+    for i in range(2):
+        def identity(name):
+            return name + str(0 if name == fault else i)
+        root = tmp_path / f"member-{i}"
+        (root / "sample").mkdir(parents=True)
+        run.save(root, "fixture", dict(work=dict(object_id=identity("work")),
+                  app=dict(database=identity("app")), core=dict(database=identity("core"))))
+        run.save(root / "sample", "thread", dict(active_conversation_id=identity("thread")))
+
+    monkeypatch.setattr(run, "require_receipt", receipt)
+    monkeypatch.setattr(run.lab, "audit_batch", audit)
+    if fault is None:
+        return run._release(None, "receipt", {}, {}, args, 1, browser, wire)
+    with pytest.raises(ValueError, match="revoked|Closed browser|Provider attempt|Missing previous|Reused B05"):
+        run._release(None, "receipt", {}, {}, args, 1, browser, wire)

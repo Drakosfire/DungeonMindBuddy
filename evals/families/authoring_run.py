@@ -167,6 +167,20 @@ def _release(gate, receipt, expected, counts, args, position, browser, wire):
         prior = lab.audit_batch(previous)
         if len(prior) != position or lab.stopped(prior[-1]):
             raise ValueError("Missing previous B05 evidence")
+    seen = set()
+    for i in range(position + 1):
+        root = args.output / f"member-{i}"
+        fixture = load(root, "fixture")
+        ids = (
+            fixture["work"]["object_id"],
+            fixture["app"]["database"],
+            fixture["core"]["database"],
+            load(root / "sample", "thread")["active_conversation_id"],
+        )
+        for identity in ids:
+            if not identity or identity in seen:
+                raise ValueError("Reused B05 fixture before Send")
+            seen.add(identity)
     if wire.used or wire.active is not None or wire.refused:
         raise ValueError("Provider attempt before release")
     require_receipt(gate, receipt, expected, counts)
