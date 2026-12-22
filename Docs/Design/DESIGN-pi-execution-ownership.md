@@ -152,3 +152,12 @@ and comparison guidance only with selected session records. Pi interprets
 the latest correction, compares evidence and makes recommendations. The
 host keeps the ordered original exchanges, validates exact quotes and
 persists the reply. No classifier, summary pass or memory write intervenes.
+
+Before a rollout, drain authorized writers on their original worker and
+application versions. An unstarted authorization pins the exact request
+digest. Reconstructing it with changed instructions or session grouping
+can fail that check. Keep the interruption visible and allow a fresh Send.
+Never reuse the old authorization for changed bytes. Same-version recovery
+does not establish recovery across releases. After new-format turns are
+written, recover forward with readers for those turns. Slice 6 remains
+a comparison baseline only.
