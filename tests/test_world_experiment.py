@@ -76,3 +76,16 @@ def test_immutable_private_profile(app):
     assert CHANGED["writer_voice"] not in str(trace.finalize(status="ok"))
     with pytest.raises(ValueError, match="unavailable"):
         writer_prompt(trace, ResponsePrompt((DIRECT,)))
+
+
+@pytest.mark.parametrize("specialist", ["revision", "authoring"])
+def test_specialist_writer_refuses_inactive_voice_before_dispatch(app, specialist):
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+
+    install(app, world_id="a", manifest=CHANGED)
+    writer = object.__new__(PlanJevWriter)
+    writer.instructions = specialist
+    writer.prompt_components = None
+    adapter = SimpleNamespace(trace=turn(app), _broker_execution=lambda: pytest.fail("dispatch initialized"))
+    with pytest.raises(ValueError, match="unavailable"):
+        writer._initialize_dispatch(adapter)

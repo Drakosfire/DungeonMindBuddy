@@ -68,12 +68,12 @@ def bind(app, principal, body, trace):
     trace.world_experiment = run
 
 
-def writer_prompt(trace, prompt: ResponsePrompt) -> ResponsePrompt:
+def writer_prompt(trace, prompt: ResponsePrompt | None) -> ResponsePrompt | None:
     run = getattr(trace, "world_experiment", None)
     if run is None or run.profile.writer_voice == VOICE.text:
         return prompt
     _local()
-    if prompt.components.count(VOICE) != 1:
+    if prompt is None or prompt.components.count(VOICE) != 1:
         raise ValueError("Writer voice unavailable for this prompt")
     replacement = ResponsePromptComponent("voice", "local-v1", run.profile.writer_voice)
     return ResponsePrompt(tuple(replacement if item == VOICE else item for item in prompt.components))

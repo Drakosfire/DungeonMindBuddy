@@ -896,6 +896,9 @@ class PlanJevWriter:
         self._initialize_dispatch(adapter)
 
     def _initialize_dispatch(self, adapter):
+        if self.prompt_components is None:
+            from .world_experiment import writer_prompt
+            writer_prompt(getattr(adapter, "trace", None), None)
         self.model = adapter._broker_execution().policy.provider_roles.writer.model
         self.prepared = self.authorization = self.call = self.received_event = self._sdk_prepared = None
         self._usage_recorded = False
