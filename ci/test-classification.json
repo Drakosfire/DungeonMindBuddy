@@ -700,7 +700,8 @@
       "tests/test_rules_pilot_source_branches.py",
       "tests/test_rules_pilot_provider.py",
       "tests/test_rules_pilot_spend.py",
-      "tests/test_writer_assessment.py"
+      "tests/test_writer_assessment.py",
+      "tests/test_dev_doctor.py"
     ],
     "domain-integration": [
       "tests/test_guest_release_assertions.py",

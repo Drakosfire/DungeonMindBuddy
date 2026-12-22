@@ -19,16 +19,8 @@
 
 set -euo pipefail
 
-# The local launcher is the explicit local-operator boundary. The API also
-# rejects any forwarded request metadata before honoring loopback-local access.
-export DMB_DEPLOYMENT_ENVIRONMENT="${DMB_DEPLOYMENT_ENVIRONMENT:-local}"
-export DMB_AUTH_MODE="${DMB_AUTH_MODE:-local_operator}"
-
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
-
-source "$ROOT/scripts/local_pdf_ocr_env.sh"
-configure_local_pdf_ocr "$ROOT"
 
 DMS_ROOT="${DUNGEONMIND_SERVER_ROOT:-$ROOT/../DungeonMindServer}"
 DMS_PORT="${DUNGEONMIND_SERVER_PORT:-7860}"
@@ -38,6 +30,27 @@ if [[ -n "${DMB_AGENT_GRAPH_LOCAL_PROFILE:-}" ]]; then
 else
   UI_PORT="${BUDDY_UI_PORT:-5173}"
 fi
+
+case "${1:-}" in
+  doctor)
+    shift
+    exec python3 "$ROOT/scripts/dev_doctor.py" --server-root="$DMS_ROOT" \
+      --ports "$DMS_PORT" "$API_PORT" "$UI_PORT" "$@"
+    ;;
+  -h|--help)
+    printf '%s\n' 'Usage: ./run [doctor [--json]]' \
+      'Run Buddy locally with ./run or report prerequisites with ./run doctor.'
+    exit 0
+    ;;
+esac
+
+# The local launcher is the explicit local-operator boundary. The API also
+# rejects any forwarded request metadata before honoring loopback-local access.
+export DMB_DEPLOYMENT_ENVIRONMENT="${DMB_DEPLOYMENT_ENVIRONMENT:-local}"
+export DMB_AUTH_MODE="${DMB_AUTH_MODE:-local_operator}"
+
+source "$ROOT/scripts/local_pdf_ocr_env.sh"
+configure_local_pdf_ocr "$ROOT"
 
 log() { printf '[run] %s\n' "$*"; }
 die() { printf '[run] ERROR: %s\n' "$*" >&2; exit 1; }
