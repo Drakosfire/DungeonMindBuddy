@@ -180,3 +180,19 @@ the Think With Me and twm launcher paths from the harness. The supplemental
 candidate takes only Think With Me. The resulting single-parent commit IDs
 are deterministic. No product code is executed. A clean overlay still needs
 the existing product, frozen inputs, build and admission checks before use.
+
+## Isolated local templates
+
+Use [templates](conversation_first/lab.py) in separate local child processes
+for the pair and the additional World journeys. Provide a private reviewed
+fixture directory containing seed.json and both PostgreSQL dumps, the clean
+pinned Core checkout and a new directory under private storage. Install the
+pinned image on the local Docker daemon in advance. Neither a hosted DSN
+nor a user login is an input. Close all workers before leaving the context.
+
+Both paths restore and migrate Core with a separate read-only role.
+The pair restores the Adventure App seed, verifies both sources and runs
+the journal rollback control. The supplemental path migrates an empty App
+for independent World fixtures. Both verify schema heads. Preserve all
+worker receipts outside these disposable databases. Keep connection strings
+and private fixtures out of reports.
