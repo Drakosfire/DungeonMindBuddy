@@ -142,7 +142,14 @@ function controlRows(nodes) {
     return {id:n.dataset.turnId, text:n.innerText, message:speaker("user"), reply:speaker("assistant")};
   });
 }
-function checkEditorCommand(cmd) {
+function checkEditorCommand(cmd, scope) {
+  if (Object.hasOwn(cmd, "blockTurn") && (!cmd.blockTurn || cmd.agency || cmd.authoring ||
+      Object.hasOwn(cmd, "checkOnly") || !scope?.target?.postReceipt ||
+      scope.target.params.world !== cmd.blockTurn.world ||
+      scope.target.params.documentId !== cmd.blockTurn.id ||
+      scope.target.path !== cmd.blockTurn.path ||
+      scope.target.postReceipt !== cmd.evidence + "/browser-posts.json"))
+    throw Error("Unbound block turn");
   if (Object.hasOwn(cmd, "authoring") && (!cmd.authoring || cmd.agency || cmd.checkOnly !== true))
     throw Error("Expected one offline authoring fixture");
   if (cmd.checkOnly && !(cmd.agency || cmd.authoring)) throw Error("Missing editor fixture");
@@ -228,11 +235,11 @@ async function main() {
         return {priorEffects};
       }
       if (cmd.message) {
-        checkEditorCommand(cmd);
+        checkEditorCommand(cmd, agencyScope);
         await cleanBoundary(page);
         const reopened = await ensureComposer(composer, launcher, ready);
-        const agency = cmd.authoring
-          ? await require("../families/authoring_browser.cjs").prepare(page, cmd.authoring)
+        const agency = cmd.authoring || cmd.blockTurn
+          ? await require("../families/authoring_browser.cjs").prepare(page, cmd.authoring || cmd.blockTurn)
           : cmd.agency && await require("../families/agency_browser.cjs").prepare(page, cmd.agency);
         if (cmd.checkOnly && !agency) throw Error("Missing editor fixture");
         await composer.fill(cmd.message);

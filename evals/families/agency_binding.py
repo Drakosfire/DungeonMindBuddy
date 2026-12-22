@@ -30,8 +30,12 @@ def scope(job):
     """One isolated B04 process. Scope legacy interruption helpers to this fixture."""
     if job not in schedule():
         raise ValueError("Unregistered B04 job")
-    fixture = job["fixture"]
+    with _turn_scope(job["id"], job["fixture"], 2 if job["smoke"] else 27):
+        yield
 
+
+@contextmanager
+def _turn_scope(key, fixture, limit):
     calls = c3_capture.calls
 
     def account(*args, **kwargs):
@@ -49,9 +53,9 @@ def scope(job):
     with (
         patch.object(c3_capture, "calls", account),
         patch.object(interrupted, "delivery_code", code),
-        patch.object(interrupted, "messages", lambda: {job["id"]: fixture["question"]}),
+        patch.object(interrupted, "messages", lambda: {key: fixture["question"]}),
         patch.object(c3_capture, "review_limit", lambda mount: 2),
-        patch.object(home_wire, "LIMIT", 2 if job["smoke"] else 27),
+        patch.object(home_wire, "LIMIT", limit),
     ):
         yield
 
@@ -169,11 +173,17 @@ def replay(directory, wire, targets, job):
 def _replay(directory, wire, targets, job):
     key = job["id"]
     path = directory / key
+    journey = AgencyJourney(job, *targets[job["fixture"]["surface"]], path)
+    return _audit_turn(directory, wire, job, journey)
+
+
+def _audit_turn(directory, wire, job, journey):
+    key = job["id"]
+    path = directory / key
     request = load(path, "request")
     history = load(path, "history-before")
     question = job["fixture"]["question"]
     header = load(path, "submission-header")
-    journey = AgencyJourney(job, *targets[job["fixture"]["surface"]], path)
     journey.validate(request, history, question, header["prefer"].encode("ascii"))
     stream = load(path, "plan-wire-response")
     response, status = build_browser_terminal(

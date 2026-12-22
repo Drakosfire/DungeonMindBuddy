@@ -2565,4 +2565,51 @@ def test_b05_requires_explicit_offline_command():
       checkEditorCommand({authoring:{},checkOnly:true});
       checkEditorCommand({agency:{}});
       checkEditorCommand({message:"Ordinary"});
+      const target={params:{world:"w",documentId:"d"},path:"/build",postReceipt:"dir/browser-posts.json"};
+      const cmd={blockTurn:{world:"w",id:"d",path:"/build"},evidence:"dir"};
+      checkEditorCommand(cmd,{target});
+      for (const patch of [{checkOnly:false},{agency:{}},{authoring:{}},{evidence:"wrong"},{blockTurn:null}])
+        assert.throws(()=>checkEditorCommand({...cmd,...patch},{target}), /Unbound/);
     """], cwd=EVALS / "think_with_me", check=True)
+
+
+def test_b05_editor_exchange_identity():
+    from evals.families.authoring_turn import WORLD, verify_draft
+
+    surface = dict(surface_id="plan", instance_id="instance")
+    request = dict(turn_id="client", surface=surface, origin_work=dict(work=dict(object_id="doc")),
+                   conversation_baseline=dict(expected_active_conversation_id="chat", expected_pointer_revision=3))
+    common = dict(client_turn_id="client", turn_id="server", request_id="request",
+                  attempt=1, purpose="plan_authoring", **surface)
+    event = dict(common, world_id=WORLD, target=dict(document_id="doc", conversation_id="chat", pointer_revision=3))
+    reply = dict(common, status=204, supplied=["authoring"],
+                 path=f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply")
+    row = dict(turn_id="server")
+    assert verify_draft(request, row, event, reply)["supplied"] == ["authoring"]
+    assert verify_draft(request, row, event, dict(reply, supplied=[]))["supplied"] == []
+    for key in [*common, "path", "supplied", "status"]:
+        with pytest.raises(ValueError, match="Unbound"):
+            verify_draft(request, row, event, dict(reply, **{key: "other"}))
+    for key in event["target"]:
+        with pytest.raises(ValueError, match="target"):
+            verify_draft(request, row, dict(event, target=dict(event["target"], **{key: "other"})), reply)
+
+
+def test_b05_controlled_turn_replay():
+    import os
+    from pathlib import Path
+    from evals.families import authoring_turn as turn
+
+    if not os.environ.get("B05_TURNS"):
+        pytest.skip("requires controlled Build and Adventure captures")
+    for name, expected in [
+        ("turn-Build-B01-1", ["build"]), ("turn-Build-B02-1", []),
+        ("controlled-Plan-P01-1", ["authoring"]),
+        ("controlled-Build-X01-1", None), ("controlled-Plan-X01-1", None),
+    ]:
+        log = Path(os.environ["B05_TURNS"]) / (name + ".log")
+        root = Path(log.read_text().splitlines()[0].split()[2]) / "member"
+        result = turn.audit(root, turn.load(root, "fixture")["position"])
+        assert result["original_unchanged"]
+        draft = result["draft"]
+        assert (draft["supplied"] if draft else None) == expected
