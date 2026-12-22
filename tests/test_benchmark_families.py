@@ -2818,3 +2818,82 @@ def test_b05_adventure_controlled_receipts(choice, monkeypatch):
                           if name in {"opening","confirmation"} else turn.load(folder, name))
             with pytest.raises(ValueError, match="Commands without suggestion"):
                 plan.audit(root, position, choice)
+
+
+@pytest.mark.parametrize("fault", [None,"lost","visible","title","kind","paragraphs","missing","extra"])
+def test_b05_disclosure_evidence(fault):
+    from copy import deepcopy
+    from evals.families import authoring_reader as reader
+
+    node = reader.editor._callout("gm-note", "Timing", "Wait.")
+    expanded = dict(open=True, visible=True, text="Wait.", paragraphs=["Wait."])
+    row = dict(kind="gm-note", label="Timing", summary="GM note: Timing",
+               initial=expanded, expanded=deepcopy(expanded), folded=dict(expanded, open=False, visible=False))
+    if fault == "lost":
+        row["expanded"]["text"] = ""
+    if fault == "visible":
+        row["folded"]["visible"] = True
+    if fault == "title":
+        row["summary"] = "Read aloud: Timing"
+    if fault == "kind":
+        row["kind"] = "read-aloud"
+    if fault == "paragraphs":
+        row["expanded"]["paragraphs"] = ["Wa","it."]
+    rows = [] if fault == "missing" else [row,row] if fault == "extra" else [row]
+    assert reader.folded(dict(doc=dict(content=[node]),rows=rows)) is (fault is None)
+
+
+def test_b05_pinned_reader_controls():
+    import os
+    from evals.families import authoring_reader as reader
+
+    if not os.environ.get("B05_UI"):
+        pytest.skip("requires locked frontend dependencies under the shared lock")
+    positions = [p for p in reader.editor.block_positions() if p["id"] in {"B01","B02","B03","P01","X01","X02"}]
+    documents = []
+    for pos in positions:
+        fixture = reader.editor.fixture(pos, _EDITOR_ASSET)
+        documents.extend([fixture["markdown"], fixture["control"] or fixture["markdown"]])
+    records = reader.render(os.environ["B05_UI"], documents)
+    assert len(records) == 20
+    for i,pos in enumerate(positions):
+        starter, saved = records[2*i:2*i+2]
+        result = reader.replay(pos,_EDITOR_ASSET,documents[2*i+1],starter,saved)
+        assert all(result[k] for k in ("canonical","parse_clean","browser_clean","disclosure"))
+        assert all(v is True for v in result["structural"].values() if v is not None)
+        with pytest.raises(ValueError, match="Unbound"):
+            reader.replay(pos,_EDITOR_ASSET,"another revision",starter,saved)
+
+
+def test_b05_saved_reader_replay():
+    import os
+    from pathlib import Path
+    from evals.families import authoring_reader as reader
+    from evals.think_with_me.reload_evidence import load
+
+    if not all(os.environ.get(k) for k in ("B05_UI","B05_BUILD_REVIEWS","B05_PLAN_REVIEWS")):
+        pytest.skip("requires controlled review copies under the shared lock")
+    documents = []
+    inputs = []
+    for env, prefix, keys in [
+        ("B05_BUILD_REVIEWS","reviewed",["Build-B01-1","Build-B02-1","Build-B03-1"]),
+        ("B05_PLAN_REVIEWS","plan-replay",["Plan-P01-1","Plan-X02-1","Plan-X02-2"]),
+    ]:
+        for choice in ("save","dismiss"):
+            for key in keys:
+                log = Path(os.environ[env]) / f"{prefix}-{choice}-{key}.log"
+                root = Path(log.read_text().splitlines()[0].split()[2]) / "member"
+                position = load(root,"fixture")["position"]
+                asset, pair = reader.documents(root,position,choice)
+                inputs.append((position,asset,choice))
+                documents.extend(pair)
+    rows = reader.render(os.environ["B05_UI"],documents)
+    assert len(rows) == 24
+    for i,(pos,asset,choice) in enumerate(inputs):
+        initial, saved = rows[2*i:2*i+2]
+        result = reader.replay(pos,asset,documents[2*i+1],initial,saved)
+        assert all(result[k] for k in ("canonical","parse_clean","browser_clean","disclosure")), (pos,result)
+        if choice == "dismiss" or pos["id"] == "B02":
+            assert initial == saved
+        else:
+            assert all(v is True for v in result["structural"].values() if v is not None), (pos,result)
