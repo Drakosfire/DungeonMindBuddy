@@ -154,9 +154,9 @@ def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
         surface="ordinary-world-navigation",
         history="cold-continuous-controls-memory-bridge",
     )
-    frozen = dict(series="supplemental", schedule=run.ORIGINAL)
+    frozen = dict(series="static", schedule=run.ORIGINAL)
     record, plan = run.registration(gate, values, frozen)
-    assert record["baseline"] == "b0b2e1b54f1e465be990412acfc134ea1a187a40"
+    assert record["baseline"] == "9b47f646517c4a0d7d51e23a19e0df1e04693ff2"
     assert record["capabilities"] == dict(
         values, apps=run.PRIOR["apps"], src=run.PRIOR["src"]
     )
@@ -166,6 +166,7 @@ def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
         assert (k in plan["inherit"]) == (v == record["capabilities"][k])
     assert plan["mode"] == "ablation"
     assert run.OPTIONS == dict(
+        native_calls=True,
         expected_scheduler=run.PRODUCT["scheduler"],
         projection=True,
         registered_reads=True,

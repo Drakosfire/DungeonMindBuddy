@@ -447,7 +447,7 @@ def matched(spec, arm, pair):
     pins = spec["pins"]
     if spec["pair"]["first"] != "control" or spec["pair"]["arm"] != arm:
         raise ValueError("Unregistered build or schedule")
-    if tuple(pair[k]["revision"] for k in ARMS) == SLICE_SIX:
+    if tuple(pair[k].get("revision") for k in ARMS) == SLICE_SIX:
         deps = dict(spec["runtime"]["dependencies"])
         if deps["generationengine"]["sha256"] != INVENTORIES[ARMS.index(arm)]:
             raise ValueError("Wrong installed engine inventory")
