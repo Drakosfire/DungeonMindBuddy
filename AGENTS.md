@@ -55,6 +55,10 @@ policy permit self-review. Follow the
 
 ## Domain contracts
 
+- The [World runtime ownership contract](Docs/Design/DESIGN-pi-execution-ownership.md#world-runtime-contract)
+  governs conversation extensions, experiments and production boundaries.
+  Read it before changing those paths and flag conflicting implementation.
+
 - For conversation, surfaces, routing, access, recovery or tools, follow
   [conversation admission and runtime verification](Docs/Guides/GUIDE-agent-context-and-runtime.md#conversation-admission).
 - For UI work, follow the [frontend instructions](apps/live-control-ui/AGENTS.md).
