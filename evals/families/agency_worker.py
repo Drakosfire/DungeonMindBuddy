@@ -183,6 +183,14 @@ def _document(packet, world, work, starter=None):
     return body
 
 
+def _no_owner(directory, key):
+    if any(
+        (directory / name).exists()
+        for name in ("confirmation.json", "recovery", "review.json", "review")
+    ) or "buildCommands" in load(directory / key, "browser-posts"):
+        raise ValueError("Unexpected B04 owner evidence")
+
+
 def audit(root, job):
     data = load(root, "fixture")
     if data["job"] != job or any(
@@ -198,7 +206,8 @@ def audit(root, job):
     initial_body = _document(initial, *target, job["starter"])
     after_body = _document(after, *target)
     result["original_unchanged"] = initial_body == after_body
-    if result["interrupted"]:
+    if result["interrupted"] or job["kind"] in {"discussion", "clarification"}:
+        _no_owner(directory, job["id"])
         return result
     if job["kind"] == "build_page_edit":
         result["owner"] = agency_build.assess(directory, job, initial)

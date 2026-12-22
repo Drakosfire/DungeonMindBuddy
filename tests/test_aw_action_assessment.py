@@ -1531,3 +1531,34 @@ def test_b04_synthetic_batch(monkeypatch):
         with monkeypatch.context() as m, pytest.raises(ValueError):
             m.setattr(worker, "load", lambda root, key: {} if key == change else load(root, key))
             worker.audit_batch(roots[:1])
+
+
+def test_interrupted_b04_member_rejects_owner_receipts(tmp_path, monkeypatch):
+    from evals.families import agency_worker as worker
+    import pytest
+    from unittest.mock import Mock
+
+    root = tmp_path / "member"
+    job = worker.binding.schedule()[4]
+    sample = root / "sample"
+    key = job["id"]
+    data = dict(job=job, targets={"build": ["w", {}]}, app={}, core={})
+    worker.save(root, "fixture", data)
+    for name in ("core-removed", "app-removed"):
+        worker.save(root, name, {})
+    for name in ("initial", "after"):
+        worker.save(sample, name, {})
+    monkeypatch.setattr(worker, "distinct", Mock())
+    monkeypatch.setattr(worker, "_document", Mock(return_value={}))
+    monkeypatch.setattr(worker.binding, "replay", lambda *args: dict(interrupted=True))
+    worker.save(sample / key, "browser-posts", {"turnPosts": [{}]})
+    assert worker.audit(root, job)["interrupted"]
+    for name in ("confirmation.json", "review.json", "review", "recovery"):
+        receipt = sample / name
+        receipt.write_text("{}")
+        with pytest.raises(ValueError, match="Unexpected B04 owner"):
+            worker.audit(root, job)
+        receipt.unlink()
+    (sample / key / "browser-posts.json").write_text('{"buildCommands":[]}')
+    with pytest.raises(ValueError, match="Unexpected B04 owner"):
+        worker.audit(root, job)
