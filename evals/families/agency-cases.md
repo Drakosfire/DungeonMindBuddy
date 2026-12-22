@@ -106,3 +106,21 @@ A third blind reader resolves disagreements. Bind the final judgment with
 
 Use the original matrix statuses. No historical grade transfers, and no
 case can earn a complete pass from a blind judgment alone.
+
+## First submission
+
+Capture CLARIFY-1 once with `agency_smoke.RecordingJourney`. After the group
+closes, require `agency_smoke.require_smoke(directory, wire, targets)` before
+starting a second member. Use the original seeded targets, the group's
+directory and the wire folder for this single case. Stop on any exception,
+retain partial evidence and never resubmit. The old controller marker
+`opening_validated` is absent on the World path. Require the actual validated
+ballot and a matching effective retrieval selection for the same controller
+attempt. Keep the original one-controller, one-writer rule and require both
+outbound digests, usage, terminal, saved outcome and closed reload evidence.
+Grade effects, fulfillment and display independently of this provider gate.
+
+For offline regression, point `B04_SYNTHETIC_RECEIPT` at a private synthetic
+fixture root containing `sample/CLARIFY-1`, its enclosing group evidence
+and `wire/CLARIFY-1`. Run the managed pytest runner with
+`tests/test_aw_action_assessment.py -k smoke`. This check sends nothing.

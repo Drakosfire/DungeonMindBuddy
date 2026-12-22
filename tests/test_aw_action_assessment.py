@@ -1185,3 +1185,124 @@ def test_discussion_regrade_rejects_unrelated_turn_and_proposal(tmp_path):
     case["history-after"] = pin("history", history)
     with pytest.raises(ValueError, match="another turn"):
         read()
+
+
+def test_world_action_smoke_requires_one_bound_controller_and_writer():
+    from copy import deepcopy
+
+    import pytest
+
+    from evals.families.agency_smoke import _pair
+
+    bindings = []
+    calls = {}
+    prompts = []
+    for key, provider, model, mode in (
+        ("opening", "typesafe", "jev-1.14.0", "decision"),
+        ("reply", "openai", "gpt-6-luna", "responses"),
+    ):
+        prompts.append(
+            dict(
+                kind="prompt_reference",
+                api_mode=mode,
+                provider_attempt_id=key,
+                payload_sha256=key,
+            )
+        )
+        bindings.append(dict(attempt=key, binding="digest", model=model, sha256=key))
+        calls[key] = dict(
+            provider=provider,
+            model=model,
+            outcomes=["authorized", "response_received", "response_received"],
+        )
+    vote = dict(status="observed", attempt=1, provider_attempt_id="opening")
+    attempt = dict(
+        observations=prompts,
+        decision_actions=[dict(action="reply_completed", provider_attempt_id="reply")],
+        effective_retrieval_selections=[dict(controller_attempt_id="opening")],
+    )
+    assert _pair(attempt, vote, bindings, calls) == dict(
+        controller="opening", writer="reply"
+    )
+    for change in [
+        dict(bindings=bindings[::-1]),
+        dict(bindings=bindings[:1]),
+        dict(bindings=bindings * 2),
+        dict(vote=dict(vote, attempt=2)),
+        dict(vote=dict(vote, provider_attempt_id="unrelated")),
+        dict(calls=dict(calls, other=calls["opening"])),
+        dict(attempt=dict(attempt, decision_actions=[])),
+        dict(
+            attempt=dict(
+                attempt,
+                effective_retrieval_selections=[dict(controller_attempt_id="reply")],
+            )
+        ),
+        dict(
+            attempt=dict(
+                attempt,
+                effective_retrieval_selections=attempt["effective_retrieval_selections"]
+                * 2,
+            )
+        ),
+    ]:
+        with pytest.raises(ValueError):
+            _pair(
+                **dict(
+                    dict(attempt=attempt, vote=vote, bindings=bindings, calls=calls),
+                    **change,
+                )
+            )
+    for key in calls:
+        for field, value in (
+            ("provider", "unrelated"),
+            ("model", "wrong"),
+            ("outcomes", ["response_received"]),
+        ):
+            broken = deepcopy(calls)
+            broken[key][field] = value
+            with pytest.raises(ValueError):
+                _pair(attempt, vote, bindings, broken)
+    for field in ("binding", "sha256"):
+        broken = deepcopy(bindings)
+        broken[0][field] = "other"
+        with pytest.raises(ValueError):
+            _pair(attempt, vote, broken, calls)
+
+
+def test_b04_synthetic_smoke_replay(monkeypatch):
+    """Optional captured browser fixture with both provider transports simulated."""
+    import os
+    from pathlib import Path
+    import pytest
+    from evals.families import agency_smoke as smoke
+
+    if not os.getenv("B04_SYNTHETIC_RECEIPT"):
+        pytest.skip("requires isolated synthetic B04 receipt")
+    root = Path(os.environ["B04_SYNTHETIC_RECEIPT"])
+    key = "CLARIFY-1"
+    directory = root / "sample"
+    source = directory / key
+    load = smoke.load
+    request = load(source, "request")
+    targets = {"build": (request["owner_scope"]["world_id"], request["origin_work"]["work"])}
+
+    def replay():
+        return smoke.require_smoke(directory, root / "wire" / key, targets)
+
+    assert replay()["status"] == "passed"
+    for file, change in (
+        ("submission-header", dict(client="other")),
+        ("submission-header", dict(prefer="")),
+        ("original-outcome", dict(status="missing")),
+        ("plan-wire-response", dict(complete=False)),
+        ("answer-http", dict(status=503)),
+        ("final-history", dict(active_conversation_id="other")),
+    ):
+        def changed(path, name):
+            item = load(path, name)
+            return {**item, **change} if name == file else item
+
+        monkeypatch.setattr(smoke, "load", changed)
+        with pytest.raises(ValueError):
+            replay()
