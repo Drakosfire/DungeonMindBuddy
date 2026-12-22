@@ -50,6 +50,13 @@ claim that every action or end-to-end journey has passed. Start with the
 
 ## Run locally
 
+From the checkout root, run `./run doctor` for local prerequisites or
+`./run doctor --json` for automation. It checks the selected tools, sibling
+server, Pi bundle and listener table without installing dependencies, loading
+dotenv files, starting services or connecting to PostgreSQL. Missing prerequisites
+exit nonzero. A known listener or unverified database needs separate confirmation
+before using that resource for exact-revision verification.
+
 Use Python 3.13, uv, and Node 22.23.0. Build the [Pi worker](apps/pi-worker/README.md)
 before starting the server or running World conversation tests. Rebuild when
 its source or lockfile changes.
