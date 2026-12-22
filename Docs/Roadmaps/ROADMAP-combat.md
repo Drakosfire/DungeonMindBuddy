@@ -218,13 +218,10 @@ milestone changes saved encounters or authorizes production execution.
 
 ### SL6 · Bounded dependency discovery and evidence selection
 
-**Research only.** [SL5](https://github.com/Drakosfire/RulesIngestion/blob/1ed1e20/evals/semantic_lifting/srd_effects/SL5-results.md)
-completed seven of twenty positive chains. Seven cases stopped before lifting.
-Use the closed 24 to distinguish missing automatic premises, graph reachability,
-printed references and packet selection. Compare the original librarian,
-bounded traversal and incremental source references under the same limits.
-Freeze before opening twelve reserves. Require 95% recovery of available
-requirements, 85% complete evidence chains and zero hard budget stops,
-invalid references or unsupported scope crossings. Measure unchanged
-generalized lifting separately. Keep graph admission, Combat execution
-and source hierarchy holds intact.
+**Complete offline · no promotion.** [SL6 results and reproducible notes](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL6-results.md).
+After the 24-case comparison, printed references recovered 68/72 available
+requirements on twelve reserves, up from 62. Both completed eight packets.
+Unchanged lifting fell from 57 to 38 supported requirements out of 74.
+Cross-class retrieval bypassed owner boundaries. Test compact delivery
+with explicit ownership before considering another qualification.
+Both panels are now closed. Preserve source, graph and execution holds.
