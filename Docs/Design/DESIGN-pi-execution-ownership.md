@@ -137,3 +137,18 @@ qualifications, including a final uncited limitation. Rendering may style
 the text but cannot delete an answer segment. Navigation changes the next
 Send's origin only. No display transition calls the model or saves a
 second answer.
+
+### Synthesis within one attempt
+
+The same authorized projection supplies evidence review and the final answer.
+Assign each selected session and review revision a local session_group in
+first-observation order. This keeps later observations aligned even when
+titles are clipped or identical. The number conveys neither chronology nor
+permission. Citations still bind one exact passage to a successful read.
+The host never merges records into a derived participation claim.
+
+The existing composer adds speaker and adoption guidance only with dialogue
+and comparison guidance only with selected session records. Pi interprets
+the latest correction, compares evidence and makes recommendations. The
+host keeps the ordered original exchanges, validates exact quotes and
+persists the reply. No classifier, summary pass or memory write intervenes.
