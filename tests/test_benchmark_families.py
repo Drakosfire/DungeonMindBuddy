@@ -3705,3 +3705,115 @@ def test_b09_child_excludes_ambient_and_dotenv(tmp_path, monkeypatch):
         load_dungeonmindbuddy_dotenv()
         assert os.environ["DMB_CI_APP_DATABASE_URL"] == "owned"
         assert LOCAL_GRAPH_PROFILE_ENV not in os.environ and "OPENAI_API_KEY" not in os.environ
+
+def test_b07_network_free_first_attempt_and_replay(tmp_path):
+    import httpx
+    import json
+    from evals.families.planner_wire import MODEL, URL, PlannerWire
+    from src.agent.planner import planner_turn_text_format
+    from openai import OpenAI
+
+    seen = []
+    def reply(request):
+        seen.append(request)
+        return httpx.Response(200, json=dict(id=f"resp_{len(seen)}", object="response", status="completed",
+            model=MODEL, output=[], usage=dict(input_tokens=8, output_tokens=2, total_tokens=10,
+                input_tokens_details=dict(cached_tokens=0))))
+
+    def exercise(folder, live=None, prompt="question"):
+        transport = PlannerWire(folder, prompt, "rules", [], live=live)
+        with OpenAI(api_key="synthetic", base_url=URL.removesuffix("responses"),
+                    max_retries=0, http_client=httpx.Client(transport=transport)) as client:
+            client.responses.create(model=MODEL, instructions="rules", tools=[], text=planner_turn_text_format(),
+                tool_choice="auto", truncation="auto", input=[dict(type="message", role="user", content="question")])
+        return transport.calls
+
+    recorded = exercise(tmp_path, httpx.MockTransport(reply))
+    assert len(recorded) == 1 and exercise(tmp_path) == recorded and len(seen) == 1
+    row = tmp_path / "call-00.json"
+    data = json.loads(row.read_text())
+    row.write_text(json.dumps(dict(data, status=503)))
+    from openai import APIConnectionError
+    with pytest.raises(APIConnectionError):
+        exercise(tmp_path)
+    with pytest.raises(APIConnectionError):
+        exercise(tmp_path / "other", httpx.MockTransport(reply), prompt="changed")
+    assert len(seen) == 1
+
+
+def test_b07_planner_replays_tool_and_statblock_without_traffic(tmp_path, monkeypatch, caplog, capsys):
+    import httpx
+    import json
+    from evals.families import planner_run as run
+
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "guide.md").write_text("A wheel.")
+    monkeypatch.setattr(run, "CORPUS", corpus)
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    for key in ("DUNGEONMIND_STATBLOCK_URL", "DUNGEONMIND_PLANNER_ALLOW_WRITES", "PLANNER_LIVE_REPORT_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    instructions, _ = run.live.load_or_build_planner_instructions(corpus, cache_root=tmp_path / "cache")
+    tools = run.planner._planner_tools_responses()
+    inputs = instructions, tools
+    case = (tmp_path / "fixture.json", dict(id="fixture", input=dict(user_message="Question"),
+            steps=[], final=dict(require=dict(min_output_chars=100))), "Question")
+    count = []
+
+    def reply(request):
+        count.append(request)
+        if len(count) == 1:
+            output = [dict(type="function_call", name=name, arguments=json.dumps(args), call_id=f"c{i}")
+                      for i, (name, args) in enumerate([
+                          ("read_corpus_file", {"path": "guide.md"}),
+                          ("generate_statblock", {"creature_name": "Rat", "description": "Small", "challenge_rating": "1"})])]
+        else:
+            output = [dict(type="message", role="assistant", content=[dict(type="output_text", text="Short.")])]
+        return httpx.Response(200, json=dict(id=f"resp_{len(count)}", object="response", status="completed",
+            model=run.MODEL, output=output, usage=dict(input_tokens=8, output_tokens=2, total_tokens=10,
+                input_tokens_details=dict(cached_tokens=0))))
+
+    monkeypatch.setattr(httpx, "HTTPTransport", lambda **kw: httpx.MockTransport(reply))
+    result = run.one(tmp_path, inputs, case, online=True)
+    assert result == run.one(tmp_path, inputs, case, online=False)
+    assert len(count) == 3 and [c["stat"] for c in result["calls"]] == [False, True, False]
+    assert "Short." not in caplog.text + capsys.readouterr().err
+    assert not result["passed"]
+
+
+@pytest.mark.parametrize("rounds,statblocks,extra", [(1, 2, "stat"), (26, 0, "planner"),
+                                                    (26, 2, "planner"), (1, 0, "retry")])
+def test_b07_wire_stops_before_transport(tmp_path, rounds, statblocks, extra):
+    import httpx
+    from evals.families.planner_wire import MODEL, URL, PlannerWire
+    from src.agent.planner import STATBLOCK_VIA_RESPONSES_SYSTEM, planner_turn_text_format
+
+    sent = []
+
+    def reply(request):
+        sent.append(request)
+        return httpx.Response(200, json=dict(id=f"resp_{len(sent)}", status="completed", model=MODEL,
+            usage=dict(input_tokens=8, output_tokens=2, total_tokens=10, input_tokens_details=dict(cached_tokens=0))))
+
+    wire = PlannerWire(tmp_path, "test", "rules", [], live=httpx.MockTransport(reply))
+
+    def send(kind):
+        body = dict(model=MODEL, input=[dict(type="message", role="user", content="test")])
+        if kind == "stat":
+            body.update(instructions=STATBLOCK_VIA_RESPONSES_SYSTEM)
+        else:
+            body.update(instructions="rules", tools=[], tool_choice="auto", truncation="auto",
+                        text=planner_turn_text_format())
+            if wire.previous:
+                body.update(previous_response_id=wire.previous, input=[dict(type="function_call_output")])
+        wire.handle_request(httpx.Request("POST", URL, json=body,
+                            headers={"x-stainless-retry-count": "1" if kind == "retry" else "0"}))
+
+    send("planner")
+    for _ in range(statblocks):
+        send("stat")
+    for _ in range(rounds - 1):
+        send("planner")
+    with pytest.raises(ValueError, match="B07"):
+        send(extra)
+    assert wire.blocked and len(sent) == rounds + statblocks
