@@ -231,6 +231,12 @@ recovered all 58 rejected requirements. Preserve that control for SL7.
 
 ### SL7 · Reconcile source identity before lifting
 
+**Milestone · Reviewing prior work changed the result.** At the user's
+insistence, the team revisited 4F ownership research and 2M evidence
+binding before changing models. Reconnecting both to existing 3B claims
+raised Animal Friendship from 2/5 to 5/5 supported mechanics with the
+same model, reasoning setting and lifting prompts.
+
 **Animal Friendship passed offline. Broader admission remains held.**
 [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL7-results.md).
 Both page fragments and the scaling clause were already in 3B.
