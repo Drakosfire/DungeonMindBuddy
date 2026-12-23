@@ -167,8 +167,6 @@ def test_observe_rejects_missing_preview_and_capture_before_grading(monkeypatch)
     monkeypatch.setattr(replay, "SurfaceNativeExecutionV1", SimpleNamespace(model_validate=lambda data: None))
     with pytest.raises(ValueError, match="Missing or extra citation"):
         replay.observe(None, None, None, None)
-        with pytest.raises(ValueError, match="writer authorization"):
-            verify_writer(other, prompt)
 
 
 @pytest.mark.parametrize(
