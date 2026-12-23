@@ -1891,7 +1891,68 @@ def test_touch_holds_staged_condition_before_quote():
     saved, a, _, _ = wizard()
     rows = {r.id: r for r in saved.draft.entities}
     stage = NS(target_ids=[a.actor], name="Incapacitated", speed=None,
-               terrain=None, prevention=None, delayed=None, next_attack=None)
+               terrain=None, prevention=None, delayed=None, next_attack=None, sense=None)
     state = NS(active=[stage], pending=[])
     with pytest.raises(c.Conflict, match="active caster effects"):
         timed_cast.resolve(NS(draft=NS(effects=state)), a, {}, {}, rows)
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize("name,page,tier,feet", [
+    ("Darkvision", 122, 2, 150), ("True Seeing", 171, 6, 120),
+])
+def test_sight_transaction(monkeypatch, name, page, tier, feet):
+    saved, a, pair, sheet = wizard()
+    sheet.update(classes="Wizard 11", attacks="")
+    spans = pair[1].evidence.spans
+    for item in spans:
+        item.text = {"spellName1": name, "spellPage1": f"SRD 5.2.1 {page}"}.get(
+            item.id, item.text
+        )
+    key = "spellSlotHeader6"
+    spans.append(NS(id=key, page=5, text="1 Slot O", locator=Widget(field=key, occurrence=1)))
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    levels = [str(r["level"]) for r in run()["pools"]]
+    assert levels == (["6"] if tier == 6 else ["2", "3", "6"])
+    a.sequences = dict.fromkeys(levels, 0)
+    a.adjust = dict.fromkeys(levels, 1)
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.sequences = dict.fromkeys(levels, 1)
+    a.revision = 2
+    a.slot = tier
+    d = run()["decision"]
+    assert d["requires_willing"] and d["count"] == 1
+    a.targets = ["b"]
+    a.requirements_checked = True
+    with pytest.raises(c.Conflict):
+        run()
+    a.willing = True
+    a.consume_material = tier != 6
+    with pytest.raises(c.Conflict):
+        run()
+    assert latest(None, None, None, None, f"slot:{tier}") == (1, 1)
+    assert current[0].revision == 2
+    a.consume_material = tier == 6
+    assert run()["status"] == "saved"
+    assert latest(None, None, None, None, f"slot:{tier}") == (2, 0)
+    current[0] = c.CombatEncounterRecord.model_validate_json(current[0].model_dump_json(by_alias=True))
+    grant = current[0].draft.effects.active[0].sense
+    assert grant.feet == feet
+    assert grant.remaining_cycles == (600 if tier == 6 else 4800)
+    assert run(c.Sight(revision=3, sight="b", distance_feet=feet))["senses"] == [d["change"]["capabilities"]]
+    assert run(c.Sight(revision=3, sight="b", distance_feet=feet+1))["senses"] == []
+    for rev, actor in [(2, "b"), (3, "a")]:
+        with pytest.raises(c.Conflict):
+            run(c.Sight(revision=rev, sight=actor, distance_feet=1))
+    assert current[0].revision == 3
+    grant.feet = 999
+    with pytest.raises(c.Conflict,match="saved range"):
+        run(c.Sight(revision=3, sight="b", distance_feet=1))
+    grant.feet = feet
+    # A rollback reader knows only the explicit snapshot restore path.
+    prior = current[0].draft.last_cast.effects
+    assert prior is not None and not prior.active
+    run(c.Undo(undo=a.cast, revision=3))
+    assert current[0].draft.effects == prior
+    assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)

@@ -1,3 +1,4 @@
+import {SightCheck} from './SightCheck';
 import {remainingRounds} from './ongoingEffects';
 import {LaterRoll,type Settle} from './LaterRoll';
 import {removeParticipant} from './companions';
@@ -136,6 +137,8 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
       {(item.summon_ids.length>0||active.some(child=>child.owner_id===item.id))&&<div><small>{consequence(draft,item.id)}</small></div>}
       <button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>End {item.name}{item.speed?.expires==='elapsed'&&item.target_ids.length>1?' for everyone':''}</button>
     </article>)}
+    {settle&&[...new Set(shown.filter(e=>e.sense).map(e=>e.target_ids[0]))].map(id=>
+      <SightCheck key={id} active={active} recipient={id} name={name(id)} settle={settle}/>)}
     {!source&&savedHistory}
     {!!state?.recent.length&&<details><summary>Recent decisions</summary>{state.recent.map(row=>
       <div key={row.id}>{row.actor_name} · {row.effect_name} · {row.instruction} · {row.result} {row.value}</div>)}</details>}

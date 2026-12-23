@@ -47,6 +47,13 @@ class Ruling(BaseModel):
     scope: Literal["monster", "character"]
 
 
+class Sight(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int = Field(gt=0)
+    sight: str = Field(min_length=1, max_length=128)
+    distance_feet: int = Field(ge=0, le=2_147_483_647)
+
+
 class Settlement(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     revision: int = Field(gt=0)
@@ -85,6 +92,8 @@ class Attempt(BaseModel):
     )
     targets: list[str] = Field(default_factory=list, max_length=9)
     rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=7)
+    willing: bool = Field(False, strict=True, exclude_if=lambda v: not v)
+    consume_material: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     requirements_checked: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     selected: bool = False
     sequential_srd: bool = False
@@ -333,6 +342,8 @@ def evaluate(saved, attempt, binding):
         from . import timed_cast
 
         return timed_cast.resolve(saved, attempt, spec, grant, rows)
+    if attempt.willing or attempt.consume_material:
+        raise Conflict("Unexpected touch confirmation.")
     if len(attempt.targets) > 7:
         raise Conflict("Check targets")
     mixed = spec.get("save", {}).get("mixed")
@@ -720,6 +731,12 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         from . import cast_commit
 
         _require_integrity(saved)
+        if isinstance(attempt, Sight):
+            from .timed_cast import sight
+
+            reply = sight(saved, attempt)
+            authorize()
+            return reply
         if isinstance(attempt, Settlement):
             from .delayed_damage import settle
 
