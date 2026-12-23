@@ -99,17 +99,17 @@ it.each([['Acid Splash','239',4,'Wizard','Wizard'],['Eldritch Blast','267',2,'Wa
 
 import {AttackCast} from './AttackCast';
 const balances=[{level:2,capacity:3,remaining:2,sequence:5},{level:3,capacity:2,remaining:1,sequence:8}];
-function paidFixture(options:number[],pools=balances,save=false,extra={},label="Inflict Wounds"){
+function paidFixture(options:number[],pools=balances,save=false,extra={},label="Inflict Wounds",group=false){
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor=playerActor({pc_id:'test',revision:1,operation_id:crypto.randomUUID(),created_at:'',
     digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Wizard'}])},'native');
   const send=vi.fn(async (x:any)=>x.adjust?{status:'saved'}:x.slot?
-    {status:'ask',request:'two',pools,decision:{kind:'targets',count:save?(label==="Inflict Wounds"?1:4):x.slot+1,eligible:[actor.id],area:save,ability:'constitution',dc:14,range:'Touch',components:'V, S',...extra},bonus:7,damage_type:'Fire'}:
+    {status:'ask',request:'two',pools,decision:{kind:'targets',count:save?(label==="Inflict Wounds"?1:4):x.slot+1,eligible:group?[actor.id,'ally']:[actor.id],area:save,ability:'constitution',dc:14,range:'Touch',components:'V, S',...extra},bonus:7,damage_type:'Fire'}:
     options.length?{status:'ask',request:'one',pools,decision:{kind:'slot',options}}:{status:'hold',reason:'slots',pools});
   const casting={key:"paid",send,inspect:send} as unknown as Casting;
   render(<AttackCast inspecting paid name={save?label:"Scorching Ray"} version="sheet" occurrence="grant"
-    actor={actor} draft={{entities:[actor]} as CombatEncounterDraft} close={()=>{}} casting={casting}/>);
+    actor={actor} draft={{entities:group?[actor,{...actor,id:"ally",name:"Ally"}]:[actor]} as CombatEncounterDraft} close={()=>{}} casting={casting}/>);
   return send;
 }
 
@@ -212,4 +212,21 @@ it('distinguishes a zero-point heal from a miss',()=>{
   expect(castSummary(draft)).toBe('0 HP restored');
   draft.last_cast!.artifact='miss';
   expect(castSummary(draft)).toBe('0 damage');
+});
+
+it.each([['Roll once','shared'],['Roll per creature','individual']])('requires a table choice for multiple recipients %s',async(label,mode)=>{
+  const send=paidFixture([3],balances,true,{healing:true,area:false,count:6,radius:30,range:'60 feet',dice_count:5,sides:8},'Recovery',true);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Recovery'}));
+  await screen.findByText(/Visible point/);
+  fireEvent.click(screen.getByLabelText('Target Wizard'));
+  fireEvent.click(screen.getByLabelText('Target Ally'));
+  expect((screen.getByText(/Confirm · Roll healing/) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText(label));
+  fireEvent.click(screen.getByLabelText('Target Ally'));
+  expect(screen.queryByText(/Healing dice/)).toBeNull();
+  fireEvent.click(screen.getByLabelText('Target Ally'));
+  expect((screen.getByText(/Confirm · Roll healing/) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText(label));
+  fireEvent.click(screen.getByText(/Confirm · Roll healing/));
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({roll_mode:mode,requirements_checked:true}));
 });
