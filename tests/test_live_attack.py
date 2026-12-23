@@ -79,7 +79,7 @@ def test_worker(blast):
     assert run()["decision"]["count"] == (2 if blast else 1)
     a.targets = ["b"] * (2 if blast else 1)
     a.rulings = {"b": c.Ruling(scope="character", save=1)}
-    a.reviewed = ["focus"]
+    a.reviewed = {"focus": "neutral"}
     for _ in range(8):
         r = run()
         if r["status"] != "ask":
@@ -94,3 +94,60 @@ def test_worker(blast):
     assert r["status"] == "proposal" and r["ended"] == ["focus"]
     assert r["events"][-1]["life"]["hp"] == (26 if blast else 34)
     assert run() == r
+
+
+def test_dice_conflict():
+    _, a, pair, sheet = fixture(False)
+    sheet["attacks"] = sheet["attacks"].replace("2d10", "2d6")
+    with pytest.raises(ApplicationStateConflictError):
+        c.bind(pair, sheet, a)
+
+
+def test_authority(monkeypatch):
+    saved, a, pair, sheet = fixture(False)
+    a.sequential_srd = False
+    with pytest.raises(ApplicationStateConflictError):
+        c.evaluate(saved, a, c.bind(pair, sheet, a))
+    a.sequential_srd = True
+    with pytest.raises(ApplicationStateConflictError):
+        c.evaluate(
+            saved,
+            a.model_copy(
+                update={
+                    "reviewed": {"other": "neutral"},
+                    "targets": ["b"],
+                    "rulings": {"b": c.Ruling(scope="monster")},
+                }
+            ),
+            c.bind(pair, sheet, a),
+        )
+    monkeypatch.setenv("BUDDY_ATTACK_WORKER", "/invalid/missing-attack-worker")
+    c.attack_worker.stop()
+    with pytest.raises(ApplicationStateConflictError):
+        c.attack_worker.ask({})
+
+
+@pytest.mark.skipif(
+    not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker integration"
+)
+def test_changed_state():
+    saved, a, pair, sheet = fixture(True, [active("focus", "b", ["a"])])
+    a.selected = True
+    a.targets = ["b", "b"]
+    a.rulings = {"b": c.Ruling(scope="character", save=1)}
+    a.reviewed = {"focus": "spell_bless"}
+
+    def run():
+        return c.evaluate(saved, a, c.bind(pair, sheet, a))
+
+    first = run()
+    assert first["decision"]["dice"] == {"focus": 4}
+    for value in [
+        {"d20": [7], "dice": {"focus": 2}},
+        {"faces": [5], "apply": True},
+        {"d20": [2], "dice": {}},
+    ]:
+        a.answers.append({"request": run()["request"], "value": value})
+    assert run()["decision"]["dice"] == {}
+    pair[1].interpretation.version = a.version = "b" * 64
+    assert run()["status"] == "invalid"

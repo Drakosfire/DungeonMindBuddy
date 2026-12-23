@@ -40,7 +40,9 @@ class Attempt(BaseModel):
     rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=4)
     selected: bool = False
     sequential_srd: bool = False
-    reviewed: list[str] = Field(default_factory=list, max_length=100)
+    reviewed: dict[str, Literal["neutral", "spell_bless", "spell_bane"]] = Field(
+        default_factory=dict, max_length=100
+    )
     answers: list[dict] = Field(default_factory=list, max_length=24)
 
 
@@ -102,14 +104,29 @@ def bind(pair, sheet, attempt):
             raise Gap
         attack = re.fullmatch(
             re.escape(name)
-            + r"\s*·\s*([+-]?\d+)\s*·\s*\d+d\d+([+-]\d+)?\s+"
+            + r"\s*·\s*([+-]?\d+)\s*·\s*(\d+)d(\d+)([+-]\d+)?\s+"
             + re.escape(spec["type"]),
             lines[0].strip(),
             re.IGNORECASE,
         )
         if not attack or int(attack[1]) != bonus:
             raise Gap
-        fixed = int(attack[2] or 0)
+        program = json.loads((attack_worker.BUNDLE / "attacks.json").read_bytes())
+        step = next(
+            r["steps"][0]
+            for r in program["decision"]["routes"]
+            if r["id"] == spec["action"]
+        )
+        dice = step["dice"]
+        if step["scale"] == "dice":
+            dice = next(
+                n
+                for minimum, n in reversed(step["growth"]["tiers"])
+                if level >= minimum
+            )
+        if (int(attack[2]), int(attack[3])) != (dice, step["sides"]):
+            raise Gap
+        fixed = int(attack[4] or 0)
     except (KeyError, TypeError, ValueError, StopIteration) as exc:
         raise Conflict(
             "Check the attack, class, grant and source on the accepted sheet."
@@ -120,7 +137,7 @@ def bind(pair, sheet, attempt):
         spec,
         source,
         {
-            "occurrence": attempt.occurrence,
+            "occurrence": digest([attempt.occurrence, attempt.version, source]),
             "action": spec["action"],
             "source": cls.lower() if source == cls else source,
             "level": level,
@@ -130,7 +147,9 @@ def bind(pair, sheet, attempt):
             "proficiency": prof,
             "printed_attack": bonus,
             "printed_damage_bonus": fixed,
-            "selections": {spec["feature"]: [spec["action"]]} if attempt.selected else {},
+            "selections": {spec["feature"]: [spec["action"]]}
+            if attempt.selected
+            else {},
             "remaining": {},
             "turn_spends": 0,
         },
@@ -191,7 +210,12 @@ def evaluate(saved, attempt, binding):
         ):
             continue
         relevant.add(effect.id)
-        if effect.source_id in targets and effect.concentration:
+        role = attempt.reviewed.get(effect.id)
+        if role and role != "neutral":
+            if not effect.concentration:
+                raise Conflict("Check the source of this effect.")
+            facts["effects"][effect.id] = {"rule": role}
+        elif effect.source_id in targets and effect.concentration:
             facts["effects"][effect.id] = {"rule": "reviewed:maintenance-only"}
     if targets and (
         relevant != set(attempt.reviewed)
@@ -220,7 +244,8 @@ def evaluate(saved, attempt, binding):
         k: v for k, v in x["base"]["effects"].items() if k in facts["effects"]
     }
     for effect in x["base"]["effects"].values():
-        effect["targets"] = []
+        if effect["rule"] == "reviewed:maintenance-only":
+            effect["targets"] = []
     x["spans"] = {k: v for k, v in x["spans"].items() if k in facts["effects"]}
     snap["review"]["snapshot"] = digest(x)
     data = {
