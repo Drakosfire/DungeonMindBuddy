@@ -94,3 +94,24 @@ All 139 review receipts replayed. Completed receipt
 
 Nearest-rank p95. For ten reuse observations it is the slowest answer.
 Dollar cost unavailable. No hosted or Elderwyld outcome is inferred.
+
+## Review evidence for future comparisons
+
+Historical readers keep their original packets. A separately registered
+diagnostic may opt in with `writer_sources=True` on
+`full_report.early_recall`, `journey_batch` and `journey_report`. Use the
+same setting throughout and a fresh private review directory. Changing
+packets invalidates review receipt replay. Do not reuse a score from one
+method as a result under the other.
+
+The optional supplement verifies the scheduled turn, completed answer and
+last writer request before either reader sees it. For Adventure and Build it can supply
+the saved title and excerpt. Unavailable reads add no evidence. For attribution and bridge questions
+it can supply the original travel plan. Only recognized fixture values
+are included. An empty supplement says nothing about other reads. Session
+outcomes, source attribution and citation reopening keep their own checks.
+
+Offline inspection of the reference, earlier experiment and grounded advice
+run found two, four and four turns respectively with these extra facts.
+The reference bridge writer received only the camping note. Both experiments
+also received the travel plan. No grades were changed.

@@ -165,16 +165,17 @@ def paired_report(root):
 BOUNDS = ((0, 10), (10, 20), (20, 30), (30, 40), (40, 52))
 
 
-def journey_batch(root, rows, creative, replay):
+def journey_batch(root, rows, creative, replay, *, writer_sources=False):
+    extra = {"source_run": root / "lab/supplemental/run"} if writer_sources else {}
     if creative:
         folder = root / "creative"
         if not replay:
             folder.mkdir()
-        return journey_review.creative(folder, rows[52:], replay=replay)
+        return journey_review.creative(folder, rows[52:], replay=replay, **extra)
     grades, disputes, times = {}, {}, []
     for start, end in BOUNDS:
         a, b, t = journey_review.recall_read(
-            root / f"recall-{start}", rows[start:end], replay=replay
+            root / f"recall-{start}", rows[start:end], replay=replay, **extra
         )
         grades.update({str(int(k) + start): v for k, v in a.items()})
         disputes.update({str(int(k) + start): v for k, v in b.items()})
@@ -182,7 +183,7 @@ def journey_batch(root, rows, creative, replay):
     return grades, disputes, times
 
 
-def early_recall(root, start, steps):
+def early_recall(root, start, steps, *, writer_sources=False):
     rows = []
     for index, group in steps:
         d = root / "lab/supplemental/run" / f"group-{index:02}"
@@ -206,19 +207,20 @@ def early_recall(root, start, steps):
             )
     folder = root / f"recall-{start}"
     folder.mkdir()
-    return journey_review.recall_read(folder, rows)
+    extra = {"source_run": root / "lab/supplemental/run"} if writer_sources else {}
+    return journey_review.recall_read(folder, rows, **extra)
 
 
-def journey_report(root):
+def journey_report(root, *, writer_sources=False):
     evidence, rows = journey_replay.replay(root / "lab/supplemental/run")
     obs = journey_review.browser(evidence)
     coverage = [
         ("supplemental/" + k, e["capture"]["saved"]["client_turn_id"])
         for k, e in evidence.items()
     ]
-    a, d, spans = journey_batch(root, rows, False, True)
+    a, d, spans = journey_batch(root, rows, False, True, writer_sources=writer_sources)
     recall = journey_review.recall_result(rows[:52], evidence, obs, a)
-    g, times = journey_batch(root, rows, True, True)
+    g, times = journey_batch(root, rows, True, True, writer_sources=writer_sources)
     attribution, bridge = journey_review.creative_result(rows[52:], evidence, obs, g)
     return (
         dict(
