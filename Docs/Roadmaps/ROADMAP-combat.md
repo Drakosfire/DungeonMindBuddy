@@ -325,6 +325,29 @@ targets at seven while this scale reaches nine. Keep save and attack
 limits intact. Use the slot-aware transaction and test Undo with no prior
 effects as well as a populated clock. Preserve underlying base speeds.
 
+**H4 · Timed touch grants from unchanged Gold.** DungeonOverMind #350,
+RulesIngestion #198 and RulesEngine #45. Replayed all 339 with two matching
+exports. 38 constructed (+1), one partial (Hideous Laughter), 300 held.
+Longstrider was the known control. No new graph rows or spell registration.
+The new compiler path joins Wizard membership, duration, recipient count
+and additive Speed. Accept both directions of class list evidence (29/30
+became 30/30 for level one), but verify preparation separately on the sheet.
+One qualifying spell proves feasibility. Transfer to a second spell remains
+unproven. See RulesIngestion evals/semantic_lifting/srd_effects/touch_action
+for pins, negatives and reproduction.
+
+**H5 · Timed touch casting.** Buddy #8785 and #8786. One funded Wizard slot,
+distinct targets, GM-confirmed touch, one shared 600-cycle interval. No movement
+simulation or permanent sheet edits. Check staged conditions as well as row
+conditions before spending. A speed increase alone must leave recovery available.
+Release 6366c1121a21, run 51398691955, public 200/200/401. 37 live generated.
+In Elderwyld [TEST] H59 Poison Spray, use Touch Test Wizard **level 6** (#28,
+not melee #20). The first upload timed out but persisted. Check roster by
+level and identity before retrying. A second Stride test upload timed out
+and may still land. At rev 238 both H59 recipients retained +10 ft after
+reload, with one level-two spend. Undo at 239 cleared both and restored
+3/3. H59 Wizard current again at 240. No full-hour live expiry claim.
+
 **H4 · Elapsed duration and additive Speed.** [Registration](https://github.com/Drakosfire/DungeonOverMind/pull/348),
 [reproduction and failures](https://github.com/Drakosfire/RulesIngestion/tree/3d7206a/evals/semantic_lifting/srd_effects/elapsed_speed),
 [RulesEngine controls](https://github.com/Drakosfire/RulesEngine/pull/44).
