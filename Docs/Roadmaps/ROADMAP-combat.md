@@ -284,7 +284,49 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/mixed_save)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/component_pools)
+
+**Revision 31 · Independent damage pools and timed ground.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/329)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/component_pools)
+→ [compiler](https://github.com/Drakosfire/RulesIngestion/pull/180)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/39)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8724)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8725)
+→ [casting](https://github.com/Drakosfire/DungeonMindBuddy/pull/8727)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8728).
+
+Replayed revision 30 before selecting Ice Storm. Ice Knife still needs
+an attack followed by a separate save. Vitriolic Sphere needs delayed
+damage. Both 339 comparisons retained 32 routes and added Ice Storm
+alone. 33 constructed, Hideous Laughter partial, 305 held. 32 live
+generated (8 attacks, 17 saves, 6 recoveries, 1 temporary HP). Sleep
+remains authored in Combat. Full simulation unmeasured.
+
+SRD pp. 141–142 distinguish fixed Cold from growing Bludgeoning.
+Zero growth is evidence. Missing growth blocks construction. Changing
+the fixed count changed just that pool. The worker checked 12 funded
+quotes including Wizard levels 4–9. Share rolls across up to four
+recipients. Round by type on each successful save before defenses.
+Allocate the combined result once per recipient.
+
+Instantaneous damage can leave a persistent area. Its clock belongs to
+the cast even when everyone saves. The GM determines which creatures
+move through it. Ship reading and expiry before writing so rollback
+retains active ground. Review caught that intervening encounter saves
+must preserve reserved cast IDs. Both casting heads passed 145 server
+and 181 UI tests, type checking and two PostgreSQL controls. Automatic
+expiry and turn reversal were tested in isolation.
+
+[Production run](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51351843057)
+activated 1a45b446342e. Disposable Wizard slot 5 rolled 13 on 3d10
+and 9 on 4d6. Dexterity 20 vs 18 left 26/36 HP after 6 + 4. Reload
+retained one payment and ground through the end of the caster’s next
+turn. Undo removed ground and restored HP and the slot. Original
+actor restored at test rev 203. The test Wizard remains on the roster.
+After a roster timeout, verify persistence independently. One Combat
+reload also failed to fetch and succeeded on retry. An unrelated World
+timing assertion passed on rerun without changes. Repeat the full
+comparison before selecting the next mechanic.
 
 **Revision 30 · Multiple damage types sharing one save.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/326)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/mixed_save)
