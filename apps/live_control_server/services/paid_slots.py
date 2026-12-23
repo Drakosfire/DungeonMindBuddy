@@ -29,12 +29,12 @@ def capacities(fields, page, spec):
 def turn(draft, actor):
     if draft.active_turn_entity_id != actor:
         return None
-    # History checkpoints discard individual tick IDs. The mechanical
-    # cursor survives checkpoints and replays of previous positions.
+    # The supported standard roster has one turn per actor per round.
+    # Backfill shifts the cursor, and checkpoints discard individual tick IDs.
     state = draft.effects
     if state and state.cursor < state.processed:
         return None
-    return digest([draft.round, actor, state.cursor if state else 0])
+    return digest([draft.round, actor])
 
 
 def balances(conn, pin, caps):
