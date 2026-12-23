@@ -207,7 +207,7 @@ def first_prose(deltas):
     return None
 
 
-async def send(body, network=None):
+async def send(body, network=None, *, first_prose=first_prose):
     from generationengine.tool_turn import (
         AnswerFormat,
         Message,
