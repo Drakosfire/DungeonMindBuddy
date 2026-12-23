@@ -719,7 +719,10 @@ def test_group_one_recipient(monkeypatch):
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        type(a).model_validate({**a.model_dump(), "targets": ["b"] * 8})
+        type(a).model_validate({**a.model_dump(), "targets": ["b"] * 10})
+    a.targets = ["b"] * 8
+    with pytest.raises(c.Conflict, match="Check targets"):
+        run()
     a.requirements_checked = True
     a.rulings = {"b": c.Ruling(scope="character")}
     a.roll_mode = "shared"
@@ -1836,3 +1839,47 @@ def test_delayed_transaction(monkeypatch, attack, face):
     assert result["life"]["hp"] == draft.entities[1].hp - count
     assert run(request) == result
     assert latest(None, None, None, None, f"slot:{level}") == (2, 0)
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+def test_paid_touch(monkeypatch):
+    tier = 2
+    saved, a, pair, sheet = wizard()
+    sheet["attacks"] = ""
+    spans = pair[1].evidence.spans
+    for item in spans:
+        item.text = {"spellName1": "Longstrider", "spellPage1": "PHB-2024 293"}.get(
+            item.id, item.text
+        )
+    k = "spellSlotHeader1"
+    spans.append(
+        NS(id=k, page=5, text="4 Slots OOOO", locator=Widget(field=k, occurrence=1))
+    )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    levels = [r["level"] for r in run()["pools"]]
+    assert levels == [1, 2, 3]
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {str(n): 1 for n in levels}
+    a.slot = tier
+    a.rulings = {}
+    a.targets = []
+    decision = run()["decision"]
+    assert decision["timed"] and decision["count"] == tier
+    assert decision["seconds"] == 3600
+    a.targets = ["a", "b"]
+    with pytest.raises(c.Conflict):
+        run()
+    a.requirements_checked = True
+    assert current[0].revision == 2
+    result = run()
+    assert result["status"] == "saved" and result == run()
+    assert latest(None, None, None, None, "slot:2") == (2, 0)
+    assert current[0].draft.entities == saved.draft.entities
+    assert current[0].draft.effects != saved.draft.effects
+    run(c.Undo(undo=a.cast, revision=3))
+    assert current[0].draft.effects == saved.draft.effects
+    assert latest(None, None, None, None, "slot:2") == (3, 1)

@@ -83,7 +83,7 @@ class Attempt(BaseModel):
     roll_mode: Literal["shared", "individual"] | None = Field(
         None, exclude_if=lambda v: v is None
     )
-    targets: list[str] = Field(default_factory=list, max_length=7)
+    targets: list[str] = Field(default_factory=list, max_length=9)
     rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=7)
     requirements_checked: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     selected: bool = False
@@ -156,7 +156,7 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         ability = read("CastingAbility0").lower()
-        if spec.get("temporary") or spec.get("removal"):
+        if spec.get("temporary") or spec.get("removal") or spec.get("timed"):
             if ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
                 raise Gap
             return (
@@ -329,6 +329,12 @@ def evaluate(saved, attempt, binding):
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
+    if spec.get("timed"):
+        from . import timed_cast
+
+        return timed_cast.resolve(saved, attempt, spec, grant, rows)
+    if len(attempt.targets) > 7:
+        raise Conflict("Check targets")
     mixed = spec.get("save", {}).get("mixed")
     for ruling in attempt.rulings.values():
         if mixed:
