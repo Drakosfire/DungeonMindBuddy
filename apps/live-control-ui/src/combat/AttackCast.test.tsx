@@ -25,7 +25,11 @@ it.each([['Acid Splash','239',4,'Wizard','Wizard'],['Eldritch Blast','267',2,'Wa
     {page:1,id:'ability',text:cls==='Wizard'?'INT':'CHA',locator:{field:'spellCastingAbility0'}},
     {page:1,id:'caster',text:cls,locator:{field:'spellCastingClass0'}},
     {page:1,id:'grant',text:grant,locator:{field:'spellSource1'}}]}}} as api.SavedReading);
-  const send=vi.fn(async (x:any)=>x.answers.length?{status:'saved'}:{status:'ask',request:'q',bonus:7,damage_type:'Fire',decision:x.targets.length?
+  const send=vi.fn(async (x:any)=>count===4&&x.targets.length?
+    x.answers.length===3?{status:'saved'}:{status:'ask',request:'area'+x.answers.length,decision:x.answers.length?
+      {kind:'save',ability:'dexterity',target:x.targets[x.answers.length-1],count:1,bonus:0,dc:15,dice:{}}:
+      {kind:'damage',area:true,count:2,sides:6,target:actor.id}}:
+    x.answers.length?{status:'saved'}:{status:'ask',request:'q',bonus:7,damage_type:'Fire',decision:x.targets.length?
     {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,area:count===4,ability:'dexterity',eligible:['b','c']}});
   const casting={key:'world-revision',send} as Casting;
   const close=vi.fn();
@@ -48,7 +52,14 @@ it.each([['Acid Splash','239',4,'Wizard','Wizard'],['Eldritch Blast','267',2,'Wa
     expect(button).toBeDisabled();
     for(const name of ['Target','Other'])fireEvent.change(screen.getByLabelText(name+' save bonus'),{target:{value:'0'}});
     fireEvent.click(button);
-    await screen.findByLabelText('d20');
+    for(const die of await screen.findAllByLabelText('d6'))fireEvent.change(die,{target:{value:'5'}});
+    fireEvent.click(screen.getByText(/Resolve →/));
+    for(const who of ['Target','Other']){
+      await screen.findByText('dexterity save · '+who);
+      fireEvent.change(screen.getByLabelText('d20'),{target:{value:'11'}});
+      fireEvent.click(screen.getByText(/Resolve →/));
+    }
+    await waitFor(()=>expect(send.mock.lastCall?.[0].answers).toHaveLength(3));
     expect(send.mock.lastCall?.[0].targets).toEqual(['b','c']);
     return;
   }

@@ -121,17 +121,13 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         ability = read("CastingAbility0").lower()
-        prof = int(fields.field("ProfBonus").text)
         if "save" in spec:
             dc = int(read("SaveDC0"))
-            score = sheet["abilities"][ability]
             if (
                 attempt.selected
                 or not 1 <= level <= 20
                 or ability != spec["ability"][:3].lower()
-                or not isinstance(score, int)
-                or prof != 2 + (level - 1) // 4
-                or dc != 8 + prof + (score - 10) // 2
+                or not 1 <= dc <= 100
             ):
                 raise Gap
             return (
@@ -147,6 +143,7 @@ def bind(pair, sheet, attempt):
                     "version": attempt.version,
                 },
             )
+        prof = int(fields.field("ProfBonus").text)
         bonus = int(read("AtkBonus0"))
         if (
             ability != spec["ability"][:3].lower()
@@ -315,6 +312,11 @@ def evaluate(saved, attempt, binding):
     if "save" in spec:
         if rows[actor].waiting_to_enter or (state and state.pending):
             raise Conflict("Resolve pending turns first.")
+        # Preserve concentration ownership and the pinned original record.
+        # Neutral effects supply no roll modifiers to their recipients.
+        for effect in base["base"]["effects"].values():
+            if effect["rule"] == "reviewed:maintenance-only":
+                effect["targets"] = []
         return save_cast.resolve(
             base,
             attempt,
@@ -326,8 +328,8 @@ def evaluate(saved, attempt, binding):
                 if not r.defeated
                 and not r.waiting_to_enter
                 and not r.conditions
-                and r.hp
-                and r.max_hp
+                and base["base"]["actors"][k]["hp"]
+                and base["base"]["actors"][k]["maximum"]
             ],
         )
     reviewed = {

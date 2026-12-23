@@ -388,8 +388,11 @@ def test_legacy_resource_write_cannot_supply_turn():
 @pytest.mark.skipif(
     not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker integration"
 )
-def test_area_cantrip():
-    saved, a, pair, sheet = fixture()
+@pytest.mark.parametrize("focus", [False, True])
+def test_area_cantrip(focus):
+    saved, a, pair, sheet = fixture(
+        False, [active("focus", "b", ["b"])] if focus else []
+    )
     fields = {
         "spellCastingClass0": "Wizard",
         "spellSource1": "Wizard",
@@ -410,6 +413,9 @@ def test_area_cantrip():
     assert run()["decision"]["area"]
     a.targets = ["b", "a"]
     a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
+    if focus:
+        a.reviewed = {"focus": "neutral"}
+        a.rulings["b"].save = 1
     r = run()
     assert r["decision"]["count"] == 2
     a.answers.append({"request": r["request"], "value": {"faces": [5, 6]}})
@@ -426,6 +432,11 @@ def test_area_cantrip():
             }
         )
     r = run()
+    if focus:
+        assert r["decision"]["kind"] == "concentration"
+        a.answers.append({"request": r["request"], "value": {"d20": [1], "dice": {}}})
+        r = run()
+        assert r["ended"] == ["focus"]
     assert [e["life"]["hp"] for e in r["events"]] == [29, 40]
     from apps.live_control_server.services import cast_commit
 
