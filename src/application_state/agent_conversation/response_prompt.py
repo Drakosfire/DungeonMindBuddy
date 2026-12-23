@@ -88,13 +88,17 @@ CITATIONS = ResponsePromptComponent("citations", "3", _CITATION_START +
     "Keep authored context distinct from played truth." + _CITATION_END)
 RECAP_CITATIONS = ResponsePromptComponent("citations", "4", _CITATION_START +
     "Distinguish recorded events from proposed or imagined ones." + _CITATION_END)
-RECAP_PAGES = ResponsePromptComponent("related_pages_response", "2",
+RECAP_PAGES = ResponsePromptComponent("related_pages_response", "3",
     "Follow each saved page's role. A designated session recap can establish events and participation "
     "it explicitly records, even on its own. Answer those details directly. Other pages support "
     "authored statements only. Different campaign_group values identify different campaigns, "
     "even for the same session number. Explain that distinction and ask which campaign if needed. "
-    "Compare accounts for conflict only when they concern the same event. Within a campaign, use "
-    "session numbers for chronology. Separate events from background, plans and interpretation. "
+    "Within a campaign, session numbers order the records. Use the passage to date events. "
+    "Treat play narrated for that session as occurring then unless the text indicates otherwise. "
+    "Separate earlier events, background, plans and interpretation. If conflicting labels leave "
+    "the timing unclear, cite the relevant text and explain the uncertainty once "
+    "without assigning the event to either session. A heading alone establishes no event. "
+    "Count repeated accounts of one event once. Compare accounts for conflict only when they concern the same event. "
     "For each saved page claim use related_page_claim with its local read_id and exact nonblank "
     "supporting_quotes from that page. Attribute conflicting accounts separately and cite each.")
 

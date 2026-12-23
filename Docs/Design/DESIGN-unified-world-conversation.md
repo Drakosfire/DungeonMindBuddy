@@ -32,6 +32,8 @@ A saved page designated as a recap can establish the events and participants its
 
 The evidence reviewer and writer receive the session number and a campaign group local to the ordered reads. Equal groups identify the same campaign within this request only. Ordinary pages keep their authored reference role even alongside a recap. Historical reads without the recap role keep their original meaning. After a new recap read, use a reader that understands the new role for recovery.
 
+A recap’s saved campaign and session identify the record. They cannot move a flashback or a copied prior account into a later session. Date events using the passage in context. If conflicting labels leave the date unresolved, cite the discrepancy and preserve supported details. Repeated descriptions of one event do not establish multiple occurrences.
+
 When the writer receives a verified recap, apply its passage-level authority consistently across citation and session guidance. Cite the recap using its page selection and a session note using its session selection. Keep both citations when accounts disagree. A catalog offer alone never changes the writer instructions.
 
 ### Campaign recall
