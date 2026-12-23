@@ -359,7 +359,7 @@ class CastReceipt(BaseModel):
     request: str = Field(pattern=r"^[a-f0-9]{64}$")
     receipt: str = Field(pattern=r"^[a-f0-9]{64}$")
     artifact: str = Field(pattern=r"^[a-f0-9]{64}$")
-    before: dict[str, BeforeHit] = Field(max_length=6)
+    before: dict[str, BeforeHit] = Field(max_length=7)
     effects: EncounterEffects | None
     undone: bool
     hits: int
