@@ -178,7 +178,9 @@ def bind(pair, sheet, attempt):
         {
             "occurrence": digest([attempt.occurrence, attempt.version, source]),
             "action": spec["action"],
-            "source": cls.lower() if source == cls else source,
+            "source": profile["caster"]
+            if source.lower() == profile["caster"]
+            else source,
             "level": level,
             "class_level": level,
             "ability": spec["ability"],
