@@ -132,6 +132,48 @@ describe("CombatRosterModule", () => {
     };
   }
 
+  it('undoes a nonlethal cantrip from the turn rail without an empty prompt',async()=>{
+    const sheet={pc_id:'p',operation_id:crypto.randomUUID(),revision:1,digest:'a'.repeat(64),
+      created_at:'',sheet:fromFields([{CharacterName:'Pilot','CLASS  LEVEL':'Pilot 6'}])};
+    const initial=record();
+    const pc=playerActor(sheet,'w');
+    initial.draft.entities.push({...pc,order:2});
+    initial.draft.active_turn_entity_id=pc.id;
+    localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+
+    vi.spyOn(playersApi,'roster').mockResolvedValue({native_world_id:'w',sheets:[sheet]} as playersApi.Catalog);
+    vi.spyOn(playersApi,'companion').mockResolvedValue(null);
+    vi.spyOn(playersApi,'stagedOffer').mockResolvedValue(null);
+    vi.spyOn(playersApi,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'v',review:'accepted'},
+      evidence:{spans:['Fire Bolt','PHB-2024 274','Invocation'].map((text,i)=>({page:1,id:String(i),text,locator:{field:['spellName1','spellPage1','spellSource1'][i]}}))}}} as playersApi.SavedReading);
+    const cast=vi.spyOn(combatApi,'castDecision').mockImplementation(async(_w,_e,revision,x:any):Promise<any>=>{
+      if(x.undo)return {status:'saved',record:{...initial,revision:revision+1}};
+      if(x.answers.length===2)return {status:'saved',record:{...initial,revision:2,draft:{...initial.draft,
+        entities:[{...entity,hp:66},pc],last_cast:{revision:2,hits:1,damage:10,cast:x.cast,undone:false}}}};
+      return {status:'ask',request:'q',decision:!x.targets.length?{kind:'targets',count:1,eligible:[entity.id]}:
+        !x.answers.length?{kind:'attack',target:entity.id,count:1,index:0,dc:15,bonus:7,dice:{}}:
+        {kind:'damage',count:2,sides:10,target:entity.id,optional:null}};
+    });
+    mount(undefined,true);
+    fireEvent.click(await screen.findByLabelText('Open player sheet for Pilot'));
+    fireEvent.click(await screen.findByRole('button',{name:'Fire Bolt'}));
+    fireEvent.click(await screen.findByText(/Cast · SRD/));
+    fireEvent.click(await screen.findByLabelText('Target '+entity.name));
+    fireEvent.click(screen.getByText(/Roll attacks/));
+    for(const n of [20,10]){
+      for(const el of await screen.findAllByLabelText('d'+n))fireEvent.change(el,{target:{value:n===20?'12':'5'}});
+      fireEvent.click(screen.getByText('Resolve →'));
+    }
+    const undo=await screen.findByRole('button',{name:/Undo cast/});
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(undo);
+    await waitFor(()=>expect(screen.queryByText(/Undo cast/)).toBeNull());
+    expect(cast).toHaveBeenCalledTimes(5);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('commits the live resource and prompts together before resolving the initial save',async()=>{
     const sheet={pc_id:'p',operation_id:crypto.randomUUID(),revision:1,digest:'a'.repeat(64),
       created_at:'',sheet:fromFields([{CharacterName:'Pilot','CLASS  LEVEL':'Pilot 6'}])};

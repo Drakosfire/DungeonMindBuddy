@@ -292,12 +292,53 @@ def test_handler(monkeypatch):
         run(a)
 
 
-def test_reader_cutover():
-    from fastapi import HTTPException
-    from apps.live_control_server.routes.combat_encounters import cast_spell
-    _, attempt, _, _ = fixture()
-    attempt.commit = True
-    for body in [attempt, c.Undo(undo=UID, revision=1)]:
-        with pytest.raises(HTTPException) as conflict:
-            cast_spell(UID, body, None, "world")
-        assert conflict.value.status_code == 409
+def test_cast_ends_linked_summon():
+    from apps.live_control_server.services import cast_commit
+
+    effect = active("summon", "a", ["b"])
+    effect["summon_ids"] = ["b"]
+    saved, a, _, _ = fixture(False, [effect])
+    raw = saved.model_dump(mode="json", by_alias=True)
+    raw["draft"]["entities"][1].update(
+        companion={"controller_id": "a", "initiative": "after"},
+        companion_card={
+            "kind": "Spirit",
+            "source": "Magic",
+            "definition": "a" * 64,
+            "version": "b" * 64,
+            "effect_id": "summon",
+            "lines": [{"label": "AC", "text": "15"}],
+        },
+    )
+    saved = CombatEncounterRecord.model_validate(raw)
+    a.targets = ["b"]
+    draft = cast_commit.change(
+        saved,
+        a,
+        {
+            "cast": UID,
+            "ended": [],
+            "receipt": "a" * 64,
+            "artifact": "b" * 64,
+            "events": [
+                {
+                    "hit": True,
+                    "target": "b",
+                    "life": {
+                        "hp": 0,
+                        "temporary": 0,
+                        "dead": True,
+                        "incapacitated": False,
+                        "prone": False,
+                    },
+                }
+            ],
+        },
+    )
+    assert not draft.effects.active and draft.effects.review_summons == ["b"]
+    assert (
+        cast_commit.undo(
+            saved.model_copy(update={"revision": 2, "draft": draft}), a.cast
+        ).effects
+        == saved.draft.effects
+    )

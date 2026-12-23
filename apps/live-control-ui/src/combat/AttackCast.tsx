@@ -1,0 +1,148 @@
+import {useLayoutEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import type {CombatEncounterDraft,CombatEncounterRecord,CombatEntity} from './combatTypes';
+import './EffectPanel.css';
+import './AttackCast.css';
+
+type Ruling={advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
+type Attempt={
+  actor:string;occurrence:string;version:string;cast:string;selected:boolean;
+  targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
+  sequential_srd:true;answers:{request:string;value:unknown}[];
+};
+type Decision={kind:'targets'|'attack'|'damage'|'concentration';eligible:string[];target:string;
+  count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
+export type Reply={status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
+  {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
+  {status:'saved';record:CombatEncounterRecord};
+export type Casting={key:string;send:(body:Attempt|{undo:string})=>Promise<Reply>};
+type Props={actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
+
+export function AttackCast(props:Props){
+  const [open,show]=useState(false);
+  const storage=JSON.stringify(['combat.cast',props.casting.key,props.version,props.actor.id,props.occurrence]);
+  const [resume,setResume]=useState(()=>{try{return !!sessionStorage.getItem(storage)}catch{return false}});
+  function clear(){try{sessionStorage.removeItem(storage)}catch{/* unavailable */}setResume(false)}
+  return <>
+    <button className="attack-open" type="button" onClick={()=>show(true)}>{resume?'Resume':'Cast'} · SRD 5.2.1</button>
+    {open&&createPortal(<Wizard {...props} storage={storage} clear={clear} dismiss={()=>show(false)}/>,document.body)}
+  </>;
+}
+function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear,dismiss}:Props&{storage:string;clear:()=>void;dismiss:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  const choiceKey=JSON.stringify(["combat.feature",actor.player_sheet,version,occurrence]);
+  const [start]=useState<Attempt>(()=>{
+    try{const saved=sessionStorage.getItem(storage);if(saved)return JSON.parse(saved)}catch{/* start fresh */}
+    let selected=false;
+    try{selected=sessionStorage.getItem(choiceKey)==="selected"}catch{/* require explicit ruling */}
+    return {actor:actor.id,occurrence,version,cast:crypto.randomUUID(),selected,targets:[],rulings:{},reviewed:{},sequential_srd:true,answers:[]};
+  });
+  const [input,setInput]=useState(start);
+  const [reply,setReply]=useState<Reply>();
+  const [error,warn]=useState('');
+  const lock=useRef(false);
+  const [busy,wait]=useState(false);
+  const byId=(id:string)=>draft.entities.find(e=>e.id===id)!;
+  async function run(next:Attempt){
+    if(lock.current)return;
+    lock.current=true;wait(true);warn('');
+    try{
+      try{sessionStorage.setItem(storage,JSON.stringify(next))}catch{/* no local recovery */}
+      setInput(next);
+      const answer=await casting.send(next);
+      if(answer.status==='saved'){clear();dismiss();close();return}
+      if(next.selected&&answer.status==="ask"){
+        try{sessionStorage.setItem(choiceKey,"selected")}catch{/* ask again next time */}
+      }
+      setReply(answer);
+    }catch(e){warn(e instanceof Error?e.message:'Could not resolve. Retry or track manually.')}
+    finally{wait(false);lock.current=false}
+  }
+  useLayoutEffect(()=>{
+    const node=dialog.current!;
+    node.showModal();
+    void run(start);
+    return ()=>node.close();
+  },[]);
+  const q=reply?.status==='ask'?reply.decision:null;
+  const counts=new Set(input.targets);
+  const effects=draft.effects?.active.filter(e=>counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k)))??[];
+  function choose(id:string,add:boolean){
+    const targets=[...input.targets];
+    if(add)targets.push(id);else targets.splice(targets.lastIndexOf(id),1);
+    const rulings={...input.rulings};
+    if(!targets.includes(id))delete rulings[id];
+    else rulings[id]??={scope:byId(id).team==='enemy'?'monster':'character'};
+    setInput({...input,targets,rulings,reviewed:{}});
+  }
+  function rule(id:string,change:Partial<Ruling>){
+    setInput({...input,rulings:{...input.rulings,[id]:{...input.rulings[id],...change}}});
+  }
+  function cancel(){if(!lock.current){clear();dismiss()}}
+  return <dialog className="combat-effects attack-wizard" ref={dialog} aria-label={'Cast '+name}
+    onCancel={e=>{e.preventDefault();cancel()}}>
+    <header><strong>✧ {name} · {actor.name}</strong><button type="button" aria-label="Cancel cast" disabled={busy} onClick={cancel}>×</button></header>
+    {error?<div role="alert">{error} <button disabled={busy} onClick={()=>void run(input)}>Retry</button></div>:
+    <fieldset disabled={busy}>
+    {reply?.status==='feature'&&<>
+      <p>The sheet shows +{reply.bonus} damage. Confirm the selected feature for this spell.</p>
+      <button onClick={()=>void run({...input,selected:true})}>{reply.feature.replace('Invocation ','')} · +{reply.bonus}</button>
+    </>}
+    {(reply?.status==='hold'||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
+    {reply?.status==='ask'&&q?.kind==='targets'&&<>
+      <legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>
+      {input.selected&&<button type="button" onClick={()=>{
+        try{sessionStorage.removeItem(choiceKey)}catch{/* no local storage */}
+        void run({...input,selected:false,targets:[],rulings:{},reviewed:{}})
+      }}>Change feature</button>}
+      {q.eligible.map(id=>{
+        const r=input.rulings[id],n=input.targets.filter(k=>k===id).length;
+        const row=byId(id);
+        const focus=effects.some(e=>e.source_id===id&&e.concentration);
+        return <div className="attack-target" key={id}>
+          <div><b>{row.name}</b><small>AC {row.ac??'?'}</small>
+          <button disabled={!n} aria-label={'Remove attack from '+row.name} onClick={()=>choose(id,false)}>−</button>
+          <output>{n}</output>
+          <button disabled={input.targets.length>=q.count} aria-label={'Target '+row.name} onClick={()=>choose(id,true)}>+</button></div>
+          {r&&<>
+            {focus&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
+            <details><summary>Modifiers & defenses</summary>
+              <label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
+              <label><input type="checkbox" checked={!!r.disadvantage} onChange={e=>rule(id,{disadvantage:e.target.checked})}/> Disadvantage</label>
+              <label><input type="checkbox" checked={r.scope==='monster'} onChange={e=>rule(id,{scope:e.target.checked?'monster':'character'})}/> Monster</label>
+              <div>{['normal','resistance','immunity','vulnerability'].map(d=><label key={d}><input type="radio" name={id} checked={(r.defense??'normal')===d} onChange={()=>rule(id,{defense:d})}/>{d}</label>)}</div>
+            </details>
+          </>}
+        </div>
+      })}
+      {effects.map(e=><div key={e.id}><b>{e.name}</b>
+        {(e.concentration?['neutral','spell_bless','spell_bane']:['neutral']).map(k=><label key={k}><input type="radio" name={'effect'+e.id} checked={input.reviewed[e.id]===k}
+          onChange={()=>setInput({...input,reviewed:{...input.reviewed,[e.id]:k}})}/>{k==='neutral'?'No roll modifier':k==='spell_bless'?'Bless':'Bane'}</label>)}</div>)}
+      {input.targets.length>0&&<small>{input.targets.map(id=>byId(id).name).join(' → ')}</small>}
+      <small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>
+      <button className="primary" disabled={input.targets.length!==q.count||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&input.rulings[e.source_id].save===undefined))}
+        onClick={()=>void run(input)}>Roll attacks →</button>
+    </>}
+    {reply?.status==='ask'&&q&&q.kind!=='targets'&&<Roll key={reply.request} q={q} name={byId(q.target).name}
+        next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
+    </fieldset>}
+    {busy&&<small role="status">Resolving…</small>}
+  </dialog>;
+}
+function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
+  const damage=q.kind==='damage';
+  const sides=damage?q.sides:20;
+  return <form onSubmit={e=>{
+    e.preventDefault();
+    const form=new FormData(e.currentTarget);
+    const faces=form.getAll('face').map(Number);
+    next(damage?{faces,apply:form.has('apply')}:{d20:faces,dice:Object.fromEntries(Object.keys(q.dice).map(k=>[k,Number(form.get('die'+k))]))});
+  }}>
+    <b>{damage?'Hit · Damage':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
+    {!damage&&<span>{q.bonus>=0?'+':''}{q.bonus} vs {q.kind==='attack'?'AC':'DC'} {q.dc}</span>}
+    <div>{Array.from({length:q.count},(_,i)=><label key={i}>d{sides} <input type="number" required name="face" autoFocus={!i} min={1} max={sides}/></label>)}</div>
+    {Object.entries(q.dice??{}).map(([k,n])=><label key={k}>{n<0?'−':'+'}d{Math.abs(n)} <input type="number" required name={'die'+k} min={1} max={Math.abs(n)}/></label>)}
+    {damage&&q.optional!=null&&<label><input type="checkbox" defaultChecked name="apply"/> +{q.optional} damage</label>}
+    <button type="submit" className="primary">Resolve →</button>
+  </form>
+}

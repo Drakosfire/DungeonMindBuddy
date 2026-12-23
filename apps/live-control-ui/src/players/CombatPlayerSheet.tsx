@@ -1,7 +1,9 @@
+import {AttackCast,type Casting} from '../combat/AttackCast';
+import catalogActions from '../combat/attackCatalog.json';
 import {StagedCast} from '../combat/StagedCast';
 import type {SaveCard,Spend} from '../combat/stagedSave';
 import {stagedOffer} from './api';
-import {Spells} from './Spells';
+import {Spells,occurrences} from './Spells';
 import {companion,readCharacter,type Capability,type SavedReading} from './api';
 import {SummonAction,type ActionProps} from "../combat/SummonAction";
 import {useEffect,useState} from "react";
@@ -11,7 +13,7 @@ import {SheetView} from "./SheetView";
 import "./players.css";
 
 type Pin=NonNullable<CombatEntity["player_sheet"]>;
-type Props={spend?:Spend;world:string;pin:Pin}&ActionProps;
+type Props={casting?:Casting;spend?:Spend;world:string;pin:Pin}&ActionProps;
 export function CombatPlayerSheet(props:Props){
   return <Pinned key={JSON.stringify([props.world,props.pin,props.actor.id])} {...props}/>;
 }
@@ -32,7 +34,7 @@ function Pinned({world,pin,...action}:Props){
     </SheetView></div>;
 }
 
-function CombatSpells(props:ActionProps&{spend?:Spend;world:string;catalog:Catalog;record:Snapshot}){
+function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:string;catalog:Catalog;record:Snapshot}){
   const {world,catalog,record}=props;
   const [saved,set]=useState<SavedReading|null>();
   const [result,offer]=useState<Capability>();
@@ -57,14 +59,21 @@ function CombatSpells(props:ActionProps&{spend?:Spend;world:string;catalog:Catal
   const bound=result&&'occurrence' in result&&reading?.interpretation.review==='accepted'&&
     reading.interpretation.version===result.version?result:null;
   const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
+  const attacks=reading?.interpretation.review==='accepted'?occurrences(reading.evidence.spans).filter(row=>
+    !!row.context&&catalogActions.rows.some(rule=>rule.name===row.name&&rule.reference===row.source)):[];
   return <>
     {live&&<div className="pc-line">{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></div>}
     {saved!==undefined&&<Spells reading={reading} raw={record.sheet.spellcasting}
       description={id=>live?.occurrence===id?live.description:undefined}
-      action={id=>live&&live.occurrence===id&&props.spend?dismiss=>
+      action={id=>{
+        const row=attacks.find(a=>a.id===id);
+        if(row&&props.casting&&reading)return ()=> <AttackCast key={props.casting!.key} casting={props.casting!}
+          actor={props.actor} draft={props.draft} close={props.close} name={row.name}
+          version={reading.interpretation.version} occurrence={id}/>;
+        return live&&live.occurrence===id&&props.spend?dismiss=>
         <StagedCast {...props} spend={props.spend!} card={live} dismiss={dismiss}/>:bound&&bound.occurrence===id?dismiss=>'gaps' in bound?
         <p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>:
-        <SummonAction {...props} offer={bound} dismiss={dismiss}/>:undefined}/>}
+        <SummonAction {...props} offer={bound} dismiss={dismiss}/>:undefined;}}/>}
     {failed?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
       result&&!bound&&saved!==undefined?<p>Review this revision in Players to enable sheet actions.</p>:null}
   </>;

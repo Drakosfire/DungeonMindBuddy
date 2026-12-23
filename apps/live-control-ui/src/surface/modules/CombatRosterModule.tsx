@@ -1,3 +1,4 @@
+import {castDecision} from '../../combat/combatApi';
 import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
 import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
@@ -588,6 +589,35 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   // Costs are shared across encounters. Never publish a speculative slot
   // count to the local draft or replay a spend through ordinary autosave.
   const resourceLock=useRef<number|null>(null);
+  const casting:import('../../combat/AttackCast').Casting|undefined=
+    !worldId||!visibleRecord||!visibleDraft||scope?.runScope||scope?.onPreparedState?undefined:{
+      key:JSON.stringify([worldId,visibleRecord.encounter_id,visibleRecord.revision]),
+      async send(body){
+        const generation=worldRequestGeneration.current;
+        if(dirty||operationsBlocked||pendingSave.current||availableRecovery||resourceLock.current===generation||
+          draftRef.current!==visibleDraft||recordRef.current!==visibleRecord)
+          throw Error('Wait for the encounter to save, then retry.');
+        resourceLock.current=generation;
+        setBusy('resource');
+        try{
+          const answer=await castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,
+            'undo' in body?body:{...body,commit:true});
+          if(generation!==worldRequestGeneration.current||recordRef.current!==visibleRecord||draftRef.current!==visibleDraft)
+            throw Error('Encounter changed. Reopen to check the result.');
+          if(answer.status==='saved'){
+            const saved=answer.record;
+            recordRef.current=saved;draftRef.current=saved.draft;
+            setRecord(saved);setDraft(saved.draft);setError(null);
+            setEncounters(rows=>[combatEncounterPickerRecord(saved),...rows.filter(r=>r.encounter_id!==saved.encounter_id)]);
+
+          }
+          return answer;
+        }finally{
+          if(resourceLock.current===generation)resourceLock.current=null;
+          if(generation===worldRequestGeneration.current)setBusy(null);
+        }
+      }
+    };
   async function spend(before:CombatEncounterDraft,after:CombatEncounterDraft,cast:boolean){
     if(!worldId||!visibleRecord||scope?.runScope||scope?.onPreparedState||dirty||
       operationsBlocked||pendingSave.current||availableRecovery||resourceLock.current===worldRequestGeneration.current||
@@ -897,6 +927,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             {next && <> <span aria-label="Next">→</span> {next.name}</>}
           </span>
           {effects.rail}
+          {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
+                    <button type="button" disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
+                      .catch(e=>setError(e.message))}>Undo cast · {visibleDraft.last_cast.hits} hit{visibleDraft.last_cast.hits===1?'':'s'} · {visibleDraft.last_cast.damage} damage</button>}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
@@ -993,7 +1026,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {!showSample && visibleRecord && visibleDraft ? (
             <>
                 {assembly}
-                <CombatRosterWorkspace playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
+                <CombatRosterWorkspace casting={casting} playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
                   commit={replacingDraft ? undefined : (before,after)=>{
                     if(draftRef.current!==before||!updateDraft(()=>after))return false;
                     fold(new Set());
