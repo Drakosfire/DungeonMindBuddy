@@ -60,6 +60,9 @@ async def check_hosted_history(app, headers, saved, read_id, expected, monkeypat
                 record_sha256=segment["record_sha256"], quote=expected)
             passage += "?include_context=true"
             assert (await client.get(passage)).json() == dict(evidence, passage_context=expected + " The boat left.")
+            passage += "&include_related=true"
+            assert (await client.get(passage)).json() == dict(
+                evidence, passage_context=expected + " The boat left.", related_indices=[])
             for other in (passage.replace("/0/", "/1/"), passage.replace(str(read_id), str(uuid4()))):
                 mismatch = await client.get(other)
                 assert mismatch.status_code == 409 and expected not in mismatch.text
