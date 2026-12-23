@@ -25,6 +25,14 @@ Targets guide experiments. Keep original qualification criteria and holds. Remea
 
 ## Phase 1 — Understand the campaign
 
+**[Frozen schedule follow-up at 935b2d5](../../evals/think_with_me/campaign-recall-main.md).**
+Recall reached 41/52 with seven gains and three losses. Reuse improved to
+5/10, while other recall fell by one. All ten reuse answers cited the plan,
+roster and scene note. Five stopped short of offering both unused options.
+Attribution stayed at 2/4 and implicit creativity fell to 2/3. Retain the
+baseline above and all holds. The comparison excludes the pending prompt
+change in #8522.
+
 ### What counts as progress
 
 Use the full authorized Elderwyld collection for campaign work. Start with the reported Session 31 question. Check the saved document type, revision and campaign against the migrated page. Trace which passage Buddy found, what the writer received, what it claimed and which citation reopens. Keep campaign text private. Record the snapshot used so migration changes stay distinguishable from product changes.
