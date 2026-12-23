@@ -32,6 +32,8 @@ A saved page designated as a recap can establish the events and participants its
 
 The evidence reviewer and writer receive the session number and a campaign group local to the ordered reads. Equal groups identify the same campaign within this request only. Ordinary pages keep their authored reference role even alongside a recap. Historical reads without the recap role keep their original meaning. After a new recap read, use a reader that understands the new role for recovery.
 
+When the writer receives a verified recap, apply its passage-level authority consistently across citation and session guidance. Cite the recap using its page selection and a session note using its session selection. Keep both citations when accounts disagree. A catalog offer alone never changes the writer instructions.
+
 ### Campaign recall
 
 Jev determines whether the question needs evidence in the ordinary opening. The shared service discovers permitted session records regardless of the current page. Resolve the session from actual play and the GM’s corrections. A newer plan, a recently edited page or the currently open session cannot by itself establish the last session played.
