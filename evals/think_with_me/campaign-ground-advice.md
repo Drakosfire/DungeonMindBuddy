@@ -413,3 +413,54 @@ nearest-rank p95 0.575. Usage was 16,701 input and 2,303 output tokens.
 Billed cost unavailable. No retrieval, writer, effects, new answer grades
 or production changes. These are repeated question types with different
 histories, not 17 independent GM tasks.
+
+### What each citation actually supports
+
+**Both readers found at least one claim that exceeded its own citation in
+23 of 30 R04 answers, including 14 of the 17 original passes.** The original
+rubric and grades stand. An answer can identify the right options and
+reopen all three source types while attaching a specific fact to the wrong
+passage. This audit examines the individual link. It does not say that the
+whole answer was false or that the missing support was absent elsewhere.
+
+For example, one sentence said the Bell Keeper was planned, prepared and
+held in reserve. Its link opened the original plan. That establishes the
+first point. The prepared roster establishes the second and the scene note
+the third. Another claim cited a roster entry for the Bell Keeper while
+also saying it stayed in reserve. Opening the roster cannot verify that
+outcome.
+
+| Retained study | Cited claims | Supported | Exceeds source category | Uncertain | Readers split | Answers with an agreed excess | Original passes affected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reference | 37 | 17 | 15 | 4 | 1 | 9/10 | 4/5 |
+| Options | 40 | 28 | 6 | 4 | 2 | 5/10 | 3/5 |
+| Grounded advice | 42 | 23 | 13 | 5 | 1 | 9/10 | 7/7 |
+| Total | 119 | 68 | 34 | 13 | 4 | 23/30 | 14/17 |
+
+The 34 agreed cases included 11 plan links, 11 roster links and 12 play
+note links. A short excerpt that could not settle an absence within the
+same category counted as uncertain when both readers agreed. Four reader
+disagreements remain unresolved. No adjudication or partial credit.
+
+**Reproduction.** Use the three retained studies in the record continuity
+check above. Verify each four-turn group with
+[`inspect_group`](session_continuity.py). For each R04, join every saved
+`session_record_claim` to the opened quote by turn and segment index,
+checking its source kind. Include duplicates at distinct segment positions.
+Verify the saved question against the original report. Shuffle the pooled
+claims and reverse the order for the second reader. Reveal only a blind ID,
+claim text, source kind and quote. Independently assess whether that source
+supports each historical assertion, without treating conditional advice as a
+fact. Count an excess only when both readers identify an unsupported claim
+about another stage. Join the original grades after both reviews close.
+
+[The claim projector](../../src/application_state/agent_conversation/world_session_answers.py)
+binds one passage to each claim. It checks passage identity and quoted text.
+It cannot establish that every clause follows from the quote. Test keeping
+each factual assertion with its own supporting record before combining the
+facts into advice. Preserve the recommendation, exact reopening and historical
+reuse checks. Avoid treating fewer citations alone as improvement.
+
+This is a retrospective audit of one repeated question across ten positions
+per study. It does not cover uncited prose or establish prevalence in
+Elderwyld. No new product requests, provider usage, effects or scores.
