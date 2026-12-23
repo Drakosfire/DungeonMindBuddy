@@ -104,7 +104,7 @@ export interface CombatEncounterProvenance {
 }
 
 export interface CombatEncounterDraft {
-  last_cast?: {artifact?:string;payment?:import("./stagedSave").Receipt;revision:number;cast:string;hits:number;damage:number;undone:boolean};
+  last_cast?: {before?:Record<string,{hp:number}>;artifact?:string;payment?:import("./stagedSave").Receipt;revision:number;cast:string;hits:number;damage:number;undone:boolean};
   pools?: import("./stagedSave").Receipt[];
   effects?: EncounterEffects | null;
   schema: "dmb_combat_encounter_draft_v1";

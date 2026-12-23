@@ -15,7 +15,7 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_attacks import attack_snapshot, digest, interaction_snapshot
 
-from . import attack_worker, paid_slots, save_cast
+from . import attack_worker, paid_slots, recovery_cast, save_cast
 from . import character_storage as storage
 from .character_binding import Gap, _Fields
 
@@ -122,6 +122,25 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         ability = read("CastingAbility0").lower()
+        if spec.get("recovery"):
+            score = sheet["abilities"][ability]
+            if (
+                ability != spec["ability"][:3].lower()
+                or type(score) is not int
+                or not 1 <= score <= 30
+                or not 1 <= level <= 20
+            ):
+                raise Gap
+            return (
+                spec,
+                source,
+                {
+                    "action": spec["action"],
+                    "score": score,
+                    "occurrence": attempt.occurrence,
+                    "version": attempt.version,
+                },
+            )
         if "save" in spec:
             dc = int(read("SaveDC0"))
             if (
@@ -234,6 +253,8 @@ def evaluate(saved, attempt, binding):
         raise Conflict("Check targets")
     if not attempt.sequential_srd:
         raise Conflict("Choose the sequential SRD ruling.")
+    if spec.get("recovery"):
+        return recovery_cast.resolve(saved, attempt, spec, grant, rows)
     if grant["printed_damage_bonus"] and not attempt.selected:
         return {
             "status": "feature",
