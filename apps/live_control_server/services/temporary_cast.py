@@ -24,6 +24,7 @@ def resolve(saved, attempt, spec, grant, actor):
                 state.pending
                 or any(
                     not e.prevention
+                    and not e.sense
                     and not e.terrain
                     and not e.next_attack
                     and not e.delayed

@@ -1,3 +1,4 @@
+import {SightCheck} from './SightCheck';
 import {remainingRounds} from './ongoingEffects';
 import {LaterRoll,type Settle} from './LaterRoll';
 import {removeParticipant} from './companions';
@@ -122,6 +123,8 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
         ? 'Cannot regain HP until the end of '+name(item.source_id)+'’s '+(item.prevention.source_turn_started?'current':'next')+' turn.'
         : 'No Opportunity Attacks until the start of '+name(item.target_ids[0])+'’s next turn. Other reactions are unaffected.'}</div>}
       {item.sense&&<div>Sight · {item.sense.feet} ft · {remainingRounds(item.sense.remaining_cycles)} at {name(item.source_id)}’s initiative.</div>}
+      {item.sense&&settle&&<SightCheck key={JSON.stringify([item.id,item.sense.remaining_cycles,item.target_ids])}
+        recipient={item.target_ids[0]} name={name(item.target_ids[0])} settle={settle}/>}
       {item.speed?.expires==='elapsed'&&<div>Speed and special speeds +{item.speed.feet} ft · {remainingRounds(item.speed.remaining_cycles)} at {name(item.source_id)}’s initiative. Copies of this spell don’t stack.</div>}
       {item.speed?.expires==='source_next_start'&&<div>Speed and special speeds −{item.speed.feet} ft until the start of {name(item.source_id)}’s next turn. Apply only the strongest instance of this spell.</div>}
       {item.notes&&<div>{item.notes}</div>}
