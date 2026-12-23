@@ -18,3 +18,11 @@ export function castSummary(draft:CombatEncounterDraft){
   if(cleared)return cleared.name+(restored?' · '+restored+' HP restored':'');
   return restored>0||catalog.recovery.some(row=>row.program===last.artifact)?restored+' HP restored':last.damage+' damage';
 }
+
+// The same current-revision guard as Undo applies. Retain separate rolls.
+export function damageBreakdown(draft:CombatEncounterDraft){
+  const last=draft.last_cast;
+  if(!last?.impacts?.length||last.undone)return undefined;
+  const name=(id:string)=>draft.entities.find(actor=>actor.id===id)?.name??'Unknown creature';
+  return last.impacts.map(row=>name(row.source)+' → '+name(row.target)+' · '+row.taken+' damage').join('\n');
+}
