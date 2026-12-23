@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import {webcrypto} from "node:crypto";
 import {Editor} from "@tiptap/core";
 import {createBuildComposeBridge,type BuildComposeBridge} from "../buildSurface/buildComposeBridge";
@@ -3783,10 +3784,13 @@ it.each(["open","denied","stale","self","prose","duplicate"])("checks same-sessi
   expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("/session-records/0/"+records[0].read_id+"?include_context=true&include_related=true"));
   let resolve!:(value:unknown)=>void;
   fetch.mockReturnValueOnce(new Promise(r=>{resolve=r;}));
-  fireEvent.click(link);
+  link.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByRole("button",{name:"Close passage"})).toHaveFocus();
   expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("/session-records/2/"+records[2].read_id+"?include_context=true&include_related=true"));
   if(mode==="stale")fireEvent.click(screen.getByRole("button",{name:"Close passage"}));
   await act(async()=>resolve(mode==="denied"?null:response(2,[0])));
+  if(mode!=="stale")expect(screen.getByRole("button",{name:"Close passage"})).toHaveFocus();
   if(mode==="open")expect(await screen.findByText("Docks: Scout")).toBeVisible();
   else {
     if(mode==="denied")expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();

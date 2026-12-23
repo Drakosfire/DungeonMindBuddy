@@ -103,6 +103,7 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
     void resolve();
     return()=>{cancelled=true;};
   },[identity,prefetchTitles,wave]);
+  const closeButton=useRef<HTMLButtonElement>(null);
   function close(){epoch.current++;setOpened(null);setCopyStatus(null);setAttachStatus(null);onClose?.();}
   async function open(choice:CitationChoice, inline = false) {
     if(opened?.choice.key===choice.key){close();return;}
@@ -163,7 +164,7 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
       </button>)}
     </details>}
     {opened ? <section id={panel} className="source-citation-evidence__panel" aria-label={`Opened source ${opened.choice.kind}`} aria-live="polite">
-      <header><strong>{opened.title ?? opened.choice.title}</strong><button type="button" autoFocus={inspectOnMount} onClick={close}>Close {opened.choice.kind}</button></header>
+      <header><strong>{opened.title ?? opened.choice.title}</strong><button type="button" ref={closeButton} autoFocus={inspectOnMount} onClick={close}>Close {opened.choice.kind}</button></header>
       {opened.status==='ready' && opened.choice.savedReferenceMarkdown ? <button type="button" onClick={async()=>{
         const current=epoch.current;
         try {
@@ -196,7 +197,7 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
         <span>Also cited from this session</span>
         {related.map(c=><label key={c.key} style={{display:"inline-flex",alignItems:"center",gap:"0.25rem",cursor:"pointer"}}>
           <SourceCitation number={String(c.number)} title={c.title} label={`Open citation ${c.number}, ${c.sessionSource}`}
-            expanded={false} onOpen={()=>void open(c)}/>{c.sessionSource}
+            expanded={false} onOpen={()=>{closeButton.current?.focus({preventScroll:true});void open(c);}}/>{c.sessionSource}
         </label>)}
       </div>}
     </section>:null}
