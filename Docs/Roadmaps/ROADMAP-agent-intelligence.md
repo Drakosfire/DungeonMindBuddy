@@ -72,6 +72,8 @@ At 11a3c9de334, 14 retained Build checks and eight mounted World checks passed. 
 
 [Recap recognition](../../evals/think_with_me/recap-transfer-results.md) improved from 7/13 to 12/13. The separate [comparison study](../../evals/think_with_me/campaign-comparison-results.md) remains on hold. It gained implicit reuse, lost heading accuracy and split on ordinary page attribution. Campaign separation improved but a generic caveat obscured what was known. Retain both studies as historical diagnostics. Further tuning must address observed failures in Elderwyld or existing benchmarks. Signed-in verification remains open.
 
+[Last-session lookup](../../evals/think_with_me/campaign-opening-selection.md) missed session records in both Adventure modes in three completed studies. Check the first evidence choice before changing the writer.
+
 A saved recap can establish who participated and what happened, even when the GM never started an Adventure session. If it records that two characters searched a warehouse, answer directly and cite that passage. A mention in backstory, a heading or a plan to search does not establish participation.
 
 At the starting revision b0ab0cba8df, [saved page discovery](../../apps/live_control_server/services/build_related_pages.py) checks for a document class but drops it from the [page pointer](../../src/application_state/agent_conversation/build_related_pages.py). [Candidate descriptions](../../apps/live_control_server/services/plan_jev_driver.py) warn against using every authored page for play. A change to writer tone alone cannot recover missing metadata.
