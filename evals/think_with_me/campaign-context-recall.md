@@ -92,3 +92,42 @@ For the next comparison distinguish record choice, session selection and individ
 All 59 original local turns delivered, verified and passed effect checks with no assistance or hard veto. All 105 reopened quotes matched after whitespace normalization and 66 displayed context. Worker elapsed 316.17 seconds excluding grading. First prose median and p95 were 2236 and 3385 ms. Visible answer median and p95 were 2593 and 4010 ms against 2400 and 4324 ms previously. The 169 Jev 1.14.0 and 65 GPT-6 Luna calls used 431,603 input and 65,990 output tokens. No billed prices were available.
 
 [Local profile #8677](https://github.com/Drakosfire/DungeonMindBuddy/pull/8677) `4e266ea8dfa62049c8624912c68ad0ee9b886578` against retained `0ad455b1bd7b701b9e572f10f7dcc499656396e6`. [Evaluator #8678](https://github.com/Drakosfire/DungeonMindBuddy/pull/8678) `5190d75c24cd0abfc9765e706176eb04f93269d6`, [OverMind #311](https://github.com/Drakosfire/DungeonOverMind/pull/311) `c60d4bfab8ddd386e1d74d18bf3153d55dcd79e2`. Receipt `2fab60d72ac58c1facb3e265`. Private verified report SHA256 `6b112baba490d682ae7d2d4ae18014e389d97da7bbc0a37e0a361ac4a380fda2`. No control resend, retries, promotion or hosted verification.
+
+## Individual citation support in mounted answers
+
+Buddy sometimes supplies the evidence elsewhere in the answer. Sometimes the writer receives it but leaves it out of the citations. Check both before changing retrieval.
+
+This offline audit used the ten R04 reuse answers from each local run above. No new Sends or changes to historical scores. Counts below cover cited historical claims, including factual premises of advice. They exclude uncited prose.
+
+| Retained run | Claims | Supported by attached quote | With opened context | Across displayed sources for that session |
+|---|---:|---:|---:|---:|
+| Main | 37 | 19 | 19 | 34 |
+| Latest supplied group | 35 | 18 | 19 | 31 |
+| Document and evidence profile | 36 | 13 | 16 | 28 |
+| Total | 108 | 50 | 54 | 93 |
+
+Two independent blind readers per packet set saw opposite orders. The first set included the verified title, source class, claim and quote. Fresh readers saw the surrounding displayed passage where available (65 occurrences). Both sets used 96 distinct items. Both panels flagged the same 22 occurrences across 16 answers for exceeding the attached plan or roster. Additional readers checked those 22 first, then the remaining 86 in a separate batch, against all passages displayed for that answer and matching World, run and review revision. Identical items were counted once per occurrence after review (21 and 79 distinct packets). Different readers and context prevent causal attribution.
+
+All 22 shared flags resolved with the combined passages. Across all 108, both readers supported 93, found five uncertain and identified two category errors. They split on eight. Isolated pronouns can lose their referents. Disagreement or missing context does not prove a false answer. All cited claims had joint support in 16 of 22 passing answers and three of eight failing answers. The existing rubric also judges whether Buddy answered the right question.
+
+In the two category errors, the plan and scene note showed intent and who stayed in reserve. Neither displayed the prepared roster. The final writer request in each case included the Sluice roster naming Bell Keeper at `record1.0`, verified against the retained request digest (latest supplied group, Statblock and document profile, Adventure Run). This establishes availability only. It says nothing about model attention.
+
+For the next comparison, separate preparation from what happened in play. Link preparation to the roster and reserve status to the note. Check exact reopening, preserve advice and judge session selection separately. Never attach unrelated records merely to improve coverage. Keep both candidate holds and the original thresholds.
+
+### Does proximity identify the right supporting passages?
+
+**No.** The narrow view missed supporting material on 19 of 108 claims. This second offline diagnostic compares two ways of finding related citations. It does not measure whether a user understands the answer better.
+
+Two fresh readers assessed both views interleaved in opposite orders, with opaque identifiers. For each cited claim, the narrow view retained its passage and any session citations exactly one answer segment before or after it. The wider view retained all displayed passages cited in that answer for the same session. Both views required the same World, run and review revision from the saved ledger and used the opened context when present, otherwise the exact quote. We collapsed identical source and text within a view and identical packets across views. The 216 positions produced 175 distinct packets.
+
+| Same readers, same claims | Adjacent | Same session |
+|---|---:|---:|
+| Passage occurrences across 108 positions | 235 | 327 |
+| Supported | 80 | 99 |
+| Exceeded a source category | 21 | 2 |
+| Uncertain | 7 | 7 |
+| Answers with every audited claim supported | 11/30 | 24/30 |
+
+Both readers agreed on these labels. All 80 supported claims stayed supported. Of the 19 additional passes, the wider view added a previously absent source class consisting of scene notes in eight cases, plans in six, rosters in three and both plans and rosters in two. This describes what was added, without establishing which excerpt was necessary. The wider view used the same evidence as the earlier 93/108 assessment. Grades varied across panels. Keep both readings separate and use the within-panel comparison only.
+
+Do not infer related sources from adjacency, a matching title or a shared date. The current citation preview lacks the run and review revision needed for this check. A possible reader design keeps the exact clicked quote first, then offers other cited passages from that session on demand, labeled by source. Resolve membership against the authorized saved turn on the server. Recheck access and each original passage binding on open. Do not rewrite historical claims or present related records as proof of the clicked sentence. This would still leave the two missing roster citations unresolved.
