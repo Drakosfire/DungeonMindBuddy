@@ -700,3 +700,21 @@ def test_prior_correction_across_discussion(chat, competing):
         assert chat.read(doc).markdown == NEW
         chat.undo(result)
         assert chat.read(doc).markdown == OLD
+
+
+@pytest.mark.parametrize("selection", ["named", "previous"])
+def test_title_in_replacement_after_long_discussion(chat, selection):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    saved = chat.post(message="Save a new page called Crossing. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    correction = "Later, change the word dusk. Just discuss for now."
+    latest = chat.discuss(saved, correction)
+    for _ in range(3):
+        latest = chat.discuss(latest)
+    chat.vote = "edit_document"
+    chat.edit = dict(target=selection, title="Crossing", operation="replace", original="dusk", replacement="Crossing")
+    result = chat.post("plan", "Replace the word we discussed with “Crossing” in that saved page.", previous=latest)
+    assert chat.input["completed_exchanges"][1]["earlier_request"] == correction
+    assert result["saved_document"]["document_id"] == doc
+    assert chat.read(doc).markdown == OLD.replace("dusk", "Crossing")

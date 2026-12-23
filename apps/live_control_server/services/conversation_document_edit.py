@@ -2,7 +2,7 @@
 import re
 
 from application_state.agent_conversation import document_journal as journal
-from application_state.agent_conversation.document_destination import campaign, locate, resolve_edit
+from application_state.agent_conversation.document_destination import campaign, resolve_edit
 from application_state.agent_conversation.document_patch import Patch
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
 from application_state.agent_conversation.conversation_objective import actor_key
@@ -37,6 +37,14 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             kind, page, history = resolve_edit(conn, turn, actor_key(adapter.native_principal.subject), observed)
         except ApplicationStateConflictError:
             return "Which saved document should I change? Please give its current title and the edit.", None
+        # A quoted title may be part of the patch rather than the destination.
+        # Establish any previous-result alternative before sending the writer input.
+        if kind == "named" and observed:
+            try:
+                _, _, history = resolve_edit(conn, turn, actor_key(adapter.native_principal.subject),
+                                             observed, selector="previous")
+            except ApplicationStateConflictError:
+                pass  # Only the independent named destination remains available.
         token = campaign(conn, page)
         working = repository.get_working_copy_revision(conn, page.document_id)
         source, layout = page.history(conn)
@@ -59,9 +67,9 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 or set(sessions) - {str(page.metadata.recap_session)}):
             return "That recap doesn’t match the campaign or session. I left it unchanged.", None
     # Never fill gaps in admitted model history with raw database text.
-    context = create._context(dialogue, turn.user_text, limit=len(history) or 3)
+    context = create._context(dialogue, turn.user_text, limit=max(3, len(history)))
     if history and [(p["earlier_request"], p["earlier_reply"])
-                    for p in context["completed_exchanges"]] != history:
+                    for p in context["completed_exchanges"][-len(history):]] != history:
         return _UNAVAILABLE, None
     context["document"] = dict(title=page.title, markdown=source.markdown)
     owner._authorize(adapter, turn.world_id)
@@ -78,17 +86,9 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         title = re.compile(r"(?<!\w)" + re.escape(page.title.strip().casefold()) + r"(?!\w)")
         shared = any(title.search(span.casefold()) for span in (patch.original, patch.replacement))
         if shared:
-            if not observed:
-                return "Which document should I edit? Please name it separately from the text.", None
-            try:
-                with checked_unit_of_work() as conn:
-                    _, previous = locate(conn, turn, actor_key(adapter.native_principal.subject),
-                                         observed, selector="previous")
-                    if previous != page:
-                        return _UNAVAILABLE, None
-            except ApplicationStateConflictError:
-                return "Which document should I edit? Please name it separately from the text.", None
             selector = "previous"
+    if selector == "previous" and not history:
+        return "Which document should I edit? Please name it separately from the text.", None
     body, presentation = patch.apply(source.markdown, layout)
     if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
         return _UNAVAILABLE, None
