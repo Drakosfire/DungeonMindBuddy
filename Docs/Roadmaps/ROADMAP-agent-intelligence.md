@@ -272,6 +272,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Claim scope](../../evals/think_with_me/campaign-claim-contract-results.md) held.** Source and quote before described text matched 8/10 reuse and 6/6 factual with two losses and two gains. All subjects were identifiable. Three answers passed reuse with every cited claim supported.
 
+**[Grouped evidence](../../evals/think_with_me/campaign-session-layout-results.md) held.** Grouping admitted records by session and stage gave five reuse passes, three failures and two split judgments. Six factual controls passed. All quotes matched, but no reuse answer had independent support for every cited claim. Preserve the mounted reference.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
