@@ -115,25 +115,31 @@ export function passageChoices(completion:PassageCompletion,worldId:string,turnI
   return [...passages,...pages];
 }
 /** Shared saved-page reader; lightweight presentation never grants read authority. */
-export function sessionRecordChoice(segment:SessionPreview,turn:string,index:number):CitationChoice {
+export function sessionRecordChoice(segment:SessionPreview,turn:string,index:number,positions:ReadonlySet<number>):CitationChoice {
   const {world_id:world,read_id:read,source,ended_at:ended}=segment;
   const title=`${sessionSources[source]} · ${segment.title} · ${ended.slice(0,10)}`;
-  return {key:`session:${read}:${index}`,title,label:`Read ${title}`,number:index+1,segmentIndex:index,
+  const linked=positions.size>1;
+  return {sessionSource:sessionSources[source],key:`session:${read}:${index}`,title,label:`Read ${title}`,number:index+1,segmentIndex:index,
     kind:"passage",load:async()=>{
-      const result=await apiFetch<unknown>(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversation/turns/${encodeURIComponent(turn)}/session-records/${index}/${encodeURIComponent(read)}?include_context=true`);
+      const result=await apiFetch<unknown>(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversation/turns/${encodeURIComponent(turn)}/session-records/${index}/${encodeURIComponent(read)}?include_context=true${linked?"&include_related=true":""}`);
       const fields=["world_id","turn_id","segment_index","read_id","source","title","ended_at","quote","record_sha256"];
+      if(linked)fields.push("related_indices");
       if(!(exact(result,fields)||exact(result,[...fields,"passage_context"]))
         ||result.world_id!==world||result.turn_id!==turn||result.segment_index!==index||result.read_id!==read
         ||result.source!==source||result.title!==segment.title||result.ended_at!==ended
         ||result.record_sha256!==segment.record_sha256||typeof result.quote!=="string"||!result.quote.trim()
         ||await hash(result.quote)!==segment.quote_sha256)throw new Error("Session quotation differs");
-      if (!("passage_context" in result)) return result.quote;
+      const related=linked ? result.related_indices : [];
+      if(!Array.isArray(related)||!related.every((i,j)=>positions.has(i)&&i!==index&&(!j||i>related[j-1])))
+        throw new Error("Invalid related session positions");
+      const opened={title,content:result.quote,related};
+      if (!("passage_context" in result)) return opened;
       const context=result.passage_context;
       if (typeof context!=="string" || Array.from(context).length>256 ||
           (source!=="prepared_roster" && source!=="scene_note")) throw new Error("Invalid session context");
       const start=context.indexOf(result.quote);
       if (start<0 || start!==context.lastIndexOf(result.quote)) throw new Error("Ambiguous session quote");
-      return {title,content:result.quote,sessionContext:{
+      return {...opened,sessionContext:{
         before:context.slice(0,start),after:context.slice(start+result.quote.length),
       }};
     }};
