@@ -197,6 +197,12 @@ def test_recap_transfer_matched_clones(tmp_path):
                                 assert doc.title not in pins["sources"]
                             else:
                                 assert pins["source_text"][doc.title] == doc.text
-                                assert bool(pins["expected_recap_by_title"][doc.title]) == (
-                                    arm == "candidate" and doc.session is not None
-                                )
+                                binding = pins["expected_recap_by_title"][doc.title]
+                                if arm == "control" or doc.session is None:
+                                    assert binding is None
+                                else:
+                                    assert binding == {
+                                        "document_class": "recap",
+                                        "campaign_id": doc.campaign,
+                                        "session": doc.session,
+                                    }
