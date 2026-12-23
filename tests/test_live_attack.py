@@ -668,20 +668,60 @@ def test_damage_occurrences_survive_roster_edits_but_not_undo():
     from application_state.combat_encounters.types import CastReceipt
 
     receipt = dict(
-        cast=UID, revision=2, request="1"*64, receipt="2"*64, artifact="3"*64,
-        before={"old":dict(hp=15,temp_hp=1,conditions=[],defeated=False)},
-        effects=None, undone=False, hits=2, damage=9,
+        cast=UID,
+        revision=2,
+        request="1" * 64,
+        receipt="2" * 64,
+        artifact="3" * 64,
+        before={"old": dict(hp=15, temp_hp=1, conditions=[], defeated=False)},
+        effects=None,
+        undone=False,
+        hits=2,
+        damage=9,
     )
     assert "impacts" not in CastReceipt.model_validate(receipt).model_dump(mode="json")
-    a = dict(source="caster",target="old",index=0,taken=4)
-    b = dict(a,index=2,taken=5)
+    a = dict(source="caster", target="old", index=0, taken=4)
+    b = dict(a, index=2, taken=5)
     parse = CastReceipt.model_validate
-    assert parse(dict(receipt, impacts=[a,b])).model_dump(mode="json")["impacts"] == [a,b]
-    for patch in (dict(index=0),dict(index=7),dict(source="other"),dict(target="missing"),
-                  dict(taken=4),dict(taken=True),dict(index=False)):
+    assert parse(dict(receipt, impacts=[a, b])).model_dump(mode="json")["impacts"] == [
+        a,
+        b,
+    ]
+    for patch in (
+        dict(index=0),
+        dict(index=7),
+        dict(source="other"),
+        dict(target="missing"),
+        dict(taken=4),
+        dict(taken=True),
+        dict(index=False),
+    ):
         with pytest.raises(ValueError):
-            parse(dict(receipt,impacts=[a,{**b,**patch}]))
+            parse(dict(receipt, impacts=[a, {**b, **patch}]))
     with pytest.raises(ValueError):
-        parse(dict(receipt,impacts=[b,a]))
+        parse(dict(receipt, impacts=[b, a]))
     with pytest.raises(ValueError):
-        parse(dict(receipt,impacts=[a,b],undone=True))
+        parse(dict(receipt, impacts=[a, b], undone=True))
+
+
+def test_rollback_reader_can_undo_a_future_damage_receipt():
+    from application_state.combat_encounters.types import CastReceipt
+    from apps.live_control_server.services import cast_commit
+
+    saved, attempt, _, _ = fixture()
+    saved.draft.last_cast = CastReceipt(
+        cast=attempt.cast,
+        revision=saved.revision,
+        request="1" * 64,
+        receipt="2" * 64,
+        artifact="3" * 64,
+        before={"b": {"hp": 40, "temp_hp": 7, "conditions": [], "defeated": False}},
+        effects=None,
+        undone=False,
+        hits=1,
+        damage=7,
+        impacts=[{"source": "a", "target": "b", "index": 0, "taken": 7}],
+    )
+    draft = cast_commit.undo(saved, attempt.cast)
+    assert draft.last_cast.undone and not draft.last_cast.impacts
+    assert draft.entities[1].temp_hp == 7
