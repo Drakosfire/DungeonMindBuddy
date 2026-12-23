@@ -1733,7 +1733,6 @@
       "tests/test_step1_session_events_run.py",
       "tests/test_step2_timeline_from_events.py",
       "tests/test_step3_unsure_queue_grading.py",
-      "tests/test_steward_preflight.py",
       "tests/test_store.py",
       "tests/test_surface_answer_limitations.py",
       "tests/test_surface_evidence_answers.py",

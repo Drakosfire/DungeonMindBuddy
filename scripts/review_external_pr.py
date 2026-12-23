@@ -5,25 +5,9 @@ opened by an external (Codex-style) worker.
 
 Use the subcommand help for arguments and verification options:
 
-    fetch   — Produce a single structured pre-review summary combining PR
-              metadata, the file-level diff, and (when ``--handoff`` is
-              given) §4 allowlist / §5 denylist checks plus the §7
-              verification command list parsed from the markdown.
-              Optional ``--extract-rubric`` adds §9 acceptance bullets
-              (markdown list lines) so verdict writers do not re-open the
-              handoff for copy/paste.
-              One JSON blob replaces 6–10 ad-hoc ``gh pr view`` /
-              ``git diff`` / ``git show`` calls.
-
-    verify  — Auto-stash uncommitted edits (including untracked files),
-              checkout the PR head, run the §7 verification commands
-              (parsed from the handoff or supplied via ``--command``),
-              then restore the original branch and pop the stash.
-              Optional ``--parse-counts`` runs a pytest-style
-              ``N passed`` regex over each command's captured tail and
-              emits ``passed_count`` per result for checklist templating.
-              The reviewer never has to do the stash/checkout/restore
-              dance by hand.
+    fetch   — Report PR metadata and changed files.
+    verify  — Run explicit verification commands at the PR head and restore
+              local state. Optional passed-count parsing summarizes captured output.
 
     post    — POST a review (event + body + line-anchored comments)
               from a JSON spec. Handles the GitHub 422
@@ -45,8 +29,7 @@ Use the subcommand help for arguments and verification options:
 
 Design constraints:
 
-- **No new dependencies.** The repo already vendors ``pyyaml``; we use
-  it for nothing structural — handoff parsing is markdown-heuristic.
+- **No new dependencies.** The helper uses the standard library.
 - **Read-only by default.** ``fetch`` never writes to the repo.
   ``verify`` writes only to the working tree (stash + checkout +
   restore) and is idempotent on success. ``post`` writes only to GitHub
@@ -66,9 +49,8 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 # --------------------------------------------------------------------------- #
 # Shell helpers
@@ -112,164 +94,6 @@ def _gh_json(args: list[str]) -> Any:
     return json.loads(proc.stdout) if proc.stdout.strip() else {}
 
 
-# --------------------------------------------------------------------------- #
-# Handoff parsing (markdown heuristics)
-# --------------------------------------------------------------------------- #
-
-
-_SECTION_RE = re.compile(r"^##\s+§(\d+)(?:\.(\d+))?\s+(.*?)\s*$", re.MULTILINE)
-_BACKTICK_RUN_RE = re.compile(r"`([^`]+)`")
-_BASH_FENCE_RE = re.compile(r"```bash\s*\n(.*?)```", re.DOTALL)
-
-
-def _table_rows(body: str) -> list[list[str]]:
-    """Extract markdown-table rows from a section body.
-
-    Returns a list of rows, each a list of cell strings (excluding the
-    leading and trailing empty cells from the surrounding ``|``). Header
-    and separator rows are dropped — only data rows are returned. If
-    multiple tables appear in the body, all of them are returned in
-    document order; downstream callers re-key on column names.
-    """
-    rows: list[list[str]] = []
-    in_table = False
-    header_seen = False
-    for line in body.splitlines():
-        stripped = line.strip()
-        if not stripped.startswith("|"):
-            in_table = False
-            header_seen = False
-            continue
-        # Strip leading/trailing pipes, split on |, trim cells.
-        cells = [c.strip() for c in stripped.strip("|").split("|")]
-        # Detect separator row: cells like "---", ":---:", "---|".
-        if all(re.fullmatch(r":?-{3,}:?", c) for c in cells if c):
-            in_table = True
-            header_seen = True
-            continue
-        if not header_seen:
-            # First |...| row is the header; remember it on the rows list
-            # under a sentinel index so the caller can pick the column.
-            rows.append([f"__HEADER__:{c}" for c in cells])
-            continue
-        if in_table:
-            rows.append(cells)
-    return rows
-
-
-def _extract_path_column(rows: list[list[str]]) -> list[str]:
-    """Pick out the cell values in any column whose header is ``Path``.
-
-    Multiple tables in one section are scanned independently — if §4 has
-    one table with header ``[Action, Path, Purpose]`` and §5 has another
-    with header ``[Path, Why, Risk]``, both Path columns are extracted
-    correctly.
-    """
-    out: list[str] = []
-    current_path_idx: int | None = None
-    for row in rows:
-        if row and row[0].startswith("__HEADER__:"):
-            headers = [c.removeprefix("__HEADER__:").lower() for c in row]
-            current_path_idx = next(
-                (i for i, h in enumerate(headers) if h == "path"),
-                None,
-            )
-            continue
-        if current_path_idx is None or current_path_idx >= len(row):
-            continue
-        cell = row[current_path_idx]
-        # Cells often contain code spans + prose. Pull every backticked
-        # token; each is a candidate path.
-        for m in _BACKTICK_RUN_RE.findall(cell):
-            tok = m.strip()
-            if tok:
-                out.append(tok)
-    return out
-
-
-@dataclass
-class HandoffSections:
-    """A parsed handoff document."""
-
-    path: Path
-    raw: str
-    sections: dict[str, str] = field(default_factory=dict)
-
-    def section(self, key: str) -> str:
-        """Look up a section body by its ``§N`` or ``§N.M`` key."""
-        return self.sections.get(key, "")
-
-
-def parse_handoff(path: Path) -> HandoffSections:
-    """Parse a ``HANDOFF-*.md`` file into a flat dict keyed by ``§N``.
-
-    The parser expects numbered headings in the historical handoff format.
-    Callers should treat empty sections as unparsed and review them manually.
-    """
-    raw = path.read_text(encoding="utf-8")
-    matches = list(_SECTION_RE.finditer(raw))
-    sections: dict[str, str] = {}
-    for idx, m in enumerate(matches):
-        major, minor, _title = m.groups()
-        key = f"§{major}" if minor is None else f"§{major}.{minor}"
-        start = m.end()
-        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw)
-        sections[key] = raw[start:end].strip()
-    return HandoffSections(path=path, raw=raw, sections=sections)
-
-
-def extract_allowlist_paths(handoff: HandoffSections) -> list[str]:
-    """Pull file paths from the ``Path`` column of the §4 markdown table."""
-    rows = _table_rows(handoff.section("§4"))
-    return sorted(set(_extract_path_column(rows)))
-
-
-def extract_denylist_patterns(handoff: HandoffSections) -> list[str]:
-    """Pull paths and globs from the ``Path`` column of the §5 table.
-
-    §5 mixes literal paths (``src/lexicon_phase_b/schemas.py``) and
-    glob-ish patterns (``tests/test_token_resolution_*.py``,
-    ``Docs/Plans/archive/**``). The handoff sometimes uses ``...`` as a
-    shorthand for an intermediate directory level — we normalize that
-    to ``**`` so the glob matcher behaves sensibly.
-    """
-    rows = _table_rows(handoff.section("§5"))
-    raw = _extract_path_column(rows)
-    normalized: list[str] = []
-    for tok in raw:
-        # `evals/.../artifacts/lexicon/foo.jsonl` → `evals/**/artifacts/lexicon/foo.jsonl`.
-        normalized.append(tok.replace("/.../", "/**/").replace("...", "**"))
-    return sorted(set(normalized))
-
-
-def extract_rubric_bullets(handoff: HandoffSections) -> list[str]:
-    """Return non-empty list items from the §9 body (acceptance rubric).
-
-    Heuristic: lines matching ``-`` / ``- [ ]`` / ``- [x]`` list syntax at
-    column 0 (after optional whitespace). Blockquote lines (``>``) are
-    skipped. Intended for ``fetch --extract-rubric`` so verdict bodies can
-    quote rubric text without re-reading the full handoff.
-    """
-    body = handoff.section("§9")
-    bullets: list[str] = []
-    line_re = re.compile(
-        r"^\s*-\s*(?:\[[ xX]\]\s*)?(?P<text>.+?)\s*$",
-    )
-    for line in body.splitlines():
-        stripped = line.lstrip()
-        if stripped.startswith(">"):
-            continue
-        m = line_re.match(line)
-        if not m:
-            continue
-        text = m.group("text").strip()
-        # Markdown horizontal rules look like list items (`---`).
-        if not text or re.fullmatch(r"-{3,}", text):
-            continue
-        bullets.append(text)
-    return bullets
-
-
 _PYTEST_PASSED_RE = re.compile(r"(\d+)\s+passed\b", re.IGNORECASE)
 
 
@@ -286,81 +110,7 @@ def parse_passed_count_from_tail(tail: str) -> int | None:
     return int(matches[-1])
 
 
-def extract_verification_commands(handoff: HandoffSections) -> list[str]:
-    """Extract individual shell commands from the §7 ```bash``` fences.
-
-    Comment-only lines (``# foo``) and blank lines are skipped. Multi-
-    line continuations (``\\``) are joined into single commands.
-    """
-    body = handoff.section("§7")
-    out: list[str] = []
-    for fence in _BASH_FENCE_RE.findall(body):
-        # Join continuation lines.
-        lines: list[str] = []
-        buf = ""
-        for line in fence.splitlines():
-            stripped = line.rstrip()
-            if not stripped or stripped.lstrip().startswith("#"):
-                if buf:
-                    lines.append(buf)
-                    buf = ""
-                continue
-            if stripped.endswith("\\"):
-                buf += stripped[:-1].rstrip() + " "
-            else:
-                buf += stripped
-                lines.append(buf)
-                buf = ""
-        if buf:
-            lines.append(buf)
-        out.extend(lines)
-    return out
-
-
-def _glob_matches(pattern: str, path: str) -> bool:
-    """Match ``path`` against a handoff-style ``**`` / ``*`` / ``?`` glob.
-
-    We can't use ``fnmatch`` directly because ``fnmatch`` does not
-    treat ``**`` as a multi-segment wildcard. ``Path.match`` does,
-    so we delegate when the pattern looks recursive.
-    """
-    if "**" in pattern:
-        # Path.match treats `**` as recursive directory match.
-        try:
-            return Path(path).match(pattern)
-        except ValueError:
-            return False
-    import fnmatch
-
-    return fnmatch.fnmatch(path, pattern)
-
-
-def denylist_hits(
-    changed_paths: Iterable[str], patterns: Iterable[str]
-) -> list[dict[str, str]]:
-    """Return ``[{path, matched_pattern}]`` for any PR file matching any pattern."""
-    hits: list[dict[str, str]] = []
-    for path in changed_paths:
-        for pat in patterns:
-            if _glob_matches(pat, path) or pat == path:
-                hits.append({"path": path, "matched_pattern": pat})
-                break
-    return hits
-
-
-# --------------------------------------------------------------------------- #
-# fetch
-# --------------------------------------------------------------------------- #
-
-
 def cmd_fetch(args: argparse.Namespace) -> int:
-    if args.extract_rubric and not args.handoff:
-        print(
-            "fetch: --extract-rubric requires --handoff",
-            file=sys.stderr,
-        )
-        return 2
-
     pr_meta = _gh_json([
         f"repos/{args.repo}/pulls/{args.pr}",
     ])
@@ -368,7 +118,6 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         f"repos/{args.repo}/pulls/{args.pr}/files",
         "--paginate",
     ])
-    changed_paths = sorted(f["filename"] for f in files_meta)
 
     summary: dict[str, Any] = {
         "pr": {
@@ -396,49 +145,6 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         ],
     }
 
-    if args.handoff:
-        handoff_path = Path(args.handoff)
-        if not handoff_path.is_file():
-            raise FileNotFoundError(f"handoff not found: {handoff_path}")
-        handoff = parse_handoff(handoff_path)
-        allowlist = extract_allowlist_paths(handoff)
-        denylist = extract_denylist_patterns(handoff)
-        verification = extract_verification_commands(handoff)
-
-        actual = set(changed_paths)
-        expected = set(allowlist)
-        extras = sorted(actual - expected)
-        missing = sorted(expected - actual)
-        allowlist_status = "pass" if not extras and not missing else (
-            "extras" if extras and not missing
-            else "missing" if missing and not extras
-            else "extras_and_missing"
-        )
-
-        denylist_hit = denylist_hits(changed_paths, denylist)
-        denylist_status = "pass" if not denylist_hit else "hit"
-
-        summary["handoff"] = {
-            "path": str(handoff_path),
-            "sections_parsed": sorted(handoff.sections.keys()),
-        }
-        summary["allowlist_check"] = {
-            "status": allowlist_status,
-            "expected": sorted(expected),
-            "actual": sorted(actual),
-            "extras": extras,
-            "missing": missing,
-        }
-        summary["denylist_check"] = {
-            "status": denylist_status,
-            "patterns": denylist,
-            "hits": denylist_hit,
-        }
-        summary["verification_commands"] = verification
-
-        if args.extract_rubric:
-            summary["handoff"]["rubric_bullets"] = extract_rubric_bullets(handoff)
-
     json.dump(summary, sys.stdout, indent=2, sort_keys=False, ensure_ascii=False)
     sys.stdout.write("\n")
     return 0
@@ -455,18 +161,7 @@ def _git(*args: str, check: bool = True) -> str:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    # 1. Resolve commands.
-    commands: list[str] = []
-    if args.handoff:
-        commands.extend(extract_verification_commands(parse_handoff(Path(args.handoff))))
-    if args.command:
-        commands.extend(args.command)
-    if not commands:
-        print(
-            "no verification commands resolved; pass --handoff PATH or --command 'cmd ...'",
-            file=sys.stderr,
-        )
-        return 2
+    commands = args.command
 
     # 2. Save current branch + stash uncommitted state.
     original_branch = _git("rev-parse", "--abbrev-ref", "HEAD")
@@ -1000,42 +695,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_fetch = sub.add_parser(
         "fetch",
-        help="Print a structured pre-review summary (PR meta + allowlist/denylist diff).",
+        help="Print a structured pre-review summary (PR metadata and changed files).",
     )
     p_fetch.add_argument("pr", type=int, help="PR number")
-    p_fetch.add_argument(
-        "--handoff",
-        type=str,
-        default=None,
-        help="Path to the HANDOFF-*.md the PR was dispatched from.",
-    )
-    p_fetch.add_argument(
-        "--extract-rubric",
-        action="store_true",
-        help=(
-            "With --handoff, include §9 rubric list lines as "
-            "`handoff.rubric_bullets[]` in the JSON (verdict / checklist "
-            "templating)."
-        ),
-    )
     p_fetch.set_defaults(func=cmd_fetch)
 
     p_verify = sub.add_parser(
         "verify",
-        help="Run §7 verification commands on the PR head, restoring local state when done.",
+        help="Run explicit verification commands on the PR head, restoring local state when done.",
     )
     p_verify.add_argument("pr", type=int, help="PR number")
     p_verify.add_argument(
-        "--handoff",
-        type=str,
-        default=None,
-        help="Path to the HANDOFF-*.md (commands parsed from §7).",
-    )
-    p_verify.add_argument(
         "--command",
         action="append",
-        default=[],
-        help="Extra shell command to run (repeatable). Combined with --handoff commands.",
+        required=True,
+        help="Shell command to verify at the PR head. Repeat for more commands.",
     )
     p_verify.add_argument(
         "--tail",

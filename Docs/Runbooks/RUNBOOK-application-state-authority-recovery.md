@@ -1,10 +1,20 @@
 # RUNBOOK — Buddy APP-STATE durable authority and recovery
 
 **Status:** ACTIVE operator procedure (born 2026-09-07, post-tmpfs-loss rebrief)
-**Authority:** `HANDOFF-DOGFOOD-CONTINUITY-application-state-durable-authority-v1.md` (§0A rebrief)
+**Authority:** [Application-state architecture](../Design/ARCHITECTURE-application-state-layer.md) and this operator procedure.
 **Substrate:** `compose.postgres.app-state.yml` — `dungeonbuddy-app-state-pg19` on `127.0.0.1:54332`, with an explicitly selected external PG19 volume
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
+
+### Establishing or replacing authority
+
+The original temporary App database was lost before a source backup could be
+captured. Provision a new empty authority only when absence or loss is verified.
+Prove migration to head, fingerprint, external backup, clean-target restore,
+fingerprint parity, and survival through container replacement. Reconstructing
+historical rows from files is a separate governed operation. If a valid source
+exists, preserve it and follow the source-bearing migration and rollback
+procedures instead of bootstrapping empty state.
 
 ### Conversation passage receipts
 

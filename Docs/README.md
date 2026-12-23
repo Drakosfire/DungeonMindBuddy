@@ -33,7 +33,7 @@ describes is implemented or deployed.
 | Understand Agent orchestration and context | [Agent context and runtime guide](Guides/GUIDE-agent-context-and-runtime.md), the [context compilation decision](Design/DECISION-agent-context-compilation.md), and the dated [runtime design direction](Design/DECISION-agent-runtime-and-semantic-adjudication.md) |
 | Choose verification for a change | [Development and verification guide](Guides/GUIDE-development-verification.md), [agent policy](../AGENTS.md#review-and-verification), and the owning contract |
 | Check links in maintained entry points | [Local documentation link check](../scripts/check_docs_links.py) |
-| Determine whether a handoff or evidence is current | [Handoff and evidence navigation](Guides/GUIDE-handoff-and-evidence-navigation.md) |
+| Find the owner, current work, or earlier evidence | [Work and evidence navigation](Guides/GUIDE-work-and-evidence-navigation.md) |
 | Decide when Buddy may search or read sources | [Action and retrieval decision](Design/DECISION-action-and-retrieval.md) |
 | Find Agent actions and their evidence | [Canonical action catalog](../evals/plan-authoring-benchmark.md#action-catalog) |
 | Understand decision and end-to-end benchmark coverage | [Workflow decision benchmark](../evals/plan-authoring-benchmark.md#workflow-decision-benchmark), [coverage matrix](../evals/right-action-coverage.md), and [adventure-to-follow-up benchmark](../evals/adventure-to-follow-up-benchmark.md) |
