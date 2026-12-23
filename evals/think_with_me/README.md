@@ -168,3 +168,11 @@ This verifier alone does not enable continuation in the supplemental runner.
 That requires capture, reload, effect, replay and grading support for null
 answers. An interruption earns no credit. Never backfill old receipts or
 resend a failed question.
+
+For a synthetic capture test, supply the same frozen `supplemental_steps`
+list to `turns.record_group` and `reload_evidence.delivery_rows`. It must
+match the mounted journey, fixture and ordered group. A recognized interruption
+retains both displayed states, history, provider attempts, delivery veto and
+effect journal. The next independent Send sees the interrupted prefix with a
+null answer. This opt-in is deliberately absent from the live launcher until
+reporting and full replay can handle the same evidence.

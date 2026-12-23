@@ -60,7 +60,7 @@ def settled_history(client, route, dest, world):
         sleep(0.5)
 
 
-def record_group(session, group, directory, *, creative_partner=False, campaign=False):
+def record_group(session, group, directory, *, creative_partner=False, campaign=False, supplemental_steps=None):
     mount, client, route, process = session
     thread = json.loads((directory / "thread.json").read_bytes())[
         "active_conversation_id"
@@ -71,6 +71,14 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
     from .mount import uses_world
     arm = getattr(mount, "arm", None)
     world_host = uses_world(mount)
+    from .interrupted import scheduled_steps
+    steps = scheduled_steps(directory, group, supplemental_steps, world_host=world_host,
+                            creative_partner=creative_partner, campaign=campaign)
+    if steps and (
+        arm != "candidate" or mount.journey.steps != steps
+        or list(mount.journey.steps.values()) != supplemental_steps
+    ):
+        raise ValueError("Different supplemental mount")
     readback = getattr(getattr(mount, "journey", None), "recap_readback", False)
     if readback:
         from .recap_readback import capture
@@ -223,7 +231,7 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
                 and turn["assistant_text"] is None
                 and isinstance(answer, dict)
                 and isinstance(answer.get("detail"), dict)
-                and answer["detail"].get("code") == delivery_code(campaign)
+                and answer["detail"].get("code") == delivery_code(campaign, step=steps.get(case), request=request)
             )
             completed = (
                 status == 200
@@ -260,7 +268,8 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
             if arm:
                 from .c3_capture import observe
                 observe(session, dest, history, request, answer, turn, visible,
-                        trace.raise_for_status().json(), creative_partner=creative_partner, campaign=campaign)
+                        trace.raise_for_status().json(), creative_partner=creative_partner, campaign=campaign,
+                        step=steps.get(case))
                 if readback and not interrupted:
                     capture(process, dest, "before")
                 pending_reload.append(dest)
@@ -282,4 +291,5 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
         from .reload_evidence import finish_group
         from .c3_capture import review_limit
         finish_group(directory, group, arm, world_host=world_host, max_reviews=review_limit(mount),
-                     creative_partner=creative_partner, campaign=campaign)
+                     creative_partner=creative_partner, campaign=campaign,
+                     supplemental_steps=supplemental_steps)
