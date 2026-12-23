@@ -421,6 +421,7 @@ def test_area_cantrip(focus):
         a.reviewed = {"focus": "neutral"}
         a.rulings["b"].save = 1
     r = run()
+    assert r["decision"]["shared"] is True
     assert r["decision"]["count"] == 2
     a.answers.append({"request": r["request"], "value": {"faces": [5, 6]}})
     for _ in range(2):
@@ -496,6 +497,7 @@ def test_direct_save(cover, roll, expected):
     a.rulings["b"].cover = cover
     r = run()
     assert r["decision"]["count"] == 2
+    assert r["decision"]["target"] == "b" and not r["decision"]["shared"]
     a.answers.append({"request": r["request"], "value": {"faces": [5, 6]}})
     r = run()
     assert r["decision"]["bonus"] == 2

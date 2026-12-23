@@ -107,7 +107,8 @@ def resolve(base, attempt, spec, grant, eligible):
             "decision": {
                 "kind": "damage",
                 "area": True,
-                "target": attempt.actor,
+                "target": ids[0],
+                "shared": len(ids) > 1,
                 "count": quote["count"],
                 "single": single,
                 "sides": quote["sides"],
