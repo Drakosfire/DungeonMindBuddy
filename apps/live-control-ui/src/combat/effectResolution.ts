@@ -186,6 +186,11 @@ export function editPrompt<D extends AnyCombatDraft>(draft: D, edited: EffectPro
     row.id === edited.id ? {...row, instruction, amount, dc} : row)});
 }
 
+export function recoveryBlocked(draft:AnyCombatDraft,actor:string) {
+  return draft.schema==='dmb_combat_encounter_draft_v1' && draft.effects?.active.some(
+    item=>item.prevention?.operation==='regain_hp'&&item.target_ids.includes(actor));
+}
+
 /** One immutable draft change covers the receipt, resources and any linked checks. */
 export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, decision: Decision): D {
   const state = draft.effects;
@@ -198,6 +203,8 @@ export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, de
   if (result !== 'skipped' && (action === 'save') !== (result === 'success' || result === 'failure')) {
     throw new Error('Choose a valid outcome for this decision.');
   }
+  if(result==='applied'&&action==='healing'&&recoveryBlocked(draft,row.actor_id))
+    throw new Error('HP recovery is blocked for this creature. Skip this occurrence.');
   const changesResource = result === 'applied' && (action === 'damage' || action === 'healing');
   const history=state.history && {...state.history,decisions:state.history.decisions.map(d=>
     d.id===id ? {...d,result} : d)};
