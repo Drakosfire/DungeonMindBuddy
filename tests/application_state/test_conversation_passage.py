@@ -404,7 +404,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
     assert page.markdown == prior["assistant_text"]
 
 
-@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted"])
+@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable"])
 def test_recap_argument_binding(chat, monkeypatch, case):
     from application_state.unit_of_work import unit_of_work
     from apps.live_control_server.services import conversation_document, recap_ingest_context as context
@@ -416,7 +416,7 @@ def test_recap_argument_binding(chat, monkeypatch, case):
             (WORLD,)).fetchone()
     binding = SimpleNamespace(native_world_id=native, binding_version=version, managed_world_id=WORLD)
     monkeypatch.setattr(conversation_document, "list_recap_campaigns",
-                        lambda scope: (context.recap_binding_token(binding), ["C2", "C20"]))
+                        lambda scope: (context.recap_binding_token(binding), ["C2"] if case == "unavailable" else ["C2", "C20"]))
     monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
@@ -429,7 +429,7 @@ def test_recap_argument_binding(chat, monkeypatch, case):
         chat.creation.update(session=31)
     elif case == "multiple":
         message += " Include Session 31."
-    elif case == "omitted":
+    elif case in {"omitted", "unavailable"}:
         chat.creation.update(campaign=None)
     saved = chat.post("workspace", message)
     if case != "save":

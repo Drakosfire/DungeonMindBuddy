@@ -127,8 +127,6 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         mentioned = [key for key in campaigns if _mentioned(turn.user_text, key)]
         if mentioned and mentioned != [campaign]:
             return "Which single campaign should I use? I left the World unchanged.", None
-        if campaign is None and len(campaigns) == 1:
-            campaign = campaigns[0]
         if campaign not in campaigns:
             return "Which campaign should I save this recap in? No document was created.", None
     target = journal.creation.NewPage(world_id=world, title=output.title,
