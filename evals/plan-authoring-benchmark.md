@@ -439,6 +439,15 @@ Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 O
 
 ### DO-IT
 
+**Document extensions of ACT.** Keep the original rows and scores intact. For the
+[Elderwyld authoring journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#phase-4--turn-conversation-into-work),
+record whether the World menu offered and selected `write_document` for a new
+page and `edit_document` for an immediate correction by title or last saved result.
+Verify the same document ID from a different surface, only the requested body
+change, stable campaign and session, both inverses after reload and no duplicate
+on replay. A changed campaign or stale page must prevent the edit. Controlled
+action tests do not establish model choice or signed-in coverage.
+
 **Regression only.** These frozen cases start from a genuine prior suggestion or requested preview. Preserve voluntary acceptance and its recovery. Never require this exchange on the direct path or teach Buddy to ask for the words “Do it.” Score the historical sequence independently of [ACT-1 through ACT-7](#act-show-and-undo).
 
 [Signed-in P7b evidence](../Docs/Reports/REPORT-pi-conversation.md#p7b-signed-in-save-and-readback) covers the unnamed save and eventual citation only. [P7c](../Docs/Reports/REPORT-pi-conversation.md#p7c-signed-in-link-checks) verified the titled link after reload and exposed a repeated approval failure. [P7d](../Docs/Reports/REPORT-pi-conversation.md#p7d-production-verification) passed fresh approval in the same Build thread after reload. A read-only deployment overlap does not establish lost write recovery. Score an identical retry separately from a new turn approving the same change. Both must link to the original accepting turn. Check that a new instruction can still select ordinary work and a later edit cannot redirect the highlight. Record immediate and post-publication lookup separately.
