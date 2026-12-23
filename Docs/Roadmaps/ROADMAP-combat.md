@@ -284,7 +284,51 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/save_condition)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/condition_hit)
+
+**Revision 23 · A paid hit can change later attacks.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/305)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/condition_hit)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/164)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/30)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8666)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8667).
+
+Both 339-root comparisons preserved 20 proofs and added only Ray of
+Sickness. 21 constructed, Hideous Laughter partial, 317 held. Combat
+admits 20 generated actions (6 attacks, 10 saves, 4 heals). Sleep still
+uses its authored runtime. Complete simulation remains unmeasured.
+
+Gold already had the hit → condition edge. Follow the condition definition
+to get roll semantics, exactly as for a failed save. A hit, losing HP
+and gaining a condition are three distinct events. Apply a timed
+condition on a qualifying hit even when mitigation absorbs all damage.
+Use independent GM rulings for damage defense and condition immunity.
+Keep the spell name on the caster and the condition name on the recipient.
+An outgoing attack gets disadvantage. An incoming attack gains nothing.
+The GM handles ability checks, range, components and exceptional facts.
+
+Wizard, accepted SRD attack line, slots 1–3 when printed and funded.
+Grow dice with slot level, preserve a single attack and spend once on
+miss. 36 worker cases cover all immunity pairs, hit, crit and miss at
+each tier. Independent review caught a misleading caster label and a
+missing outgoing attack assertion in Buddy. Both were corrected and
+the two heads passed repeat review. 100 transaction and server tests,
+101 UI tests, 42 clock tests, two database controls and 32 Rust tests.
+Strict production Clippy passed. Strict all-target Clippy flagged
+pre-existing test placement in multitarget.rs.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51308412236)
+d8636bb2 passed readiness and signed-out checks. In signed-in H59,
+Venom Test Wizard cast at H59 Wizard. At level 2 a hit for 9 raw
+(3d8) against damage immunity left 36 HP and applied Poisoned (122).
+After reload the recipient's Poison Spray prompted two d20s, keep
+lower. Cancelled the follow-up. Undo cleared the effect and restored
+3/3 (123). Level 1 against condition immunity dealt 4 (2d8), left 32 HP
+and applied no condition (124). Undo restored HP and 4/4 (125).
+Restored original actor in round 4 (126). Early removal and end of
+next turn covered by existing clock tests, not exercised live here.
+The character save timed out twice. Refreshing the roster confirmed
+one record after retrying the original request. Check before resubmitting.
 
 **Revision 22 · Failed saves change later attacks.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/302)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/save_condition)
