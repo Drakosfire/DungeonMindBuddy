@@ -222,6 +222,11 @@ it.each([['Roll once','shared'],['Roll per creature','individual']])('requires a
   fireEvent.click(screen.getByLabelText('Target Ally'));
   expect((screen.getByText(/Confirm · Roll healing/) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByText(label));
+  fireEvent.click(screen.getByLabelText('Target Ally'));
+  expect(screen.queryByText(/Healing dice/)).toBeNull();
+  fireEvent.click(screen.getByLabelText('Target Ally'));
+  expect((screen.getByText(/Confirm · Roll healing/) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText(label));
   fireEvent.click(screen.getByText(/Confirm · Roll healing/));
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({roll_mode:mode,requirements_checked:true}));
 });
