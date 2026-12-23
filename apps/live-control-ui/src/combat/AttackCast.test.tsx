@@ -375,3 +375,12 @@ it.each(['one','all'])('uses live condition choices with no healing roll: %s',as
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({targets:['ally'],requirements_checked:true}));
   expect(send.mock.lastCall?.[0].rulings.ally.remove).toBe(mode==='one'?'Blinded':undefined);
 });
+
+it.each([['regain_hp','cannot regain HP until the end of your next turn'],
+  ['opportunity_attack','cannot make Opportunity Attacks until the start of its next turn']])(
+  'shows exact melee hit terms for %s on a synthetic action',async(operation,description)=>{
+  paidFixture([2],balances,false,{count:1,on_hit:{kind:'prevent',operation},range:'Touch',components:'V, S'});
+  fireEvent.click(screen.getByRole('button',{name:'Cast Scorching Ray'}));
+  expect(await screen.findByText(new RegExp(description))).toBeVisible();
+  expect(screen.queryByText(/Speed and special speeds/)).toBeNull();
+});

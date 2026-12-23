@@ -33,6 +33,20 @@ def _apply_condition(data, cast, effect):
 def _activate(data, event, cast):
     effect = event["timed_effect"]
     caster = effect["source"]
+    if effect["change"]["kind"] == "prevent":
+        return _timed(
+            data,
+            "hit:" + str(cast),
+            event["effect_label"],
+            caster,
+            [effect["target"]],
+            prevention=dict(
+                action=effect["action"],
+                program=effect["program"],
+                source_turn_started=False,
+                **effect["change"],
+            ),
+        )
     if effect["change"]["kind"] == "condition":
         return _apply_condition(
             data,
@@ -323,7 +337,10 @@ def undo(saved, cast, refund=None):
     if last["effects"] is not None:
         data["effects"] = last["effects"]
     elif any(
-        (item.get("speed") and item["id"] == "hit:" + str(cast))
+        (
+            (item.get("speed") or item.get("prevention"))
+            and item["id"] == "hit:" + str(cast)
+        )
         or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])
     ):

@@ -16,7 +16,7 @@ type Attempt={
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -98,7 +98,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   const singleSave=q?.area&&q.count===1;
   const sameSave=q?.area&&q.ability==='constitution';
   const counts=new Set(input.targets);
-  const effects=draft.effects?.active.filter(e=>!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
+  const effects=draft.effects?.active.filter(e=>!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
   function choose(id:string,add:boolean){
     if(!add&&q?.selection&&id===input.targets[0]){
       setInput({...input,targets:[],rulings:{},reviewed:{},requirements_checked:undefined});
@@ -151,7 +151,9 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       {q.selection&&<small>{input.targets.length?'First · '+byId(input.targets[0]).name:'Choose a visible first target within '+q.selection.first_range_feet+' ft'}. Others within {q.selection.secondary_from_first_feet} ft of the first. Removing the first clears all. Resolve casts involving objects manually.</small>}
       {q.on_death?.kind==="frozen_statue"&&<small>Creatures killed become frozen statues. Remove the marker when they thaw. Resolve summons manually.</small>}
       {q.on_failure&&<small>Failed save · {q.on_failure.name} until the end of your next turn. Check immunity and exceptional senses.</small>}
-      {q.on_hit?.kind==='condition'?<small>On hit · {q.on_hit.name} until the end of your next turn. Attacks and ability checks have disadvantage.</small>:q.on_hit&&<small>On hit · Speed and special speeds −{q.on_hit.feet} ft until the start of your next turn.</small>}
+      {q.on_hit?.kind==='prevent'?<small>Melee spell attack · {q.on_hit.operation==='regain_hp'
+        ? 'On hit, the target cannot regain HP until the end of your next turn.'
+        : 'On hit, the target cannot make Opportunity Attacks until the start of its next turn.'}</small>:q.on_hit?.kind==='condition'?<small>On hit · {q.on_hit.name} until the end of your next turn. Attacks and ability checks have disadvantage.</small>:q.on_hit&&<small>On hit · Speed and special speeds −{q.on_hit.feet} ft until the start of your next turn.</small>}
       {q.shape==='adjacent_cubes'&&<small>Each cube must touch at least one other cube. Select each creature once.</small>}
       {q.shape==='cube'&&<small>Place the origin on a face. Include yourself only if you choose.</small>}
       {q.consequences?.map(c=><small key={c.kind}>
@@ -201,7 +203,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       {q.removal?<>
         {!match&&<small>{q.eligible.length?'Choose a recipient.':'No eligible recipient. Check HP, conditions and active effects.'} {chooseOne?'Choose one of':'Also ends'} {q.removal.names.join(', ')}.</small>}
         {match&&<>
-          {!!q.amount&&<b>+{match.restored} HP</b>}
+          {!!q.amount&&(q.blocked_hp?.includes(recipient)?<b>HP recovery blocked · conditions only</b>:<b>+{match.restored} HP</b>)}
           {chooseOne&&match.choices.length>1?<div role="group" aria-label="End one condition">
             {match.choices.map(label=><button type="button" key={label} aria-pressed={label===picked}
               onClick={()=>rule(recipient,{remove:label})}>{label===picked?'✓ ':''}{label}</button>)}

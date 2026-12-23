@@ -11,6 +11,30 @@ from contracts.character_interpretation import Widget
 from tests.test_live_attack import UID, active, fixture
 
 
+def apply_restriction(draft, op, source="a", target="b"):
+    from apps.live_control_server.services import cast_commit
+
+    attack = next(
+        row
+        for row in c._attack_catalog()["rows"]
+        if row.get("on_hit", {}).get("operation") == op
+    )
+    cast_commit._activate(
+        draft,
+        dict(
+            effect_label=attack["name"],
+            timed_effect=dict(
+                source=source,
+                target=target,
+                action=attack["action"],
+                change=attack["on_hit"],
+                program=c.digest(attack["on_hit"]),
+            ),
+        ),
+        uuid4(),
+    )
+
+
 def wizard(effects=()):
     saved, a, pair, sheet = fixture(False, effects)
     sheet.update(
@@ -487,6 +511,23 @@ def test_recovery_replay(monkeypatch, name, page, sides, visible, hp):
     a.slot = 2
     decision = run()["decision"]
     assert decision["eligible"] == ["b"] and decision["visible"] is visible
+    baseline = current[0]
+    for operation, eligible in [("regain_hp", []), ("opportunity_attack", ["b"])]:
+        raw = baseline.model_dump(mode="json", by_alias=True)
+        apply_restriction(raw["draft"], operation)
+        current[0] = c.CombatEncounterRecord.model_validate(raw)
+        assert run()["decision"]["eligible"] == eligible
+        if not eligible:
+            a.targets = ["b"]
+            a.rulings = {"b": c.Ruling(scope="character")}
+            a.requirements_checked = True
+            with pytest.raises(c.Conflict):
+                run()
+            assert latest(None, None, None, None, "slot:2") == (1, 2)
+            a.targets = []
+            a.rulings = {}
+            a.requirements_checked = False
+    current[0] = baseline
     assert decision["modifier"] == 4 and decision["sides"] == sides
     a.targets = ["b"]
     a.rulings = {"b": c.Ruling(scope="character")}
@@ -526,11 +567,11 @@ def test_recovery_blocks_extra_recipients_and_active_effects():
     a.slot = 2
     a.targets = ["b"]
     with pytest.raises(c.Conflict, match="one injured"):
-        recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows)
+        recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows, set())
     saved.draft.effects = None
     a.targets = ["a", "b"]
     with pytest.raises(c.Conflict, match="one injured"):
-        recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows)
+        recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows, set())
 
 
 @pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="release binary")
@@ -1043,6 +1084,10 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     saved, a, pair, sheet = wizard()
     sheet["attacks"] = ""
     saved.draft.entities[0].temp_hp = old
+    raw = saved.model_dump(mode="json", by_alias=True)
+    apply_restriction(raw["draft"], "regain_hp", source="b", target="a")
+    saved = c.CombatEncounterRecord.model_validate(raw)
+    assert c._blocked_recovery(saved.draft.effects) == {"a"}
     spans = pair[1].evidence.spans
     for item in spans:
         item.text = {"spellName1": "False Life", "spellPage1": "SRD 5.2.1 129"}.get(
@@ -1102,6 +1147,7 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     result = run()
     assert result["status"] == "saved" and result == run()
     assert latest(None, None, None, None, f"slot:{tier}") == (2, 0)
+    assert current[0].draft.effects == saved.draft.effects
     assert current[0].draft.entities[0].temp_hp == expected
     assert current[0].draft.entities[0] == saved.draft.entities[0].model_copy(
         update={"temp_hp": expected}
@@ -1122,6 +1168,7 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     assert victim.temp_hp == max(0, expected - 8)
     assert victim.hp == saved.draft.entities[0].hp - max(0, 8 - expected)
     run(c.Undo(undo=a.cast, revision=3))
+    assert current[0].draft.effects == saved.draft.effects
     assert current[0].draft.entities == saved.draft.entities
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
 
@@ -1197,7 +1244,8 @@ def test_saved_lethal_marker(monkeypatch):
 
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
 @pytest.mark.parametrize("heal,multiple", [(False, True), (True, False), (True, True)])
-def test_condition_removal_transaction(monkeypatch, heal, multiple):
+@pytest.mark.parametrize("blocked", [False, True])
+def test_condition_removal_transaction(monkeypatch, heal, multiple, blocked):
     from apps.live_control_server.services import cast_commit
 
     saved, a, pair, sheet = wizard()
@@ -1237,6 +1285,8 @@ def test_condition_removal_transaction(monkeypatch, heal, multiple):
             targets=["b", "other"] if multiple else ["b"],
         ),
     )
+    if blocked:
+        apply_restriction(draft, "regain_hp")
     saved = c.CombatEncounterRecord.model_validate(raw)
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     a.sequences = {str(slot): 0}
@@ -1275,7 +1325,7 @@ def test_condition_removal_transaction(monkeypatch, heal, multiple):
     result = run()
     assert result["status"] == "saved" and run() == result
     after = current[0].draft
-    assert after.entities[1].hp == (90 if heal else 100)
+    assert after.entities[1].hp == ((10 if blocked else 90) if heal else 100)
     assert after.entities[1].conditions == (
         ["Prone"] if heal else ["poisoned", "Prone"]
     )
@@ -1283,13 +1333,16 @@ def test_condition_removal_transaction(monkeypatch, heal, multiple):
     assert after.last_cast.payment.remaining == 0
     if multiple:
         assert after.effects.active[0].target_ids == ["other"]
-        live, past = after.effects.history.intervals
+        live, past = (
+            after.effects.history.intervals[0],
+            after.effects.history.intervals[-1],
+        )
         assert live.targets == ["other"] and live.ended is None
         assert past.targets == ["b"] and past.ended is not None
         assert past.began == live.began and past.effect != live.effect
     else:
         assert (
-            not after.effects.active
+            len(after.effects.active) == int(blocked)
             and after.effects.history.intervals[0].ended is not None
         )
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
