@@ -54,3 +54,10 @@ before the shared roll and beside the current saved cast, even if every
 creature saved. Use the receipt artifact to recover the instruction after
 reload. Undo only changes tracked participants and resources. The GM
 determines membership, tracks objects and reverses external changes.
+
+For save catalog refreshes compare the shape fields with the worker quote
+before targeting. Lines require length (extent) and width, in feet. The
+GM picks direction and affected rows. Never infer an object consequence.
+When program IDs rotate, append displaced object notices from the previous
+catalog to priorAreaReceipts.json for display only. Keep that history out
+of grant matching, worker admission and current cast requests.

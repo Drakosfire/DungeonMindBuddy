@@ -333,7 +333,11 @@ def test_unused_higher_slot_header():
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
 @pytest.mark.parametrize(
     "name,page,shape,extent,dice",
-    [("Fireball", 131, "sphere", 20, 8), ("Burning Hands", 114, "cone", 15, 5)],
+    [
+        ("Fireball", 131, "sphere", 20, 8),
+        ("Burning Hands", 114, "cone", 15, 5),
+        ("Lightning Bolt", 144, "line", 100, 8),
+    ],
 )
 def test_area_consequence_after_all_success(
     monkeypatch, name, page, shape, extent, dice
@@ -354,7 +358,7 @@ def test_area_consequence_after_all_success(
     )
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     levels = [row["level"] for row in run()["pools"]]
-    assert levels == ([3] if shape == "sphere" else [2, 3])
+    assert levels == ([3] if shape != "cone" else [2, 3])
     a.sequences = {str(n): 0 for n in levels}
     a.adjust = {str(n): 1 for n in levels}
     assert run()["status"] == "saved"
@@ -364,11 +368,16 @@ def test_area_consequence_after_all_success(
     a.slot = 3
     decision = run()["decision"]
     assert (decision["shape"], decision["extent"]) == (shape, extent)
-    assert decision["area_effect"] == {
-        "condition": "burning",
-        "requires": ["flammable"],
-        "exclude": ["worn", "carried"],
-    }
+    assert decision["width"] == (5 if shape == "line" else None)
+    assert decision["area_effect"] == (
+        None
+        if shape == "line"
+        else {
+            "condition": "burning",
+            "requires": ["flammable"],
+            "exclude": ["worn", "carried"],
+        }
+    )
     a.requirements_checked = True
     a.targets = ["a", "b"]
     a.rulings = {key: c.Ruling(scope="character", modifier=2) for key in a.targets}
@@ -388,3 +397,20 @@ def test_area_consequence_after_all_success(
     assert latest(None, None, None, None, "slot:3") == (2, 0)
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert latest(None, None, None, None, "slot:3") == (3, 1)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"width": None}, {"width": 10}, {"extent": 50}, {"shape": "cone"}, {"radius": 5}],
+)
+def test_reject_mismatched_line_before_targeting(monkeypatch, change):
+    from apps.live_control_server.services import save_cast
+
+    save = dict(ability="dexterity", shape="line", extent=100, width=5)
+    quote = dict(save, status="quoted", program="same")
+    quote.update(change)
+    monkeypatch.setattr(save_cast.attack_worker, "ask", lambda _: quote)
+    with pytest.raises(save_cast.Conflict, match="Mismatched"):
+        save_cast.resolve(
+            {}, NS(targets=[], slot=3), dict(save=save, program="same"), {"dc": 15}, []
+        )
