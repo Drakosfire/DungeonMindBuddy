@@ -8,10 +8,41 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 POLICY = "selected_exact_related_authored_pages_v1"
 ROLE = "saved_authored_reference_not_world_or_played_truth"
+RECAP_ROLE = "saved_session_recap_v1"
+RECAP_SCOPE = (
+    "A session recap can establish events and participation it explicitly records, even as the sole account. "
+    "Use the cited passage directly. A heading, mention, plan, background or interpretation alone cannot "
+    "establish participation or an outcome. Keep conflicting accounts distinct."
+)
+
+
+def read_role(pointer):
+    return RECAP_ROLE if pointer.recap is not None else ROLE
+
+
+def evidence_roles(reads):
+    """Keep historical reads conservative and group campaigns without exposing storage keys."""
+    groups = {}
+    for read in reads:
+        if read.role == RECAP_ROLE:
+            recap = read.page.recap
+            yield dict(role=RECAP_ROLE, session=recap.session,
+                       campaign_group=groups.setdefault(recap.campaign_id, len(groups) + 1),
+                       scope=RECAP_SCOPE)
+        else:
+            yield dict(role=ROLE)
 
 
 class Frozen(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class SavedRecap(Frozen):
+    """A saved page designation, scoped to the owning pointer and revision."""
+
+    document_class: Literal["recap"]
+    campaign_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    session: int = Field(strict=True, ge=1, le=2147483647)
 
 
 class PagePointer(Frozen):
@@ -20,10 +51,21 @@ class PagePointer(Frozen):
     registry_revision: int = Field(strict=True, ge=1)
     title: str = Field(min_length=1)
     visibility: Literal["internal", "player_safe"]
+    recap: SavedRecap | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PageReference(PagePointer):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @classmethod
+    def from_snapshot(cls, pointer: PagePointer, snapshot: dict):
+        expected = set(pointer.model_dump()) | {"content_sha256", "markdown"}
+        if type(snapshot) is not dict or set(snapshot) != expected:
+            raise ValueError("Pending page materialization must return the exact public App snapshot")
+        page = cls.model_validate({key: value for key, value in snapshot.items() if key != "markdown"})
+        if any(getattr(page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
+            raise ValueError("Pending page materialization changed the selected saved pointer")
+        return page
 
 
 class PlanSessionPin(Frozen):
@@ -86,11 +128,13 @@ class RelatedPageRead(Frozen):
     read_id: UUID
     selection_event_id: UUID
     page: PageReference
-    role: Literal["saved_authored_reference_not_world_or_played_truth"] = ROLE
+    role: Literal["saved_authored_reference_not_world_or_played_truth", "saved_session_recap_v1"] = ROLE
     markdown: str
 
     @model_validator(mode="after")
     def exact(self):
+        if self.role == RECAP_ROLE and self.page.recap is None:
+            raise ValueError("Recap evidence requires a saved recap binding")
         if (
             sha256(self.markdown.encode("utf-8")).hexdigest()
             != self.page.content_sha256

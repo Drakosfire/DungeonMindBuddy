@@ -71,7 +71,7 @@ BUILD_CLARIFICATION_CHOICES = ResponsePromptComponent(
     "Do not invent a source, a fact, or an option beyond the author's request.",
 )
 
-CITATIONS = ResponsePromptComponent("citations", "3", """Each factual segment must select the offered evidence handles that support every
+_CITATION_START = """Each factual segment must select the offered evidence handles that support every
 material clause in that segment. A true claim found elsewhere in the context does
 not make an unrelated selected handle support it. Split segments or select all
 needed supports when their evidence differs. Do not borrow neighboring facts.
@@ -82,8 +82,21 @@ For an unnamed relationship participant, cite the relationship and explain the
 missing identity. Omit unrelated names and details about possible candidates.
 Preserve exact quoted wording. Use offered authored-excerpt selections for literal
 saved text only when that text helps answer the question, not merely because a
-draft heading is present. Keep authored context distinct from played truth.
-Let the host render citation names and links; do not invent them in the prose.""")
+draft heading is present. """
+_CITATION_END = "\nLet the host render citation names and links; do not invent them in the prose."
+CITATIONS = ResponsePromptComponent("citations", "3", _CITATION_START +
+    "Keep authored context distinct from played truth." + _CITATION_END)
+RECAP_CITATIONS = ResponsePromptComponent("citations", "4", _CITATION_START +
+    "Distinguish recorded events from proposed or imagined ones." + _CITATION_END)
+RECAP_PAGES = ResponsePromptComponent("related_pages_response", "2",
+    "Follow each saved page's role. A designated session recap can establish events and participation "
+    "it explicitly records, even on its own. Answer those details directly. Other pages support "
+    "authored statements only. Different campaign_group values identify different campaigns, "
+    "even for the same session number. Explain that distinction and ask which campaign if needed. "
+    "Compare accounts for conflict only when they concern the same event. Within a campaign, use "
+    "session numbers for chronology. Separate events from background, plans and interpretation. "
+    "For each saved page claim use related_page_claim with its local read_id and exact nonblank "
+    "supporting_quotes from that page. Attribute conflicting accounts separately and cite each.")
 
 OUTPUT = ResponsePromptComponent("response_output", "1", """Use the supplied native structured-output schema and only its offered selectors.
 Write the answer in its prose fields; do not explain the response format. Add an
@@ -201,11 +214,13 @@ Leave limitations and requested_detail_gaps empty.""")
 
 
 def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_schema=None, rules_instructions=None, related_page_instructions=None,
-                            completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False, accent_preview=None, build_review=None,
+                            recap_pages=False, completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False, accent_preview=None, build_review=None,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     world_reply = world_discussion and not (current_draft and current_draft.get("requested_change"))
+    if recap_pages and (not world_discussion or direct_dialogue or related_page_instructions is not None):
+        raise ValueError("Recap pages require a single World evidence contract")
     if direct_dialogue:
         if (not world_reply or task != "answer" or not answer_schema or _needs_citation_guidance(answer_schema)
                 or any((revision_offers, revision_reply, rules_instructions, related_page_instructions,
@@ -216,7 +231,7 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
         return ResponsePrompt((VOICE, DIRECT) + ((DIALOGUE_RECALL,) if prior_dialogue else ()))
     components = (VOICE, EVIDENCE)
     if not world_reply or answer_schema is None or _needs_citation_guidance(answer_schema):
-        components += (CITATIONS,)
+        components += (RECAP_CITATIONS if recap_pages else CITATIONS,)
     components += (WORLD_OUTPUT if world_reply else OUTPUT,)
     if task not in TASKS:
         raise ValueError('Unknown conversation response task')
@@ -371,15 +386,25 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
         if "base_output" in schema.get("properties", {}):
             schema = schema.get("$defs", {}).get("Base", {})
         if "session_record_claim" not in _segment_kinds(schema):
-            components += (ResponsePromptComponent("session_gap", "1",
+            gap = (
+                "The Adventure record supplied no usable passage. Use the saved recap independently. "
+                "Mention the missing record only if it affects the answer."
+                if recap_pages else
                 "No usable session passage was supplied. Explain any material uncertainty. "
-                "Keep claims supported by other sources separate."),)
+                "Keep claims supported by other sources separate."
+            )
+            components += (ResponsePromptComponent("session_gap", "2" if recap_pages else "1", gap),)
         else:
-            components += (ResponsePromptComponent("completed_sessions", "2",
+            authority = (
+                "Use notes, closing reflections and designated recaps for explicit participation or exclusion. "
+                if recap_pages else
+                "Only notes or closing reflections can establish who participated or was explicitly left out. "
+            )
+            components += (ResponsePromptComponent("completed_sessions", "3" if recap_pages else "2",
                 "Honor the GM's latest session correction. Records sharing a session_group "
                 "describe one session. Compare named entries across the original plan, prepared roster and "
-                "play account. Only notes or closing reflections can establish who participated or was "
-                "explicitly left out. Silence leaves participation unknown. Explain material gaps or conflicts. "
+                "play account. " + authority +
+                "Silence leaves participation unknown. Explain material gaps or conflicts. "
                 "For each premise drawn from a session passage, use a separate session_record_claim with "
                 "its selection_id and a short unique supporting_quote copied from that passage. Keep other "
                 "sources, your conclusion and new ideas distinct."),)
@@ -396,6 +421,8 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Active response instructions must be nonblank")
             components += (ResponsePromptComponent(name, "1", text),)
+    if recap_pages:
+        components += (RECAP_PAGES,)
     if single_variant_base:
         components += (VARIANT_BASE,)
     return ResponsePrompt(components)

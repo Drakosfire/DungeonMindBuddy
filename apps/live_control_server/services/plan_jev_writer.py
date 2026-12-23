@@ -754,7 +754,12 @@ class PlanJevWriter:
             from application_state.agent_conversation.adventure_reservation import suggestion_opening
             from application_state.agent_conversation.build_reservation import build_opening
             from application_state.agent_conversation.conversation_drafts import editable_chat_requested
+            from application_state.agent_conversation.build_related_pages import RECAP_ROLE
+            related = self.provider_work.get("related_authored_pages") or {}
+            recap_pages = (receipt.work_context.surface_id == "world" and related.get("role") == "see_each_page"
+                           and any(page.get("role") == RECAP_ROLE for page in related["pages"]))
             prompt = compose_response_prompt(
+                recap_pages=recap_pages,
                 answer_schema=self.output_format["schema"],
                 build_review=("placed" if "build_suggestion" in self.proof else "chat")
                     if self.shared and receipt.work_context.surface_id == "world"
@@ -779,7 +784,7 @@ class PlanJevWriter:
                 task=task, current_draft=self.provider_work.get("current_draft"),
                 saved_work=self.provider_work.get("saved_work") if receipt.work_context.surface_id == "world" else None,
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,
-                related_page_instructions=_page_response_guidance(self.provider_work),
+                related_page_instructions=None if recap_pages else _page_response_guidance(self.provider_work),
                 single_variant_base=single_variant_base,
                 build_clarification_choices=(self.shared and task == 'clarify'
                                              and receipt.work_context.surface_id == 'build'),
