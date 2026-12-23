@@ -176,3 +176,22 @@ quote to its turn, title, end time, passage kind and exact input substring.
 Collapse whitespace only for the browser text comparison. Join the existing
 verdict by its original schedule position and question. No model calls or
 score changes.
+
+### Record continuity check
+
+After verifying a retained run, use
+`python -m evals.think_with_me.session_continuity GROUP_DIRECTORY` on each
+four-turn recall or attribution sequence. The offline check compares the
+actual final writer packet with the session read ledger, then checks the
+claim, preview and opened passage. A prior citation supplies no authority.
+A new read must have a distinct event ID. Match the World, conversation,
+run, review revision, record type and digest. Different passages of the
+same record count once. A changed revision or digest is reported separately.
+The check assumes an already verified fixture and permissions. It never
+authorizes access, changes a grade or proves the model used a passage.
+
+Across these three studies, 83 distinct prior records counted within their
+respective R04 sequences reached the new writer. Of those, 77 reopened
+under a new citation and six were supplied without a new citation. All three
+T04 sequences lacked their earlier cited record. Absence by itself is not
+a failure on turns that call for discussion.
