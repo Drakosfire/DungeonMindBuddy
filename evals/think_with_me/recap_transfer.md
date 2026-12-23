@@ -1,6 +1,6 @@
 # Saved recap transfer study
 
-Development only. No results yet. [Roadmap](../../Docs/Roadmaps/ROADMAP-agent-intelligence.md).
+Development only. [First paired results](recap-transfer-results.md). [Roadmap](../../Docs/Roadmaps/ROADMAP-agent-intelligence.md).
 
 ## Decision
 
