@@ -676,3 +676,14 @@ it("lists Recap Pages using their current campaign and session", () => {
   expect(dialog.getByRole("button", {name:"The journey"})).toHaveTextContent("C2 · Session 15");
   expect(dialog.queryByText("Ordinary page")).toBeNull();
 });
+
+it("allows older Pages to be loaded from an empty Recaps tab", () => {
+  const more = vi.fn();
+  render(<BuildDocumentSelector worldId="world" documents={[record(DOC_A, "Lore", "world")]}
+    listStatus="ready" activeDocumentId={null} activeRecord={null} loadMorePages={more}
+    preferredCampaignId={null} switching={false} onSelect={vi.fn()} />);
+  const dialog = within(openCategory("Recaps"));
+  expect(dialog.getByText("No Recaps on the loaded pages.")).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", {name: "Load more pages"}));
+  expect(more).toHaveBeenCalledOnce();
+});

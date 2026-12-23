@@ -28,6 +28,15 @@ function formatShortDate(iso: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+function pageCampaign(page: WorkspaceDocumentRecord) {
+  return (page.document_class === "recap" ? page.recap_campaign_id : null) ?? page.campaign_id ?? "";
+}
+
+function pageDetail(page: WorkspaceDocumentRecord, label: string) {
+  return page.document_class === "recap" && page.recap_session
+    ? `${label} · Session ${page.recap_session}` : label;
+}
+
 function appendPages(pages: PickerEntry[], records: WorkspaceDocumentRecord[], detail: string) {
   const counts = new Map<string, number>();
   for (const { title } of records) {
@@ -36,8 +45,7 @@ function appendPages(pages: PickerEntry[], records: WorkspaceDocumentRecord[], d
   }
   for (const page of records) pages.push({
     id: page.document_id, page, category: "Pages",
-    detail: page.document_class === "recap" && page.recap_session
-      ? `${detail} · Session ${page.recap_session}` : detail,
+    detail: pageDetail(page, detail),
     label: counts.get(page.title.trim().toLowerCase()) === 1
       ? page.title
       : `${page.title} · ${page.document_class ?? "lore"} · updated ${formatShortDate(page.updated_at)}`,
@@ -162,7 +170,7 @@ export function BuildDocumentSelector({
     for (const entry of documents ?? []) {
       const record = activeRecord && entry.document_id === activeRecord.document_id ? activeRecord : entry;
       if (record === activeRecord) activeListed = true;
-      const key = (record.document_class === "recap" ? record.recap_campaign_id : null) ?? record.campaign_id ?? "";
+      const key = pageCampaign(record);
       const bucket = byCampaign.get(key);
       if (bucket) bucket.push(record);
       else byCampaign.set(key, [record]);
@@ -174,7 +182,7 @@ export function BuildDocumentSelector({
     if (activeRecord && !activeListed) {
       pages.push({
         id: activeRecord.document_id, page: activeRecord, category: "Pages",
-        detail: labelFor(activeRecord.campaign_id ?? ""),
+        detail: pageDetail(activeRecord, labelFor(pageCampaign(activeRecord))),
         label: `${activeRecord.title} (no longer listed as active)`,
       });
     }
@@ -428,8 +436,9 @@ export function BuildDocumentSelector({
               </details>}
             </li>;
             })}</ul> : <p role="status">{pending ? "Loading documents…" : filter ? (loadMorePages ? "No loaded documents match your search." : "No documents match your search.")
+              : category === "Recaps" && loadMorePages ? "No Recaps on the loaded pages."
               : category === "Recent" ? "Documents you open will appear here." : "No documents in this category."}</p>}
-            {loadMorePages && (filter || category === "Pages" || category === "All documents") &&
+            {loadMorePages && (filter || category === "Pages" || category === "Recaps" || category === "All documents") &&
               <button type="button" disabled={listStatus !== "ready" || switching} onClick={loadMorePages}>
                 Load more pages
               </button>}
