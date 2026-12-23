@@ -1,8 +1,8 @@
 # REPORT — DOGFOOD-CONTINUITY current-corpus admission acceptance v1
 
 **Status:** PASS — structural current-corpus admission acceptance on real integrated `main`  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-current-corpus-admission-acceptance-v1.md`  
-**Stewardship drain:** `Docs/Plans/HANDOFF-STEWARDSHIP-drain-dogfood-continuity-pr-queue.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/c900118a474b27c0178b5b8b24463553685ad467`
+**Stewardship drain:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/2e83287cb33d855ce904019cd168183c780435e5`
 **Merged capability chain:** #722 · #723 · #724 · #725 · #726  
 **Passing real-main SHA:** `26e40f1eb108544516160a97acc6627fac3fe39d`
 

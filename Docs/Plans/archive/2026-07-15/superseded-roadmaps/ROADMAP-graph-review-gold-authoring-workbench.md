@@ -6,7 +6,7 @@
 **Date:** 2026-07-02  
 **Workstream:** Graph Memory / Graph Review / Gold Authoring  
 **Design doc (also superseded):** `Docs/Design/DESIGN-graph-review-gold-authoring-workbench.md`  
-**Archived predecessor:** `Docs/Plans/archive/2026-07-02/handoffs/HANDOFF-prime-design-graph-exploring-tool-consolidation.md`
+**Archived predecessor:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/257`
 
 ## 1. Roadmap goal
 

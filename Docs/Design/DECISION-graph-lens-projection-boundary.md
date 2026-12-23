@@ -3,17 +3,17 @@
 **Created:** 2026-07-25
 **Status:** ACCEPTED — governs projection layering from the mention-linker hoist forward.
 **Supersedes:** nothing. **Superseded by:** nothing.
-**Authority for:** completed graph-lens hygiene slices (PR #414 / #416 / #423 / #427 handoffs under `Docs/Plans/archive/2026-07-26/graph-lens-projection-handoffs/`), in-flight PR380B (`Docs/Plans/HANDOFF-pr380b-world-graph-recap-ui-migration.md`), and any future surface that renders prose beside World Graph nodes.
+**Authority for:** completed graph-lens hygiene slices (PR #414 / #416 / #423 / #427 handoffs under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`), in-flight PR380B (`https://github.com/Drakosfire/DungeonMindBuddy/commit/e06a23e1a5cbc2a3f4301c6dd91dec35f2d86372`), and any future surface that renders prose beside World Graph nodes.
 
-> **Numbering lesson (2026-07-25):** Do not name successor slices by guessed GitHub PR numbers in authority docs. Use content slugs. Planned `#413` collided with an unrelated open PR; the hoist landed as `#414`. Archive rename to `HANDOFF-pr414-…` completed 2026-07-26.
+> **Numbering lesson (2026-07-25):** Do not name successor slices by guessed GitHub PR numbers in authority docs. Use content slugs. Planned `#413` collided with an unrelated open PR; the hoist landed as `#414`.
 >
 > **Doc-sync (2026-07-26):** PR #416 merged (`6410e047`). Sequencing table and archived handoffs updated in the same batch so re-anchors do not still say “dispatched.”
 >
-> **Doc-sync (2026-07-26, later):** PR #423 merged (`eb2d40ba`). `migrate-union-mention-path` archived; `normalize-union-direction-vocabulary` dispatched via `Docs/Plans/HANDOFF-normalize-union-direction-vocabulary.md`.
+> **Doc-sync (2026-07-26, later):** PR #423 merged (`eb2d40ba`). `migrate-union-mention-path` archived; `normalize-union-direction-vocabulary` dispatched via `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
 >
 > **Doc-sync (2026-07-26, after #427):** PR #427 merged (`7a024363`). `normalize-union-direction-vocabulary` archived; graph-lens hygiene sequencing complete; next product gate is PR380B.
 >
-> **Doc-sync (2026-07-27):** PR380B dispatched via `Docs/Plans/HANDOFF-pr380b-world-graph-recap-ui-migration.md` (Recap/Ingest UI + Build read-only object context); implementation not started on `main`.
+> **Doc-sync (2026-07-27):** PR380B dispatched via `https://github.com/Drakosfire/DungeonMindBuddy/commit/e06a23e1a5cbc2a3f4301c6dd91dec35f2d86372` (Recap/Ingest UI + Build read-only object context); implementation not started on `main`.
 
 ## Context
 
@@ -79,17 +79,17 @@ A projection is: **exact snapshot identity + node/edge views + focus overlay + t
 
 | Slice (content slug) | Content | Status |
 |---|---|---|
-| `hoist-graph-mention-linker` | Hoist the linker to `markdown_mentions.py`, parameterized by bindings, byte-for-byte identical output | **merged** as GitHub PR #414 (`5c19d433`) — archived `HANDOFF-pr414-hoist-graph-mention-linker.md` |
-| `derive-recap-views-normalize-direction` | Derive recap views from generic views; normalize `direction` at the kernel boundary | **merged** as GitHub PR #416 (`6410e047`) — archived `HANDOFF-pr416-derive-recap-views-normalize-direction.md` |
-| `migrate-union-mention-path` | Migrate `recap_projection._project_markdown_mentions` onto the hoisted linker, closing the unprotected second implementation | **merged** as GitHub PR #423 (`eb2d40ba`) — archived `HANDOFF-pr420-migrate-union-mention-path.md` |
-| `normalize-union-direction-vocabulary` | Close the Union-compatible snake_case direction vocabulary at the shared adjacency wire-model boundary | **merged** as GitHub PR #427 (`7a024363`) — archived `HANDOFF-pr427-normalize-union-direction-vocabulary.md` |
-| PR380B | Recap/Ingest UI migration; consumes the World Graph recap route + hoisted linker | **dispatched** — `Docs/Plans/HANDOFF-pr380b-world-graph-recap-ui-migration.md`; implementation not started |
+| `hoist-graph-mention-linker` | Hoist the linker to `markdown_mentions.py`, parameterized by bindings, byte-for-byte identical output | **merged** as GitHub PR #414 (`5c19d433`) — archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/d832a088f1aa62b171f69d59dfa57d17cb5308f8` |
+| `derive-recap-views-normalize-direction` | Derive recap views from generic views; normalize `direction` at the kernel boundary | **merged** as GitHub PR #416 (`6410e047`) — archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/d832a088f1aa62b171f69d59dfa57d17cb5308f8` |
+| `migrate-union-mention-path` | Migrate `recap_projection._project_markdown_mentions` onto the hoisted linker, closing the unprotected second implementation | **merged** as GitHub PR #423 (`eb2d40ba`) — archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/8f7cda7fece546ee6493ce20fab41faeac97945b` |
+| `normalize-union-direction-vocabulary` | Close the Union-compatible snake_case direction vocabulary at the shared adjacency wire-model boundary | **merged** as GitHub PR #427 (`7a024363`) — archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/57129f7cdfe52dc401399cacf5bdd1459e8ec463` |
+| PR380B | Recap/Ingest UI migration; consumes the World Graph recap route + hoisted linker | **dispatched** — `https://github.com/Drakosfire/DungeonMindBuddy/commit/e06a23e1a5cbc2a3f4301c6dd91dec35f2d86372`; implementation not started |
 
 The hoist was deliberately a pure move with a characterization-test invariant. `derive-recap-views-normalize-direction` was the genuine contract change: direct generic-model reuse for recap nested views plus closed `outgoing`/`incoming`/`related` vocabulary at the World Graph boundary. `migrate-union-mention-path` closed the unprotected second mention implementation. `normalize-union-direction-vocabulary` closed the dual Union wire-direction contract. All four hygiene slices are now on `main`.
 
 ### Next gate
 
-**PR380B is in flight** via `Docs/Plans/HANDOFF-pr380b-world-graph-recap-ui-migration.md`. Do not start overlapping successor slices (PR380C, preview-union retirement, cache/telemetry, Ingest workflow simplification, extraction hardening) until PR380B merges or is withdrawn.
+**PR380B is in flight** via `https://github.com/Drakosfire/DungeonMindBuddy/commit/e06a23e1a5cbc2a3f4301c6dd91dec35f2d86372`. Do not start overlapping successor slices (PR380C, preview-union retirement, cache/telemetry, Ingest workflow simplification, extraction hardening) until PR380B merges or is withdrawn.
 
 1. **PR380B** — migrate Recap/Ingest UI (and shared object navigation) onto the World Graph recap route (`POST /api/live/world-graph/recap-projection`), plus read-only Build object context per the handoff. Satisfies Backlog `[READY] Recap View / ingest must project world graph`.
 2. Any durable Union store/contribution direction migration remains explicitly deferred and must not be folded into PR380B.
@@ -119,8 +119,8 @@ Do not combine PR380B with a storage migration or a new graph-lens hygiene slice
 
 ## Related
 
-- `Docs/Plans/HANDOFF-pr412-world-graph-recap-projection-contract.md` — the slice whose review rounds produced this record.
-- `Docs/Plans/archive/2026-07-26/graph-lens-projection-handoffs/` — completed PR #414 / #416 / #423 / #427 handoffs.
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/7a22e6c8aff4c8903d517538739e58de73778d23` — the slice whose review rounds produced this record.
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46` — completed PR #414 / #416 / #423 / #427 handoffs.
 - `Docs/Design/CONTRACT-graph-kernel-boundary.md` — where decision 3's normalization lands.
 - `Docs/Design/CONTRACT-surface-vocabulary-boundary-v0.md` — sibling concern for surface vocabulary.
 - `Backlog.md` `[READY] Recap View / ingest must project world graph (not session preview union)` — product intent that PR380B satisfies.

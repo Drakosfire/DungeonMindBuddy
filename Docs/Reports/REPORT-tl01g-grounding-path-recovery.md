@@ -1,7 +1,7 @@
 # REPORT — TL01 Shared Source-Phrase Grounding-Path Recovery
 
 **Status:** Evidence-bound diagnostic READY under frozen contract; global live budget **4/4 exhausted**  
-**Handoff:** `Docs/Plans/HANDOFF-pr488-tl01-grounding-path-recovery.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/27e67981f78c4901deff8919ca525b5a4ab585ae`
 **Fixture:** `evals/graph_memory_layer/examples/temporal_shadow_grounding_smoke_v1/`  
 **Expected phrase:** `the brass moth struck the north bell exactly twice`  
 **Canonical budget ledger:** `evals/graph_memory_layer/examples/temporal_shadow_grounding_smoke_v1/provider-budget-ledger.json`

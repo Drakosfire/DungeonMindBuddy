@@ -50,7 +50,6 @@ and ownership have moved past it.
 | `Docs/Process/STEWARD-CYCLE.md` | **PROCESS** | Steward lifecycle |
 | `AGENTS.md` | **PROCESS** | Foundational repository operating law |
 | `Docs/Anchors/CORPUS-ANCHOR.md` | **SOURCE ANCHOR** | Corpus path grounding |
-| `Docs/Plans/JUMPSTART-docs-relevance-first.md` | **SUPERSEDED** | Forwarding stub to STEWARD-CYCLE |
 
 ## Why Campaign Supergraph sequencing is settled
 

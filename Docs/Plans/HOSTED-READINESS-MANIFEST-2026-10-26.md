@@ -15,7 +15,7 @@ Snapshot: 2026-10-27 UTC. This records repository source state and the implement
 ## Related open work preserved
 
 - Buddy [#1512](https://github.com/Drakosfire/DungeonMindBuddy/pull/1512) remains open and owns the route authorization inventory and cookie-Origin handoff documentation.
-- Buddy [#1514](https://github.com/Drakosfire/DungeonMindBuddy/pull/1514) remains open and owns the proposed account-level World access policy and its blocked implementation handoff.
+- Buddy [#1514](https://github.com/Drakosfire/DungeonMindBuddy/pull/1514) remains open and owns the proposed account-level World access policy and its blocked delivery record.
 - The draft described by this manifest adds neither document again and does not adopt #1514's proposed creator-only rule. The allowed population remains the existing DMS-managed population; no new owner-only population gate or legacy-World ownership claim is added.
 - DungeonOverMind #20, #39, and #58 are left unchanged. Their unique documentation remains in those PRs.
 

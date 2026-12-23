@@ -4,7 +4,7 @@
 **Benchmark:** Council room question set (15 questions)  
 **Runner:** `evals/mirathorn_vertical_slice/run_council_room_question_set.py`  
 **Store:** `evals/mirathorn_vertical_slice/output/phase_d_store` (6 documents, ~1313 evidence units)  
-**Reference:** `Docs/Plans/HANDOFF-execute-evidence-retrieval-synthesis-experiments.md`  
+**Reference:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/4a93166753793039d8c25492b541a811437dd2ed`
 
 ---
 

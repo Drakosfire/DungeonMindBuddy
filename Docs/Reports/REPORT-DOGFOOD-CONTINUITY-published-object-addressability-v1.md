@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY: published-object addressability v1
 
 **Status:** STOP — Case B. Native DungeonMind cannot open its own published object. No Buddy read-adapter repair.
-**Handoff:** [`HANDOFF-DOGFOOD-CONTINUITY-published-object-addressability-v1.md`](../Plans/HANDOFF-DOGFOOD-CONTINUITY-published-object-addressability-v1.md)
+**Handoff:** [owning guide](../Operations/CAMPAIGN-MATERIAL-LIBRARY-c1-c2.md)
 **Implementation branch:** `dogfood-continuity/published-object-addressability-v1`
 **Runtime git SHA:** `f95de4c26483b5b556a8f3411e389824c837f3a4` (dispatch base; no production code change)
 **World:** `dogfood-current-corpus-acceptance-v1`

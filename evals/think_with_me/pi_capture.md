@@ -47,7 +47,7 @@ exact menu subset and bind each observation and decision in worker sequence
 order. A read can close with no remaining offer. An open ballot requires
 another bound choice. A completed read path has exactly one projected writer
 input. A failed or cancelled prefix cannot qualify as a completed reply.
-Historical Slice 2 captures keep their original opening and handoff path.
+Historical Slice 2 captures keep their original opening and delivery records.
 
 The IPC record proves control flow and projection. Pair it with the native
 authorization, selected handles, actual read events, provider attempts,

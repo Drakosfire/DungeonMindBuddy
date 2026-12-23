@@ -8,7 +8,7 @@
 >
 > **Current owners:** Buddy's [Blank Surface → Local World → World Graph Canvas
 > design](../Design/DESIGN-blank-surface-to-world-graph-canvas.md) owns the current
-> product direction; bounded ACTIVE handoffs own execution. Semantic persistence
+> product direction; bounded delivery record own execution. Semantic persistence
 > and cross-repository sequencing remain with the WorldKeeper/DungeonMind and
 > DungeonOverMind owners named there. This reference grants no storage redesign
 > or implementation lease.

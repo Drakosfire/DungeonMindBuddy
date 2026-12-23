@@ -8,7 +8,7 @@
 **Current Buddy `main`:** `d94822f7681da440fdeea981662383980bfbcaf9` (#658 first-world provenance producer merge). Historical AGENT-INTERACTION: `d721cba261c35fd1d77566df6c03be614a26f510`. Historical AGENT-INTERACTION surface-authority re-anchor: `5b2d9bc7cc61c7a485c3bd801cd44d7251134466`. Historical PLAY-SURFACE: `555a9c7965aca47a24536277b9b36ae569a7285a`. Historical #650 APP-STATE merge: `cc016661f80416e0816f56349217cf33c53a195f`. Historical D.2C3 design #647 merge: `d96a21363fd0decbcb8c4390f951a6316b53060c`. Historical D.2C2 implementation #645 merge: `3ff46922e679ad6bef2ef0cf37f0bf87e4542a6c`. Historical D.2C2 design #644 merge: `f1eae2a3d27e430ee19e254d5b52fa556b2632ff`. Historical native-read switch #633 merge: `65d13dcca8162b5eccd0c81dd4235dec93c8cd0c`. **#633 accepted head:** `ebb57adebe063b9c81fd4caa9a1274cfd6d6fb01`. **Cycle 2 approval:** `5011598382`. **#632 merge:** `54779636750ebf7a639aef8a6184cc61ead9c860`. **Historical #631 merge:** `ffc39ab394ea55b00dc8b2a0fd41be0448635600`.
 **Buddy integration tip at completion:** `18bcb18475ac30679ebec84bec17c4e81390f674` (merge of Buddy PR #620)
 **DungeonMind authority anchor:** `5ca5d688612349034f8ca490d465af166d883e6e` (merge of DungeonMind PR #47 — reviewed-init provenance compatibility; consumed unchanged by #658 and this D.2C3 resume). Historical D.2C2 runtime pin was PR #46 `bf40e933bdedf3cf08bb23a07a135958bdb7cc6b`. Historical R.3a pin was PR #45 `c5d36885…`; historical R.3 pin was PR #43 `519b2c96…`.
-**Completed implementation handoffs:** Buddy PR #619 (`6c2fe9d37dcecf34e025db8373fce072de30b62e`) + Buddy PR #620 (`18bcb18475ac30679ebec84bec17c4e81390f674`; 4 review cycles; final PASS review `4966969478`) + parent [`HANDOFF-CUTOVER-whole-world-authority-transfer.md`](HANDOFF-CUTOVER-whole-world-authority-transfer.md)
+**Completed delivery record:** Buddy PR #619 (`6c2fe9d37dcecf34e025db8373fce072de30b62e`) + Buddy PR #620 (`18bcb18475ac30679ebec84bec17c4e81390f674`; 4 review cycles; final PASS review `4966969478`) + parent [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/4ee1ef7f0478aff66d08c6c69eeeead2d758cb88)
 **Live authority:** DungeonMind PostgreSQL (`dungeonmind_cutover_live@127.0.0.1:54329`); head `D_B = rev:680c246047d67f9fe0293ee90526f670`; parent `D_A = rev:34b1f8e2625d5ba693fc726a2a1a4720`; Buddy local World Graph writer fail-closed under `DUNGEONMIND_WORLD_GRAPH_AUTHORITY=dungeonmind`
 **Steward process:** [`../Process/STEWARD-CYCLE.md`](../Process/STEWARD-CYCLE.md)
 **Repository law:** [`../../AGENTS.md`](../../AGENTS.md)
@@ -136,8 +136,8 @@ Expected mutable authority set to inspect:
 Docs/Plans/PR-TRACKER-campaign-supergraph.md
 Docs/Roadmaps/ROADMAP-campaign-supergraph.md
 Docs/Design/STATUS-world-graph-continuity-spine.md
-Docs/Plans/HANDOFF-CUTOVER-exact-membership-receipt-v3.md
-Docs/Plans/HANDOFF-CUTOVER-whole-world-authority-transfer.md
+https://github.com/Drakosfire/DungeonMindBuddy/commit/6c2fe9d37dcecf34e025db8373fce072de30b62e
+https://github.com/Drakosfire/DungeonMindBuddy/commit/4ee1ef7f0478aff66d08c6c69eeeead2d758cb88
 ```
 
 Architecture changes only if its claims truly changed.
@@ -257,7 +257,7 @@ DungeonMind becomes authority for the adopted durable World Graph and its govern
 
 ## 4. Known implementation seams — inspect, do not assume
 
-The active implementation handoff already authorizes bounded discovery. A fresh steward should verify these seams against current main before dispatch/review:
+The active delivery record already authorizes bounded discovery. A fresh steward should verify these seams against current main before dispatch/review:
 
 ### Buddy runtime pin
 
@@ -324,7 +324,7 @@ Do not pre-mark authority transfer complete.
 
 Primary handoff:
 
-`Docs/Plans/HANDOFF-CUTOVER-dungeonmind-authority-completion.md`
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/4ee1ef7f0478aff66d08c6c69eeeead2d758cb88`
 
 The intended Buddy branch is:
 
@@ -334,7 +334,7 @@ The intended PR is:
 
 `CUTOVER: complete DungeonMind World Graph authority`
 
-Amend the implementation handoff only when current code proves a material seam/lease change. Preserve the mission and locked decisions above.
+Amend the delivery record only when current code proves a material seam/lease change. Preserve the mission and locked decisions above.
 
 ### Step 4 — review every distinct implementation head by the transfer invariant
 
@@ -472,12 +472,12 @@ Unless a concrete cutover failure promotes them, do not spend the workstream on:
 At pickup, read in this order:
 
 1. **This document** — steward mission and locked decisions.
-2. [`HANDOFF-CUTOVER-dungeonmind-authority-completion.md`](HANDOFF-CUTOVER-dungeonmind-authority-completion.md) — current implementation/operation payload; [`HANDOFF-CUTOVER-whole-world-authority-transfer.md`](HANDOFF-CUTOVER-whole-world-authority-transfer.md) — parent transfer contract (merged #619 adapter plus this completion slice).
+2. [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/4ee1ef7f0478aff66d08c6c69eeeead2d758cb88) — current implementation/operation payload; [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/4ee1ef7f0478aff66d08c6c69eeeead2d758cb88) — parent transfer contract (merged #619 adapter plus this completion slice).
 3. [`../../AGENTS.md`](../../AGENTS.md) — repository operating law.
 4. [`../Process/STEWARD-CYCLE.md`](../Process/STEWARD-CYCLE.md) — design/dispatch/review/re-anchor process.
 5. Current `main`, open CUTOVER PRs/branches, and current worktrees/runtime state.
 6. `Docs/Plans/PR-TRACKER-campaign-supergraph.md`, `Docs/Roadmaps/ROADMAP-campaign-supergraph.md`, and `Docs/Design/STATUS-world-graph-continuity-spine.md` — reconcile them to current repository truth; they may be stale at pickup.
-7. `HANDOFF-CUTOVER-exact-membership-receipt-v3.md` only for #36 predecessor invariants and review lessons.
+7. `https://github.com/Drakosfire/DungeonMindBuddy/commit/6c2fe9d37dcecf34e025db8373fce072de30b62e` only for #36 predecessor invariants and review lessons.
 8. DungeonMind current `main`, especially existing-world adoption/correspondence, review publication, service bootstrap, repository wiring, and PostgreSQL adapter tests.
 9. Historical PR descriptions/reports only when needed to explain an invariant already present in current code.
 
@@ -497,7 +497,7 @@ old Buddy product writer is retired.
 Start by reading:
 
 1. Docs/Plans/STEWARDS-ANCHOR-cutover.md
-2. Docs/Plans/HANDOFF-CUTOVER-dungeonmind-authority-completion.md
+2. https://github.com/Drakosfire/DungeonMindBuddy/commit/4ee1ef7f0478aff66d08c6c69eeeead2d758cb88
 3. AGENTS.md
 4. Docs/Process/STEWARD-CYCLE.md
 
@@ -529,7 +529,7 @@ Your first responsibilities are:
 1. establish current Buddy and DungeonMind main SHAs and active CUTOVER work;
 2. reconcile stale Campaign Supergraph tracker/roadmap/status state if still
    necessary;
-3. dispatch or continue the authority-transfer implementation handoff;
+3. dispatch or continue the authority-transfer delivery record;
 4. review each distinct PR head against the authority-transfer invariant;
 5. merge when operable and safe enough to attempt the real cutover;
 6. own the live cutover attempt and author bounded repair handoffs for concrete

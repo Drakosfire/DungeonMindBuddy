@@ -116,4 +116,4 @@ file remains only the short boundary note for Buddy-side path ownership.
 
 ## Follow-up implementation
 
-Graph-first recap ingest (skip breadcrumb gating for graph projection): see `Docs/Plans/HANDOFF-graph-first-recap-ingest.md`.
+Graph-first recap ingest (skip breadcrumb gating for graph projection): see `https://github.com/Drakosfire/DungeonMindBuddy/pull/3064`.

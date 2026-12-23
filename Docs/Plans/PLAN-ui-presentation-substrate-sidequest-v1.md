@@ -3,7 +3,7 @@
 **Created:** 2026-09-25
 **Status:** UI-F0–F4 MERGED; UI-F5 BLOCKED on Canvas packaging; UI-F6 decision STOP remains BLOCKED
 **Repository:** Drakosfire/DungeonMindBuddy
-**Re-anchor:** main@300d11b4c6b6d4538a0f19f1b109e78fa1490838 — UI-F0–F4 merged as PRs #769/#770/#771/#758/#759; F5 PR #760 and F6 PR #761 remain unmerged design handoffs with unsatisfied gates
+**Re-anchor:** main@300d11b4c6b6d4538a0f19f1b109e78fa1490838 — UI-F0–F4 merged as PRs #769/#770/#771/#758/#759; F5 PR #760 and F6 PR #761 remain unmerged delivery record with unsatisfied gates
 **Roadmap owner:** Docs/Roadmaps/ROADMAP-campaign-supergraph.md UI design re-entry checkpoint
 **Architecture owner:** Docs/Design/ARCHITECTURE-surface-interaction-layer.md
 **Visual language:** Docs/Design/ui-language/DESIGN-interaction-layer-language.md
@@ -643,7 +643,7 @@ without waiting for Canvas convergence.
 
 The active design pickup is:
 
-[`HANDOFF-DEMO-READY-basic-presentation-design-pass-v1.md`](HANDOFF-DEMO-READY-basic-presentation-design-pass-v1.md)
+[delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/f7ce9b99b8e9b73129c6f474989cdb30875a31c8)
 
 That handoff is a DESIGN → DOGFOOD → DECISION STOP over the current real C1/C2
 product. It:

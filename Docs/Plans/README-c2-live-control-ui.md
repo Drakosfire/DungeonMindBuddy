@@ -29,8 +29,8 @@ Read these before implementing the UI:
 
 1. `Docs/Plans/PLAN-c2-live-control-surface-query-pane.md` — active sprint plan and execution state.
 2. `Docs/Plans/CHECKLIST-c2-live-control-surface-query-pane.md` — phase checklist, UI acceptance criteria, and demo script.
-3. `Docs/Plans/STUDY-c2-live-play-cursor-handoff-process.md` — product-friction study from the Cursor live-play workflow.
-4. `Docs/Plans/archive/2026-05-25/handoffs/HANDOFF-pr72-c2-live-packet-event-job-schema.md` — completed L1 substrate handoff.
+3. `https://github.com/Drakosfire/DungeonMindBuddy/commit/4005325ea052238b6f4236c7b3824cee0da02caa` — product-friction study from the Cursor live-play workflow.
+4. `https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f` — completed L1 substrate handoff.
 5. `apps/live_control_server/` — merged L3 HTTP API (`GET/PUT /api/live/surface`, query/state/events/jobs, resolve-roll, rebuild-packet).
 6. `evals/c2_live_prep/live/session_22/live_packet.json` — Session 22 live packet and `surface_catalog`.
 7. `evals/c2_live_prep/live/session_22/surface_layout.json` — runtime layout seed.

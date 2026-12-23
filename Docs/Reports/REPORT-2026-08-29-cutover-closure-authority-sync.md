@@ -4,7 +4,7 @@
 **Status:** DOC SYNC IN REVIEW  
 **Repository:** `Drakosfire/DungeonMindBuddy`  
 **Doc-sync base:** `a9d4c61d04f2a4a5f92cb6947442d8173079454c`  
-**Owning stewardship handoff:** `Docs/Plans/HANDOFF-STEWARDSHIP-close-cutover-and-audit-dungeonmind.md`
+**Owning stewardship handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/4671`
 
 ## Purpose
 
@@ -64,8 +64,8 @@ Docs/Sources/design-agent/ACTIVE_AUTHORITY/ROADMAP-campaign-supergraph.md
 Docs/Design/STATUS-world-graph-continuity-spine.md
 Docs/Sources/design-agent/ACTIVE_REFERENCE/STATUS-world-graph-continuity-spine.md
 Docs/Plans/STEWARDS-ANCHOR-cutover.md
-Docs/Plans/HANDOFF-CUTOVER-buddy-graph-engine-demolition.md
-Docs/Plans/HANDOFF-CUTOVER-delete-legacy-graph-engine.md
+https://github.com/Drakosfire/DungeonMindBuddy/pull/1984
+https://github.com/Drakosfire/DungeonMindBuddy/commit/b667205f2fb8c78ff7e91d113facba12e3339a4d
 Docs/Plans/HANDBACK-CUTOVER-D3B-physical-legacy-graph-engine-deletion.md
 ```
 

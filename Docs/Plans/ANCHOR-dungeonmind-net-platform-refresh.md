@@ -3,7 +3,7 @@
 **Status:** ACTIVE REFERENCE / PARALLEL DESIGN LANE  
 **Created:** 2026-09-25  
 **Cross-repository authority:** `Drakosfire/DungeonOverMind/Docs/roadmaps/ROADMAP-dungeonmind-net-platform-refresh.md`  
-**Pinned design authority:** `Drakosfire/DungeonOverMind/Docs/Plans/STEWARDS-HANDOFF-dungeonmind-net-platform-refresh.md`
+**Pinned design authority:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`
 
 ## Why this exists
 

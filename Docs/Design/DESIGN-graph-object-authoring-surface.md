@@ -9,7 +9,7 @@
 **Related docs:**
 
 - `Docs/Design/DESIGN-extract-promote-graph-review-bridge.md` — historical bridge ancestry from preview ingest run → Graph Review → World Graph head (PR011A*); V2-0 must verify current equivalents
-- `Docs/Plans/HANDOFF-prime-design-graph-review-workbench-authoring-next.md`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/129a4c40137d4a4b2ec483f28825dd53981cdcda`
 - `Docs/Plans/ROADMAP-graph-review-gold-authoring-workbench.md`
 - `Docs/Plans/DOGFOOD-graph-review-authoring-loop-session-1.md`
 - `Docs/Plans/AUDIT-ingest-surface-page-inventory.md`

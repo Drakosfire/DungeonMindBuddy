@@ -29,7 +29,7 @@ Seven independently dispatchable root slices remain:
 6. design the worldbuilding-draft elevation authority transition;
 7. restore browser-local statblock working-copy persistence without restoring trusted validation receipts.
 
-These are intentionally a mixture of CODE and DESIGN slices. A design slice is READY only when the design itself is the independently useful capability and its exit proof is a checked-in authority/implementation handoff, not “design and implement.”
+These are intentionally a mixture of CODE and DESIGN slices. A design slice is READY only when the design itself is the independently useful capability and its exit proof is a checked-in authority/delivery record, not “design and implement.”
 
 ## Status corrections
 

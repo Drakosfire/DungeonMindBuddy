@@ -26,8 +26,7 @@ or mutation. It records where exact material currently survives.
 > what existed at survey time**, not a live locator. Git-tracked corpus files and `out/`
 > artifacts are unaffected. Corrective authority: durable Buddy APP-STATE substrate on
 > `127.0.0.1:54331` (`compose.postgres.app-state.yml`,
-> `Docs/Runbooks/RUNBOOK-application-state-authority-recovery.md`,
-> `HANDOFF-DOGFOOD-CONTINUITY-application-state-durable-authority-v1.md` §0A).
+> [application-state recovery procedure](../Runbooks/RUNBOOK-application-state-authority-recovery.md#establishing-or-replacing-authority)).
 > Repopulation through supported product seams is the Stage 2B successor; this ledger's
 > exact paths/digests are the re-derivation map.
 

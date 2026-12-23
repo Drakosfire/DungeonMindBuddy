@@ -6,7 +6,7 @@
 **Created:** 2026-07-01  
 **Workstream:** Graph Memory / extraction taxonomy / pass design / consolidation dogfood  
 **Base branch:** `main`  
-**Primary handoff:** `Docs/Plans/HANDOFF-prime-design-graph-memory-extraction-taxonomy.md`  
+**Primary handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/3096`
 
 ## 1. Purpose
 
@@ -20,7 +20,7 @@ This document therefore records the baseline dogfood set, manual review surfaces
 
 | Path | Why it matters |
 |---|---|
-| `Docs/Plans/HANDOFF-prime-design-graph-memory-extraction-taxonomy.md` | Primary extraction-taxonomy handoff named by this spike; currently missing on this branch, so later agents must restore or identify the intended archived source before treating it as authoritative. |
+| `https://github.com/Drakosfire/DungeonMindBuddy/pull/3096` | Primary extraction-taxonomy handoff named by this spike; currently missing on this branch, so later agents must restore or identify the intended archived source before treating it as authoritative. |
 | `Docs/Reports/GRAPH-MEMORY-VOCABULARY-ABLATION-DOGFOOD-MANUAL-REVIEW.md` | Detailed manual review report establishing that vocabulary helps but the larger pressure is extraction structure, consolidation, party context, and qualitative review. |
 | `Docs/Design/ARCHITECTURE-campaign-supergraph.md` | Durable architecture boundary: reusable campaign/worldbuilding union supergraph contracts belong in `src/graph_memory`, while evals remain proof machinery. |
 | `Docs/Design/GRAPH-MEMORY-PROJECT-LAYOUT.md` | Current path-ownership map for graph-memory implementation, eval examples, artifacts, and proven extraction pipeline components. |
@@ -132,7 +132,7 @@ Gate C is mandatory because graph JSON can look better while the actual GM-facin
 
 Most required source paths for this anchor were present on `main` at the time this document was added, except paths explicitly marked conditional in the dogfood-bed table and the observations below.
 
-* `Docs/Plans/HANDOFF-prime-design-graph-memory-extraction-taxonomy.md` was not present in the current checkout. No replacement was silently substituted; later agents should recover the intended handoff, identify an archived path, or update this anchor before relying on it as an authoritative source.
+* `https://github.com/Drakosfire/DungeonMindBuddy/pull/3096` was not present in the current checkout. No replacement was silently substituted; later agents should recover the intended handoff, identify an archived path, or update this anchor before relying on it as an authoritative source.
 * `Docs/Design/CORPUS-ANCHOR.md` was not present; the current nearby corpus anchor path is `Docs/Anchors/CORPUS-ANCHOR.md`.
 * The handoff's example Session 24 path `Session 24 - Through the Mire.md` was not present. Current C2 Session 24 recap paths use `Session 24 - Mireward Gate Battle.md` under both the raw and `_normalized` recap folders, while Session 23 remains present at the default bed paths.
 

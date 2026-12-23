@@ -7,7 +7,7 @@ hosted presenter acceptance. Both tracking issues remain open.
 
 **Status:** connected demo roadmap. The detailed sequence below records the October 2026 delivery and acceptance baseline.
 **Last verified delivery anchor:** API `53d4bfd70`, UI `cbb1c264`, ports8000/5202, APP0079/native0017. Protected PR1824 adoption retained3640 APP rows,1096 native rows and40813 files. Revalidate ownership/data before delivery.
-**Owner:** DungeonMindBuddy; [bounded assignment](../Plans/STEWARDS-HANDOFF-demo.md).
+**Owner:** DungeonMindBuddy; [bounded assignment](../../../Roadmaps/ROADMAP-demo.md).
 
 ## Current evidence pointer — 2026-11-17
 
@@ -57,8 +57,8 @@ record hosted verification against the deployed revision.
 
 The October priority was to audit and freeze diverse real-corpus gold before further prompt/schema/model experiments. PR1823 exact-edge dedup and PR1824 generated-identity beat input are delivered. One unchanged ingestion sample improves actor associations but retains semantic errors; no Graph-quality pass. Q10 final-answer consumer adoption is an independent provider-free delivery repair, not a new model experiment.
 
-1. **Own confirmed benchmark runtime regressions while continuing independent goal work.** ADVERSARY provider/approval holds are local to those actions and do not block authoring/preparation/play. PRIME owns runtime fixes; the independent benchmark chat (now ADVERSARY) owns expectations, fixtures and harness. Coordinate every15 minutes without resetting case expectations or erasing original failures. Q01 request-recovery repair#1808 is merged/delivered, allowing scope-correct recovery to proceed through ordinary grounding validation while integrity violations remain fatal. Independent unchanged Q01 delivered the required fact with two citations; that successful run avoided the rejected source-bundle option, so recovery-branch evidence remains the provider-free owner tests. Observer corrections#1809/#1810 are delivered: successful tools count separately from evidence acceptance; reported cache writes survive, and unpriced writes do not get a guessed cost. One passing Q01 does not prove corpus-wide reliability. Historical retained failures need an exact cause/current-code comparison before becoming new regressions. The unchanged Q03 parent path misses the Session5/6 ward commitments before writing; Q13/Q07/Q15 are separate controls. The [bound source ownership repair](../Plans/HANDOFF-AGENT-bound-source-ownership.md) is delivered#1812. Source identity repair#1813 is delivered: unchanged Q03 reads Session6 and delivers3/4 explicit commitments plus contextual destination; ordinary Plan answer and citation reopening passed, not a reliability/full-gold claim. Q13 at1813 was0/3, with Session7/8 never offered to its writer. A simpler actor search finds relevant existing Graph material; [selected-subject mention discovery](../Plans/HANDOFF-AGENT-subject-mention-discovery.md) is delivered#1815: Q13improves0/3→1/3, Q01still answers correctly. Both feeding episodes remain absent; Session8 full catalog was repeatedly offered but declined. The [source catalog description correction](../Plans/HANDOFF-AGENT-source-catalog-description.md) fixes a shared narrative-source offer incorrectly described as appendices/tables/statblocks, supported by4metadata-only contrast calls and delivered#1816. Its unchanged Q13 opens full S8 Recap but selects unrelated source support for feeding; Q01 remains correct. A quote-only diagnostic and none-versus-low writer diagnostic both fail the positive citation path. A short-selector writer diagnostic selects supporting S8 in one candidate, directional evidence only. The [bounded Plan source-selector codec](../Plans/HANDOFF-AGENT-plan-source-selectors.md) is delivered#1818: Q01 correct, Q13 selects supporting full S8 with qualified causation. S7 remains unoffered and again omitted; no full Q13/reliability/goal completion is claimed. The [corpus-discovery runtime slice](../Plans/HANDOFF-AGENT-corpus-discovery-runtime.md), under independently reviewed OverMind#59, is delivered#1819 to make retained sources searchable without Graph donors. Unchanged Q13 declined that route and omitted both feeding events; Q01 exposed noncanonical match-term receipt order after13catalogs, leaving its search unresolved. The producer-normalization repair is delivered#1820; fresh unchanged Q01 persistedpartial15matches, advanced to provider/read/writer and delivered its supportedS8answer. Validation and the no-resend guard remain intact. The [retrieval-action relevance repair](../Plans/HANDOFF-FOUNDATION-requested-detail-relevance.md) is merged/delivered through#1821. Current Q13 reaches the relevant S7/S8 text but still misbinds support; independent writer diagnostics are evidence for further investigation, not a completed corpus-wide contract. S7 is accessible through a manually selected alternate Graph route, so its absence from the actual Torbin/controller frontier is not global Graph invisibility or proof of missing ingestion. ADVERSARY separately audits source-grounded extraction, participant attachment and historical adoption lineage. Imported accepted contributions without finalized publication rows do not themselves prove lost current publication; do not blindly replay them.
-2. **Continue the preparation journey after confirmed regressions.** Conks now has ordinary explicit Version2 encounter adoption/reconciliation, isolated Run combat, real image selection, an operator physical d12 receipt, reload/restart and separately cited scene-note/reflection continuity. These technical rehearsals are not played outcomes or full acceptance. Fresh Sheep B began with a saved blank Plan before exact source import; reviewed first-World publication, manual highlighted wand/relationship creation and fresh cited retrieval passed. Its five drafted Scenes were manually registered through ordinary controls and saved/reloaded. Targeted Scene4 named-table review exposed a Save blocker: the shared table caption is misclassified as a root boundary. The active bounded correction is [named-table body boundaries](../Plans/HANDOFF-PLAN-named-table-body-boundaries.md). Initial requested placement and agent-authored playable structure remain distinct limitations; do not credit manual registration as automatic agent structure creation.
+1. **Own confirmed benchmark runtime regressions while continuing independent goal work.** ADVERSARY provider/approval holds are local to those actions and do not block authoring/preparation/play. PRIME owns runtime fixes; the independent benchmark chat (now ADVERSARY) owns expectations, fixtures and harness. Coordinate every15 minutes without resetting case expectations or erasing original failures. Q01 request-recovery repair#1808 is merged/delivered, allowing scope-correct recovery to proceed through ordinary grounding validation while integrity violations remain fatal. Independent unchanged Q01 delivered the required fact with two citations; that successful run avoided the rejected source-bundle option, so recovery-branch evidence remains the provider-free owner tests. Observer corrections#1809/#1810 are delivered: successful tools count separately from evidence acceptance; reported cache writes survive, and unpriced writes do not get a guessed cost. One passing Q01 does not prove corpus-wide reliability. Historical retained failures need an exact cause/current-code comparison before becoming new regressions. The unchanged Q03 parent path misses the Session5/6 ward commitments before writing; Q13/Q07/Q15 are separate controls. The [bound source ownership repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/1813) is delivered#1812. Source identity repair#1813 is delivered: unchanged Q03 reads Session6 and delivers3/4 explicit commitments plus contextual destination; ordinary Plan answer and citation reopening passed, not a reliability/full-gold claim. Q13 at1813 was0/3, with Session7/8 never offered to its writer. A simpler actor search finds relevant existing Graph material; [selected-subject mention discovery](https://github.com/Drakosfire/DungeonMindBuddy/commit/fe3d79a8cc7738f5c28712960baaa9b043052700) is delivered#1815: Q13improves0/3→1/3, Q01still answers correctly. Both feeding episodes remain absent; Session8 full catalog was repeatedly offered but declined. The [source catalog description correction](https://github.com/Drakosfire/DungeonMindBuddy/pull/1818) fixes a shared narrative-source offer incorrectly described as appendices/tables/statblocks, supported by4metadata-only contrast calls and delivered#1816. Its unchanged Q13 opens full S8 Recap but selects unrelated source support for feeding; Q01 remains correct. A quote-only diagnostic and none-versus-low writer diagnostic both fail the positive citation path. A short-selector writer diagnostic selects supporting S8 in one candidate, directional evidence only. The [bounded Plan source-selector codec](https://github.com/Drakosfire/DungeonMindBuddy/commit/334c13e38ae4b4b9bac62afa915c5abf15721d3f) is delivered#1818: Q01 correct, Q13 selects supporting full S8 with qualified causation. S7 remains unoffered and again omitted; no full Q13/reliability/goal completion is claimed. The [corpus-discovery runtime slice](https://github.com/Drakosfire/DungeonMindBuddy/commit/5e4bd3eb027465e9202de511816eac76cd6a44ff), under independently reviewed OverMind#59, is delivered#1819 to make retained sources searchable without Graph donors. Unchanged Q13 declined that route and omitted both feeding events; Q01 exposed noncanonical match-term receipt order after13catalogs, leaving its search unresolved. The producer-normalization repair is delivered#1820; fresh unchanged Q01 persistedpartial15matches, advanced to provider/read/writer and delivered its supportedS8answer. Validation and the no-resend guard remain intact. The [retrieval-action relevance repair](https://github.com/Drakosfire/DungeonMindBuddy/commit/5e4bd3eb027465e9202de511816eac76cd6a44ff) is merged/delivered through#1821. Current Q13 reaches the relevant S7/S8 text but still misbinds support; independent writer diagnostics are evidence for further investigation, not a completed corpus-wide contract. S7 is accessible through a manually selected alternate Graph route, so its absence from the actual Torbin/controller frontier is not global Graph invisibility or proof of missing ingestion. ADVERSARY separately audits source-grounded extraction, participant attachment and historical adoption lineage. Imported accepted contributions without finalized publication rows do not themselves prove lost current publication; do not blindly replay them.
+2. **Continue the preparation journey after confirmed regressions.** Conks now has ordinary explicit Version2 encounter adoption/reconciliation, isolated Run combat, real image selection, an operator physical d12 receipt, reload/restart and separately cited scene-note/reflection continuity. These technical rehearsals are not played outcomes or full acceptance. Fresh Sheep B began with a saved blank Plan before exact source import; reviewed first-World publication, manual highlighted wand/relationship creation and fresh cited retrieval passed. Its five drafted Scenes were manually registered through ordinary controls and saved/reloaded. Targeted Scene4 named-table review exposed a Save blocker: the shared table caption is misclassified as a root boundary. The active bounded correction is [named-table body boundaries](https://github.com/Drakosfire/DungeonMindBuddy/commit/ce35ef2e7eb8c50020f789958ef682aec97adc7a). Initial requested placement and agent-authored playable structure remain distinct limitations; do not credit manual registration as automatic agent structure creation.
 3. **Resume preparation/play and memory acceptance through ordinary controls.** Preserve the scene→encounter→manual immutable mechanics successor→explicit exact-version adoption→Play→reload/resume journey. Full applicable J1–J6 twice across Of Conks and Cons and A Wild Sheep Chase, real images/selection, recorded rolls, recovery, cited memory continuity and8GB/proxy evidence remain open. Speed is a regression guard, not a standalone optimization program.
 
 External Conks/Sheep recap creation, ingestion and publication are out of scope by operator20261027; saved scene notes, closing reflections and cited memory continuity remain applicable. Historical general recap capabilities below are not Conks/Sheep acceptance requirements.
@@ -97,55 +97,55 @@ silently substitute a discussion answer when a requested page operation is block
 The delivered authoring foundation includes explicit placement failure, original
 anchor recovery, shared on-page review, direct edit/move/Keep/Discard, selected
 passage replacement, exact-save recovery and shared floating conversation.
-[Current working-draft context](../Plans/HANDOFF-BUILD-working-draft-context.md),
-[exact saved-line reads](../Plans/HANDOFF-BUILD-exact-saved-lines.md),
-[decision body aliases](../Plans/HANDOFF-BUILD-decision-draft-aliases.md),
-[source admission](../Plans/HANDOFF-BUILD-source-provider-admission.md),
-[admission diagnostics](../Plans/HANDOFF-BUILD-admission-diagnostics.md),
-[complete follow-up history](../Plans/HANDOFF-BUILD-complete-followup-history.md)
-and [neutral proposal acknowledgment](../Plans/HANDOFF-SURFACE-proposal-acknowledgment.md)
-are delivered. Their handoffs and Git/PR history retain detailed evidence.
+[Current working-draft context](https://github.com/Drakosfire/DungeonMindBuddy/pull/1691),
+[exact saved-line reads](https://github.com/Drakosfire/DungeonMindBuddy/pull/1693),
+[decision body aliases](https://github.com/Drakosfire/DungeonMindBuddy/commit/3b6556ea0ab01b810fc358aec5cc07e6bfc16f92),
+[source admission](https://github.com/Drakosfire/DungeonMindBuddy/commit/573d6a4dec7f91fa8d1e2f0c7734c8cf4335f0aa),
+[admission diagnostics](https://github.com/Drakosfire/DungeonMindBuddy/commit/45effa24e02c9a87a642f35e37c589840d88d618),
+[complete follow-up history](https://github.com/Drakosfire/DungeonMindBuddy/commit/ada13b16ab0b6c1b8b009df02461b2af380e2028)
+and [neutral proposal acknowledgment](https://github.com/Drakosfire/DungeonMindBuddy/commit/baee545074120817cdeb66d54d2253059e1edde4)
+are delivered. Their PRs retain detailed evidence.
 
 One owned synthetic table-authoring loop passed generation→direct edit→move→reload
 of the edited review→Keep/Save→API restart→reopen. Exact draft and both prepared
 requests were inspected; the simple writing trace used two model calls. This does
 not establish the original grounding benchmark or full authoring quality.
-[Draft correction priority](../Plans/HANDOFF-BUILD-draft-correction-priority.md) is
+[Draft correction priority](https://github.com/Drakosfire/DungeonMindBuddy/commit/1c77d61afcd20fef55a82da105512b79eb162313) is
 delivered after independent review and an ordinary conflict-aware page proposal,
 review collapse and discard/reload check. This is narrow quality evidence.
-[Exact repeated dialogue reuse](../Plans/HANDOFF-BUILD-exact-dialogue-reuse.md) is
+[Exact repeated dialogue reuse](https://github.com/Drakosfire/DungeonMindBuddy/commit/1f01a28ccc841903c3017b7d7f94e58c5ea869bf) is
 delivered with exact occurrence metadata and strict reversible references across
 Build decisions/discussion/proposal/image calls. Its measured private-request saving
-was small, not a latency claim. [Image follow-up intent](../Plans/HANDOFF-SURFACE-image-followup-intent.md)
+was small, not a latency claim. [Image follow-up intent](https://github.com/Drakosfire/DungeonMindBuddy/pull/1701)
 is delivered: the original follow-up retained the requested broken crossing, with
 real image generation, save/library reopen and rehearsal-page placement/resize
 surviving reload and API restart. Original Plan bytes stayed unchanged. One journey
 does not establish repeated grounding quality/performance or operator acceptance.
-[Paired object read adoption](../Plans/HANDOFF-MIND-pinned-object-views-adoption.md)
+[Paired object read adoption](https://github.com/Drakosfire/DungeonMindBuddy/pull/1702)
 is delivered after Core #140 and Buddy #1701: one pinned native snapshot supplies
 both object views. Protected API delivery preserved retained state. Repeated
 ordinary timing/quality verification remains open.
-[Suggestion Save and placement](../Plans/HANDOFF-SURFACE-suggestion-save-placement.md)
+[Suggestion Save and placement](https://github.com/Drakosfire/DungeonMindBuddy/commit/33427af661628681becdd6493e9ac6bfc299d20d)
 is delivered with the queued focus repair: owned ordinary generation/edit/scroll/
 place/Save/reload succeeded without altering the operator page. Full goal and
 operator acceptance remain open.
 
-[Selected object acquisition](../Plans/HANDOFF-PLAN-selected-object-wave.md)
+[Selected object acquisition](https://github.com/Drakosfire/DungeonMindBuddy/commit/d68320086b46a68e2b812b00588bf3d494063c25)
 is delivered with exact Core141: selected objects share lazy context/ancestry,
 source and Rules work stay outside. Two ordinary original grounding runs completed
 in9.02s/8.21s; full quality and client performance remain open.
-[Relevant grounding replies](../Plans/HANDOFF-SURFACE-relevant-grounding-replies.md)
+[Relevant grounding replies](https://github.com/Drakosfire/DungeonMindBuddy/commit/d68320086b46a68e2b812b00588bf3d494063c25)
 is delivered via1705, but its live7.86s reply still included long excerpts and a
 spurious gap; relevance acceptance remains open.
-[Discuss/Create proof](../Plans/HANDOFF-AGENT-discuss-create-proof.md) merged1706
+[Discuss/Create proof](https://github.com/Drakosfire/DungeonMindBuddy/commit/294b48309c3e07799600131855d3b22cdf3b70cd) merged1706
 after independent Bugbot review. Initial frozen gold treated a requested name list
 as discussion. Operator clarified it should stage a suggestion: separate stored-
 response adjudication reverses the raw repeated-input comparison, while equal-
 utterance coarse scores tie83.3%. Neither result authorizes runtime adoption.
-[Routing context ablation](../Plans/HANDOFF-AGENT-routing-context-ablation.md) is
+[Routing context ablation](https://github.com/Drakosfire/DungeonMindBuddy/commit/fa69816c492581da38f087ebdbe2b52156270b05) is
 delivered proof-only via1707: exact duplicate references worsened routing; removing
 diagnostics saved1.9%input tokens on the reused cohort. No runtime adoption.
-[Question instruction proof](../Plans/HANDOFF-AGENT-routing-question-instructions.md)
+[Question instruction proof](https://github.com/Drakosfire/DungeonMindBuddy/commit/40b7f395bfdfad04b3ca0d6de3076c6ae6bfeb1f)
 merged1708 as a proof-only comparison of identical candidate routing semantics
 in context versus actual Jev question instructions. The measured instruction move
 alone did not materially improve routing; no runtime adoption is authorized. Original
@@ -174,7 +174,7 @@ exact-head Bugbot and54 tests. Ordinary current-page follow-up completed9.083s,
 returned the edited task, survived reload, and left revision12/source hash unchanged.
 It excludes source_grounded when the underlying finite retrieval schema excludes
 it, retaining authored grounding. This closes that bounded repair, not the authoring
-journey. [Real table construction](../Plans/HANDOFF-BUILD-table-construction-stream.md)
+journey. [Real table construction](https://github.com/Drakosfire/DungeonMindBuddy/commit/450fa4f0e7ca617eeaf24c70cf2b9070115c34cf)
 shipped in1719 merge3ce378df, with109 backend/190 UI tests and independent
 exact-head review. GE27 merge3e085168 is adopted through an exact runtime overlay.
 Ordinary synthetic20-row proposal was edited, Saved and reloaded at source revision13;
@@ -184,7 +184,7 @@ row appeared within the viewport at6.052s. Reload during construction retired on
 delivery; original turn12cbf008 completed once on attempt1, source revision112/hash
 unchanged.1721 refreshes the proposal list after exact pending-turn recovery
 (138 mounted tests, independent exact-head review, UI-delivered). PR1722 delivered
-[shared unsent composer recovery](../Plans/HANDOFF-MIND-shared-composer-reload-drafts.md):
+[shared unsent composer recovery](https://github.com/Drakosfire/DungeonMindBuddy/commit/450fa4f0e7ca617eeaf24c70cf2b9070115c34cf):
 231 tests plus ordinary two-tab exact-text recovery. Reload during first-row
 construction retained newer text and recovered one attempt/writer/proposal with
 Edge revision31/hash unchanged. Haunted-house tone and reward quality still need
@@ -269,20 +269,20 @@ calling the full local demo accepted.
 
 ## Next work — connected encounter revision
 
-[Manual revision Save](../Plans/HANDOFF-STATBLOCK-manual-revisions.md) and the
-[shared HP coherence repair](../Plans/HANDOFF-STATBLOCK-hp-edit-consistency.md) shipped
+[Manual revision Save](https://github.com/Drakosfire/DungeonMindBuddy/commit/a6684f1aedff28b46a32770dc32b08b60bfb5bae) and the
+[shared HP coherence repair](https://github.com/Drakosfire/DungeonMindBuddy/commit/0cea62670164ded25646d0686693022b851ad220) shipped
 #1619/#1620. Real original/armor/HP successor reopen and protected restart passed;
 all four encounters, both World associations and158 agent turns stayed unchanged.
-[Exact-version encounter adoption](../Plans/HANDOFF-COMBAT-exact-version-adoption.md)
+[Exact-version encounter adoption](https://github.com/Drakosfire/DungeonMindBuddy/pull/1622)
 shipped #1621 after one Bugbot cycle and is live on5202/APP0050. Ordinary synthetic
 UI proved selected-actor AC/HP adoption, unaffected sibling, tracker turns and exact
 revision4 reload after protected restart. New saved revisions do not inherit World
-acceptance. The next [scene ownership contract](../Plans/HANDOFF-COMBAT-scene-template.md)
+acceptance. The next [scene ownership contract](https://github.com/Drakosfire/DungeonMindBuddy/pull/1624)
 splits C into Plan template preparation then exact Run-owned encounter creation.
 The contract shipped #1622 after one Bugbot cycle. C1 shipped #1623 after two
 Bugbot cycles and is live on5202/APP0051. Ordinary synthetic Plan scene creation,
 two actors, Document/Cards draft recovery, four versions and exact revision4
-reopen/restart passed. [C2 Run scene ownership](../Plans/HANDOFF-COMBAT-run-scene-encounters.md)
+reopen/restart passed. [C2 Run scene ownership](https://github.com/Drakosfire/DungeonMindBuddy/commit/e2b6da5a7c4f8b9bbf37081028190193eefbeabe)
 shipped #1624 after two Bugbot cycles, closing complete capture, initialization
 and server access design gates. C2 runtime shipped #1625 after three Bugbot cycles and is live on5202/APP0052.
 Shared confirmation correction #1626 is live; synthetic Plan→Play→separate fight,
@@ -301,7 +301,7 @@ authored-excerpt guidance and exact session navigation shipped #1630 after one
 Bugbot cycle and are live on5202. A fresh5.6-second response separately attributed
 three session excerpts; links reopened the exact saved review checkpoint. This
 is prompt-guidance reproduction evidence, not semantic entailment validation.
-[Exact native source sections](../Plans/HANDOFF-AGENT-native-source-sections.md)
+[Exact native source sections](https://github.com/Drakosfire/DungeonMindBuddy/commit/f2ce54282ea8c1d6aef9c2e3dd59de11d2ce91cf)
 defines the producer/APP contract for appendix navigation. Reviewed prerequisites
 #1632–#1637 prove native provenance, immutable catalogs, exact section reads,
 producing-input binding and named citation reopening. Shared inline citation UI
@@ -312,18 +312,18 @@ Build campaign-to-native-World projection. Its owning-boundary correction #1641 
 now loads, but the real answer cites encounter excerpts for appendix-only facts
 and selected19 sections. Evidence routing #1642 is merged/live: a fresh11.5-second
 lookup produced3 actual native appendix citations and reopened original bytes
-after reload. It still selected18 sections. [Retrieval progress](../Plans/HANDOFF-AGENT-native-retrieval-progress.md)
+after reload. It still selected18 sections. [Retrieval progress](https://github.com/Drakosfire/DungeonMindBuddy/commit/49ccd53c4d64fd7513090062d182e4cd643f56de)
 shipped #1643 and is live: acquisition outcomes now inform selection. Fresh Conks
 selected14 sections with4 native citations, but took14.7s; no latency win claimed.
 Original swamp grounding completed once in10.5s; its9.9s repeat failed because the
 writer truncated one long authored-block handle and repeated another. The shipped
-[authored selection codec](../Plans/HANDOFF-AGENT-authored-selection-codec.md)
+[authored selection codec](https://github.com/Drakosfire/DungeonMindBuddy/commit/baf0a6644c33c6ab1fcdedc0687511e5545c3687)
 introduced request-local selectors in #1644, reviewed and live. Two fresh original
 queries completed in13.4s/14.8s with exact saved excerpts and named citations; source
 and saved-review reopening passed. Latency and full image acceptance remain open.
 Sheep generality now has a scene-owned five-enemy encounter, original/successor
 manual mechanics reopening and explicit Noke-only adoption. Save→Start Play exposed
-a canonical trailing-newline mismatch; [saved authoring handoff](../Plans/HANDOFF-PLAN-saved-authoring-handoff.md)
+a canonical trailing-newline mismatch; [saved authoring delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/5a534527b7f14e493d69d9acab41aaaf080d7b88)
 shipped #1645. Ordinary saved edit→session capture passed without reopening. The
 Sheep fight retained its exact revised mechanics and combat state through scene
 navigation, reload and API restart; notes and closing reflections persisted.
@@ -505,7 +505,7 @@ fact-free Plan/new conversation retrieved named source evidence in5.96s and4.94s
 after restart. Exact native node/revision and reviewed relationship inspected.
 This proves first-world publication/retrieval, not manual highlight authoring.
 Architecture identified the missing Build adapter and canonical-versus-run-pinned
-span verification join; the prerequisite correction has its own bounded handoff.
+span verification join; track the prerequisite correction in its owning PR.
 
 **Acceptance:** Highlight source content, create a node and an edge through the
 accepted preparation/confirmation path, inspect their exact durable identities,

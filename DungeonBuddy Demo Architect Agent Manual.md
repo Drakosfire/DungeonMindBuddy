@@ -6,4 +6,4 @@ This document lives at:
 
 Pair with the dispatch handoff:
 
-**[`Docs/Plans/HANDOFF-prep-agent-c2-ingest-s21-plan-s22-cursor-first.md`](Docs/Plans/HANDOFF-prep-agent-c2-ingest-s21-plan-s22-cursor-first.md)**
+**[delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f)**

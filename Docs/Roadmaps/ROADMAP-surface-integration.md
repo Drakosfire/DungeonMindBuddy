@@ -44,7 +44,7 @@ Do not pre-mark unrelated successors `DONE`.
 
 ## Relationship to CON-READY
 
-Existing CON-READY user stories remain valid. The temporary SURFACE-INTEGRATION feature freeze is lifted. Continuity of accumulated dogfood material is now the active CON-READY forcing function via [`HANDOFF-DOGFOOD-CONTINUITY-historical-material-inventory.md`](../Plans/HANDOFF-DOGFOOD-CONTINUITY-historical-material-inventory.md).
+Existing CON-READY user stories remain valid. The temporary SURFACE-INTEGRATION feature freeze is lifted. Continuity of accumulated dogfood material is now the active CON-READY forcing function via [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/685).
 
 ---
 
@@ -66,8 +66,8 @@ uv run python scripts/preflight_surface_runtime.py --require-world <world_id>
 
 Finish-only steward mission: **COMPLETE** — see [`../Reports/REPORT-surface-integration-si6-clean-start.md`](../Reports/REPORT-surface-integration-si6-clean-start.md)
 
-Closed stewardship handoff: [`../Plans/HANDOFF-STEWARDSHIP-finish-surface-integration.md`](../Plans/HANDOFF-STEWARDSHIP-finish-surface-integration.md)
+Closed stewardship handoff: [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/2791)
 
-Completed predecessor (SI-5B): [`../Plans/HANDOFF-SURFACE-INTEGRATION-ingest-run-information-adoption-v1.md`](../Plans/HANDOFF-SURFACE-INTEGRATION-ingest-run-information-adoption-v1.md)
+Completed predecessor (SI-5B): [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/2817)
 
-Completed SI-5A reference: [`../Plans/HANDOFF-SURFACE-INTEGRATION-build-graph-information-adoption-v1.md`](../Plans/HANDOFF-SURFACE-INTEGRATION-build-graph-information-adoption-v1.md)
+Completed SI-5A reference: [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/9d8c8a51c10bb2eb56739bc2661cb37f9f401ebb)

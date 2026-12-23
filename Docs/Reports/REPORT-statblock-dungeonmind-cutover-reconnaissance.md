@@ -663,7 +663,7 @@ Conflicting contracts/paths:
 - DungeonMind exact transport:
   `src/dungeonmind_dnd/application/threat_mechanics_transport.py`
 - Successor dispatch: DungeonMind PR #22
-  `Docs/Handoffs/HANDOFF-dnd-world-object-mechanics-reanchor.md`
+  `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`
 
 Smallest decision or proof required before implementation:
 DungeonMind must reopen/extend the accepted D&D semantic contract in an

@@ -39,7 +39,7 @@ Machine enforcement: `tests/test_e5a_boundary_fitness.py` (AST import allowlists
 
 GE's OpenAI extra accepts `openai>=2.14.0`; Buddy's `2.24.0` pin is not inherently incompatible. E5A does **not** add GenerationEngine as a dependency.
 
-Method: Cycle 2 re-ran the AST import scan of `apps/` and `src/` on accepted `main` `ff79374f…`, plus targeted confirmation of classified DungeonMind paths that moved after the original harvest. The one commit after `fd6e90ce` is docs-only (`HANDOFF-DOGFOOD-CONTINUITY-current-corpus-question-gauntlet-v1.md`); `apps/` and `src/` are unchanged from that tree. `evals/`, `scripts/`, `tools/`, `extraction_lab/`, and `tests/` were inventoried only to keep them out of the runtime baseline.
+Method: Cycle 2 re-ran the AST import scan of `apps/` and `src/` on accepted `main` `ff79374f…`, plus targeted confirmation of classified DungeonMind paths that moved after the original harvest. The one commit after `fd6e90ce` is docs-only (`https://github.com/Drakosfire/DungeonMindBuddy/commit/8b1e7ca37053a84095e3f94aa8c6b70db426fd0a`); `apps/` and `src/` are unchanged from that tree. `evals/`, `scripts/`, `tools/`, `extraction_lab/`, and `tests/` were inventoried only to keep them out of the runtime baseline.
 
 Boundary files that moved between `94ae1ea9` and `ff79374f` and are named in §4:
 

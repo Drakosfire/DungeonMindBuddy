@@ -157,7 +157,7 @@ During combat, mix a played event with a future one-shot idea, an unresolved ite
 **Insight:** The citation-first Q15 pilot reached the actual provider wire and all eight response segments used structured citation handles before prose. Selected citations passed review, but coverage fell9/9→8/9 by omitting the approximate Abyssal-like scroll clue. No adoption or retry is justified by that one result.
 **Action:** Preserve the failed pilot and baseline. Do not resume answer-citation optimization, schema-order experiments, additional citation judges or prompt layers during fundamentals closeout. Existing source-integrity and citation checks remain in force; this is no waiver of them.
 **Surfaces when:** Ingestion delivery, QA fundamentals, bounded worldbuilding and real collaborative follow-through have settled and the operator explicitly selects citation work again. This entry grants no implementation or provider authority.
-**Refs:** `Docs/Plans/HANDOFF-COMPOSITION-citation-first-experiment.md`; PR2357; retained `out/response-writing-contract-v1/citation-first-experiment-v1/`.
+**Refs:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/999a5eabe00b282d605c72044c9bf8a15e3c8ee3`; PR2357; retained `out/response-writing-contract-v1/citation-first-experiment-v1/`.
 
 
 ## Delegated workstreams
@@ -344,7 +344,7 @@ Default and Wayfinder preset switching shipped through Appearance. See the [host
 
 **Next slice on trigger:** Define a DungeonMind-owned membership creation operation and the minimal Buddy flow that uses it. Prove the new campaign can be selected and admit its own sources in the existing World.
 
-**Refs:** [Campaign membership repair](Docs/Plans/HANDOFF-BUILD-elderwyld-campaign-membership.md); `src/dungeonmind/service/api.py` in DungeonMind.
+**Refs:** [Campaign membership repair](https://github.com/Drakosfire/DungeonMindBuddy/commit/a8eb2f010cdcb74824e13e499d22b75d988c80c2); `src/dungeonmind/service/api.py` in DungeonMind.
 
 
 ## [DEFERRED] Verbatim source phrase grounding in the frozen TL01 evaluation
@@ -383,7 +383,7 @@ The rows below preserve discoverability for capabilities removed from root witho
 | Capability / residual | Status owner | Root disposition / owner health |
 |---|---|---|
 | First-World onboarding and Sizzek surface polish | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md); [first-World onboarding roadmap](Docs/Roadmaps/ROADMAP-first-world-onboarding.md) for scoped design and evidence | Captured 2026-12-02: target Home → Build → Plan → Play → Graph → Ingest → Combat Tracker and the mockups’ inviting visual quality. The [Sizzek surface assessment](Docs/Reports/REPORT-sizzek-surface-experience-2026-12-02.md) records the observed signed-out access, content, interaction and presentation gaps. Recheck the live release before dispatch; use the [onboarding design](Docs/Design/DESIGN-first-world-onboarding.md) for tutorials, videos and contextual help. |
-| Remaining C1/C2 source coverage and the authoring, preparation and Play journey | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) | The [DEMO bounded assignment](Docs/Plans/STEWARDS-HANDOFF-demo.md) describes the mandate. The [old Demo-Ready ladder](Docs/Roadmaps/ROADMAP-demo-ready-c1-c2-to-of-conks.md) and [CON-READY anchor](Docs/Plans/STEWARDS-ANCHOR-con-ready.md) are historical evidence. |
+| Remaining C1/C2 source coverage and the authoring, preparation and Play journey | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) | The [DEMO bounded assignment](Docs/Roadmaps/ROADMAP-demo.md) describes the mandate. The [old Demo-Ready ladder](Docs/Roadmaps/ROADMAP-demo-ready-c1-c2-to-of-conks.md) and [CON-READY anchor](Docs/Plans/STEWARDS-ANCHOR-con-ready.md) are historical evidence. |
 | Build ready-state Reload / Discard-local actions | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Markdown Canvas ownership | Removed from root READY on 2026-09-08. It belongs with the real-material edit/save/reopen dogfood rather than an independent pre-Stage-6 dispatch. |
 | Hermes optimistic transcript + multiline composer | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Agent interaction | Removed from root READY on 2026-09-08. Useful UX remains, but Agent-on-Ingest/context/observability sequencing owns when it should ship. |
 | Hermes prompt/configuration quality + revision-aware cross-turn evidence deduplication | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Agent observability | Removed from root IDEA on 2026-09-08. Reproduce against the assembled cross-surface Agent before creating an independent slice. |

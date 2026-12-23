@@ -26,7 +26,7 @@ The executable proof uses exactly:
 
 The cumulative PR also contains the exact DungeonMind repair repin in
 `pyproject.toml` and `uv.lock`, the affected V6.0.1 current-pin seal, plus
-`Docs/Plans/HANDOFF-v6-5-native-evidence-anchor-preservation.md`. The ACTIVE
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/11d7b5801b51f664e7a6eeafcb2aa2b0f5922b71`. The ACTIVE
 handoff travels in this PR under the user's standing ruling that a
 Steward need not pre-land it separately. It is authority metadata, not an
 expansion of the executable lease.

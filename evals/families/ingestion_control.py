@@ -1,6 +1,7 @@
 """B08 offline reproduction. Invoke this file by path from the clean shipment."""
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -11,9 +12,7 @@ from unittest.mock import patch
 PRODUCT = "674202bd304d548134841920d44e0b625ca7c412"
 BASE = "928166bb99eae23a9e3a818040fcacb88391b58a"
 FAMILY = "buddy-mirathorn-control-674202b"
-EVIDENCE = Path(
-    "Docs/Plans/archive/2026-05-09/handoffs/HANDOFF-next-agent-mirathorn-event-slice.md"
-)
+EVIDENCE_BLOB = "536707303e51822224db21add1344dc5bcc33c92"
 COMPONENTS = [
     "src/reducer",
     "src/ingestion",
@@ -113,7 +112,8 @@ def identify(gate, runner):
         viability=gate.load(runner.VIABILITY_THRESHOLDS_PATH),
         gold=runner.GOLD_SCORE_THRESHOLDS,
     )
-    common = dict(baseline=BASE, evidence_sha256=gate.digest(EVIDENCE), freeze=frozen)
+    evidence = subprocess.check_output(["git", "cat-file", "blob", EVIDENCE_BLOB])
+    common = dict(baseline=BASE, evidence_sha256=hashlib.sha256(evidence).hexdigest(), freeze=frozen)
     entry = dict(
         common,
         known=[],

@@ -301,7 +301,7 @@
     "error_type": "VNextCompleteObjectProjectionError",
     "cause": "Multiple admitted dnd5e:name claims for related entity ent:2d6cefd039ed619e53cb4b6a21c47d3f",
     "diagnosis_sha256": "ed87a77ee4ffdf02d7582f66ecc886adc4015cd1115d53b2d3682be83c78923b",
-    "repair_handoff": "Docs/Plans/HANDOFF-BUDDY-native-display-multiplicity.md",
+    "repair_record": "https://github.com/Drakosfire/DungeonMindBuddy/commit/a192f2be6d5ab53d4c1406a0d40d0aa4143d3580",
     "qualification_claim": false,
     "resolution": "Accepted4047/4051 resolve shared and standalone display; historical failure retained"
   },

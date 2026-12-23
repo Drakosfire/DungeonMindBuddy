@@ -1,7 +1,7 @@
 # REPORT — guided Stage 4 UX/WOW operator pass v1
 
 **Status:** RECORDED — human pass complete; Stage 4 WOW not satisfied  
-**Handoff:** [`HANDOFF-DOGFOOD-CONTINUITY-guided-stage4-wow-operator-pass-v1.md`](../Plans/HANDOFF-DOGFOOD-CONTINUITY-guided-stage4-wow-operator-pass-v1.md)  
+**Handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/b7d44a07bdbfc420f64396456704aba2fabb5af8)
 **Operator:** product owner / GM  
 **Product:** merged `main` checkout `/home/drakosfire/Projects/DungeonOverMind/DungeonMindBuddy`  
 **Witnessed:** 2026-09-17  

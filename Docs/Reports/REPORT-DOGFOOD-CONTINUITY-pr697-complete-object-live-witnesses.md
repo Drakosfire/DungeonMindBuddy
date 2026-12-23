@@ -3,7 +3,7 @@
 **Recorded:** 2026-09-09  
 **Buddy PR:** #697  
 **Implementation head (nano-commit A):** `73ebf4976264b2a5bd1941419eee6868fc807c6a`  
-**Canonical handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-surface-neutral-full-world-object-projection-v2.md`  
+**Canonical handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/697`
 **Mode:** in-process product read (`project_complete_world_object` / selected-object Agent envelope) against this checkout. No World or APP-STATE writes.
 
 DSN passwords, `.env` contents, and source prose are omitted.

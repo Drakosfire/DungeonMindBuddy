@@ -14,9 +14,9 @@ architecture_authorities:
 companion_targets:
   - "DESIGN-magic-moment-contextual-source-to-world-graph.md"
   - "DECISION-agent-runtime-and-semantic-adjudication.md"
-  - "HANDOFF-APP-STATE-world-agent-conversation-v1.md"
+  - "https://github.com/Drakosfire/DungeonMindBuddy/commit/0d0f5af3418ae3327a4760376ba1f25385626b5d"
 implementation_successor:
-  - "HANDOFF-AGENT-INTERACTION-context-assembler-v1.md"
+  - "https://github.com/Drakosfire/DungeonMindBuddy/commit/7aec0e4c568a268370545635b0cac07e9ec88667"
 ---
 
 # Agent Context Compilation — Product Context, Retrieval, and Model-Facing Budget
@@ -689,7 +689,7 @@ across Buddy surfaces. Buddy Application State owns the provider-neutral
 conversation ID, ordered visible turns, active/archive lifecycle, and typed
 source-bound composer drafts. The owning AGENT-INTERACTION service resolves
 the World and current surface/work scope on every operation. See
-[`HANDOFF-APP-STATE-world-agent-conversation-v1.md`](../Plans/HANDOFF-APP-STATE-world-agent-conversation-v1.md)
+[delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0d0f5af3418ae3327a4760376ba1f25385626b5d)
 for identity, lifecycle, idempotency, import, and migration details.
 
 The canonical transcript contains only user-visible user/assistant messages

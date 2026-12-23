@@ -2,12 +2,12 @@
 
 **Status:** INCOMPLETE — D0 blocked; no successor selected
 **Buddy main:** `4466c77ad9db716aaa266d672e8faa860255f3b0`
-**Design authority:** `Docs/Plans/HANDOFF-DEMO-READY-basic-presentation-design-pass-v1.md`
+**Design authority:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/f7ce9b99b8e9b73129c6f474989cdb30875a31c8`
 **Checkpoint date:** 2026-10-02
 
 ## D0 — Required real C1/C2 path
 
-The active handoff requires: open C1/C2 → choose a prior session → read its recap → inspect two World references/objects → navigate Ingest → Plan → Build → Play → return to the original recap/session.
+The delivery record requires: open C1/C2 → choose a prior session → read its recap → inspect two World references/objects → navigate Ingest → Plan → Build → Play → return to the original recap/session.
 
 That real path was unavailable in the current in-app browser surfaces:
 

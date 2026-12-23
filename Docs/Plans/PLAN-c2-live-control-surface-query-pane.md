@@ -15,7 +15,7 @@ last_updated_at: "2026-06-02T00:00:00Z"
 
 DungeonBuddy is evolving from a repo-agent workflow into a live GM control surface.
 
-After **`9f7ef87`** (2026-06-02), dogfood retrieval spans **182 routes** via `c2s23_dogfood_full_manifest.json` (C2 hub satellites + full Elderwyld, `world_evidence` authority). Hub-world gold cohort: **10/10**. Switch: `DMB_C2S23_DOGFOOD_DEFAULTS=1`. Slim 43-route manifest retained for regression. See `Docs/Plans/HANDOFF-self-continuity-2026-06-02-c2s23-hub-world-dogfood.md`.
+After **`9f7ef87`** (2026-06-02), dogfood retrieval spans **182 routes** via `c2s23_dogfood_full_manifest.json` (C2 hub satellites + full Elderwyld, `world_evidence` authority). Hub-world gold cohort: **10/10**. Switch: `DMB_C2S23_DOGFOOD_DEFAULTS=1`. Slim 43-route manifest retained for regression. See `https://github.com/Drakosfire/DungeonMindBuddy/commit/93a3fe0383e8a2f0899ac808733ce4b851e7284b`.
 
 The core architectural direction is locked:
 

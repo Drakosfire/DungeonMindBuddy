@@ -44,7 +44,7 @@ Historical / research / proposal docs cannot direct implementation.
 
 Current steward process reference: [`Docs/Process/STEWARD-CYCLE.md`](../Process/STEWARD-CYCLE.md). It may govern how a slice is selected/dispatched/reviewed, but if any process reference and the tracker disagree on Campaign Supergraph sequence, **the tracker wins**.
 
-Legacy [`Docs/Plans/JUMPSTART-docs-relevance-first.md`](../Plans/JUMPSTART-docs-relevance-first.md) is a superseded forwarding stub retained for old links only.
+Legacy [`Docs/Plans/the old process pointer`](../Plans/the old process pointer) is a superseded forwarding stub retained for old links only.
 
 Curated design-agent source bridge: [`Docs/Design/INDEX-design-agent-source-set.md`](../Design/INDEX-design-agent-source-set.md). Prefer that INDEX when choosing which repository paths to attach as Project Sources.
 
@@ -60,7 +60,7 @@ These names often appear as Project Sources or local drafts. Classification belo
 | `PROPOSAL-context-audit-source-reanchor.md` | **SOURCE_ONLY** / **PROPOSAL** | Not found in tree as of 2026-08-02; proposal-only if attached |
 | `source-reconciliation-report(2).md` | **SOURCE_ONLY** | Not found in tree as of 2026-08-02; local/operator report only |
 | `LLM-graph-construction.md` | **SOURCE_ONLY** / **RESEARCH_ONLY** | Not found in tree as of 2026-08-02; extraction/eval patterns only |
-| `TEMPLATE-pr-handoff(1).md` | **SOURCE_ONLY**; use checked-in HANDOFF template | Map to `.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md` |
+| `TEMPLATE-pr-handoff(1).md` | **SOURCE_ONLY**; use checked-in assignment guidance | Map to `https://github.com/Drakosfire/DungeonMindBuddy/pull/8427` |
 | `Docs/Design/dungeonbuddy_spec_architecture_v0_2.md` | **SUPERSEDED** / **HISTORICAL** | Banner required; conceptual ancestor only |
 | `Docs/Design/GRAPH-MEMORY-SUPERGRAPH-ARCHITECTURE-ROADMAP.md` | **SUPERSEDED** | Stub points at Campaign Supergraph authority |
 | `Docs/Archive/Architecture/GRAPH-MEMORY-SUPERGRAPH-ARCHITECTURE-ROADMAP.md` (archived full copy) | **HISTORICAL** | Full historical copy; cannot direct work |
@@ -68,7 +68,6 @@ These names often appear as Project Sources or local drafts. Classification belo
 | `Docs/Design/ARCHITECTURE-plan-surface-toolbox.md` | **ACTIVE_REFERENCE** | Plan composition; not Campaign Supergraph sequencing; UI chrome → surface-interaction architecture |
 | `Docs/Design/ARCHITECTURE-surface-interaction-layer.md` | **ACTIVE AUTHORITY** (UI shell) | Shared bars / projection hosts; does not sequence graph PRs |
 | `Docs/Design/GRAPH-MEMORY-PROJECT-LAYOUT.md` | **ACTIVE_REFERENCE** | Layout note; sequencing lives in tracker |
-| `Docs/Plans/JUMPSTART-docs-relevance-first.md` | **SUPERSEDED** process stub | Historical links forward to `Docs/Process/STEWARD-CYCLE.md`; do not use as active process authority |
 
 ### 2026-08-02 design-agent Sources snapshot
 
@@ -85,7 +84,7 @@ These names often appear as Project Sources or local drafts. Classification belo
 | `CORPUS-ANCHOR.md` | MATCH → Anchors (**SOURCE_ANCHOR**) |
 | `README.md` | MATCH → repository root `README.md` (**ACTIVE_REFERENCE**) | Product overview only; not architecture or sequencing authority |
 | `archived-full-GRAPH-MEMORY-SUPERGRAPH-ARCHITECTURE-ROADMAP.md` | SOURCE_ONLY name; Archive body is HISTORICAL counterpart |
-| `TEMPLATE-pr-handoff(1).md` | SOURCE_ONLY; map to checked-in `HANDOFF.template.md` |
+| `TEMPLATE-pr-handoff(1).md` | SOURCE_ONLY; map to checked-in `https://github.com/Drakosfire/DungeonMindBuddy/pull/8427` |
 | `PROPOSAL-context-audit-source-reanchor.md` | SOURCE_ONLY / PROPOSAL — not in tree |
 | `source-reconciliation-report(2).md` | SOURCE_ONLY — not in tree |
 | `LLM-graph-construction.md` | SOURCE_ONLY / RESEARCH_ONLY — not in tree |
@@ -198,8 +197,8 @@ No other document may invent a competing Campaign Supergraph PR sequence.
 | `Docs/Reports/SPIKE-CLOSEOUT-graph-review-authored-memory-2026-07.md` | Authored-memory spike closeout | **ACTIVE REFERENCE** | Proven invariants; not sequencing authority |
 | `Docs/Design/DESIGN-plan-surface-session-prep-current-goal-2026-07.md` | `/plan` product checkpoint | **ACTIVE REFERENCE** | Plan product goals; graph sequencing → tracker |
 | `Docs/Dogfood/PLAN-SURFACE-DOGFOOD-RUNBOOK.md` | Plan dogfood operator scaffold | **ACTIVE REFERENCE** | Operator how-to; not architecture |
-| `Docs/Plans/HANDOFF-graph-first-recap-ingest.md` | Graph-first ingest direction | **ACTIVE REFERENCE** | Feeds Phase 6 / write work; does not replace PR006–PR012 |
-| `Docs/Plans/GRAPH-MEMORY-RUNTIME-CATEGORY-PIPELINE-INTEGRATION-HANDOFF.md` | Wire category pipeline to runtime | **ACTIVE REFERENCE** | Extraction quality path; schedule via tracker follow-ons |
+| `https://github.com/Drakosfire/DungeonMindBuddy/pull/3064` | Graph-first ingest direction | **ACTIVE REFERENCE** | Feeds Phase 6 / write work; does not replace PR006–PR012 |
+| `https://github.com/Drakosfire/DungeonMindBuddy/pull/243` | Wire category pipeline to runtime | **ACTIVE REFERENCE** | Extraction quality path; schedule via tracker follow-ons |
 | `Docs/Experiments/PLAN-SURFACE-LADDER-TRACKING.md` | Plan ladder tracking | **ACTIVE REFERENCE** | Adjacent surface tracking; not supergraph roadmap |
 | `Docs/Design/DESIGN-ingest-surface.md` | `/ingest` naming note | **ACTIVE REFERENCE** | Prefer authoring-surface doc; do not treat as roadmap |
 
@@ -209,7 +208,6 @@ No other document may invent a competing Campaign Supergraph PR sequence.
 
 | Document | Action | Replacement |
 |---|---|---|
-| `Docs/Plans/JUMPSTART-docs-relevance-first.md` | **SUPERSEDED** forwarding stub | `Docs/Process/STEWARD-CYCLE.md` |
 | `Docs/Design/DESIGN-graph-review-gold-authoring-workbench.md` | **SUPERSEDED** | `DESIGN-graph-object-authoring-surface.md` |
 | `Docs/Plans/ROADMAP-graph-review-gold-authoring-workbench.md` | **ARCHIVED STUB** (2026-07-15) | Body under `Plans/archive/2026-07-15/superseded-roadmaps/`; replacement `ROADMAP-graph-object-authoring-surface.md` |
 | `Docs/Design/dungeonbuddy_spec_architecture_v0_2.md` | **SUPERSEDED** / **HISTORICAL** | `ARCHITECTURE-campaign-supergraph.md` (+ roadmap + tracker). Banner required; do not use for sequencing or Kernel contracts. |
@@ -231,8 +229,8 @@ Already under archive trees, or in-place historical:
 | `Docs/Reports/GRAPH-MEMORY-RUNTIME-ENCOUNTER-JOB-DOGFOOD-C1S1.md` | **HISTORICAL EVIDENCE** |
 | `Docs/Reports/GRAPH-MEMORY-VOCABULARY-ABLATION-*.md` | **HISTORICAL EVIDENCE** |
 | `Docs/Plans/GRAPH-MEMORY-EXTRACTION-SPIKE-ANCHOR.md` | **HISTORICAL EVIDENCE** |
-| `Docs/Plans/HANDOFF-design-recap-ingestion-to-supergraph.md` | **HISTORICAL EVIDENCE** |
-| `Docs/Plans/HANDOFF-a10m-union-supergraph-merge-reconciliation.md` | **ARCHIVED STUB** (2026-07-15) | Body under `Plans/archive/2026-07-15/completed-supergraph-handoffs/` |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/a168cd9e6d7f9e93557598665adbc2595057be3d` | **HISTORICAL EVIDENCE** |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/129a4c40137d4a4b2ec483f28825dd53981cdcda` | **ARCHIVED STUB** (2026-07-15) | Body under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46` |
 | `Docs/Plans/NOTE-a10*.md`, `NOTE-a8*`, `NOTE-a9a*` | **HISTORICAL EVIDENCE** |
 | `Docs/Experiments/EXPERIMENT-Ontology-Taxonomy-Ladder.md` | **HISTORICAL EVIDENCE** |
 | `Docs/Experiments/GRAPH-MEMORY-FORK-TRACKING.md` | **HISTORICAL EVIDENCE** |

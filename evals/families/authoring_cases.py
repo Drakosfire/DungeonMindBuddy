@@ -6,7 +6,7 @@ import re
 
 from .inventory import EVALS, index, require
 
-PLAN = "4f4e0344323a2f78a8c83ba590717e582e9a4dd48870f90252ddd415a10ede1a"
+PLAN = "e0327a27849a1abd352590c6a971fcd1b329a6eb135e1b78e205cae072f0ce8b"
 GROUPS = (
     "semantic-block",
     "PA",

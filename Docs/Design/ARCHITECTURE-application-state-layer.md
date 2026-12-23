@@ -21,7 +21,7 @@ companion_authorities:
   cutover_anchor: "../Plans/STEWARDS-ANCHOR-cutover.md"
   con_ready_anchor: "../Plans/STEWARDS-ANCHOR-con-ready.md"
   agent_context_compilation: "DECISION-agent-context-compilation.md"
-  agent_conversation: "../Plans/HANDOFF-APP-STATE-world-agent-conversation-v1.md"
+  agent_conversation: "https://github.com/Drakosfire/DungeonMindBuddy/commit/0d0f5af3418ae3327a4760376ba1f25385626b5d"
 ---
 
 # Application State Layer — Architecture Authority

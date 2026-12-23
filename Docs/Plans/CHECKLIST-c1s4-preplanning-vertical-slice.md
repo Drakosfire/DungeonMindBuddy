@@ -2,7 +2,7 @@
 
 - [x] Canonical super-plan: `Docs/Plans/PLAN-split-corpus-retrieval-to-autonomous-demo.md` v33, especially `pilot_memory_ingest` and `synthetic_session4_prep_benchmark`.
 - [x] Planning rationale: `Docs/Plans/RATIONALE-c1s4-preplanning-vertical-slice.md`.
-- [x] Implementation handoff: superseded — see `Docs/Plans/archive/2026-05-22/handoffs/HANDOFF-next-c1s4-preplanning-vertical-slice-scaffold.md`.
+- [x] delivery record: superseded — see `https://github.com/Drakosfire/DungeonMindBuddy/commit/e0c66b752f5e81b30df7bb6de7f243ae96e5b1ef`.
 
 ## Reanchor block (fill first each session)
 
@@ -141,7 +141,7 @@ Scaffold-era guardrails; post-scaffold PR #58–#67 intentionally extended retri
 
 ### 2026-05-22 (UTC) — atomic doc-sync after PR #65–#67 + artifact landing prep
 
-- What turned green: [PR #65](https://github.com/Drakosfire/DungeonMindBuddy/pull/65) merge **`777a8bc`**; [PR #66](https://github.com/Drakosfire/DungeonMindBuddy/pull/66) merge **`66972d2`**; [PR #67](https://github.com/Drakosfire/DungeonMindBuddy/pull/67) merge **`8978e92`**. Step 2C/2D checklist rows closed; PR #58–#67 milestone block added. Scaffold handoff archived under `Docs/Plans/archive/2026-05-22/handoffs/`.
+- What turned green: [PR #65](https://github.com/Drakosfire/DungeonMindBuddy/pull/65) merge **`777a8bc`**; [PR #66](https://github.com/Drakosfire/DungeonMindBuddy/pull/66) merge **`66972d2`**; [PR #67](https://github.com/Drakosfire/DungeonMindBuddy/pull/67) merge **`8978e92`**. Step 2C/2D checklist rows closed; PR #58–#67 milestone block added. Scaffold delivery evidence recorded under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
 - Artifact commit **`f4f25f7`** (cherry-pick of **`e4a2495`**): PR67 admission diagnostics on expected-context canvas + refreshed [multimode report](https://github.com/Drakosfire/DungeonMindBuddy/blob/19d290d42dd5f1d7f82035a620b5a3ea93d145e4/evals/c1s4_preplanning_vertical_slice/artifacts/last_c1s4_step2c_multimode_report.json) and [canvas payload](https://github.com/Drakosfire/DungeonMindBuddy/blob/19d290d42dd5f1d7f82035a620b5a3ea93d145e4/evals/c1s4_preplanning_vertical_slice/artifacts/last_c1s4_expected_context_canvas_payload.json).
 - Step 6: harness + tests exist; marked complete at scaffold level; end-to-end oracle cohort still open.
 - Dominant open gap: Q3 distance `no_session_evidence` (gold/data contract, not admission budget).

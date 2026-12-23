@@ -28,7 +28,7 @@ The current union-supergraph design target is in:
 
 The narrow checklist for the model-contract implementation spike is archived at:
 
-`Docs/Plans/archive/2026-06-28/handoffs/HANDOFF-pr194-union-supergraph-projection-spike-checklist.md`
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/a168cd9e6d7f9e93557598665adbc2595057be3d`
 
 This file should be updated whenever the workstream meaningfully re-anchors.
 
@@ -50,7 +50,7 @@ raw recap → stage/apply/normalize → source spans → category-decomposed ext
 
 Category extraction = `evals/graph_memory_layer/category_graph_model_study.py` (`run_category_pipeline`): **actor, location, collective, object, thread** node passes, then **beat** and **edge** passes, deterministic assembly. Proven in `anchor_quote_n3` (n=3, `gpt-5.4-mini`, Session 22 gold node recall ~0.80–0.88). **Not** the compact single-pass `preview_candidate_graph_extractor`.
 
-Graph path must **not** require breadcrumb/frontmatter/session-memory steps. See `Docs/Plans/HANDOFF-graph-first-recap-ingest.md`.
+Graph path must **not** require breadcrumb/frontmatter/session-memory steps. See `https://github.com/Drakosfire/DungeonMindBuddy/pull/3064`.
 
 **Authority map:** `Docs/Design/GRAPH-MEMORY-PROJECT-LAYOUT.md` (runtime vs eval vs legacy vs generated).
 

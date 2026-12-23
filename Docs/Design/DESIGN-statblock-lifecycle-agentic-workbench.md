@@ -7,7 +7,7 @@ version: 1.0
 created_at: "2026-06-09T00:00:00Z"
 related:
   - Docs/Plans/REPORT-to-design-agent-statblock-v2-production-deploy-2026-06-09.md
-  - Docs/Plans/HANDOFF-dungeonbuddy-statblockgenerator-proxy-client.md
+  - https://github.com/Drakosfire/DungeonMindBuddy/commit/c0814e010e2ffca95c84830206bb59d5a114e39c
   - Docs/Plans/PLAN-command-board-combat-statblock-generator-roadmap.md
   - Docs/Design/DESIGN-command-board-combat-statblock-generator-integration.md
 ---

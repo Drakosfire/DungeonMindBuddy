@@ -131,4 +131,4 @@ Do not dispatch historical `AOW03/AOW04`, `COMBAT01`, or `SBW15` literally from 
 
 Every READY implementation still requires a current handoff with one mission/invariant, exact base/dependencies, bounded allowlist, authority/persistence boundaries, owning tests, demolition declaration when replacing behavior, and explicit stop conditions.
 
-If `Last verified` is older than 30 days, re-anchor before dispatch. Historical handoffs are evidence, not permission to execute against current `main`.
+If `Last verified` is older than 30 days, re-anchor before dispatch. delivery record are evidence, not permission to execute against current `main`.

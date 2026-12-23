@@ -4,7 +4,7 @@
 **Closed:** 2026-09-09
 **Buddy PR:** #697 — `DOGFOOD-CONTINUITY: project complete World objects across surfaces`
 **Buddy branch:** `dogfood-continuity/surface-neutral-full-world-object-projection-v1`
-**Canonical design handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-surface-neutral-full-world-object-projection-v2.md`
+**Canonical delivery record:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/697`
 **State:** **HOLD CLOSED — CODE RESUMED**
 
 ---

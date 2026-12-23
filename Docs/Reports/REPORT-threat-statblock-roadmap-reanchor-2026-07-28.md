@@ -45,9 +45,9 @@ Read and reconciled:
 - `Docs/Plans/PR-TRACKER-threat-statblock-authoring-projection.md`
 - `Docs/Design/DECISION-grounded-authored-world-object-lifecycle.md`
 - `Docs/Runbooks/RUNBOOK-authored-world-object-magic-moment-dogfood.md`
-- `Docs/Plans/HANDOFF-sbw06-candidate-revise-lineage.md`
-- `Docs/Plans/HANDOFF-sbw06c-workbench-revise-ux.md`
-- `Docs/Plans/HANDOFF-sbw07-persist-accepted-mechanics.md`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/75e01fb6fc92159f2545b706bb3e4a1e4ffb9b41`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/75e01fb6fc92159f2545b706bb3e4a1e4ffb9b41`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/455daf49897bce0235972e7b9f07c3656a3fe27b`
 - merged PR history for `#425`, `#439`, and `#446`, plus the current sibling graph PR `#444`.
 
 The active authority remains:
@@ -135,7 +135,7 @@ Yes. Current `main` only captures the long-horizon semantic rejuvenation goal; i
 
 ### Graph-lane architectural concern
 
-PR `#444` currently advertises “first-wins edge-map tolerance” as part of its solution. That is directly incompatible with the active handoff’s prohibition on first-wins projection tolerance and with strict integrity ownership. The statblock lane must not adopt or depend on that degraded behavior as an `R0-B` substitute.
+PR `#444` currently advertises “first-wins edge-map tolerance” as part of its solution. That is directly incompatible with the delivery record’s prohibition on first-wins projection tolerance and with strict integrity ownership. The statblock lane must not adopt or depend on that degraded behavior as an `R0-B` substitute.
 
 ## 6. Confirmed immediate dogfood sequence
 
@@ -177,7 +177,7 @@ MAGIC-D5: BLOCKED_DEPENDENCY
 Start the configured DungeonMindServer and Live Control UI on the operator machine, open the normal Statblock Workbench, and run the complete R0-A Mireward Latchling sequence without manually manufacturing hidden state.
 ```
 
-No implementation handoff is justified before that operation. The first likely implementation candidates remain:
+No delivery record is justified before that operation. The first likely implementation candidates remain:
 
 - narrow provider/consumer contract sync, if current real responses fail strict parsing;
 - ThreatDraft browse/reopen client + Workbench library, if mechanics succeed but normal reopening remains the earliest product miss;

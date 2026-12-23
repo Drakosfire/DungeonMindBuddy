@@ -19,7 +19,7 @@ table_note: "Named at the table Session 21 by Sheriff Marr (Mossford). Cult-musi
 
 **Sources:** `Longmont Campaign/Campaign 2/Session Recaps/Session 21 - Drake Nest Mirathorn Call.md`; `Elderwyld/Cities and Towns/Mossford/NPCs/sheriff_roderic_marr/`.
 
-**Handoff index:** `DungeonMindBuddy/Docs/Plans/HANDOFF-session-22-travel-north-active-NPCs.md`
+**Handoff index:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f`
 
 ---
 

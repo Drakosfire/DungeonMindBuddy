@@ -2,7 +2,7 @@
 
 **Created:** 2026-09-04
 **Capability:** explicit exact-ID Plan adoption into APP-STATE (preview default; `--apply` required)
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-plan-exact-adoption-v1.md`
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/686`
 **Branch:** `agent/dogfood-continuity-plan-exact-adoption-v1`
 **Runtime worktree:** `DungeonMindBuddy-dogfood-continuity-plan-exact-adoption`
 **Historical root (one-time operator input):** `primary-checkout` (`DungeonMindBuddy`)

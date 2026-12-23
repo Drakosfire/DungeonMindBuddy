@@ -130,7 +130,7 @@ Complete semantic candidate rendering, exact-definition editing, validation, dig
 
 The World Graph stores a typed external statblock locator and exact selected revision/digest, not a copied statblock body. Saved mechanics plus an exact Threat produce a reviewed binding proposal and an explicit confirmed graph revision.
 
-Per-object Threat/NPC/PC conformance bridging (#521) is closed synthetically; **whole-graph DungeonMind adoption** is a separate readiness track (`HANDOFF-kernel-dungeonmind-whole-world-adoption.md`). Publishing real dogfood mechanics remains a precondition, not the immediate critical path to mechanics-authority cutover — that cutover waits on whole-graph READY + product projection gates.
+Per-object Threat/NPC/PC conformance bridging (#521) is closed synthetically; **whole-graph DungeonMind adoption** is a separate readiness track (`https://github.com/Drakosfire/DungeonMindBuddy/commit/d30f94f1bfd3eac78f345689fbe44e9dc2a85328`). Publishing real dogfood mechanics remains a precondition, not the immediate critical path to mechanics-authority cutover — that cutover waits on whole-graph READY + product projection gates.
 
 ### DEMO-07/08 — Plan and Play
 

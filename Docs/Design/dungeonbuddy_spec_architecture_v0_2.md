@@ -1,6 +1,6 @@
 > Status: SUPERSEDED / HISTORICAL
 > Use for: Conceptual ancestor context only, especially early tiered-memory and compiled-view framing.
-> Do not use for: Campaign Supergraph architecture, roadmap sequencing, Kernel/write-path contracts, Project Source authority, or current implementation handoffs.
+> Do not use for: Campaign Supergraph architecture, roadmap sequencing, Kernel/write-path contracts, Project Source authority, or current delivery record.
 > Current authority: Docs/Design/ARCHITECTURE-campaign-supergraph.md; Docs/Roadmaps/ROADMAP-campaign-supergraph.md; Docs/Plans/PR-TRACKER-campaign-supergraph.md
 > Last sync checked: 2026-07-10
 

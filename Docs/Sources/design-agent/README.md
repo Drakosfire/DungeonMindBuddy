@@ -19,7 +19,6 @@ this export changed.
 2. `graph-document-audit.md`
 3. `ARCHITECTURE-surface-interaction-layer.md`
 4. `DESIGN-source-to-world-authoring-interaction-contract.md`
-5. `STEWARDS-HANDOFF-demo.md`
 6. `ROADMAP-demo.md`
 7. `ARCHITECTURE-playable-material-and-runtime.md`
 
@@ -57,13 +56,12 @@ Do not upload as current:
 - `STATUS-world-graph-continuity-spine.md` — frozen history;
 - `PLAN-surface-interaction-hoist-build-first.md` — superseded;
 - `INDEX-hermes-campaign-authoring-foundation.md` — superseded;
-- `JUMPSTART-docs-relevance-first.md` — superseded;
 - download-suffixed historical copies.
 
 The Campaign roadmap remains excluded from this export. Its canonical path is a
 historical forwarding record with the complete former body pinned in Git.
 The bounded settlement contract and caller dispositions are recorded in
-`Docs/Plans/HANDOFF-SETTLEMENT-retire-campaign-supergraph-roadmap.md`.
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/73f2efd3c6e95a07c6e9b2abf76e2949b1c529a4`.
 Current work follows the repository policy, the owning domain contracts and
 any holds or dependencies recorded for the assignment.
 

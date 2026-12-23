@@ -1,7 +1,7 @@
 # [IDEA] Campaign-scoped Recap Contributor
 
 **Captured:** 2026-11-14  
-**Status:** Unscheduled product idea. Not an implementation handoff.
+**Status:** Unscheduled product idea. Not an delivery record.
 
 The player who already writes session recaps should be able to sign in, browse approved recaps, draft one, and run extraction without seeing GM worldbuilding. The GM reviews the proposed Events and relationships and publishes to the same World graph. The two users share approved recaps and claims, not unrestricted access.
 

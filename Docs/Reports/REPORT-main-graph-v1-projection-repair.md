@@ -4,7 +4,7 @@
 **Lane:** Primary-tree Graph V1 product continuity  
 **Branch:** `fix/graph-v1-projection-blocking-edge`  
 **Repo base SHA:** `0f6f48ed6502a9a4e69b57f351ae9c795da54694` (`origin/main`)  
-**Governing handoff:** `Docs/Plans/HANDOFF-main-graph-v1-projection-recovery-dogfood.md`  
+**Governing handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/686ccb7ed70fd1894212c22252c2567f68daa2b4`
 **Prior forensics:** `Docs/Reports/REPORT-active-edge-semantic-disagreement-investigation.md`
 
 ---
@@ -301,7 +301,7 @@ After repair, multi-active edges remaining: **8** (all fingerprint-**agree** und
 Repository paths intended for this repair:
 
 - `Docs/Reports/REPORT-main-graph-v1-projection-repair.md` (this file)
-- `Docs/Plans/HANDOFF-main-graph-v1-projection-recovery-dogfood.md` (status snapshot)
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/686ccb7ed70fd1894212c22252c2567f68daa2b4` (status snapshot)
 
 Runtime (normally gitignored):
 

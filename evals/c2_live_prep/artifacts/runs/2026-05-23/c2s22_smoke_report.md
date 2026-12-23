@@ -4,7 +4,7 @@
 **Record pool:** 170 records from corpus/eldyrwild-markdown/Longmont Campaign/Campaign 2/Session Recaps/_session_memory/Session 20 - Gnat Swarm Marla Lysandra.records_meta.jsonl, corpus/eldyrwild-markdown/Longmont Campaign/Campaign 2/Session Recaps/_session_memory/Session 21 - Drake Nest Mirathorn Call.records_meta.jsonl
 **Stack:** PR58–67 lane-budgeted admission (`prior_only`)
 
-See `HANDOFF-session-22-travel-north-active-NPCs.md` for corpus index; this artifact is **session-memory retrieval only** (no hub chunks, no d100 tables in index).
+The record pool above identifies the corpus inputs for this run. This artifact is **session-memory retrieval only** (no hub chunks, no d100 tables in index).
 
 ## active_npcs_thrin_lysandra
 
@@ -105,7 +105,7 @@ If the party turns back toward Mirathorn or calls again, what happened there and
 # Prior Campaign Memory
 
 - [meta-session-0020-open-loops] session unresolved open questions loops open loops actionable follow up next session half_burned_warehouse Should the half-burned warehouse be promoted as a Mossford location dossier, or folded into an existing Mossford district dossier such as Dense Worker Housing? elderwyld cities and towns cities and towns mossford location dossiers mossford location dossiers half burned warehouse half burned warehouse professor_merril_tealeaf Should Professor Tealeaf receive a dedicated NPC hub under Stormsp
-- [meta-session-0020-locations] session locations location places place setting map mirathorn elderwyld cities 
+- [meta-session-0020-locations] session locations location places place setting map mirathorn elderwyld cities
 
 ---
 

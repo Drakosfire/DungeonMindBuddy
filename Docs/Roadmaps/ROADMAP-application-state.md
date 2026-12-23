@@ -115,12 +115,12 @@ Combat remains a separate domain and is still a candidate APP-STATE family; its 
 The evidence selected **World-scoped Agent conversation continuity** as one
 bounded family without assigning it an AS number. The rationale, lifecycle,
 records, import/cutover rules, and initial serial implementation sequence are
-in [`../Plans/HANDOFF-APP-STATE-world-agent-conversation-v1.md`](../Plans/HANDOFF-APP-STATE-world-agent-conversation-v1.md).
+in [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0d0f5af3418ae3327a4760376ba1f25385626b5d).
 Design PR #821 merged at `16d5e549b34593d68c447ef18f1428128c3f46ba`; the initial
 storage/service and World-wide receipt slices merged in PRs #822 and #827.
 
 [PR #867](https://github.com/Drakosfire/DungeonMindBuddy/pull/867) merged the
-bounded [Agent turn claim and receipt recovery](../Plans/HANDOFF-APP-STATE-agent-turn-claim-recovery-v1.md)
+bounded [Agent turn claim and receipt recovery](https://github.com/Drakosfire/DungeonMindBuddy/commit/0d0f5af3418ae3327a4760376ba1f25385626b5d)
 with its owning PostgreSQL evidence.
 
 The remaining candidates are migration families, **not pre-authorized PRs,

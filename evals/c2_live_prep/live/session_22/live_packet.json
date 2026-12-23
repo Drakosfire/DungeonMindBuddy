@@ -16,14 +16,14 @@
       "notes": "Phase L1 checklist and verification."
     },
     {
-      "path": "Docs/Plans/STUDY-c2-live-play-cursor-handoff-process.md",
+      "path": "git:blob:3bd6d70ccfae47ad7829ae715cf7f4fe2296e7fa",
       "role": "product_friction_study",
-      "notes": "Human-first modular surface guardrails."
+      "notes": "Human-first modular surface guardrails. Historical source. Read with git cat-file blob 3bd6d70ccfae47ad7829ae715cf7f4fe2296e7fa."
     },
     {
-      "path": "Docs/Plans/archive/2026-06-22/handoffs/HANDOFF-s22-live-play-agent.md",
+      "path": "git:blob:4633d655503bacf78b0acc760960df4a9d33d79a",
       "role": "session_22_live_play_contract",
-      "notes": "Roll stack, notes discipline, and live-play modes."
+      "notes": "Roll stack, notes discipline, and live-play modes. Historical source. Read with git cat-file blob 4633d655503bacf78b0acc760960df4a9d33d79a."
     },
     {
       "path": "evals/c2_live_prep/artifacts/runs/2026-05-23/c2s22_smoke_report.md",
@@ -133,9 +133,9 @@
       "summary": "Grobnok committed to contact again in the morning and definitely in the evening; keep this as an open live-play loop until resolved.",
       "source_paths": [
         {
-          "path": "Docs/Plans/archive/2026-06-22/handoffs/HANDOFF-s22-live-play-agent.md",
+          "path": "git:blob:4633d655503bacf78b0acc760960df4a9d33d79a",
           "role": "session_22_live_play_contract",
-          "notes": "Roll stack, notes discipline, and live-play modes."
+          "notes": "Roll stack, notes discipline, and live-play modes. Historical source. Read with git cat-file blob 4633d655503bacf78b0acc760960df4a9d33d79a."
         },
         {
           "path": "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 2/_ingest_staging/session_22_raw_notes.md",
@@ -151,9 +151,9 @@
       "summary": "Comms remain part of the live session state and should become events/jobs rather than inline corpus edits.",
       "source_paths": [
         {
-          "path": "Docs/Plans/archive/2026-06-22/handoffs/HANDOFF-s22-live-play-agent.md",
+          "path": "git:blob:4633d655503bacf78b0acc760960df4a9d33d79a",
           "role": "session_22_live_play_contract",
-          "notes": "Roll stack, notes discipline, and live-play modes."
+          "notes": "Roll stack, notes discipline, and live-play modes. Historical source. Read with git cat-file blob 4633d655503bacf78b0acc760960df4a9d33d79a."
         },
         {
           "path": "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 2/_ingest_staging/session_22_raw_notes.md",
@@ -174,9 +174,9 @@
           "notes": "L1/L2/L3/L4 product shape and invariants."
         },
         {
-          "path": "Docs/Plans/STUDY-c2-live-play-cursor-handoff-process.md",
+          "path": "git:blob:3bd6d70ccfae47ad7829ae715cf7f4fe2296e7fa",
           "role": "product_friction_study",
-          "notes": "Human-first modular surface guardrails."
+          "notes": "Human-first modular surface guardrails. Historical source. Read with git cat-file blob 3bd6d70ccfae47ad7829ae715cf7f4fe2296e7fa."
         }
       ]
     }

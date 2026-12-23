@@ -2,7 +2,7 @@
 
 > **HISTORICAL / RESEARCH evidence (salvaged 2026-08-01 from PR #395 head `bb7e4eb7485ee0923b5c45c01abf93ba9f68040a`).**
 > This is the completed BLD-09 PDF/OCR lineage pilot report (GO decision; 3/3 page-lineage reload trials; one canonical source identity; fail-closed OCR/page-map; zero graph promotions). It is preserved as durable historical evidence. It is **not** product authorization to land dormant PDF adapters.
-> Current product successor / re-anchor gate remains [`Docs/Plans/HANDOFF-bld09-pdf-ocr-lineage-pilot.md`](../Plans/HANDOFF-bld09-pdf-ocr-lineage-pilot.md) (still PREPARED/DRAFT pending BLD-08 re-anchor). Salvage ledger: [`REPORT-superseded-open-pr-salvage-2026-07-31.md`](REPORT-superseded-open-pr-salvage-2026-07-31.md).
+> Current product successor / re-anchor gate remains [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/aab7706212c9b3bc67e17332c661222ae9318a64) (still PREPARED/DRAFT pending BLD-08 re-anchor). Salvage ledger: [`REPORT-superseded-open-pr-salvage-2026-07-31.md`](REPORT-superseded-open-pr-salvage-2026-07-31.md).
 
 - **Date:** 2026-07-22
 - **Scope:** bounded PDF identity + OCR page map → page-lineage spans → ExtractionRun reload

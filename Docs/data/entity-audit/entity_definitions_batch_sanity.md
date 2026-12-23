@@ -1,6 +1,6 @@
 # Entity definitions — sanity batch (3)
 
-**Purpose:** Validate citation style and template from `HANDOFF-entity-definition-audit-top-N.md` before scaling to the full cohort.
+**Purpose:** Validate citation style and template from `https://github.com/Drakosfire/DungeonMindBuddy/commit/c13257661883876a59e0389bb1957d48a7c4466c` before scaling to the full cohort.
 
 **Machine-readable shape:** Each audited entity should round-trip to `schemas/v0.1/corpus_entity_profile.schema.json` (see `schemas/v0.1/examples/corpus_entity_profile.example.json`). That record holds `integrated_summary`, structured `citations[]` with `layer_tags` (dossier / observed_play / gm_prep / ledger / item_or_mechanics / design_report), `store_reliability` for KB caveats, optional `narrative_layers` prose, `relationships`, and `terminal_beats` — aligned with lean identity in `entity.schema.json` plus projected `Fact` state, not a replacement for them.
 

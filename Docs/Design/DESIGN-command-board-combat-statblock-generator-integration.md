@@ -1,6 +1,6 @@
 # Design: Command board combat + StatblockGenerator integration
 
-**Status:** Design proposal / implementation handoff  
+**Status:** Design proposal / delivery record
 **Captured:** 2026-06-07  
 **Reference handoff:** `Handoff: command-board combat + statblock generator design pass`  
 **Reference merge:** PR #102 / `17b162b` — Add Mireward combat command board tracker  

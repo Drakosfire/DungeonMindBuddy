@@ -209,7 +209,7 @@ saved trace on demand and reuse its layout as playback advances.
 
 | Steal | Source |
 |---|---|
-| The shared floating Buddy button opens conversation | [Floating conversation handoff](../../Plans/HANDOFF-SURFACE-floating-conversation.md) |
+| The shared floating Buddy button opens conversation | [Floating conversation delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/41d22cd2709530582332023180179ee3598f03e7) |
 | Useful Ask is either a **right peek** or a **center mode** (left nav stays). Never a viewport cover over the current work. | [Chatting with AI](https://mobbin.com/flows/3cda8fdd-6bbf-4342-afc3-47baa533bf74); [chat history panel](https://mobbin.com/screens/51c2bd60-f22d-4879-8c28-c5800ac1f4b6) |
 | Document left, Agent column with its own composer | [Cofounder](https://mobbin.com/flows/d92842d7-885c-4606-a62c-54b2c6fbabbf); [Obvious](https://mobbin.com/flows/eba63b04-0e95-407e-b2a9-ba4024c165f3) |
 
@@ -227,7 +227,7 @@ Mobbin did not return a usable Notion `@page` mention hover. Do not keep searchi
 
 ## 7. Recommended first slice (not a lease)
 
-Design-agent pickup (still not a lease): [`HANDOFF-DOGFOOD-CONTINUITY-ui-language-design-series-v1.md`](../../Plans/HANDOFF-DOGFOOD-CONTINUITY-ui-language-design-series-v1.md). That agent confirms or challenges the proving surface below before anything is dispatched.
+Design-agent pickup (still not a lease): [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/691acb0d70d8dcaab6a74cd6bc1b8a5fb7b7f097). That agent confirms or challenges the proving surface below before anything is dispatched.
 
 Proving surface: **Ingest Graph Review / C2S25**. Play is the visual north star for *grammar*; Ingest is where the chrome fight is visible today.
 

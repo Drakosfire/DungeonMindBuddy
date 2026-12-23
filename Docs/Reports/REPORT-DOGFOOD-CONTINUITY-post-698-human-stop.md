@@ -15,7 +15,7 @@ This STOP gates the next dispatch. Stage 7A1 design already exists and remains *
 ```text
 branch   origin/dogfood-continuity/stage-7a1-ingest-contextual-ask-v1
 commit   e34f68915e0ca535bed7aa9bc13a8bdd2fabea0a
-handoff  Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-stage-7a1-ingest-contextual-ask-v1.md
+evidence https://github.com/Drakosfire/DungeonMindBuddy/commit/e34f68915e0ca635bed7aa9bc13a8bdd2fabea0a
 status   DESIGN READY / QUEUED BEHIND UI DESIGN SERIES
 ```
 
@@ -322,8 +322,8 @@ Do not restore Tools → Ingest Recap or Open Recap View
 (`/plan?tool=recap`); Graph Review is the recap reader.
 
 When 7A1 is reconsidered, re-anchor its implementation base after the
-UI series. Preserve the design handoff meanwhile:
-  Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-stage-7a1-ingest-contextual-ask-v1.md
+UI series. Preserve the delivery record meanwhile:
+  https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46
   First live proof after CODE is still C2S25 → Karsemine → Ask
   “What else do we know about her?”
 ```

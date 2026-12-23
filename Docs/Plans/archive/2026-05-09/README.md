@@ -1,12 +1,12 @@
 # Archive batch — 2026-05-09
 
-Sorted historical material moved from `Docs/Plans/` root. **Exception:** [`HANDOFF-execute-evidence-retrieval-synthesis-experiments.md`](../../HANDOFF-execute-evidence-retrieval-synthesis-experiments.md) stays at repo root as the hub for the Mirathorn council-room wave series.
+Sorted historical material moved from `Docs/Plans/` root. **Exception:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/4a93166753793039d8c25492b541a811437dd2ed) stays at repo root as the hub for the Mirathorn council-room wave series.
 
 ## Layout
 
 | Subfolder | Role |
 | --------- | ---- |
-| [`handoffs/`](handoffs/) | One-shot execution briefs (`HANDOFF-*.md`). |
+| [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46) | One-shot execution briefs (`HANDOFF-*.md`). |
 | [`reports/`](reports/) | Dated run reports and synthesis write-ups (`REPORT-*.md`). |
 | [`reviews/`](reviews/) | Failure-mode and gold audits (`REVIEW-*.md`). |
 | [`operational-notes/`](operational-notes/) | Manual ingest / processing logs (`PROCESSING-*.md`). |
@@ -17,7 +17,7 @@ Sorted historical material moved from `Docs/Plans/` root. **Exception:** [`HANDO
 Mirathorn **council-room evidence → retriever → synthesis** experiment series:
 
 - Rollup: [`evidence-gap-waves/REPORT-all-waves-comprehensive.md`](evidence-gap-waves/REPORT-all-waves-comprehensive.md)
-- Hub handoff (root): [`../../HANDOFF-execute-evidence-retrieval-synthesis-experiments.md`](../../HANDOFF-execute-evidence-retrieval-synthesis-experiments.md)
+- Hub handoff (root): [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/4a93166753793039d8c25492b541a811437dd2ed)
 
 ## Superseded Cursor plan
 
@@ -25,4 +25,4 @@ Mirathorn **council-room evidence → retriever → synthesis** experiment serie
 
 ## Retired handoffs
 
-- [`handoffs/HANDOFF-phase-a-gate-close-and-route-id-validation.md`](handoffs/HANDOFF-phase-a-gate-close-and-route-id-validation.md) — RETIRED 2026-05-10. Phase A hierarchy gate is structurally green on `main`; route-id directory-shape validation closed by PR #2 (merge `545cf37`). Replaced by `Docs/Plans/HANDOFF-phase-b-route-equivalence-artifact-output.md`.
+- [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/02342b950ff201d5de334678ef7f14076ce3f9b7) — RETIRED 2026-05-10. Phase A hierarchy gate is structurally green on `main`; route-id directory-shape validation closed by PR #2 (merge `545cf37`). Replaced by `https://github.com/Drakosfire/DungeonMindBuddy/commit/4a93166753793039d8c25492b541a811437dd2ed`.

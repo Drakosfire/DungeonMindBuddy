@@ -55,4 +55,4 @@ The **Mireward Reach** is the name of the whole northbound drove-road in the wor
 - **Night camp on a conical hill** (d100 — atmosphere + ~5 events): [conical_hills_night_camp_d100.md](../../Elderwyld/Wilderness/conical_hills_night_camp_d100.md)
 - Narrative ledger: [Elderwyld_Narrative_Ledger_Campaign2.md](Elderwyld_Narrative_Ledger_Campaign2.md)
 - **Mirathorn while away (GM):** [Mirathorn — While You Were Away.md](Mirathorn%20%E2%80%94%20While%20You%20Were%20Away.md)
-- **Session 22 handoff:** [HANDOFF-session-22-travel-north-active-NPCs.md](../../../Docs/Plans/HANDOFF-session-22-travel-north-active-NPCs.md)
+- **Session 22 handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f)

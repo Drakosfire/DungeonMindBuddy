@@ -1,6 +1,6 @@
 {
   "schema": "dmb_r3_v2_approved_semantic_divergence_ledger_v1",
-  "authority": "HANDOFF-CUTOVER-r3-read-contract-ratification.md \u00a75",
+  "authority": "Docs/Benchmarks/BASELINE-r3-direct-dungeonmind-current-reads.md \u00a75",
   "witness": "repaired-V4 vocabulary-v1 families, sealed as exact identities/contexts",
   "node_drops": [
     [

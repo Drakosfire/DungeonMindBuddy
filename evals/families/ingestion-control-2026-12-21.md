@@ -29,7 +29,7 @@ Four entity IDs across six units gave density 0.6667. Six facts had
 zero duplicate ratio and one conflict. Both projection transitions
 produced two changes. Gold core recall 0.30 cleared the original 0.10
 threshold. Catalog recall and temporal accuracy were both 1.0, with
-zero negative violations. The [archived report](../../Docs/Plans/archive/2026-05-09/handoffs/HANDOFF-next-agent-mirathorn-event-slice.md)
+zero negative violations. The [archived report](https://github.com/Drakosfire/DungeonMindBuddy/commit/c13257661883876a59e0389bb1957d48a7c4466c)
 also passed A, V, B, C and D with zero duplicate ratio, one conflict and
 two changes per transition. Its density was 0.3333. That earlier summary
 does not establish matching entity inputs, so the difference cannot

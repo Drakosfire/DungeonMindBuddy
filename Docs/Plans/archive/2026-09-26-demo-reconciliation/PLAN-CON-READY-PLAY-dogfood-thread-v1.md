@@ -106,7 +106,7 @@ V2-3                                             NOT AUTHORIZED
 Canonical PLAY-1 handoff (ACTIVE on `main` through the guarded Steward
 activation sync before implementation redispatch):
 
-`Docs/Plans/HANDOFF-CON-READY-PLAY-worldkeeper-consumer-proof-v1.md`
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/40f9328960c6121b95ca65c1f2fa1c3cb8bf5909`
 
 
 ## Resolved activation collision

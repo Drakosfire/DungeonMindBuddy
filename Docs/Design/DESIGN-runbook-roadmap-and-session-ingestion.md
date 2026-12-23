@@ -14,7 +14,7 @@
 - `Docs/Design/DESIGN-mireward-command-board-shell.md`
 - `Docs/Plans/C2S23-MIREWARD-DOGFOOD-NOTES.md`
 - `Docs/Design/DESIGN-play-mode-runbook-product-direction.md`
-- `Docs/Plans/HANDOFF-plan-mode-command-board-jumpstart.md`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/8591ed4360fa51e8f4099a0b2d410e4e7a1465c4`
 
 ---
 

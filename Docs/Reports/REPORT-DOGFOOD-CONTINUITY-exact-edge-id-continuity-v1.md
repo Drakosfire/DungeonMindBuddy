@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY exact-edge-id continuity v1
 
 **Status:** CODE + reverse-endpoint fix after Review Cycle 1 HOLD; dogfood PASS retained on prior combined head  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-exact-edge-id-continuity-v1.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/2e83287cb33d855ce904019cd168183c780435e5`
 **Branch:** `dogfood-continuity/exact-edge-id-continuity-v1`  
 **PR:** https://github.com/Drakosfire/DungeonMindBuddy/pull/726  
 **Design authority base:** `68577114b3c8ec7e06bc0b0a8d382143fdc570ec`
@@ -35,7 +35,7 @@ uv run pytest tests/test_exact_edge_id_continuity.py -q
 ## Review Cycle 1
 
 HOLD on `289ae015…` (`5217509706`) for reverse-endpoint misclassification and
-steward handoff-on-main gap. Addressed in this head.
+delivery record-on-main gap. Addressed in this head.
 
 ## Dogfood proof (combined pristine execute; pre-dates reverse-endpoint fix)
 

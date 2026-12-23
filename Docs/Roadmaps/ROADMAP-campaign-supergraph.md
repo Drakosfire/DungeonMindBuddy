@@ -2,7 +2,7 @@
 
 **Status:** HISTORICAL / SUPERSEDED — not implementation or sequencing authority.
 **Retirement:** 2026-11-19. The Campaign/CUTOVER program sequence is closed;
-current work is governed by domain contracts and explicitly active bounded handoffs.
+current work is governed by domain contracts and the current owning roadmap, issue, or PR.
 
 The former roadmap described infrastructure milestones, migrations and earlier
 product checkpoints. Its complete former body is preserved in
@@ -18,4 +18,4 @@ For current work, start with:
 
 This record does not dispatch old phases, reopen CUTOVER, or define a replacement
 global roadmap. The retirement contract and audit are recorded in
-[the settlement handoff](../Plans/HANDOFF-SETTLEMENT-retire-campaign-supergraph-roadmap.md).
+[the settlement delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/73f2efd3c6e95a07c6e9b2abf76e2949b1c529a4).
