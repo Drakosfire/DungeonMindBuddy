@@ -128,6 +128,7 @@
       "apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx",
       "apps/live-control-ui/src/agentInteraction/conversationOwnership.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationDelivery.test.ts",
+      "apps/live-control-ui/src/agentInteraction/documentReceipt.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationExport.test.ts",
       "apps/live-control-ui/src/agentInteraction/hermesConversationHistory.test.ts",
       "apps/live-control-ui/src/agentInteraction/pendingTurnSlot.test.ts",
