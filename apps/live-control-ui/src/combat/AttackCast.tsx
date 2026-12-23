@@ -10,12 +10,12 @@ import './AttackCast.css';
 
 type Ruling={modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
 type Attempt={
-  requirements_checked?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
+  roll_mode?:"shared"|"individual";requirements_checked?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -100,7 +100,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     const rulings:Attempt["rulings"]=add&&q?.count===1?{}:{...input.rulings};
     if(!targets.includes(id))delete rulings[id];
     else rulings[id]??={scope:byId(id).team==='enemy'?'monster':'character'};
-    setInput({...input,targets,rulings,reviewed:{}});
+    setInput({...input,targets,rulings,reviewed:{},roll_mode:targets.length>1?input.roll_mode:undefined});
   }
   function rule(id:string,change:Partial<Ruling>){
     setInput({...input,rulings:{...input.rulings,[id]:{...input.rulings[id],...change}}});
@@ -132,12 +132,12 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       choose={slot=>void run({...input,slot,sequences:sequences(reply.pools!)})}
       save={adjust=>void run({...input,adjust,sequences:sequences(reply.pools!)})}/>}
     {input.slot&&<small>Level {input.slot} · 1 slot on completion
-      {q?.kind==='targets'&&<button type="button" onClick={()=>void run({...input,requirements_checked:undefined,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
+      {q?.kind==='targets'&&<button type="button" onClick={()=>void run({...input,roll_mode:undefined,requirements_checked:undefined,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
       {q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{singleSave?'One target':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
-      {(q.area||q.healing)&&<small>{q.range}{q.visible?' · Visible creature':''} · {q.components}</small>}
+      {(q.area||q.healing)&&<small>{q.range}{q.visible?' · Visible creature':q.healing&&q.radius?' · Visible point · '+q.radius+' ft radius':''} · {q.components}</small>}
       {q.area_effect&&<AreaConsequence effect={q.area_effect}/>}
       {input.selected&&<button type="button" onClick={()=>{
         try{sessionStorage.removeItem(choiceKey)}catch{/* no local storage */}
@@ -149,7 +149,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
         const row=byId(id);
         const focus=effects.some(e=>e.source_id===id&&e.concentration);
         return <div className="attack-target" key={id}>
-          {q.healing?<button type="button" aria-label={'Target '+row.name} aria-pressed={!!n} onClick={()=>choose(id,!n)}>
+          {q.healing?<button type="button" aria-label={'Target '+row.name} aria-pressed={!!n} disabled={!n&&q.count>1&&input.targets.length>=q.count} onClick={()=>choose(id,!n)}>
             {row.name} · {row.hp}/{row.max_hp} HP {n?'✓':''}
           </button>:<><div><b>{row.name}</b><small>AC {row.ac??'?'}</small>
           {!dock&&<><button disabled={!n} aria-label={'Remove attack from '+row.name} onClick={()=>choose(id,false)}>−</button>
@@ -169,7 +169,9 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       })}
       {q.healing?<>
         <small>{q.eligible.length?'Confirm action availability, reach, components and no extra healing modifiers.':'Choose an injured creature above 0 HP. Check conditions, effects and maximum HP.'}</small>
-        <button className="primary" disabled={input.targets.length!==1} onClick={()=>void run({...input,requirements_checked:true})}>Confirm · Roll healing →</button>
+        {q.count>1&&<small>{input.targets.length} of {q.count} chosen</small>}
+        {input.targets.length>1&&<div>Healing dice {(["shared","individual"] as const).map(mode=><button type="button" key={mode} aria-pressed={input.roll_mode===mode} onClick={()=>setInput({...input,roll_mode:mode})}>{input.roll_mode===mode?'✓ ':''}{mode==='shared'?'Roll once':'Roll per creature'}</button>)}</div>}
+        <button className="primary" disabled={!input.targets.length||(input.targets.length>1&&!input.roll_mode)} onClick={()=>void run({...input,requirements_checked:true})}>Confirm · Roll healing →</button>
       </>:<>
       {effects.map(e=><div key={e.id}><b>{e.name}</b>
         {(e.concentration?['neutral','spell_bless','spell_bane']:['neutral']).map(k=><label key={k}><input type="radio" name={'effect'+e.id} checked={input.reviewed[e.id]===k}
@@ -180,7 +182,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
         onClick={()=>void run(q.area&&input.slot?{...input,requirements_checked:true}:input)}>
           {q.area&&input.slot?'Confirm range & components · ':''}{q.area?singleSave?'Roll damage':'Roll shared damage':'Roll attacks'} →</button></>}
     </>}
-    {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&<Roll key={reply.request} q={q} name={byId(q.target).name}
+    {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&<Roll key={reply.request} q={q} name={q.shared?input.targets.length+' creatures':byId(q.target).name}
         next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
     </fieldset>}
     {busy&&<small role="status">Resolving…</small>}
@@ -201,7 +203,7 @@ function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
     const faces=form.getAll('face').map(Number);
     next(damage?{faces,apply:form.has('apply')}:{d20:faces,dice:Object.fromEntries(Object.keys(q.dice).map(k=>[k,Number(form.get('die'+k))]))});
   }}>
-    <b>{healing?'Healing':damage?q.area?q.single?'Damage':'Shared damage':'Hit · Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
+    <b>{healing?q.shared?'Shared healing':'Healing':damage?q.area?q.single?'Damage':'Shared damage':'Hit · Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
     {healing&&<span>{(q.modifier??0)>=0?'+':''}{q.modifier} from casting ability · capped at max HP</span>}
     {!damage&&<span>{q.bonus>=0?'+':''}{q.bonus} vs {q.kind==='attack'?'AC':'DC'} {q.dc}</span>}
     <div>{Array.from({length:q.count},(_,i)=><label key={i}>d{sides} <input type="number" required name="face" autoFocus={!i} min={1} max={sides}/></label>)}</div>

@@ -406,13 +406,17 @@ def test_area_consequence_after_all_success(
 def test_reject_mismatched_line_before_targeting(monkeypatch, change):
     from apps.live_control_server.services import save_cast
 
-    save = dict(ability="dexterity", shape="line", extent=100, width=5)
+    save = {"ability": "dexterity", "shape": "line", "extent": 100, "width": 5}
     quote = dict(save, status="quoted", program="same")
     quote.update(change)
     monkeypatch.setattr(save_cast.attack_worker, "ask", lambda _: quote)
     with pytest.raises(save_cast.Conflict, match="Mismatched"):
         save_cast.resolve(
-            {}, NS(targets=[], slot=3), dict(save=save, program="same"), {"dc": 15}, []
+            {},
+            NS(targets=[], slot=3),
+            {"save": save, "program": "same"},
+            {"dc": 15},
+            [],
         )
 
 
@@ -491,3 +495,60 @@ def test_recovery_blocks_extra_recipients_and_active_effects():
     a.targets = ["a", "b"]
     with pytest.raises(c.Conflict, match="one injured"):
         recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="release binary")
+@pytest.mark.parametrize("mode", ["shared", "individual"])
+def test_group_cast(monkeypatch, mode):
+    name, page = "Mass Healing Word", 148
+    saved, a, pair, sheet = wizard()
+    sheet.update(classes="Cleric 5", abilities={"wis": 18}, attacks="")
+    for span in pair[1].evidence.spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": "Cleric",
+            "spellCastingAbility0": "WIS",
+            "spellSource1": "Cleric",
+            "spellPage1": f"SRD 5.2.1 {page}",
+        }.get(span.id, span.text)
+    target = saved.draft.entities[1]
+
+    target.hp = 35
+    for n in range(5):
+        saved.draft.entities.append(
+            target.model_copy(
+                update={"id": f"ally{n}", "order": 10 + n, "hp": 10, "temp_hp": 4}
+            )
+        )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {"3": 0}
+    a.adjust = {"3": 1}
+    assert run()["status"] == "saved"
+    a.revision = 2
+    a.sequences = {"3": 1}
+    a.adjust = None
+    a.slot = 3
+    q = run()["decision"]
+    assert q["count"] == 6 and q["visible"]
+    a.targets = ["b"] + [f"ally{n}" for n in range(5)]
+    a.rulings = {key: c.Ruling(scope="character") for key in a.targets}
+    a.requirements_checked = True
+    with pytest.raises(c.Conflict):
+        run()
+    a.roll_mode = mode
+    for n in range(1 if mode == "shared" else 6):
+        ask = run()
+        assert ask["decision"]["target"] == a.targets[n]
+        a.answers.append(
+            {"request": ask["request"], "value": {"faces": [2, 1 + n % 4]}}
+        )
+    assert run()["status"] == run()["status"] == "saved"
+    rows = current[0].draft.entities
+    assert rows[1].hp == 40 and rows[-1].hp == (17 if mode == "shared" else 18)
+    assert rows[-1].temp_hp == 4
+    assert latest(None, None, None, None, "slot:3") == (2, 0)
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert latest(None, None, None, None, "slot:3") == (3, 1)
+    assert (
+        current[0].draft.entities[-1].hp == 10 and current[0].draft.entities[1].hp == 35
+    )

@@ -1,4 +1,4 @@
-"""Bind a recovery proposal to one positive-HP actor and a funded grant."""
+"""Bind a recovery proposal to positive-HP recipients and a funded grant."""
 
 from application_state.errors import ApplicationStateConflictError as Conflict
 from scripts.combat_attacks import digest
@@ -57,7 +57,8 @@ def resolve(saved, attempt, spec, grant, rows):
             "request": "recipient",
             "decision": {
                 "kind": "targets",
-                "count": 1,
+                "count": quote.get("limit", 1),
+                "radius": quote.get("radius"),
                 "eligible": eligible,
                 "healing": True,
                 **{
@@ -75,58 +76,82 @@ def resolve(saved, attempt, spec, grant, rows):
             },
         }
     if (
-        len(attempt.targets) != 1
-        or attempt.targets[0] not in eligible
+        len(set(attempt.targets)) != len(attempt.targets)
+        or not set(attempt.targets) <= set(eligible)
         or not attempt.requirements_checked
         or attempt.slot is None
+        or set(attempt.rulings) != set(attempt.targets)
     ):
-        raise Conflict("Confirm one injured recipient, range and casting requirements.")
-    row = rows[attempt.targets[0]]
-    ruling = attempt.rulings[row.id]
+        raise Conflict(
+            "Confirm at least one injured recipient, range and casting requirements."
+        )
+    quote = attack_worker.ask({"save_quote": payload})
     if (
-        ruling.modifier is not None
-        or ruling.advantage
-        or ruling.disadvantage
-        or ruling.defense != "normal"
-        or ruling.save is not None
+        quote.get("program") != spec["program"]
+        or quote.get("status") != "quoted"
+        or len(attempt.targets) > quote["limit"]
+        or (len(attempt.targets) > 1) != (attempt.roll_mode is not None)
     ):
-        raise Conflict("Resolve modified healing manually.")
-    payload.update(
-        confirmed=True,
-        recipient={
-            "id": row.id,
-            "hp": row.hp,
-            "maximum": row.max_hp,
-            "temporary": row.temp_hp,
-            "defeated": row.defeated,
-        },
-    )
-    if attempt.answers:
-        answer = attempt.answers[0]
-        value = answer.get("value")
+        raise Conflict("Check recipient count and healing rolls.")
+    recipients = []
+    for key in attempt.targets:
+        row = rows[key]
+        ruling = attempt.rulings[key]
         if (
-            len(attempt.answers) != 1
-            or not isinstance(value, dict)
-            or not isinstance(value.get("faces"), list)
+            ruling.modifier is not None
+            or ruling.advantage
+            or ruling.disadvantage
+            or ruling.defense != "normal"
+            or ruling.save is not None
         ):
+            raise Conflict("Resolve modified healing manually.")
+        recipients.append(
+            {
+                "id": row.id,
+                "hp": row.hp,
+                "maximum": row.max_hp,
+                "temporary": row.temp_hp,
+                "defeated": row.defeated,
+            }
+        )
+    answers = []
+    for answer in attempt.answers:
+        value = answer.get("value")
+        if not isinstance(value, dict) or not isinstance(value.get("faces"), list):
             raise Conflict("Check healing dice.")
-        payload.update(request=answer.get("request"), faces=value["faces"])
+        answers.append({"request": answer.get("request"), "faces": value["faces"]})
+    payload["confirmed"] = True
+    group = quote["limit"] > 1
+    if group:
+        payload.update(
+            recipients=recipients, roll_mode=attempt.roll_mode, answers=answers
+        )
+    else:
+        payload.update(recipient=recipients[0])
+        if len(answers) > 1:
+            raise Conflict("Check healing dice.")
+        if answers:
+            payload.update(answers[0])
     result = attack_worker.ask({"save_quote": payload})
-    if (
-        not attempt.answers
-        and result.get("status") == "ask"
-        and result["decision"]["kind"] == "healing"
-    ):
+    if result.get("status") == "ask" and result["decision"]["kind"] == "healing":
         return result
-    if (
-        result.get("status") != "proposal"
-        or result["program"] != spec["program"]
-        or result["target"] != row.id
-        or result["temporary"] != row.temp_hp
-        or not row.hp <= result["hp"] <= row.max_hp
-        or result["hp"] - row.hp != result["restored"]
-    ):
+    if result.get("status") != "proposal" or result["program"] != spec["program"]:
         raise Conflict("Reopen the spell and check the healing roll.")
+    results = result["events"] if group else [result]
+    if [v["target"] for v in results] != attempt.targets:
+        raise Conflict("Check recipients.")
+    events = []
+    for v in results:
+        row = rows[v["target"]]
+        if (
+            v["temporary"] != row.temp_hp
+            or not row.hp <= v["hp"] <= row.max_hp
+            or v["hp"] - row.hp != v["restored"]
+        ):
+            raise Conflict("Check healing result.")
+        events.append(
+            {"target": row.id, "hit": False, "restored": v["restored"], "hp": v["hp"]}
+        )
     return {
         "status": "proposal",
         "cast": str(attempt.cast),
@@ -134,12 +159,5 @@ def resolve(saved, attempt, spec, grant, rows):
         "artifact": result["program"],
         "ended": [],
         "payment": result["payment"],
-        "events": [
-            {
-                "target": row.id,
-                "hit": False,
-                "restored": result["restored"],
-                "hp": result["hp"],
-            }
-        ],
+        "events": events,
     }
