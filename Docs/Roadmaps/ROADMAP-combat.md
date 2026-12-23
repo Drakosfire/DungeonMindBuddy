@@ -284,7 +284,44 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/group)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cover)
+
+**Revision 18 · Direct saves, visibility and cover.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/285)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cover)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/151)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/25)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8609)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8610).
+
+Of the four remaining instantaneous DSU entries, Sacred Flame reused
+existing cover policies. Hellish Rebuke needs a reaction trigger, Flame
+Strike mixed damage and Chain Lightning secondary targeting. Two runs
+retained 15 previous proofs and added one. 16 constructed, 2 partial,
+321 held. The release worker quoted all 20 levels at the expected tiers.
+
+The existing effect owner carried visibility and the cover exceptions.
+It lacked typed damage and upgrade terms. Connecting the same owner
+to both roles preserves its exceptions. Removing exception facts and
+links together restored ordinary +2/+5 bonuses in a synthetic contrast.
+Removing one required relationship blocked construction. Total cover
+still prevents targeting. Ask for the base bonus before cover. Keep this
+contribution local to the initial save. Range, sight and the applicable
+cover degree are GM inputs. Do not generalize to cover from an area
+origin or to reactions without checking their own rules.
+
+[First activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51276820505)
+applied damage to the right target but named the caster on the damage
+prompt. [Corrected](https://github.com/Drakosfire/DungeonMindBuddy/pull/8614)
+the prompt to use the selected recipient or actual group size.
+[Final activation 2d197c9a5e05](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51278911377)
+passed readiness and signed-out authentication. Signed-in Elderwyld
+disposable encounter revisions 55–62 used a level-6 Cleric and a Wizard
+with a +2 Dexterity save. Both final casts used 5 and 6 on 2d8 with
+no slot. Half cover, 13 + 2 met DC 15 and dealt zero. Three-quarters
+cover, 12 + 2 failed and took the Wizard from 36 to 25 HP. The prompt
+named the Wizard. Both results persisted across reload and undid to 36.
+Test records remain. 15 generated paths live (4 attacks, 7 saves, 4 heals).
+Sleep still uses an authored interaction. Full coverage remains unmeasured.
 
 **Revision 17 · Chosen healing recipients.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/282)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/group)
