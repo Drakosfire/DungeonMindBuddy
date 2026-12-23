@@ -117,8 +117,9 @@ and for gaps already explained in prose. Never fill a gap with unrelated evidenc
 
 RECORD_OUTPUT = ResponsePromptComponent("world_output", "2", """Use the supplied structured-output schema and only its offered selectors.
 Answer supported parts with cited claims. State any remaining uncertainty once in a
-discussion segment. If the records answer the question for different scopes, give
-the scoped answers and ask which one the GM means. If accounts of the same event
+discussion segment. For an explicit comparison, give the scoped answers directly.
+Ask which campaign or session the GM means only if the intended scope remains
+ambiguous and changes the answer. If accounts of the same event
 disagree, cite each and say precisely what remains disputed. If a requested fact
 is absent, identify that fact and the limit of the available account.
 Use prose for these distinctions. Return limitations=[] and requested_detail_gaps=[].

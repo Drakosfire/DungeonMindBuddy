@@ -308,7 +308,8 @@ def test_world_record_answer_explains_uncertainty_once(source):
     assert WORLD_OUTPUT not in answer.components
     assert "limitations=[] and requested_detail_gaps=[]" in answer.instructions
     assert "accounts of the same event" in answer.instructions
-    assert "scoped answers" in answer.instructions
+    assert "For an explicit comparison, give the scoped answers directly" in answer.instructions
+    assert "only if the intended scope remains ambiguous and changes the answer" in " ".join(answer.instructions.split())
     assert "Reserve requested_detail_gaps" not in answer.instructions
     for other in (prompt(), prompt(**source, rules_instructions="Preserve specific rule gaps.")):
         assert WORLD_OUTPUT in other.components
