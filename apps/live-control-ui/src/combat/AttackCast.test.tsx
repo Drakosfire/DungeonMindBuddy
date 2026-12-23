@@ -428,3 +428,18 @@ it('submits mixed rolls in quoted order only after both pools are valid',async()
   fireEvent.click(submit);
   await waitFor(()=>expect(send.mock.lastCall?.[0].answers).toMatchObject([{value:{faces:[6,1,3,2]}}]));
 });
+
+it('validates the size and count quoted for each independent pool',async()=>{
+  const mixed={types:['Bludgeoning','Cold'],radius:20,height:40};
+  const roll_pools=[{type:'Bludgeoning',count:3,sides:10},{type:'Cold',count:4,sides:6}];
+  const send=paidFixture([2],balances,true,{kind:'damage',mixed,roll_pools,shared:true,count:3,sides:10},'Variable');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Variable'}));
+  const first=await screen.findByLabelText('Bludgeoning dice');
+  const submit=screen.getByText('Resolve →') as HTMLButtonElement;
+  fireEvent.change(first,{target:{value:'10 1 2'}});
+  fireEvent.change(screen.getByLabelText('Cold dice'),{target:{value:'3 7 2 5'}});
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Cold dice'),{target:{value:'3 6 2 5'}});
+  fireEvent.click(submit);
+  await waitFor(()=>expect(send.mock.lastCall?.[0].answers).toMatchObject([{value:{faces:[10,1,2,3,6,2,5]}}]));
+});

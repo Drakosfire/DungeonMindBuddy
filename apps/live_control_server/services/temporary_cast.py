@@ -24,6 +24,7 @@ def resolve(saved, attempt, spec, grant, actor):
                 state.pending
                 or any(
                     not e.prevention
+                    and not e.terrain
                     and (actor.id in e.target_ids or e.source_id == actor.id)
                     for e in state.active
                 )
