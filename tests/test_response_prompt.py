@@ -253,7 +253,9 @@ def test_mixed_play_records_respect_both_citation_contracts():
     assert "distinct from played truth" not in prompt.instructions
     for phrase in ("designated recaps", "session_record_claim", "related_page_claim",
                    "Silence leaves participation unknown", "cite each",
-                   "different campaigns", "only when they concern the same event"):
+                   "different campaigns", "only when they concern the same event",
+                   "session numbers order the records", "A heading alone establishes no event",
+                   "without assigning the event to either session", "Count repeated accounts of one event once"):
         assert phrase in prompt.instructions
     for options in ({}, dict(world_discussion=True, direct_dialogue=True),
                     dict(world_discussion=True, related_page_instructions="other")):
