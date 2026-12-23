@@ -847,6 +847,21 @@ def test_condition_save_payment_and_later_attack(
             }
         )
         assert current[0].revision == 2
+    if failed:
+        original = c.attack_worker.ask
+
+        def wrong_recipient(data):
+            response = original(data)
+            if "save_condition" in data and response.get("settled"):
+                response["proposal"]["targets"] = ["b"] if immune else []
+            return response
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(c.attack_worker, "ask", wrong_recipient)
+            with pytest.raises(c.Conflict, match="condition outcome"):
+                run()
+        assert current[0].revision == 2
+        assert latest(None, None, None, None, f"slot:{tier}") == (1, 1)
     assert run()["status"] == "saved"
     draft = current[0].draft
     assert all(e.hp == 40 for e in draft.entities)
@@ -862,6 +877,30 @@ def test_condition_save_payment_and_later_attack(
     attack.rulings = {"b": c.Ruling(scope="character")}
     roll = c.evaluate(current[0], attack, c.bind(spells, pc, attack))
     assert roll["decision"]["mode"] == mode
+    if failed and not immune:
+        _, sight, _, _ = fixture(False, [])
+        direct = next(r for r in c.save_cast.catalog() if r["name"] == "Sacred Flame")
+        sight.targets = ["b"]
+        sight.rulings = {"b": c.Ruling(scope="character", modifier=2, cover="none")}
+        sight.requirements_checked = True
+        binding = (
+            direct,
+            "Cleric",
+            dict(
+                action=direct["action"],
+                printed_damage_bonus=0,
+                level=6,
+                dc=15,
+                selections=[],
+            ),
+        )
+        if "a" in failed:
+            with pytest.raises(c.Conflict, match="cannot see"):
+                c.evaluate(current[0], sight, binding)
+        else:
+            assert (
+                c.evaluate(current[0], sight, binding)["decision"]["kind"] == "damage"
+            )
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert current[0].draft.effects == saved.draft.effects
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
