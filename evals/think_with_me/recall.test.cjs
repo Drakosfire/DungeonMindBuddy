@@ -341,9 +341,9 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
         .querySelector("div")
         .insertAdjacentHTML(
           "beforeend",
-          '<section aria-label="Opened source passage"><p>' +
+          '<section aria-label="Opened source passage"><div class="world-plan-agent-answer"><p>' +
             data.quote +
-            "</p></section>",
+            "</p></div></section>",
         );
     };
   }, saved);
@@ -418,7 +418,14 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
       mark.textContent = data.quote;
       p.style.whiteSpace = "pre-wrap";
       p.append("First. ",mark," Last.");
-      panel.append(p);
+      if (data.passage_context) panel.append(p);
+      else if (!document.body.dataset.omit) {
+        const body = document.createElement("div");
+        body.className = "world-plan-agent-answer";
+        p.textContent = data.quote;
+        body.append(p);
+        panel.append(body);
+      }
       panel.insertAdjacentHTML("beforeend", '<div role="group" aria-label="Also cited from this session"><label><button aria-label="Open citation 1, Session note">1</button>Session note</label></div>');
       document.querySelector("[data-conversation-reply]").append(panel);
     };
@@ -437,6 +444,15 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
   await page.locator("section section").evaluate(n => n.remove());
   e.opened[0].data.passage_context = "Substituted context.";
   await assert.rejects(reopen(page,saved,1),{code:"ERR_ASSERTION"});
+  await page.locator("section section").evaluate(n => n.remove());
+
+  // A numbered navigation button must never count as the quote.
+  delete e.opened[0].data.passage_context;
+  e.opened[0].data.quote = "1";
+  assert.equal((await reopen(page,saved,1)).visibleQuote,"1");
+  await page.locator("section section").evaluate(n => n.remove());
+  await page.evaluate(() => { document.body.dataset.omit = "true"; });
+  await assert.rejects(reopen(page,saved,1,500),/waitFor: Timeout/i);
   await page.locator("section section").evaluate(n => n.remove());
 
   await page.evaluate(() => {

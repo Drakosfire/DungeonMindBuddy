@@ -514,7 +514,7 @@ async function reopen(page, saved, index, timeout = 5000) {
     exact: true,
   });
   const extra = Object.hasOwn(data, "passage_context");
-  const target = extra ? panel.locator("p > mark") : panel.getByText(data.quote, {exact:true});
+  const target = extra ? panel.locator("p > mark") : panel.locator(".world-plan-agent-answer").getByText(data.quote, {exact:true});
   await target.waitFor({ state: "visible", timeout });
   const result = {data, visibleQuote: await target.innerText(), contextRequested: true};
   const group = panel.getByRole("group", {name:"Also cited from this session", exact:true});
