@@ -46,7 +46,7 @@ def conflicts(conn, target):
         JOIN content.page_metadata m USING (work_object_id)
         WHERE w.world_id=%s AND w.kind='worldbuilding_source' AND w.status='active'
           AND (lower(btrim(w.title))=lower(%s)
-            OR (m.document_class='recap' AND m.recap_campaign_id=%s AND m.recap_session=%s))""",
+            OR (m.recap_campaign_id=%s AND m.recap_session=%s))""",
         (target.world_id, target.title, target.recap_campaign_id, target.recap_session))
     return frozenset(row[0] for row in rows)
 

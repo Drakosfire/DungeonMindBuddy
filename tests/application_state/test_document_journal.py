@@ -373,3 +373,14 @@ def test_explicit_processing_prevents_archive(creation):
     with pytest.raises(Conflict, match="unprocessed"):
         creation.undo()
     assert creation.current().markdown == "First version"
+
+
+@pytest.mark.parametrize("legacy_class", [None, "lore"])
+def test_session_binding_precedes_legacy_class(recap, monkeypatch, legacy_class):
+    legacy = pages.create_page(world_id=recap.world_id, title="Old account",
+        metadata=recap.metadata().model_copy(update={"document_class": legacy_class}))
+    attempt = prepare(monkeypatch, recap.world_id, recap, "New account")
+    with pytest.raises(Conflict, match="choices changed"):
+        attempt.commit()
+    only, = pages.list_pages(world_id=recap.world_id)
+    assert only.page.work_object_id == legacy.page.work_object_id
