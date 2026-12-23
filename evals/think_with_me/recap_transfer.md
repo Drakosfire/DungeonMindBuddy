@@ -55,3 +55,29 @@ its client digests to the receipt during replay. This verifies observed
 requests against independent attempts, prompt hashes and Pi records.
 It cannot substitute for the saved reply, browser, source or effect checks.
 Without the argument the existing mounted runner remains unchanged.
+
+## Local launcher
+
+Use one clean, locked checkout per product. Each sole overlay commit brings
+only the same reviewed `evals/think_with_me` tree onto the registered parent.
+Build each UI bundle and worker separately. Run from the control overlay with
+the pinned interpreter, source path, local operator settings, browser tools
+and trusted research root. The launcher expects absolute paths in this order.
+
+```sh
+python -m evals.think_with_me.recap_run prepare "$candidate" "$control_ui" "$candidate_ui" "$private_output" "$core_migrations"
+```
+
+Review the generated catalog entry separately in OverMind. Keep the raw study
+files private. Use `check` with a fresh directory for no-dispatch construction,
+then `run` once with another new directory under reviewed admission.
+Both workers mount the first pair before the gate issues its verified receipt.
+Both use the World host selector called candidate internally. Actual arm
+identity comes from the product parent, overlay, UI inventory and receipt.
+Only close a position after the original Send and its replay checks.
+Preserve a stopped position without retry or partial credit.
+
+Use `replay` with the run directory and the original gate checkout and receipt.
+Each worker rechecks its own history, provider and browser evidence in isolation.
+Retain journal digests and assessment hashes outside the worker directories.
+Report missing evidence separately from confirmed answer or display errors.

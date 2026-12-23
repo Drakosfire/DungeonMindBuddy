@@ -206,3 +206,57 @@ def test_recap_transfer_matched_clones(tmp_path):
                                         "campaign_id": doc.campaign,
                                         "session": doc.session,
                                     }
+
+
+
+def test_recap_order_and_two_arms():
+    from evals.think_with_me import recap_identity as study
+
+    pins = {arm: dict(product=sha, actual=dict(apps=arm, src=arm, writer="same"),
+                      frozen=dict(scheduler="same"), overlay=arm, bundle=study.BUNDLES[arm])
+            for arm, sha in study.PRODUCTS.items()}
+    _, frozen = study.pair(pins)
+    assert frozen["arms"]["candidate"]["product"] == study.PRODUCTS["candidate"]
+    assert [study.order(i)[0] for i in range(3)] == ["control", "candidate", "control"]
+    with pytest.raises(ValueError, match="Different arms"):
+        study.pair(dict(control=pins["candidate"], candidate=pins["control"]))
+    pins["candidate"]["actual"]["writer"] = "changed"
+    with pytest.raises(ValueError, match="Unmatched"):
+        study.pair(pins)
+    pins["candidate"]["frozen"]["scheduler"] = "changed"
+    with pytest.raises(ValueError, match="drift"):
+        study.pair(pins)
+
+
+def test_recap_one_shot_receipt(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from evals.think_with_me import recap_run as runner
+
+    monkeypatch.setattr(runner, "pair", lambda _: ({}, {}))
+    monkeypatch.setattr(runner, "registration", lambda *_: ({}, {}))
+    gate = SimpleNamespace(ROOT=tmp_path, fingerprint=lambda *_: "key",
+                           load=lambda path: json.loads(path.read_bytes()),
+                           requirements=lambda *_: {"ready"},
+                           verify_measurements=lambda keys, observed: observed["ready"])
+    parent = tmp_path / "receipts/key"
+    (parent / "running").mkdir(parents=True)
+    (tmp_path / "catalog.json").write_text(json.dumps({runner.FAMILY: {}}))
+    receipt = parent / "original.json"
+    fields = dict(actual={}, frozen={}, plan={}, family=runner.FAMILY, measurements={"ready":1})
+    for status in ("started","completed","failed","blocked","verified"):
+        receipt.write_text(json.dumps(dict(fields, status=status)))
+        if status != "verified":
+            with pytest.raises(ValueError, match="Unverified"):
+                runner.claim(gate,receipt,"control",0,{})
+    with pytest.raises(ValueError, match="Foreign"):
+        runner.claim(gate,tmp_path/"original.json","control",0,{})
+    with pytest.raises(ValueError, match="order"):
+        runner.claim(gate,receipt,"candidate",0,{})
+    for i in range(13):
+        for arm in runner.order(i):
+            mark = runner.claim(gate,receipt,arm,i,{})
+            with pytest.raises(ValueError, match="Repeated"):
+                runner.claim(gate,receipt,arm,i,{})
+            mark.rename(mark.with_suffix(".closed"))
+            with pytest.raises(ValueError, match="Repeated"):
+                runner.claim(gate,receipt,arm,i,{})

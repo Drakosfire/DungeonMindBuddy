@@ -101,6 +101,7 @@ def claim(gate, path, arm, index, pins):
         "Unverified study",
     )
     gate.verify_measurements(gate.requirements(record, actual), receipt["measurements"])
+    require(0 <= index < len(lab.transfer.CASES), "Unregistered case")
     rank = 2 * index + order(index).index(arm)
     marks = parent / "originals"
     marks.mkdir(exist_ok=True)
@@ -253,8 +254,10 @@ def start_pair(stack, empty, i, children, output):
 
 def verify_pair(output, i):
     case = lab.transfer.CASES[i]
-    seed = load(output, case.key)["record"]
-    clones = []
+    shared = load(output, case.key)
+    seed = shared["record"]
+    require(seed["variant"] == case.key and seed["world"], "Missing shared origin")
+    clones = [shared["template"]]
     for arm in PRODUCTS:
         data = load(output / arm / f"group-{i:02}", "fixture")
         require(
@@ -319,6 +322,19 @@ def launch(mode, roots, bundles, output, core):
                 "Different replay inputs",
             )
             receipt = load(output, "completed")
+            history = gate.ROOT / "receipts" / gate.fingerprint(FAMILY, actual, frozen)
+            original = history / load(output, "receipt-id")
+            require(
+                original.parent == history
+                and original.suffix == ".json"
+                and not original.is_symlink()
+                and gate.load(original) == receipt
+                and gate.load(gate.ROOT / "catalog.json")[FAMILY] == record,
+                "Missing original gate evidence",
+            )
+            gate.verify_measurements(
+                gate.requirements(record, actual), receipt["measurements"]
+            )
             require(
                 receipt == dict(load(output, "verified"), status="completed")
                 and receipt["family"] == FAMILY
@@ -367,6 +383,7 @@ def launch(mode, roots, bundles, output, core):
         with gate.experiment(
             FAMILY, output / "plan.json", EVIDENCE, actual, frozen, construct=construct
         ) as receipt:
+            save(output, "receipt-id", receipt.name)
             save(output, "verified", gate.load(receipt))
             for i, case in enumerate(lab.transfer.CASES):
                 if i:
