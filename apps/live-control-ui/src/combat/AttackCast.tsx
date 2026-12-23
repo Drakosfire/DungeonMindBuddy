@@ -15,7 +15,7 @@ type Attempt={
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={shape?:string;extent?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -110,7 +110,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   const publish=tracker?.set;
   useLayoutEffect(()=>{
     if(dock&&publish&&q){
-      publish({area:q.area,eligible:q.eligible,targets:input.targets,limit:q.count,choose,cancel,busy});
+      publish({area:q.area||q.healing,eligible:q.eligible,targets:input.targets,limit:q.count,choose,cancel,busy});
       return ()=>publish(null);
     }
     const node=dialog.current!;
@@ -136,8 +136,8 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
-      {q.area?<legend>{singleSave?'One target':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
-      {q.area&&<small>{q.range} · {q.components}</small>}
+      {q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{singleSave?'One target':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
+      {(q.area||q.healing)&&<small>{q.range}{q.visible?' · Visible creature':''} · {q.components}</small>}
       {q.area_effect&&<AreaConsequence effect={q.area_effect}/>}
       {input.selected&&<button type="button" onClick={()=>{
         try{sessionStorage.removeItem(choiceKey)}catch{/* no local storage */}
@@ -149,7 +149,9 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
         const row=byId(id);
         const focus=effects.some(e=>e.source_id===id&&e.concentration);
         return <div className="attack-target" key={id}>
-          <div><b>{row.name}</b><small>AC {row.ac??'?'}</small>
+          {q.healing?<button type="button" aria-label={'Target '+row.name} aria-pressed={!!n} onClick={()=>choose(id,!n)}>
+            {row.name} · {row.hp}/{row.max_hp} HP {n?'✓':''}
+          </button>:<><div><b>{row.name}</b><small>AC {row.ac??'?'}</small>
           {!dock&&<><button disabled={!n} aria-label={'Remove attack from '+row.name} onClick={()=>choose(id,false)}>−</button>
           <output>{n}</output>
           <button disabled={input.targets.length>=q.count||!!(q.area&&n)} aria-label={'Target '+row.name} onClick={()=>choose(id,true)}>+</button></>}</div>
@@ -162,9 +164,13 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
               <label><input type="checkbox" checked={r.scope==='monster'} onChange={e=>rule(id,{scope:e.target.checked?'monster':'character'})}/> Monster</label>
               <div>{['normal','resistance','immunity','vulnerability'].map(d=><label key={d}><input type="radio" name={id} checked={(r.defense??'normal')===d} onChange={()=>rule(id,{defense:d})}/>{d}</label>)}</div>
             </details>
-          </>}
+          </>}</>}
         </div>
       })}
+      {q.healing?<>
+        <small>{q.eligible.length?'Confirm action availability, reach, components and no extra healing modifiers.':'Choose an injured creature above 0 HP. Check conditions, effects and maximum HP.'}</small>
+        <button className="primary" disabled={input.targets.length!==1} onClick={()=>void run({...input,requirements_checked:true})}>Confirm · Roll healing →</button>
+      </>:<>
       {effects.map(e=><div key={e.id}><b>{e.name}</b>
         {(e.concentration?['neutral','spell_bless','spell_bane']:['neutral']).map(k=><label key={k}><input type="radio" name={'effect'+e.id} checked={input.reviewed[e.id]===k}
           onChange={()=>setInput({...input,reviewed:{...input.reviewed,[e.id]:k}})}/>{k==='neutral'?'No roll modifier':k==='spell_bless'?'Bless':'Bane'}</label>)}</div>)}
@@ -172,7 +178,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       {q.area?<small>{!singleSave&&'Select everyone in the area. For more than four, resolve the entire cast manually. '}Resolve unsupported modifiers or missing facts manually.</small>:<small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>}
       <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>!Number.isInteger(input.rulings[k]?.modifier)):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&!sameSave&&input.rulings[e.source_id].save===undefined))}
         onClick={()=>void run(q.area&&input.slot?{...input,requirements_checked:true}:input)}>
-          {q.area&&input.slot?'Confirm range & components · ':''}{q.area?singleSave?'Roll damage':'Roll shared damage':'Roll attacks'} →</button>
+          {q.area&&input.slot?'Confirm range & components · ':''}{q.area?singleSave?'Roll damage':'Roll shared damage':'Roll attacks'} →</button></>}
     </>}
     {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&<Roll key={reply.request} q={q} name={byId(q.target).name}
         next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
@@ -186,7 +192,8 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   </dialog>;
 }
 function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
-  const damage=q.kind==='damage';
+  const healing=q.kind==='healing';
+  const damage=q.kind==='damage'||healing;
   const sides=damage?q.sides:20;
   return <form onSubmit={e=>{
     e.preventDefault();
@@ -194,7 +201,8 @@ function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
     const faces=form.getAll('face').map(Number);
     next(damage?{faces,apply:form.has('apply')}:{d20:faces,dice:Object.fromEntries(Object.keys(q.dice).map(k=>[k,Number(form.get('die'+k))]))});
   }}>
-    <b>{damage?q.area?q.single?'Damage':'Shared damage':'Hit · Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
+    <b>{healing?'Healing':damage?q.area?q.single?'Damage':'Shared damage':'Hit · Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
+    {healing&&<span>{(q.modifier??0)>=0?'+':''}{q.modifier} from casting ability · capped at max HP</span>}
     {!damage&&<span>{q.bonus>=0?'+':''}{q.bonus} vs {q.kind==='attack'?'AC':'DC'} {q.dc}</span>}
     <div>{Array.from({length:q.count},(_,i)=><label key={i}>d{sides} <input type="number" required name="face" autoFocus={!i} min={1} max={sides}/></label>)}</div>
     {Object.entries(q.dice??{}).map(([k,n])=><label key={k}>{n<0?'−':'+'}d{Math.abs(n)} <input type="number" required name={'die'+k} min={1} max={Math.abs(n)}/></label>)}

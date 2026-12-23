@@ -414,3 +414,80 @@ def test_reject_mismatched_line_before_targeting(monkeypatch, change):
         save_cast.resolve(
             {}, NS(targets=[], slot=3), dict(save=save, program="same"), {"dc": 15}, []
         )
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize(
+    "name,page,sides,visible,hp",
+    [("Cure Wounds", 121, 8, False, 35), ("Healing Word", 139, 4, True, 8)],
+)
+def test_recovery_replay(monkeypatch, name, page, sides, visible, hp):
+    saved, a, pair, sheet = wizard()
+    sheet.update(classes="Cleric 5", abilities={"wis": 18}, attacks="")
+    for span in pair[1].evidence.spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": "Cleric",
+            "spellCastingAbility0": "WIS",
+            "spellSource1": "Cleric",
+            "spellPage1": f"SRD 5.2.1 {page}",
+        }.get(span.id, span.text)
+    target = saved.draft.entities[1]
+    target.hp = hp
+    target.temp_hp = 6
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run()["reason"] == "slots"
+    a.sequences = {"2": 0, "3": 0}
+    a.adjust = {"2": 2, "3": 1}
+    assert run()["status"] == "saved"
+    a.revision = 2
+    a.adjust = None
+    a.sequences = {"2": 1, "3": 1}
+    assert run()["decision"]["options"] == [2, 3]
+    a.slot = 2
+    decision = run()["decision"]
+    assert decision["eligible"] == ["b"] and decision["visible"] is visible
+    assert decision["modifier"] == 4 and decision["sides"] == sides
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    with pytest.raises(c.Conflict):
+        run()
+    a.requirements_checked = True
+    ask = run()
+    assert ask["decision"]["kind"] == "healing" and ask["decision"]["count"] == 4
+    a.answers = [{"request": ask["request"], "value": {"faces": [2] * 4}}]
+    a.sequences["2"] = 0
+    with pytest.raises(c.Conflict):
+        run()
+    a.sequences["2"] = 1
+    current[0].draft.entities[1].hp = 0
+    with pytest.raises(c.Conflict):
+        run()
+    current[0].draft.entities[1].hp = hp
+    assert latest(None, None, None, None, "slot:2") == (1, 2)
+    assert run()["status"] == run()["status"] == "saved"
+    draft = current[0].draft
+    assert draft.entities[1].hp == min(40, hp + 12) and draft.entities[1].temp_hp == 6
+    assert draft.last_cast.hits == draft.last_cast.damage == 0
+    assert latest(None, None, None, None, "slot:2") == (2, 1)
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert current[0].draft.entities[1].hp == hp
+    assert latest(None, None, None, None, "slot:2") == (3, 2)
+
+
+def test_recovery_blocks_extra_recipients_and_active_effects():
+    from apps.live_control_server.services import recovery_cast
+
+    saved, a, _, _ = wizard([active("focus", "b", ["b"])])
+    rows = {r.id: r for r in saved.draft.entities}
+    for r in rows.values():
+        r.hp = 7
+    a.requirements_checked = True
+    a.slot = 2
+    a.targets = ["b"]
+    with pytest.raises(c.Conflict, match="one injured"):
+        recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows)
+    saved.draft.effects = None
+    a.targets = ["a", "b"]
+    with pytest.raises(c.Conflict, match="one injured"):
+        recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows)

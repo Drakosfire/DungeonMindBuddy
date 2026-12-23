@@ -105,7 +105,7 @@ function paidFixture(options:number[],pools=balances,save=false,extra={},label="
   const actor=playerActor({pc_id:'test',revision:1,operation_id:crypto.randomUUID(),created_at:'',
     digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Wizard'}])},'native');
   const send=vi.fn(async (x:any)=>x.adjust?{status:'saved'}:x.slot?
-    {status:'ask',request:'two',pools,decision:{kind:'targets',...extra,count:save?(label==="Inflict Wounds"?1:4):x.slot+1,eligible:[actor.id],area:save,ability:'constitution',dc:14,range:'Touch',components:'V, S'},bonus:7,damage_type:'Fire'}:
+    {status:'ask',request:'two',pools,decision:{kind:'targets',count:save?(label==="Inflict Wounds"?1:4):x.slot+1,eligible:[actor.id],area:save,ability:'constitution',dc:14,range:'Touch',components:'V, S',...extra},bonus:7,damage_type:'Fire'}:
     options.length?{status:'ask',request:'one',pools,decision:{kind:'slot',options}}:{status:'hold',reason:'slots',pools});
   const casting={key:"paid",send,inspect:send} as unknown as Casting;
   render(<AttackCast inspecting paid name={save?label:"Scorching Ray"} version="sheet" occurrence="grant"
@@ -189,4 +189,27 @@ it('shows length and width without an invented object consequence',async()=>{
   fireEvent.click(screen.getByRole('button',{name:'Cast Lightning Bolt'}));
   await screen.findByText(/100 ft long × 5 ft wide line/);
   expect(screen.queryByText(/Flammable objects/)).toBeNull();
+});
+it('targets a single visible recipient without saves or defense choices',async()=>{
+  const send=paidFixture([3],balances,true,{healing:true,area:false,count:1,range:"60 feet",visible:true,modifier:4,dice_count:6,sides:4,casting_time:'Bonus Action'},'Healing Word');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Healing Word'}));
+  await screen.findByText(/Restore 6d4/);
+  expect(screen.getByText(/Visible creature/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Target Wizard'));
+  expect(screen.queryByText(/Modifiers & defenses/)).toBeNull();
+  expect(screen.queryByLabelText(/save bonus/)).toBeNull();
+  fireEvent.click(screen.getByText(/Confirm · Roll healing/));
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:3,requirements_checked:true}));
+});
+
+import {castSummary} from './castSummary';
+it('reports net HP restored from the same before-image used for undo',()=>{
+  const draft={entities:[{id:'ally',hp:40}],last_cast:{damage:0,before:{ally:{hp:37}}}} as unknown as CombatEncounterDraft;
+  expect(castSummary(draft)).toBe('3 HP restored');
+});
+it('distinguishes a zero-point heal from a miss',()=>{
+  const draft={entities:[],last_cast:{damage:0,artifact:saveCatalog.recovery[0].program}} as unknown as CombatEncounterDraft;
+  expect(castSummary(draft)).toBe('0 HP restored');
+  draft.last_cast!.artifact='miss';
+  expect(castSummary(draft)).toBe('0 damage');
 });
