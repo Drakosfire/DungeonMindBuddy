@@ -102,5 +102,31 @@
         "flammable"
       ]
     }
+  },
+  {
+    "program": "7fcd80f5f1e039ad87bd04259d24fdcc595153a502bdbded7d5f6545c4f79c51",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "32a0dd8bb1c4a50eeb0c5236e637ebf5f04ffcc267ad7f7f63c9b3810bdeee12",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
   }
 ]
