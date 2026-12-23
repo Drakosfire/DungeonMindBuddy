@@ -798,7 +798,9 @@ def test_resume_restored_document(chat, mode):
 
 @pytest.mark.parametrize("mode", ["created", "edited", "discussion", "other", "named", "stale",
                                   "wrong_actor", "later_save", "reversed", "known", "unknown", "archived"])
-def test_chat_undo_target(chat, mode):
+def test_chat_undo_target(chat, mode, monkeypatch):
+    from application_state.agent_conversation import document_destination
+    monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 1)
     from application_state.agent_conversation.conversation_objective import actor_key
     from application_state.agent_conversation.document_destination import resolve_undo
     from application_state.errors import ApplicationStateConflictError
