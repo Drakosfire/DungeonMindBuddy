@@ -184,6 +184,11 @@ types. Five recommended every threat including those already played.
 Keep the unused-option default and test session resolution separately.
 No new mounted score.
 
+**[Session resolution alone](../../evals/think_with_me/campaign-ground-advice.md#resolving-the-session-before-applying-the-original-rules) held.**
+Six factual passes and seven reuse passes. Three gains offset three losses.
+Check recommendations, support from each required record and accurate
+preparation history separately. Keep the mounted baseline unchanged.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
