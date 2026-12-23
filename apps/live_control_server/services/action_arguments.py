@@ -8,11 +8,23 @@ from .build_jev_writer import MODEL
 
 
 async def resolve_arguments(action, state, *, instructions, schema, name, effort, validate,
-                            evidence=None, turn=None):
+                            evidence=None, turn=None, document_writer=None):
     from generationengine import GenerationClient, TextRequest
     from generationengine.text_dispatch import TextDispatchGate
     from .plan_jev_writer import PlanWriterProvider
 
+    # Document calls belong to the writer admitted for this World turn.
+    # Do not re-read mutable settings between the decision and its effect.
+    model = MODEL
+    if name in ("create_document", "edit_document"):
+        from application_state.agent_conversation.types import GraphProviderRoleTargetV1
+
+        writer = GraphProviderRoleTargetV1.model_validate(document_writer)
+        if writer.provider != "openai" or writer.api_mode != "responses":
+            raise ValueError("Document arguments require the admitted OpenAI writer")
+        model = writer.model
+    elif document_writer is not None:
+        raise ValueError("Document writer outside document action")
     messages = [dict(role="user", content=json.dumps(state, ensure_ascii=False))]
     if (evidence is None) != (turn is None):
         raise ValueError("Native evidence dispatch requires a registered turn")
@@ -22,7 +34,7 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
     async def authorize(prepared):
         nonlocal admitted
         expected = dict(
-            model=MODEL,
+            model=model,
             input=messages,
             instructions=instructions,
             max_output_tokens=1024,
@@ -47,7 +59,7 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             admitted is not None
             or prepared.url != "https://api.openai.com/v1/responses"
             or (prepared.provider, prepared.model, prepared.method, prepared.api_mode)
-            != ("openai", MODEL, "POST", "responses")
+            != ("openai", model, "POST", "responses")
             or prepared.body_size != len(prepared.body)
             or sha256(prepared.body).hexdigest() != prepared.body_sha256
             or strict_json(prepared.body.decode()) != expected
@@ -68,7 +80,7 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
                 return False
             call = dict(
                 provider="openai",
-                requested_model=MODEL,
+                requested_model=model,
                 request_summary={"reasoning_effort": effort},
                 status="error",
                 runtime_api_request_id=f"generationengine:{admitted.attempt_id}",
@@ -100,7 +112,7 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             result = await client.generate_structured(
                 TextRequest(
                     provider="openai",
-                    model=MODEL,
+                    model=model,
                     user_prompt=json.dumps(messages),
                     system_prompt=instructions,
                     temperature=None,
@@ -112,7 +124,7 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
                     schema_name=name,
                 )
             )
-            if call is None or provider.consume_completed_text(provider.actual_response, MODEL) != result.text:
+            if call is None or provider.consume_completed_text(provider.actual_response, model) != result.text:
                 raise ValueError("Unverified action interpretation")
             raw = result.text
         obs = result.observation
@@ -137,7 +149,7 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
                     kind="provider_call",
                     provider_attempt_id=admitted.attempt_id,
                     provider="openai", **fields,
-                    model=MODEL,
+                    model=model,
                     outcome="response_received",
                     input_tokens=obs.input_tokens,
                     output_tokens=obs.output_tokens,

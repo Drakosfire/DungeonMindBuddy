@@ -157,15 +157,14 @@ reads the role for `actions.hermes_graph_agent` and applies the process
 override `DUNGEONMIND_HERMES_GRAPH_MODEL` when set. Use a separate process
 for a comparison. Keep the original settings for historical replay.
 
-On Buddy 5cd2131dde3 an offline mounted check set the override to
-`gpt-6.1-sol`. All four discussion request bodies used Sol. The
-`create_document` and `edit_document` requests still used `gpt-6-luna`.
-[Action arguments](../../apps/live_control_server/services/action_arguments.py)
-import the [Build writer constant](../../apps/live_control_server/services/build_jev_writer.py).
-Verify each actual call separately, including evidence review. A policy
-value alone cannot establish which model wrote a document. These checks
-used simulated provider replies and establish no quality or availability
-claim. Register changed models separately before live evaluation.
+The document creation and editing tools use the World writer role retained
+in the Send budget. The SDK request, dispatch check, accounting and response
+model must agree. A mismatched response cannot produce a document change.
+Before this fix, an offline mounted check at 5cd2131dde3 selected Sol for
+four discussion requests but still used Luna for both document actions.
+Verify actual call identities separately for other paths, including evidence
+review and the separate Build writer. A policy value alone cannot establish
+which model served a request. Register changed models before live evaluation.
 
 Use writer_effort for composed replies and review.effort for evidence
 review. Supported levels are minimal, low and medium. Review defaults to

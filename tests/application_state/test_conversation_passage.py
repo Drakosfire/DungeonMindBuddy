@@ -33,8 +33,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "_managed_world_root", lambda: tmp_path)
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "sessions")
     monkeypatch.setattr(agent, "get_world_container", lambda key: SimpleNamespace(world_id=key, name="Test World"))
-    monkeypatch.setattr("apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference",
-                        lambda **_: ("openai-api", "gpt-6-luna", "https://api.openai.com/v1"))
+    monkeypatch.setenv("DUNGEONMIND_HERMES_GRAPH_MODEL", "gpt-6-luna")
     for name in ("_work_resolver", "_historical_work_resolver", "_graph_resolver"):
         monkeypatch.setattr(agent, name, lambda *a, **kw: pytest.fail("Unexpected workspace read"))
 
@@ -370,7 +369,12 @@ def test_document_no_effect(chat, mode):
     assert len(pages.list_pages(world_id=WORLD)) == 2
 
 
-def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
+@pytest.mark.parametrize(("model", "mismatch"), [
+    ("gpt-6-luna", None), ("gpt-6.1-sol", None),
+    ("gpt-6.1-sol", "create_document"), ("gpt-6.1-sol", "edit_document"),
+])
+def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, mismatch):
+    monkeypatch.setenv("DUNGEONMIND_HERMES_GRAPH_MODEL", model)
     from apps.live_control_server.services import conversation_document, plan_jev_writer
 
     # Preserve a long answer from another page beyond the opening excerpt.
@@ -390,7 +394,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
         if wire["text"]["format"]["name"] == "edit_document":
             output = dict(target="previous", title="River", operation="replace", original="Dawn.", replacement="Sunrise.")
         return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1, status="completed",
-            model=wire["model"], output=[dict(type="message", id="msg_test", role="assistant", status="completed",
+            model="gpt-6-luna" if mismatch == wire["text"]["format"]["name"] else wire["model"], output=[dict(type="message", id="msg_test", role="assistant", status="completed",
                 content=[dict(type="output_text", text=json.dumps(output), annotations=[])])],
             usage=dict(input_tokens=90, output_tokens=32, total_tokens=122,
                        input_tokens_details=dict(cached_tokens=0), output_tokens_details=dict(reasoning_tokens=0))))
@@ -400,16 +404,27 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
                         lambda **kw: provider(api_key="test", transport=httpx.MockTransport(respond), **kw))
     saved = chat.post("workspace", message, previous=prior)
     wire, = wires
+    assert wire["model"] == model
     assert not wire["tools"] and wire["text"]["format"]["name"] == "create_document"
     assert json.loads(wire["input"][0]["content"]) == dict(user_utterance=message,
         completed_exchanges=[dict(earlier_request=MESSAGE, earlier_reply=prior["assistant_text"])])
+    if mismatch == "create_document":
+        assert not saved.get("saved_document")
+        assert len(pages.list_pages(world_id=WORLD)) == 2
+        return
     page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert page.metadata.document_class is None
     assert page.markdown == prior["assistant_text"]
     chat.vote = "edit_document"
     changed = chat.post("plan", "Change Dawn to Sunrise in that document.", previous=saved)
+    if mismatch == "edit_document":
+        assert wires[1]["model"] == model
+        assert not changed.get("saved_document")
+        assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == page.markdown
+        return
     assert changed["saved_document"]["document_id"] == saved["saved_document"]["document_id"]
     assert len(wires) == 2 and wires[1]["text"]["format"]["name"] == "edit_document"
+    assert wires[1]["model"] == model
     assert json.loads(wires[1]["input"][0]["content"])["document"] == dict(title="River", markdown=page.markdown)
     updated = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert updated.markdown == page.markdown.replace("Dawn.", "Sunrise.")
