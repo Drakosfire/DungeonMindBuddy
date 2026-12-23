@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from psycopg.errors import LockNotAvailable, QueryCanceled
 
 from application_state.agent_conversation import revision_discovery, revision_selection
-from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue, _recent_pairs
+from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue
 from application_state.agent_conversation.model_markdown import project_retained_source_markdown
 from application_state.agent_conversation.revision_destination import CitedParagraph, RevisionLeads
 from application_state.content import pages
@@ -22,10 +22,10 @@ class Comparison:
 def _context(dialogue, message):
     # Use only the completed dialogue already available at the World opening.
     turns = tuple(RetrievalDialogue(role=row["role"], content=row["content"]) for row in dialogue)
-    pairs = _recent_pairs(turns)
     return dict(completed_exchanges=[
-        dict(earlier_request=user["content"], earlier_reply=reply["content"])
-        for user, reply in zip(pairs[::2], pairs[1::2], strict=True)
+        dict(earlier_request=user.content, earlier_reply=reply.content)
+        for user, reply in zip(turns, turns[1:])
+        if user.role == "user" and reply.role == "assistant"
     ], user_utterance=message)
 
 
