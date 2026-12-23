@@ -346,3 +346,9 @@ it('keeps the first pick as anchor even when the roster orders it last',async()=
   expect(screen.getByText(/visible first target within 150 ft/)).toBeTruthy();
   expect(screen.queryByLabelText('Wizard save bonus')).toBeNull();
 });
+
+it('explains the marker only for lethal damage',async()=>{
+  paidFixture([],balances,true,{shape:'cone',extent:60,on_death:{kind:'frozen_statue',until:'thawed'}},'Lethal',false,true);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Lethal'}));
+  expect(await screen.findByText(/Creatures killed become frozen statues/)).toBeTruthy();
+});
