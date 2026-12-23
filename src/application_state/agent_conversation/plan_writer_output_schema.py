@@ -264,7 +264,7 @@ def _answer_schema(variants, policy, rules, prose, *, proposal_labels=("invented
 
 def native_output_format(frame, rules, work_frame, *, build_local=False, format_version=2, execution=None):
     from .native_writer import SCHEMA, LEGACY_SCHEMA
-    if type(format_version) is not int or format_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}:
+    if type(format_version) is not int or format_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}:
         raise ValueError('Unknown native writer output format version')
     if (frame.get('schema') not in {SCHEMA, LEGACY_SCHEMA} or frame.get('answer_policy') != ASSERTION_POLICY
             or not isinstance(rules, (PlanRulesEvidenceFrameV1, ModelRulesFrame))):
@@ -284,6 +284,13 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         assertion_rows=frame['native_assertions']['assertions'] if frame['native_assertions'] is not None else ())
     from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
     from .build_primary_context import NATIVE_WORK_SCHEMA as BUILD_WORK_SCHEMA
+    if format_version == 14:
+        from .session_plan_spans import plan_body_options
+        options = plan_body_options(work_frame.get("completed_sessions") or {"records": []})
+        if work_frame.get("schema") != "dmb_world_discussion_v1" or rules.lookups or not options:
+            raise ValueError("Plan body choices require eligible World session evidence")
+        variants.append(_object({"kind": _literal("session_plan_body_claim"), "text": prose,
+                                 "selection_id": _enum(options)}))
     if work_frame.get('schema') == PLAN_WORK_SCHEMA:
         from .native_plan_opening import graph_save_readback
         if not rules.lookups and graph_save_readback(execution, work_frame):
