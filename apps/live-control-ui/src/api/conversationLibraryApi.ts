@@ -140,14 +140,19 @@ export function validQuestion(value: unknown, turn: string): value is UserQuesti
     && (!('no_match' in question) || (question.no_match === true && question.mode === 'search'))
     && question.choices.every(c => exactObject(c, ['key','name','kind','detail','view'])
       && uuid(c.key) && text(c.name) && text(c.kind) && typeof c.detail === 'string'
-      && (c.view === null ? c.kind === 'saved sheet' && c.detail === '' :
+      && (c.view === null ? (
+        ((c.kind === 'saved sheet' || c.kind === 'Campaign') && c.detail === '')
+        || (c.kind === 'Create separate copy' && /^[1-9][0-9]* existing$/.test(c.detail))
+      ) :
         exactObject(c.view, ['path','parameter','id']) && text(c.view.id)
       && ((c.view.path === '/graph' && c.view.parameter === 'node')
         || (c.view.path === '/build' && c.view.parameter === 'documentId'))))
     && new Set(question.choices.map(c => c.key.toLowerCase())).size === question.choices.length
     && (question.choices.every(c=>c.view !== null)
       ? distinctDestinations(question.choices)
-      : question.choices.length > 1 && question.choices.every(c=>c.view === null)
+      : question.mode === 'choose' && question.choices.every(c=>c.view === null)
+        && (question.choices.every(c=>c.kind !== 'saved sheet')
+          || (question.choices.length > 1 && question.choices.every(c=>c.kind === 'saved sheet')))
         && new Set(question.choices.map(c => c.name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))).size === question.choices.length)
 }
 

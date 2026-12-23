@@ -644,3 +644,16 @@ it("binds the document to a single completed owner result",()=>{
     {user_question:{}},{graph_write_receipt:{}}])
     expect(()=>decodeDiscussion(delivery,{...saved,...patch})).toThrow();
 });
+
+it("accepts bound campaign or separate-copy choices without relaxing sheet checks",()=>{
+  const {saved_turn:s}=fixture();
+  const one={key,name:"C2",kind:"Campaign",detail:"",view:null};
+  const two={...one,key:conversation,name:"C20",kind:"Create separate copy",detail:"1 existing"};
+  const response=(choices:unknown[])=>({...s,provenance:{...s.provenance,capability_reply:true},
+    user_question:{question_turn:turn,surfaces:["workspace"],prompt:"Which campaign?",preview:"Session 32",
+      consequence:"Save a new page.",mode:"choose",choices}});
+  for (const choices of [[one],[two],[one,two]])
+    expect(decodeDiscussion(delivery,response(choices)).user_question?.choices).toEqual(choices);
+  for (const choices of [[{...two,detail:""}],[one,{...two,kind:"saved sheet",detail:""}]])
+    expect(()=>decodeDiscussion(delivery,response(choices))).toThrow();
+});

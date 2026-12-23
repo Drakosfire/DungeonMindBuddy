@@ -1,3 +1,4 @@
+import './DocumentDestination.css'
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import type {BuildQuestionReply} from '../api/types'
 
@@ -101,6 +102,23 @@ export function ChoiceQuestion({question, options, disabled, onReply, choiceUnav
 }
 
 export function ConversationQuestion({askUser, disabled}: {askUser:QuestionCard;disabled:boolean}) {
+  const {question, send} = askUser
+  if (question.choices.length && question.choices.every(c => c.view === null &&
+      (c.kind === 'Campaign' || c.kind === 'Create separate copy'))) {
+    const question_turn = question.question_turn
+    return <fieldset className="document-destination" disabled={disabled}>
+      <legend>{question.prompt}</legend>
+      <div>{question.preview}</div>
+      <div className="document-destination__choices">
+        {question.choices.map(c => <button type="button" key={c.key}
+          onClick={() => send([c.name,c.kind,c.detail].filter(Boolean).join(' · '),
+            {question_turn, action:'select', key:c.key})}>
+          Save to {c.name}{c.detail && <span> · {c.kind} ({c.detail})</span>}
+        </button>)}
+        <button type="button" onClick={() => send('Cancel request', {question_turn,action:'cancel'})}>Cancel</button>
+      </div>
+    </fieldset>
+  }
   if (askUser.question.mode === 'preview') {
     const {question: {question_turn, prompt, preview, consequence}, send} = askUser
     return <fieldset className="conversation-workbook" disabled={disabled}>
