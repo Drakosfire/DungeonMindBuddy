@@ -350,7 +350,17 @@ class ForcedMove(BaseModel):
     feet: int = Field(ge=1, le=99999)
 
 
+class DamageOccurrence(BaseModel):
+    """Ordinal in the original proposal, including any intervening misses."""
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    index: int = Field(ge=0, le=6)
+    source: str = Field(min_length=1, max_length=128)
+    target: str = Field(min_length=1, max_length=128)
+    taken: int = Field(gt=0, le=2147483647)
+
+
 class CastReceipt(BaseModel):
+    impacts: list[DamageOccurrence] = Field(default_factory=list, max_length=7, exclude_if=lambda v: not v)
     consequences: list[AreaNotice | ForcedMove] = Field(default_factory=list, max_length=8, exclude_if=lambda v: not v)
     payment: PoolReceipt | None = Field(default=None, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid")
@@ -364,6 +374,20 @@ class CastReceipt(BaseModel):
     undone: bool
     hits: int
     damage: int
+
+    @model_validator(mode="after")
+    def verify_impacts(self):
+        if self.impacts:
+            # Receipts survive later roster edits. Check the original before-images.
+            indexes = [event.index for event in self.impacts]
+            if (
+                self.undone or indexes != sorted(set(indexes))
+                or len({event.source for event in self.impacts}) != 1
+                or any(event.target not in self.before for event in self.impacts)
+                or sum(event.taken for event in self.impacts) != self.damage
+            ):
+                raise ValueError("Invalid cast damage occurrences")
+        return self
 
 
 class CombatEncounterDraft(BaseModel):
