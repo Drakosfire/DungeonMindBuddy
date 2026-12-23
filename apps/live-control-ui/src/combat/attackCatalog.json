@@ -1,6 +1,6 @@
 {
   "ruleset": "srd-5.2.1",
-  "pin": "b3c33c0f0c32a928f2b7b83eab8686b2fef80273d2b7a7cfb8e8cf72b47311ac",
+  "pin": "63d67a3b1a482ebc4d4357bc1a51b2a869cfa3b5996612283bb7594174f2f781",
   "rows": [
     {
       "action": "spell_eldritch_blast",

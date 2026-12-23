@@ -176,6 +176,10 @@ def change(saved, attempt, result, payment=None):
             continue
         life = event["life"]
         row.update(hp=life["hp"], temp_hp=life["temporary"], defeated=life["dead"])
+        if "death_marker" in event:
+            if not life["dead"] or event["death_marker"] != {"kind": "frozen_statue", "until": "thawed"}:
+                raise Conflict("Unknown death consequence.")
+            row["conditions"] = [*row["conditions"], "Frozen statue until thawed"]
         if life["incapacitated"]:
             row["conditions"] = [*row["conditions"], "Unconscious"]
         if life["prone"]:
