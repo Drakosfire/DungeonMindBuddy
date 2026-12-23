@@ -16,14 +16,16 @@ def _terms(spec):
         != "3c03fd608f408c068e764622ef70dd1a5603e14aa349ceb959b76964fc660f82"
     ):
         raise Conflict("Changed action factory.")
-    (step,) = (
+    matches = [
         step
         for route in json.loads(raw)["decision"]["routes"]
         if route["id"] == spec["action"]
         for step in route["steps"]
         if step["op"] == "timed_touch" and step["program"] == spec["program"]
-    )
-    return step
+    ]
+    if len(matches) != 1:
+        raise Conflict("Unknown saved grant.")
+    return matches[0]
 
 
 def resolve(saved, attempt, spec, grant, rows):
@@ -179,6 +181,13 @@ def sight(saved, request):
             )
         }
     )
+    for effect in saved.draft.effects.active:
+        if effect.sense and request.sight in effect.target_ids:
+            step = _terms(
+                {"action": effect.sense.action, "program": effect.sense.program}
+            )
+            if step["change"]["feet"] != effect.sense.feet:
+                raise Conflict("Check the saved range for this grant.")
     if not isinstance(result.get("within_range"), dict):
         raise Conflict("Review these senses at the table.")
     return {"senses": list(result["within_range"].values())}

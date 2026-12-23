@@ -1946,6 +1946,13 @@ def test_sight_transaction(monkeypatch, name, page, tier, feet):
         with pytest.raises(c.Conflict):
             run(c.Sight(revision=rev, sight=actor, distance_feet=1))
     assert current[0].revision == 3
+    grant.feet = 999
+    with pytest.raises(c.Conflict,match="saved range"):
+        run(c.Sight(revision=3, sight="b", distance_feet=1))
+    grant.feet = feet
+    # A rollback reader knows only the explicit snapshot restore path.
+    prior = current[0].draft.last_cast.effects
+    assert prior is not None and not prior.active
     run(c.Undo(undo=a.cast, revision=3))
-    assert current[0].draft.effects == saved.draft.effects
+    assert current[0].draft.effects == prior
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
