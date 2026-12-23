@@ -1756,7 +1756,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     claim("original_plan", "Send a diver, pilot and scout."),
                     claim("prepared_roster", "Pilot\nScout"),
                 ]
-                if "session_plan_body_claim" in json.dumps(packet["text"]["format"]):
+                expected = request.node.callspec.params.get("short_plan") is True
+                fmt = packet["text"]["format"]
+                assert fmt["name"] == f"surface_native_evidence_selectors_v{14 if expected else 2}"
+                choices = [item["properties"]["selection_id"]["enum"]
+                           for item in fmt["schema"]["properties"]["answer_segments"]["items"]["anyOf"]
+                           if item["properties"]["kind"].get("const") == "session_plan_body_claim"]
+                assert choices == ([[passages["original_plan"]["selection_id"]]] if expected else [])
+                if expected:
                     assert packet["text"]["format"]["name"].endswith("_v14")
                     assert "session_plan_body_claim" in packet["instructions"]
                     if session_kind == "compare_records":

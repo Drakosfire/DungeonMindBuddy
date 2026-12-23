@@ -445,12 +445,10 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
                 is_anchored_discussion(event) for event in graph_execution.events
             ):
                 version = 7
-        from .session_plan_spans import FORMAT as PLAN_BODY_FORMAT, plan_body_options
-        sessions = evidence.output_work_frame.get("completed_sessions")
-        if (version == 2 and not direct and not frame.lookups and graph_execution.policy.action.surface_id == "world"
-                and sessions and plan_body_options(sessions)
-                and (not allow_retained_format or actual_format == PLAN_BODY_FORMAT)):
-            version = 14
+        if version == 2 and graph_execution.policy.action.surface_id == "world":
+            from .session_plan_spans import world_version
+            version = world_version(evidence.work_frame, frame, evidence.frame, graph_execution,
+                                    direct=direct, retained=allow_retained_format, actual=actual_format)
         output_format=native_output_format(evidence.frame,frame,evidence.output_work_frame,
             build_local=evidence.build_local,format_version=version,execution=graph_execution)
     if (auth.request_envelope_sha256 != expected_envelope_sha256

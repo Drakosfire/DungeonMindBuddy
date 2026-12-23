@@ -609,7 +609,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.revision_offer import enabled as offers_enabled, offer_version
             if receipt.work_context.surface_id == "world":
                 from application_state.agent_conversation.native_evidence_view import discussion_wire_frame
-                from application_state.agent_conversation.session_plan_spans import plan_body_options
+                from application_state.agent_conversation.session_plan_spans import world_version
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
                 wire = self.provider_frame
                 if pi_project is not None and not rule_frame.lookups:
@@ -619,9 +619,9 @@ class PlanJevWriter:
                 if not direct_dialogue and offers_enabled(
                         self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
                     format_version = 12
-                elif (not direct_dialogue and not rule_frame.lookups and self.work_frame.get("completed_sessions")
-                      and plan_body_options(self.work_frame["completed_sessions"])):
-                    format_version = 14
+                else:
+                    format_version = world_version(self.work_frame, rule_frame, self.frame,
+                                                   turn.graph_context_execution, direct=direct_dialogue)
             elif self.work_frame.get('schema') == PLAY_WORK_SCHEMA:
                 from application_state.agent_conversation.native_play_work import semantic_frame as play_work_view
                 from .revision_selection import run_revision_author

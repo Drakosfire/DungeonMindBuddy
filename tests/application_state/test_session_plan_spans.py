@@ -27,3 +27,23 @@ def test_preserve_original_text_and_local_indices():
 ])
 def test_no_plan_option(record):
     assert plan_body_options({"records": [record]}) == {}
+
+
+def test_fresh_and_retained_plan_format_boundaries():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.session_plan_spans import FORMAT, world_version
+
+    work = dict(schema="dmb_world_discussion_v1", completed_sessions=dict(
+        records=[row("Warden"), row("First\nSecond", 1)]))
+    assert plan_body_options(work["completed_sessions"]) == {"record0.0": "Warden"}
+    rules = SimpleNamespace(lookups=[])
+    frame = dict(native_statements=dict(statements=[]), native_body_evidence=dict(excerpts=[]),
+                 native_assertions=None)
+    old = "surface_native_evidence_selectors_v2"
+    args = work, rules, frame, None
+    assert world_version(*args, direct=False, actual=old) == 14
+    assert world_version(*args, direct=False, retained=True, actual=old) == 2
+    assert world_version(*args, direct=False, retained=True, actual=FORMAT) == 14
+    work["dialogue_reference"] = ["previous"]
+    assert world_version(*args, direct=False, retained=True, actual=FORMAT) != 14
+    assert world_version(*args, direct=False, retained=True, actual=old) == 2
