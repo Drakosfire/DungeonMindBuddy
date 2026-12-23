@@ -284,7 +284,7 @@ function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
     const faces=form.getAll('face').map(Number);
     next(damage?{faces,apply:form.has('apply')}:{d20:faces,dice:Object.fromEntries(Object.keys(q.dice).map(k=>[k,Number(form.get('die'+k))]))});
   }}>
-    <b>{healing?q.shared?'Shared healing':'Healing':damage?q.area?q.shared?'Shared damage':'Damage':'Hit · Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
+    <b>{healing?q.shared?'Shared healing':'Healing':damage?q.area&&q.shared?'Shared damage':'Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
     {q.mode==='advantage'&&<span>Advantage · Keep the higher roll</span>}
     {q.mode==='disadvantage'&&<span>Disadvantage · Keep the lower roll</span>}
     {healing&&<span>{(q.modifier??0)>=0?'+':''}{q.modifier} from casting ability · capped at max HP</span>}

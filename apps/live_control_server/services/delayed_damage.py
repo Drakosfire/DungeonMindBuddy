@@ -23,9 +23,16 @@ def checked(attempt, spec, targets, receipts, critical=False):
                 critical,
             ]
         )
+        if not term:
+            raise Conflict("Unexpected later damage.")
+        growth = term["growth"]
+        count = term["base"]
+        if growth["basis"] == "slot":
+            count += (attempt.slot - growth["base"]) * growth["increment"]
         if (
-            not term
-            or not isinstance(due, dict)
+            not isinstance(due, dict)
+            or type(due.get("count")) is not int
+            or due["count"] != count
             or due.get("id") != key
             or due.get("program") != program
             or (
@@ -81,6 +88,11 @@ def settle(saved, request):
     due = next((e.delayed for e in state.active if e.id == prompt.effect_id), None)
     if not due or not due.turn_started or due.target != target:
         raise Conflict("No later damage due here.")
+    if any(
+        target in e.target_ids and e.stages and e.stages.ends_on_damage
+        for e in state.active
+    ):
+        raise Conflict("Resolve damage to this staged effect manually.")
     row = next(e for e in saved.draft.entities if e.id == target)
     if row.defeated or not row.hp or row.conditions:
         raise Conflict("Check conditions and prior life at the table.")
