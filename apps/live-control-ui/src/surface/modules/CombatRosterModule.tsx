@@ -609,7 +609,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             recordRef.current=saved;draftRef.current=saved.draft;
             setRecord(saved);setDraft(saved.draft);setError(null);
             setEncounters(rows=>[combatEncounterPickerRecord(saved),...rows.filter(r=>r.encounter_id!==saved.encounter_id)]);
-            effects.resolveCast();
+
           }
           return answer;
         }finally{
@@ -927,6 +927,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             {next && <> <span aria-label="Next">→</span> {next.name}</>}
           </span>
           {effects.rail}
+          {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
+                    <button type="button" disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
+                      .catch(e=>setError(e.message))}>Undo cast · {visibleDraft.last_cast.hits} hit{visibleDraft.last_cast.hits===1?'':'s'} · {visibleDraft.last_cast.damage} damage</button>}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
@@ -1031,10 +1034,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                   }} key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   draft={visibleDraft}
                   visibilityKey={JSON.stringify(['combat-defeated', worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
-                  undo={casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty?
-                    <button type="button" disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
-                      .catch(e=>setError(e.message))}>Undo cast · {visibleDraft.last_cast.hits} hit{visibleDraft.last_cast.hits===1?'':'s'} · {visibleDraft.last_cast.damage} damage</button>:
-                    defeatUndo?.after === visibleDraft && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
+                  undo={defeatUndo?.after === visibleDraft && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
                     autoFocus={defeatUndo.trigger?.matches(':focus-visible')}
                     onClick={() => {
                       const trigger = defeatUndo.trigger;

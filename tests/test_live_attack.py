@@ -290,3 +290,55 @@ def test_handler(monkeypatch):
     assert run(undo) == run(undo) and current[0].revision == 3
     with pytest.raises(ApplicationStateConflictError):
         run(a)
+
+
+def test_cast_ends_linked_summon():
+    from apps.live_control_server.services import cast_commit
+
+    effect = active("summon", "a", ["b"])
+    effect["summon_ids"] = ["b"]
+    saved, a, _, _ = fixture(False, [effect])
+    raw = saved.model_dump(mode="json", by_alias=True)
+    raw["draft"]["entities"][1].update(
+        companion={"controller_id": "a", "initiative": "after"},
+        companion_card={
+            "kind": "Spirit",
+            "source": "Magic",
+            "definition": "a" * 64,
+            "version": "b" * 64,
+            "effect_id": "summon",
+            "lines": [{"label": "AC", "text": "15"}],
+        },
+    )
+    saved = CombatEncounterRecord.model_validate(raw)
+    a.targets = ["b"]
+    draft = cast_commit.change(
+        saved,
+        a,
+        {
+            "cast": UID,
+            "ended": [],
+            "receipt": "a" * 64,
+            "artifact": "b" * 64,
+            "events": [
+                {
+                    "hit": True,
+                    "target": "b",
+                    "life": {
+                        "hp": 0,
+                        "temporary": 0,
+                        "dead": True,
+                        "incapacitated": False,
+                        "prone": False,
+                    },
+                }
+            ],
+        },
+    )
+    assert not draft.effects.active and draft.effects.review_summons == ["b"]
+    assert (
+        cast_commit.undo(
+            saved.model_copy(update={"revision": 2, "draft": draft}), a.cast
+        ).effects
+        == saved.draft.effects
+    )
