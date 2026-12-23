@@ -22,7 +22,7 @@ def change(saved, attempt, result, payment=None):
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
-        if not event["hit"]:
+        if not event["hit"] and "restored" not in event:
             continue
         k = event["target"]
         row = actors[k]
@@ -33,6 +33,9 @@ def change(saved, attempt, result, payment=None):
                 for field in ("hp", "temp_hp", "conditions", "defeated")
             },
         )
+        if "restored" in event:
+            row["hp"]=event["hp"]
+            continue
         life = event["life"]
         row.update(hp=life["hp"], temp_hp=life["temporary"], defeated=life["dead"])
         if life["incapacitated"]:

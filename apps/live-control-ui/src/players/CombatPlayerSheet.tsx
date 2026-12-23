@@ -64,7 +64,7 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
   if(reading?.interpretation.review==='accepted'){
     for(const row of occurrences(reading.evidence.spans)){
       if(row.ambiguous||!row.source)continue;
-      const rule=[...catalogActions.rows,...saveCatalog.rows].find(r=>r.name===row.name&&r.references.includes(row.source!)&&
+      const rule=[...catalogActions.rows,...saveCatalog.rows,...saveCatalog.recovery].find(r=>r.name===row.name&&r.references.includes(row.source!)&&
         r.grants.some(g=>g.caster===row.caster.toLowerCase()&&g.source===row.context&&
           g.ability.slice(0,3).toLowerCase()===row.ability.toLowerCase()));
       if(rule)attacks.set(row.id,{name:row.name,paid:'slots' in rule&&!!rule.slots});
