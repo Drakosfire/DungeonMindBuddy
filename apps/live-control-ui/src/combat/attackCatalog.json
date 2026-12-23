@@ -19,6 +19,18 @@
       "feature": "invocation_agonizing_blast",
       "ability": "Charisma",
       "source": "warlock"
+    },
+    {
+      "action": "spell_scorching_ray",
+      "name": "Scorching Ray",
+      "type": "Fire",
+      "reference": "SRD 5.2.1 159",
+      "source": "wizard",
+      "ability": "Intelligence",
+      "slots": [
+        2,
+        3
+      ]
     }
   ]
 }

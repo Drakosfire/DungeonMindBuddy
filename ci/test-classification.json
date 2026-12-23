@@ -5,6 +5,7 @@
     "fast": [
       "apps/live-control-ui/src/combat/AttackCast.test.tsx",
       "tests/test_live_attack.py",
+      "tests/test_paid_attack.py",
       "tests/test_combat_actor_snapshot.py",
       "tests/test_combat_interactions.py",
       "tests/test_combat_attacks.py",

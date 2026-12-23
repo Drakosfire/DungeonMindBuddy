@@ -44,6 +44,11 @@ def lookup(conn, pin, operation):
     card = bind(pair) if pair else None
     if not card:
         return None
+    sequence, remaining = latest_balance(conn, pin.world_id, pin.native_world_id, pin.pc_id, card["pool"]["id"])
+    return dict(**card, sequence=sequence, remaining=remaining)
+
+
+def latest_balance(conn, world, native, pc, pool):
     latest = conn.execute("""
         SELECT (r->>'sequence')::integer, (r->>'remaining')::integer
         FROM combat.encounter e CROSS JOIN LATERAL jsonb_array_elements(e.draft->'pools') r
@@ -51,9 +56,8 @@ def lookup(conn, pin, operation):
           AND NOT EXISTS (SELECT 1 FROM combat.scene_template t WHERE t.encounter_id=e.encounter_id)
           AND NOT EXISTS (SELECT 1 FROM combat.run_scene_encounter t WHERE t.encounter_id=e.encounter_id)
         ORDER BY 1 DESC LIMIT 1
-        """, (pin.world_id, pin.native_world_id, pin.pc_id, card["pool"]["id"])).fetchone()
-    sequence, remaining = latest or (0, None)
-    return dict(**card, sequence=sequence, remaining=remaining)
+        """, (world, native, pc, pool)).fetchone()
+    return latest or (0, None)
 
 
 def inspect_pool(pin, operation):
