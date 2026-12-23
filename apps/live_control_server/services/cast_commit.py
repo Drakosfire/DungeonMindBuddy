@@ -41,7 +41,7 @@ def _activate(data, event, cast):
                 condition=effect["change"],
                 source=caster,
                 targets=[effect["target"]],
-                label=effect["change"]["name"],
+                label=event["effect_label"],
                 action=effect["action"],
                 artifact=effect["program"],
             ),

@@ -975,6 +975,16 @@ def test_timed_hit_transaction(monkeypatch, tier, face, immune, defense):
             ]
             == "normal"
         )
+        assert effect.name == "Ray of Sickness"
+        attack.actor = "b"
+        attack.targets = ["a"]
+        attack.rulings = {"a": c.Ruling(scope="character")}
+        assert (
+            c.evaluate(current[0], attack, c.bind(spells, pc, attack))["decision"][
+                "mode"
+            ]
+            == "disadvantage"
+        )
     else:
         assert not draft.effects or not draft.effects.active
     run(c.Undo(undo=a.cast, revision=3))
