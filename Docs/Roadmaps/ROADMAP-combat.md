@@ -284,7 +284,50 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cleanse)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/prevention)
+
+**Revision 28 · Operations prevented by a melee hit.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/319)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/prevention)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/174)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/35)
+and [mixed recovery](https://github.com/Drakosfire/RulesEngine/pull/36)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8699)
+and [compatible rollback](https://github.com/Drakosfire/DungeonMindBuddy/pull/8700)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8701)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8702).
+
+Both comparisons retained 26 routes and added only Chill Touch and
+Shocking Grasp. 28 constructed, Hideous Laughter partial, 310 held.
+27 live generated (8 attacks, 12 saves, 6 recoveries, 1 temporary HP).
+Sleep remains authored in Combat. Full simulation unmeasured.
+
+Follow the prevented operation independently of damage taken. An immune
+target still suffers the hit restriction. 48 worker trials cover the two
+attacks across four tiers, normal hits, critical hits, misses and immunity.
+A source's next turn end and a recipient's next turn start need distinct
+clocks. Preventing HP regain excludes pure healing, including recurring
+prompts. Mixed recovery can still remove conditions. Temporary HP and
+manual corrections remain available. Preventing Opportunity Attacks
+does not disable other reactions. GM adjudicates movement, reach and
+Opportunity Attacks. Preserve the reader as the rollback target.
+
+[Reader release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51332139164)
+d52ce36bcfdb loaded encounter revision 170. [Casting release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51334812160)
+3b081acecdfb passed public readiness and signed-out checks. Signed-in
+disposable Wizard, revisions 172–177. Both granted cantrips targeted the
+same 36 HP creature directly. With 15 + 7 against AC 15, two d10s and
+two d8s respectively, each landed 7 damage. Each restriction and correct
+deadline survived reload. Each undo restored 36 HP and removed the chip.
+Original turn restored. An off-turn Cleric stopped at the turn guard.
+Recovery interactions and automatic expiry were exercised in isolation.
+The sheet save timed out before eventual roster visibility. Recheck the
+fresh roster before creating another record.
+
+Both Buddy branches passed 137 server and 174 UI checks. Hosted conversation
+test passed in isolation and on unchanged rerun. Production Rust Clippy
+passed. All-target Clippy separately flagged existing test-module placement
+in multitarget.rs. Re-run the audit before selecting the next mechanic.
+
 
 **Revision 27 · Condition removal and optional healing.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/317)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cleanse)
