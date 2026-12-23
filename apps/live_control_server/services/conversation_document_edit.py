@@ -67,10 +67,31 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     # A previous-result claim must pass the journal's full receipt check.
     if patch.title != page.title or patch.target not in (kind, "previous"):
         return _UNAVAILABLE, None
+    selector = patch.target
+    if selector == "named":
+        # A page name inside the material being replaced or inserted is not
+        # independent destination evidence. Require the matching last receipt.
+        from application_state.agent_conversation.revision_destination import named_original
+        remaining = turn.user_text
+        for span in sorted((patch.original, patch.replacement), key=len, reverse=True):
+            if span.strip():
+                remaining = re.sub(re.escape(span), " ", remaining, flags=re.I)
+        if named_original(remaining, {page.document_id: page.title}) is None:
+            if not observed:
+                return "Which document should I edit? Please name it separately from the text.", None
+            try:
+                with checked_unit_of_work() as conn:
+                    _, previous = locate(conn, turn, actor_key(adapter.native_principal.subject),
+                                         observed, selector="previous")
+                    if previous != page:
+                        return _UNAVAILABLE, None
+            except ApplicationStateConflictError:
+                return "Which document should I edit? Please name it separately from the text.", None
+            selector = "previous"
     body, presentation = patch.apply(source.markdown, layout)
     if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
         return _UNAVAILABLE, None
-    return journal.answer(page.title), (page, working, body, presentation, patch.target, observed, token)
+    return journal.answer(page.title), (page, working, body, presentation, selector, observed, token)
 
 
 def _command(dispatch, adapter, result):

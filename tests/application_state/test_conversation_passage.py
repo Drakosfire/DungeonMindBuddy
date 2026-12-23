@@ -611,8 +611,10 @@ def test_campaign_word_in_document_title(chat):
     assert chat.read(key).markdown == NEW
 
 
-@pytest.mark.parametrize("case", ["same", "different", "stale", "duplicate"])
+@pytest.mark.parametrize("case", ["same", "same_named", "different", "different_named", "stale", "stale_named", "duplicate"])
 def test_quoted_title_in_previous_result_edit(chat, case, tmp_path):
+    selection = "named" if case.endswith("_named") else "previous"
+    case = case.removesuffix("_named")
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
     first = chat.post(message="Save a new page called River. " + OLD)
@@ -623,7 +625,7 @@ def test_quoted_title_in_previous_result_edit(chat, case, tmp_path):
         chat.add("River", OTHER)
     title = "Mirathorn" if case == "different" else "River"
     chat.vote = "edit_document"
-    chat.edit = dict(target="previous", title=title, operation="replace", original="dusk", replacement=title)
+    chat.edit = dict(target=selection, title=title, operation="replace", original="dusk", replacement=title)
     changed = chat.post("plan", f'In that saved page, replace “dusk” with “{title}”.', previous=first)
     if case == "same":
         assert changed["saved_document"]["document_id"] == document
