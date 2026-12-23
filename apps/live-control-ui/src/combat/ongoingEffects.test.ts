@@ -650,7 +650,7 @@ it('uses the first living position when a solo caster has no recorded round anch
 });
 
 it('keeps a granted sense through reload and expires on the source cycle',()=>{
-  const grant:OngoingEffect={...swift,speed:undefined,target_ids:['target'],
+  const grant:OngoingEffect={...focus,id:'vision',source_id:'wolf',concentration:false,summon_ids:[],target_ids:['target'],
     sense:{action:'vision',program:'b'.repeat(64),feet:150,remaining_cycles:1,awaiting_source:false}};
   const cast=beginEffect(step(encounter()),grant);
   const atAnchor=checkpoint(JSON.parse(JSON.stringify(step(step(cast)))));
