@@ -75,7 +75,7 @@ class Version(Closed):
 
 
 def _presentation_hash(value):
-    return None if value is None else sha256_utf8(value.model_dump_json())
+    return None if value is None else value.fingerprint()
 
 
 class Change(Closed):

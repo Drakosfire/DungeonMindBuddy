@@ -100,6 +100,10 @@ def test_locked_page_and_independent_history(chain, monkeypatch):
     monkeypatch.setattr(pages.presentation, "read", lambda *_: None)
     monkeypatch.setattr(receipts.repository, "working_copy_differs", lambda *_: False)
     assert receipts.verify_undo(None, creation, [correction, undo]) is None
+    missing = revisions.pop(correction.after.work_revision_id)
+    with pytest.raises(Conflict, match="saved history"):
+        receipts.verify_undo(None, creation, [correction, undo])
+    revisions[correction.after.work_revision_id] = missing
     v = correction.after
     prior, layout = receipts.verify_undo(None, correction, [])
     assert prior.markdown == "Thrin" and layout is None
@@ -109,3 +113,19 @@ def test_locked_page_and_independent_history(chain, monkeypatch):
     monkeypatch.setattr(receipts.repository, "working_copy_differs", lambda *_: True)
     with pytest.raises(Conflict, match="unsaved"):
         receipts.verify_undo(None, correction, [])
+
+
+def test_same_markdown_requires_original_layout(chain, monkeypatch):
+    from application_state.content.page_presentation import BlockBinding, PagePresentation
+
+    version = chain[0].after
+    revision = SimpleNamespace(**version.model_dump(), work_object_id=version.document_id, markdown="Thrin")
+    block = BlockBinding(id="first", byte_start=0, byte_end=5, sha256=version.content_sha256)
+    layout = PagePresentation(markdown_sha256=version.content_sha256, items=[block]).checked("Thrin")
+    version = changed(version, presentation_sha256=layout.fingerprint())
+    monkeypatch.setattr(receipts.repository, "get_work_revision", lambda *_: revision)
+    monkeypatch.setattr(pages.presentation, "read", lambda *_: layout)
+    assert version.history(None) == (revision, layout)
+    layout = changed(layout, items=[changed(block, id="other")])
+    with pytest.raises(Conflict, match="saved history"):
+        version.history(None)
