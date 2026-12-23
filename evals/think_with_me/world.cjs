@@ -568,6 +568,7 @@ function verifySources(saved, opened, pins) {
 }
 
 module.exports = {
+  completed,
   visible,
   startTiming,
   checkTurn,

@@ -71,6 +71,11 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
     from .mount import uses_world
     arm = getattr(mount, "arm", None)
     world_host = uses_world(mount)
+    readback = getattr(getattr(mount, "journey", None), "recap_readback", False)
+    if readback:
+        from .recap_readback import capture
+        if not arm or not world_host or len(group) != 1:
+            raise ValueError("Saved-page study requires one World Send")
     pending_reload = []
     for case, message in group:
         dest = directory / case
@@ -256,6 +261,8 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
                 from .c3_capture import observe
                 observe(session, dest, history, request, answer, turn, visible,
                         trace.raise_for_status().json(), creative_partner=creative_partner, campaign=campaign)
+                if readback and not interrupted:
+                    capture(process, dest, "before")
                 pending_reload.append(dest)
         if arm and interrupted:
             # The journal is sealed only after leaving capture(dest).
@@ -269,6 +276,8 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
             final_history = client.get(route).raise_for_status().json()
             immutable_save(directory, "final-history", final_history)
             verify_reload(session, pending_reload, restored, directory, "final-effects")
+            if readback and not interrupted:
+                capture(process, dest, "after")
             workflow.require_pinned_history(final_history, previous, allow_interrupted=True)
         from .reload_evidence import finish_group
         from .c3_capture import review_limit

@@ -239,6 +239,7 @@ async function main() {
       if (cmd.agencyPlan && agencyScope) return {review:await require("../families/agency_plan.cjs").exercise(page, agencyScope, cmd.agencyPlan)};
       if (cmd.agencyBuild && agencyScope) return {confirmation:await require("../families/agency_build.cjs").exercise(page, agencyScope, cmd.agencyBuild)};
       if (cmd.arrive) return journey.arrive(cmd.arrive);
+      if (cmd.savedPages) return require("./recap_readback.cjs").passages(page, cmd.savedPages);
       if (cmd.sources) return journey.sources(cmd.sources);
       if (cmd.verify) return {measurement:shared.checkTurn(cmd.verify)};
       if (cmd.snapshot) return {displays:await Promise.all(cmd.snapshot.map(n=>shared.snapshot(page,n)))};

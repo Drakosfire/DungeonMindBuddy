@@ -451,3 +451,67 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
     path.write_text(json.dumps(saved))
     with pytest.raises(ValueError, match="Unverified"):
         audit_saved_pages(tmp_path, {case: capture})
+
+
+@pytest.mark.parametrize("fault", [
+    None, "empty", "after", "before", "wrong-turn", "wrong-sequence", "missing-marker",
+    "different-api", "different-pin", "duplicate", "effect", "unknown", "binding", "malformed-view", "legacy", "heading",
+])
+def test_transfer_passages(tmp_path, fault):
+    from evals.think_with_me.recap_readback import verify
+
+    def write(name, value):
+        (tmp_path / (name + ".json")).write_text(json.dumps(value))
+
+    title, text = "Ferry", "Névé rang the bell."
+    if fault == "heading":
+        text = "# Winch"
+    data = text.encode()
+    tid, rid = str(uuid4()), str(uuid4())
+    pin = dict(document_id=str(uuid4()), revision=3, sha256=sha256(data).hexdigest())
+    record = dict(world="river", sources={title: pin}, source_text={title: text})
+    page = dict(title=title, world_id="river", document_id=pin["document_id"], registry_revision=3,
+                content_sha256=pin["sha256"], recap=dict(document_class="recap", campaign_id="west", session=31))
+    if fault == "legacy":
+        del page["recap"]
+    record["expected_recap_by_title"] = {title: page.get("recap")}
+    if fault == "binding":
+        record["expected_recap_by_title"][title] = dict(page["recap"], session=32)
+    span = dict(start_byte=0, end_byte=len(data), content_sha256=pin["sha256"])
+    claim = dict(kind="related_page_claim", read_id=rid, page=page, passages=[span])
+    saved = dict(turn_id=tid, world_id="river", sequence=1, citation_preview=dict(
+        answer_segments=[] if fault == "empty" else [dict(kind="discussion"), claim]))
+    label = "Ferry · saved revision 3"
+    if fault != "empty":
+        body = dict(schema="dmb_agent_related_page_passage_read_v1", world_id="river", turn_id=tid,
+                    read_id=rid, segment_index=1, title=label, passages=[span],
+                    excerpts=["Other"] if fault == "different-api" else [text])
+        proof = dict(segment_index=1, status="verified", read_id=rid, page=page, http_status=200, body=body)
+        write("related-citation-reopen", dict(turn_id=tid, citations=[proof] * (2 if fault == "duplicate" else 1)))
+    for phase in ("before", "after"):
+        opened = {} if fault in ("empty", "missing-marker") else {
+            "1": dict(title=label, text="Other" if fault == phase else text.removeprefix("# "))
+        }
+        if fault == "malformed-view":
+            opened["1"] = {}
+        write("passages-" + phase, dict(turn_id="other" if fault == "wrong-turn" else tid,
+              sequence=True if fault == "wrong-sequence" else 1, opened=opened))
+        write("passages-effects-" + phase, dict(complete=fault != "unknown", events=[{}] if fault == "effect" else []))
+    if fault == "different-pin":
+        pin["revision"] = 4
+    if fault in (None, "before", "after", "empty", "legacy", "heading"):
+        assert verify(tmp_path, record, saved) == dict(
+            page_claims=int(fault != "empty"),
+            display_failures=[(fault, 1)] if fault in ("before", "after") else [],
+        )
+    else:
+        with pytest.raises(ValueError):
+            verify(tmp_path, record, saved)
+
+
+def test_visible_excerpts_keep_paragraphs_and_only_strip_heading_syntax():
+    from evals.think_with_me.recap_readback import _rendered
+
+    assert _rendered(["Iria entered.", "Penn followed."]) == "Iria entered.\n\nPenn followed."
+    assert _rendered(["# The lockhouse"]) == "The lockhouse"
+    assert _rendered(["Winch # 31"]) == "Winch # 31"
