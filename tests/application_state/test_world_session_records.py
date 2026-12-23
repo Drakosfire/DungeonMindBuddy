@@ -181,3 +181,32 @@ def test_quotes_only_from_visible_unique_text(scene_case, monkeypatch):
     for quote in ["Fox", "Private tail.", ""]:
         with pytest.raises(ValueError):
             records.witness(record, 0, quote)
+
+
+def test_short_context_uses_only_original_visible_note(scene_case):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import world_session_answers as answers
+    from application_state.agent_conversation.world_session_selection import WorldSessionRead
+
+    run, *_ = materialization_case(scene_case)
+    review(run, final_thoughts="Original.")
+    record = open_record(_completed_sessions(WORLD), "review")
+
+    def event(text):
+        note = records.ReviewText(kind="scene_note", element_id="scene:gate", text=text,
+                                  sha256=records.sha256_utf8(text))
+        source = record.source.model_copy(update={"passages": (note,)})
+        return WorldSessionRead(event_id=uuid4(), sequence=1, selection_event_id=uuid4(),
+                                handle="test", record=record.model_copy(update={"source": source}))
+
+    def context(*texts):
+        execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(surface_id="world")),
+                                    events=tuple(map(event, texts)))
+        claim = answers.claim_projector(execution)(dict(kind="session_record_claim", text="Fox.",
+            selection_id=f"record{len(texts)-1}.0", supporting_quote="Fox"))
+        return answers._short_context(execution, claim)
+
+    assert context("Other Fox", "Fox " + "a"*252) == "Fox " + "a"*252
+    assert context("Fox " + "a"*253) is None
+    assert context("a"*12000, "b"*11994, "Fox left. Private tail.") is None
+    assert context("Fox") is None

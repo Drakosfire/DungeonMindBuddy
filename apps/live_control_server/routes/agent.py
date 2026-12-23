@@ -1967,7 +1967,8 @@ def get_world_turn_connected_page_origin(world_id: str, turn_id: UUID, request: 
 
 
 @router.get("/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}")
-def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, read_id: UUID, request: Request):
+def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, read_id: UUID,
+                            request: Request, include_context: bool = False):
     """Only reopen the saved, cited passage under current World access."""
     from application_state.agent_conversation.world_session_answers import open_quote
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
@@ -1976,7 +1977,7 @@ def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, re
     verified = _verified_world_id(world_id)
     try:
         turn = _conversation_service(request).inspect_turn(world_id=verified, turn_id=turn_id)
-        result = open_quote(turn, verified, turn_id, segment_index, read_id)
+        result = open_quote(turn, verified, turn_id, segment_index, read_id, include_context=include_context)
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": "session_record_unavailable"}) from exc
     except (ValueError, KeyError) as exc:

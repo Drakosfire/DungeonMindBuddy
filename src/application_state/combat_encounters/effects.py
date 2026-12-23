@@ -40,8 +40,32 @@ class SaveStages(_State):
     ends_on_damage: bool
 
 
+class SpeedChange(_State):
+    action: Identity
+    kind: Literal["reduce_speed"]
+    feet: int = Field(ge=1, le=100)
+    include_special: Literal[True]
+    expires: Literal["source_next_start"]
+
+
+class TimedCondition(_State):
+    action: Identity
+    program: str = Field(pattern=r"^[0-9a-f]{64}$")
+    name: Label
+    until: Literal["end_caster_next_turn"]
+    source_turn_started: bool
+
+
 class OngoingEffect(_State):
-    stages: SaveStages | None = Field(default=None, exclude_if=lambda value: value is None)
+    condition: TimedCondition | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    speed: SpeedChange | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    stages: SaveStages | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     id: Identity
     name: Label
     source_id: Identity
@@ -53,8 +77,32 @@ class OngoingEffect(_State):
     rounds_left: int | None = Field(ge=0, le=9999)
     instructions: list[EffectInstruction] = Field(max_length=8)
     # Decisions already issued at the current turn boundary, retained across saves.
-    end_queued_for: Identity | None = Field(default=None, exclude_if=lambda value: value is None)
+    end_queued_for: Identity | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     round_queued: bool = Field(default=False, exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def check_timed(self):
+        if self.condition and (
+            self.speed or self.concentration or self.stages or self.owner_id
+            or self.instructions or self.summon_ids or self.rounds_left is not None
+            or not self.target_ids
+        ):
+            raise ValueError("A timed condition needs recipients and its own source turn")
+        if self.speed and (
+            self.concentration
+            or self.stages
+            or self.owner_id
+            or self.instructions
+            or self.summon_ids
+            or self.rounds_left is not None
+            or len(self.target_ids) != 1
+        ):
+            raise ValueError(
+                "A timed Speed change needs one recipient and its own source turn"
+            )
+        return self
 
 
 class EffectPrompt(_State):

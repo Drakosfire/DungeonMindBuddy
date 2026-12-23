@@ -8,7 +8,7 @@ import * as api from '../players/api';
 import type {CombatEncounterDraft} from './combatTypes';
 import type {Casting} from './AttackCast';
 afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
-it.each([['Acid Splash','239',4,'Wizard','Wizard',true],['Acid Splash','239',4,'Wizard','Wizard',false],['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant,one=false)=>{
+it.each([['Ray of Frost','311',1,'Wizard','Wizard'],['Acid Splash','239',4,'Wizard','Wizard',true],['Acid Splash','239',4,'Wizard','Wizard',false],['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant,one=false)=>{
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const record:api.Snapshot={pc_id:'pc',revision:2,operation_id:crypto.randomUUID(),created_at:'',
@@ -30,7 +30,7 @@ it.each([['Acid Splash','239',4,'Wizard','Wizard',true],['Acid Splash','239',4,'
       {kind:'save',ability:'dexterity',target:x.targets[x.answers.length-1],count:1,bonus:0,dc:15,dice:{}}:
       {kind:'damage',area:true,shared:x.targets.length>1,count:2,sides:6,target:x.targets[0]}}:
     x.answers.length?{status:'saved'}:{status:'ask',request:'q',bonus:7,damage_type:'Fire',decision:x.targets.length?
-    {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,area:count===4,ability:'dexterity',eligible:['b','c']}});
+    {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,...(name==='Ray of Frost'?{on_hit:{feet:10},range:'60 feet',components:'V, S'}:{}),area:count===4,ability:'dexterity',eligible:['b','c']}});
   const casting={key:'world-revision',send} as Casting;
   const close=vi.fn();
   const mount=()=>render(<CombatRosterWorkspace playerWorld="test" casting={casting} draft={draft} renderRow={(e,p)=>
@@ -77,6 +77,10 @@ it.each([['Acid Splash','239',4,'Wizard','Wizard',true],['Acid Splash','239',4,'
   fireEvent.click(await screen.findByRole('button',{name:'Cast '+name}));
   fireEvent.click(await screen.findByLabelText('Target Target'));
   fireEvent.click(screen.getByLabelText('Target Other'));
+  if(name==='Ray of Frost'){
+    expect(screen.getByText(/Speed and special speeds −10 ft/)).toBeTruthy();
+    expect(screen.getByText(/60 feet/)).toBeTruthy();
+  }
   fireEvent.click(screen.getByText(/Roll attacks/));
   await screen.findByLabelText('d20');
   expect(send.mock.lastCall?.[0].targets).toEqual(count===1?['c']:['b','c']);
@@ -274,4 +278,13 @@ it('shows the chosen cube origin and independent outcomes before rolling',async(
   expect(screen.getByText('Push 10 ft away on failure.')).toBeTruthy();
   expect(screen.getByText(/unsecured objects entirely inside/)).toBeTruthy();
   expect(screen.getByText('Audible within 300 ft.')).toBeTruthy();
+});
+
+it('uses the linked area limits and counts each creature once',async()=>{
+  const save=saveCatalog.rows.find(row=>row.save.shape==='adjacent_cubes')!.save;
+  paidFixture([3],balances,true,save,'Union');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Union'}));
+  await screen.findByText(/Up to 10 × 10 ft cubes/);
+  expect(screen.getByText(/Select each creature once/)).toBeTruthy();
+  expect(screen.queryByText(/origin on a face/)).toBeNull();
 });

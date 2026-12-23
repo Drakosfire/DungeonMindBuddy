@@ -1768,11 +1768,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert ("No usable session passage" in packet["instructions"]) == (not selected["passages"])
                 if session_kind == "review":
                     note, reflection = selected["passages"]
-                    assert note["text"] == "The ferryman joined." and reflection["kind"] == "closing_reflections"
+                    assert note["text"] == "The ferryman joined. The boat left." and reflection["kind"] == "closing_reflections"
                     assert "Each factual segment" in packet["instructions"]
                     assert "session_record_claim" in json.dumps(packet["text"]["format"])
                     segment = dict(kind="session_record_claim", text="The notes say the ferryman joined.",
-                                   selection_id=note["selection_id"], supporting_quote=note["text"])
+                                   selection_id=note["selection_id"], supporting_quote="The ferryman joined.")
                 else:
                     if session_kind == "stale":
                         assert selected["status"] == "unavailable"
@@ -3735,7 +3735,7 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
     thought = "The Watcher stayed home."
     if reasoning:
         thought += " [prior](/adventure?documentId=22222222-2222-4222-8222-222222222222)"
-    run = sessions.ended_session("The ferryman joined.", thought)
+    run = sessions.ended_session("The ferryman joined. The boat left.", thought)
     actual = campaign_session.read_campaign_session
     opened = []
 
@@ -4195,6 +4195,11 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
     for index, claim in enumerate(claims):
         opened = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id)
         assert opened["quote"] == claim.support.quote and opened["source"] == claim.source
+        context = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id, include_context=True)
+        if claim.source == "prepared_roster":
+            assert context == dict(opened, passage_context="Docks\nPilot\nScout")
+        else:
+            assert context == opened
         with pytest.raises(ValueError):
             answers.open_quote(turn, "managed", turn.turn_id, index, claims[index-1].read_event_id)
 
@@ -4351,3 +4356,39 @@ def test_local_observer_parity(application_state_dsn, monkeypatch, tmp_path, req
     assert ordinary == observed
     rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
     assert [r["data"]["body"].encode() for r in rows if r["kind"] in ("opening", "writer")] == list(ordinary[:2])
+
+
+def test_unread_recap_offer_survives_reclassification(application_state_dsn, monkeypatch, tmp_path, request):
+    from application_state.agent_conversation.build_related_pages import records
+    from application_state.content import pages
+    from tests.page_fixtures import create_page_fixture, save_page
+
+    selected = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+        authority_state="draft", visibility_state="internal")
+    save_page(tmp_path, selected.document_id,
+        "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    idle = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Forest",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    saved = save_page(tmp_path, idle.document_id, "A private red herring.")
+    original = pages.update_page(idle.document_id, world_id="managed", expected_revision=saved.revision,
+                                 recap_campaign_id="east", recap_session=31)
+    revision = original.page.object_revision
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page",
+                             request, message_override="What did Névé hide?")
+
+    changed = pages.update_page(idle.document_id, world_id="managed", expected_revision=revision,
+                                recap_campaign_id="east", recap_session=32)
+    assert changed.page.object_revision > revision
+    assert changed.metadata.recap_session == 32
+    restored = AgentConversationService().inspect_turn(world_id="managed", turn_id=turn.turn_id)
+    execution = restored.graph_context_execution
+    offer, = (page for event in execution.events for page in getattr(event, "world_pages", ())
+              if str(page.document_id) == str(idle.document_id))
+    assert offer.registry_revision == revision
+    assert offer.recap.model_dump() == dict(document_class="recap", campaign_id="east", session=31)
+    read, = records(execution)
+    claim, = restored.completion.answer_segments
+    assert claim.read_id == read.read_id and claim.page == read.page
+    assert str(read.page.document_id) == str(selected.document_id) and read.page.recap is None

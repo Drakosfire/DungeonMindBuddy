@@ -464,3 +464,141 @@ reuse checks. Avoid treating fewer citations alone as improvement.
 This is a retrospective audit of one repeated question across ten positions
 per study. It does not cover uncited prose or establish prevalence in
 Elderwyld. No new product requests, provider usage, effects or scores.
+
+### One fact per citation
+
+**Hold.** Both blind content readers agreed on all 16 answers. The writer
+passed 10/10 reuse and 6/6 factual checks. Each reuse answer cited the plan,
+roster and play note and recommended both eligible options. Against
+[resolution alone](#resolving-the-session-before-applying-the-original-rules),
+Adventure Prep, Adventure Run and Ingest gained reuse passes with no losses.
+Against the original grounded answers, Build, Combat Tracker and Statblock
+gained reuse passes with no losses. These are archived writer inputs only.
+The mounted assessment remains 45/52 and 7/10 for grounded advice.
+
+Two different blind readers examined 81 pooled R04 claims in opposite
+orders using the [individual citation audit](#what-each-citation-actually-supports).
+They agreed on all 81. A correct answer can still cite the wrong source.
+
+| Writer input | Supported | Exceeds category | Uncertain | All cited claims supported |
+| --- | ---: | ---: | ---: | ---: |
+| Resolution alone, retained | 22/37 | 14/37 | 1/37 | 0/10 answers |
+| Added support paragraph | 40/44 | 3/44 | 1/44 | 6/10 answers |
+
+All four remaining problems concerned preparation. Adventure Prep, Ingest
+and Statblock cited the roster for both preparation and remaining in
+reserve. The play note established reserve status. Only Statblock quoted
+that part of the note separately. Build cited part of a roster to claim
+absence. The separate note supported the cut, but the excerpt alone did
+not show the full roster. All quotes resolved to real source text. The
+individual support requirement failed.
+
+Keep recommendations separate from the support for each premise. For a
+claim that spans stages, preserve the links to the relevant passages or
+split the statement. An omission from a partial list cannot establish
+absence. Check both the claim and the coverage of the displayed excerpt.
+
+[Buddy #8648](https://github.com/Drakosfire/DungeonMindBuddy/pull/8648)
+at `dee17a71e0d81064cc845c649aa8fd9931701fa8` and
+[OverMind #299](https://github.com/Drakosfire/DungeonOverMind/pull/299)
+at `867cdb15e09d51a3a8059462480c7298c0b1deff` registered 16 distinct
+final writer inputs. Removing only the support paragraph reproduced
+every request hash from receipt `eeafefaabd911ceb9cf174cc`. The earlier
+arm was retained, not resampled. Single observations cannot demonstrate
+stability or isolate sampling variation.
+
+Receipt `92da25d9e37b1608cf44069a` completed once without retries. All 16
+outputs validated against the original schema and passage projector.
+GPT-6 Luna fast used 36,714 input and 6,898 output tokens. Total provider
+time was 38.616 seconds, median 2.574 and nearest-rank p95 3.927. First
+prose median was 1.611 seconds and p95 2.913. Billed cost was unavailable.
+No new source discovery, access, effects, browser delivery, citation
+reopening or signed-in performance was measured.
+
+## Roster scope
+
+**Hold.** Limiting roster citations to positive preparation facts did
+not increase the number of answers with fully supported citations.
+The retained comparison is [One fact per citation](#one-fact-per-citation).
+
+| Independent checks | Earlier | Roster instruction |
+|---|---:|---:|
+| Reuse content | 10/10 | 8/10 |
+| Factual controls | 6/6 | 6/6 |
+| Supported reuse claims | 40/44 | 31/35 |
+| Wrong stage | 3 | 0 |
+| Insufficient excerpt | 1 | 4 |
+| Complete citation support | 6/10 | 6/10 |
+| Content and complete citation support | 6/10 | 5/10 |
+
+Two blind readers graded all 16 new answers in opposite orders.
+Prep asked which session despite the established thread and supplied no
+claims. This omission stays in the ten-answer denominator. Graph correctly
+cited a threat cut before preparation, then implied it had already been
+prepared in the recommendation. Both readers identified both losses.
+
+Two other readers independently inspected all 79 pooled citations in
+opposite orders and agreed on every classification. Home, Run and Players
+said four threats fought while displaying only reserve or cut decisions.
+Players also inferred absence from a two-name roster excerpt. Build,
+Ingest and Statblock gained complete citation support. Graph illustrates
+why a fully supported citation set can still accompany incorrect advice.
+
+Stop adding instructions for individual source types. Check whether
+the exact displayed passage covers each factual clause, including facts
+repeated in recommendations. Preserve the session established in history.
+Keep omissions, insufficient quotes and incorrect advice separate.
+
+[Buddy #8651](https://github.com/Drakosfire/DungeonMindBuddy/pull/8651)
+at `4b103857c3e7eafee84284cb74e2d71ca7c9aa00` and
+[OverMind #301](https://github.com/Drakosfire/DungeonOverMind/pull/301)
+at `433a251c8cc4b40e2c98aedf70fe519acb5cbe72` bound 16 distinct
+archived requests. Removing the added paragraph reproduced all earlier
+wire hashes. Receipt `6e39d798baeb8bd6d15e06d1` completed once without
+retries. All 16 outputs passed schema and passage projection checks.
+GPT-6 Luna fast used 37,402 input and 6,344 output tokens. Provider time
+totaled 34.682 seconds, median 2.407 and nearest-rank p95 3.425. First
+prose median was 1.534 seconds and p95 2.476. Billed cost unavailable.
+One observation per writer input with retained controls cannot separate
+sampling variation from instruction effects. No discovery, mounted,
+signed-in or production credit. Historical scores stand.
+
+## Short passage context
+
+**Offline display audit only.** The earlier writer chose excerpts that
+left out details already present in the admitted passage. The saved
+citation route returns the chosen quote. This audit simulated displaying
+the passage alongside that quote. No UI ran and no answer changed.
+
+We matched each of the 79 reuse claims above to its original raw segment,
+selection ID, source kind, title and exact quote in the corresponding
+writer input. For a scene note or prepared roster in an untruncated
+record, we included the same selected passage if at most 256 characters.
+The limit is an exploratory display bound. We added context to 47 claims
+(30 notes and 17 rosters). Three roster quotes already covered the entire
+passage and 29 plan quotes stayed unchanged. We never joined records.
+
+Two fresh readers reviewed the shuffled pool in opposite orders. They
+agreed on all 79. All 71 previously supported claims stayed supported.
+All five previously uncertain claims had support with the surrounding
+text. Three inferences about reserve status still lacked support because
+the attached source established preparation only.
+
+| Retained writer | Supported with context | All citations supported | Also passed content |
+|---|---:|---:|---:|
+| One fact per citation | 41/44 | 7/10 | 7/10 |
+| Roster scope | 35/35 | 9/10 | 8/10 |
+
+The second writer still omitted the Prep answer and contradicted the
+evidence in Graph advice. An empty citation set gets no credit. These
+are diagnostic judgments using a different display and fresh readers.
+Keep both holds and all original scores. This audit leaves longer notes,
+multiple rosters, truncation, private neighboring material and actual
+citation reopening untested.
+
+For any implementation, preserve the exact quote and digest. Bind
+context to the same authorized World, turn, read, revision, passage
+and visible range. Check permissions again at open. Keep historical
+replay and quote-only fallback. A complete passage can still describe
+only one of several encounters. Never infer session-wide absence from
+one such roster.

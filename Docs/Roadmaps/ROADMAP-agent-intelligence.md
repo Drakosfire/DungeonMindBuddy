@@ -53,6 +53,20 @@ This inspection measures neither retrieval nor answer quality. The saved revisio
 
 ### Elderwyld evidence continuity
 
+On 2026-12-23, signed-in Build showed two saved Longmont C2 Session 30
+documents marked Recap. Both contain the same two sentences naming the
+Exchange in the [existing research benchmark](../../evals/plan-authoring-benchmark.md#build-corpus-research-1).
+Four of seven rendered paragraphs differ, including the paragraph containing
+those sentences. Count the shared wording once. Verify a citation against
+its own document, revision and span. Neither session number nor a matching
+sentence uniquely identifies the document.
+
+The Session 31 page from the reported trace still showed Recap, Longmont
+C2 and S31. These checks establish the visible classification and presence
+of saved prose. They cannot establish the class at the time of the report,
+the indexed version or which source a new answer would use. No question
+was sent and no page content was changed. Keep the snapshot details private.
+
 The saved two-turn exchange shows a substantive published passage in the first writer input. On the follow-up, a direct read was unavailable and a separate section read returned only the heading. The second writer had no body for that session. The trace does not establish why the direct read failed. Nine citations for a different session reopened at their displayed ranges. Historical replay cannot establish the effect of a later document migration.
 
 Use [BUILD-CORPUS-RESEARCH-1](../../evals/plan-authoring-benchmark.md#build-corpus-research-1) for the existing Exchange lookup, independent wording, reuse and conditional recheck. Preserve the prompts, prerequisites and historical route judgments. Defer the proposed new holdout. Record these observations alongside the original criteria on the shared World host.
@@ -124,6 +138,12 @@ correction also attracted an events vote. Distinguish what identifies the
 subject from what establishes the claim. Never use a vote to override
 a source limit or grant access.
 
+[One independent record question](../../evals/think_with_me/campaign-ground-advice.md#independent-record-requirement)
+passed 11/17 and missed every T04 and R04. Keep the original search path.
+A negative answer would suppress all three existing R04 discovery choices.
+Test support for the factual parts of mixed requests separately from the
+creative or conversational parts. Neither diagnostic changes a runtime route.
+
 Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Inspect the existing multi-session questions and their cited passages. Score each part separately.
 
 ### 1C. Reconcile the records
@@ -176,6 +196,43 @@ against the 41/52 reference. Two readers called the travel plan unsupported
 without receiving that plan. Check reader evidence coverage before changing
 the writer again. Preserve all verdicts. The tie case now asks the right
 question after naming both groups. Clarification must come first.
+
+**[Session synthesis diagnostic](../../evals/think_with_me/campaign-ground-advice.md#choosing-the-session-and-the-eligible-options) held.**
+The writer passed six factual checks including correction and a tie, but
+only five reuse checks. All ten reuse answers cited the right three source
+types. Five recommended every threat including those already played.
+Keep the unused-option default and test session resolution separately.
+No new mounted score.
+
+**[Session resolution alone](../../evals/think_with_me/campaign-ground-advice.md#resolving-the-session-before-applying-the-original-rules) held.**
+Six factual passes and seven reuse passes. Three gains offset three losses.
+Check recommendations, support from each required record and accurate
+preparation history separately. Keep the mounted baseline unchanged.
+
+**[Claim-level citation audit](../../evals/think_with_me/campaign-ground-advice.md#what-each-citation-actually-supports).**
+In 14 of 17 passing reuse answers, both readers found a claim that drew
+on another stage without support from its own citation. Keep the plan,
+preparation and play facts individually verifiable before synthesizing
+advice. Check the quote beside each assertion as well as the full answer.
+Preserve original grades.
+
+**[One fact per citation](../../evals/think_with_me/campaign-ground-advice.md#one-fact-per-citation) held.**
+All ten reuse and six factual answers passed the archived content checks.
+Only six reuse answers fully supported each cited statement. Three used
+a roster to establish an outcome and one used an incomplete list to infer
+absence. Test support across stages without dropping useful advice.
+No new mounted score.
+
+**[Roster scope](../../evals/think_with_me/campaign-ground-advice.md#roster-scope) held.**
+The isolated writer passed eight reuse and six factual checks. Six sets
+of citations were fully supported, but only five answers also passed
+content review. Check the exact excerpt and the advice together before
+any mounted comparison.
+
+[Short passage context](../../evals/think_with_me/campaign-ground-advice.md#short-passage-context)
+resolved five uncertain citations in a private offline audit. The three
+wrong-source inferences persisted. Test display scope separately from
+source choice and advice quality. No product credit.
 
 ### 1D. Communicate uncertainty and verify delivery
 
