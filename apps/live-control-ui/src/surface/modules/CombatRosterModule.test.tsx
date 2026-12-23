@@ -166,8 +166,10 @@ describe("CombatRosterModule", () => {
     });
     mount(undefined,true);
     fireEvent.click(await screen.findByLabelText('Open player sheet for Pilot'));
-    fireEvent.click(await screen.findByRole('button',{name:spell}));
-    fireEvent.click(await screen.findByText(/Cast · SRD/));
+    const launch=await screen.findByRole('button',{name:'Cast '+spell});
+    expect(cast).not.toHaveBeenCalled();
+    if(paid)fireEvent.click(screen.getByRole('button',{name:spell}));
+    fireEvent.click(launch);
     for(let i=0;i<(paid?3:1);i++)fireEvent.click(await screen.findByLabelText('Target '+entity.name));
     fireEvent.click(screen.getByText(/Roll attacks/));
     for(const [step,n] of (paid?[20,6,20,20]:[20,10]).entries()){
@@ -211,7 +213,7 @@ describe("CombatRosterModule", () => {
       final:'Unconscious',description:'Choose targets.',guidance:'Check immunity',ends_on_damage:true,concentration:true,repeat:'target.end'});
     mount(undefined,true);
     fireEvent.click(await screen.findByLabelText('Open player sheet for Pilot'));
-    fireEvent.click(await screen.findByRole('button',{name:'Sleep'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Cast Sleep'}));
     fireEvent.click(await screen.findByRole('checkbox',{name:entity.name}));
     fireEvent.click(screen.getByRole('button',{name:/Cast · Level 3/}));
     const dialog=await screen.findByRole('dialog',{name:'Ongoing effects'});

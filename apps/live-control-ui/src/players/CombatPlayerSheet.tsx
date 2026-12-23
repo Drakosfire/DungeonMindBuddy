@@ -68,13 +68,15 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{
         const row=attacks.find(a=>a.id===id);
-        if(row&&props.casting&&reading)return ()=> <AttackCast paid={!!catalogActions.rows.find(r=>r.name===row.name&&r.reference===row.source)?.slots} key={props.casting!.key} casting={props.casting!}
+        if(row&&props.casting&&reading)return {trigger:inspecting=><AttackCast inspecting={inspecting} paid={!!catalogActions.rows.find(r=>r.name===row.name&&r.reference===row.source)?.slots} key={props.casting!.key} casting={props.casting!}
           actor={props.actor} draft={props.draft} close={props.close} name={row.name}
-          version={reading.interpretation.version} occurrence={id}/>;
-        return live&&live.occurrence===id&&props.spend?dismiss=>
-        <StagedCast {...props} spend={props.spend!} card={live} dismiss={dismiss}/>:bound&&bound.occurrence===id?dismiss=>'gaps' in bound?
-        <p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>:
-        <SummonAction {...props} offer={bound} dismiss={dismiss}/>:undefined;}}/>}
+          version={reading.interpretation.version} occurrence={id}/>};
+        if(live&&live.occurrence===id&&props.spend)return {form:dismiss=>
+          <StagedCast {...props} spend={props.spend!} card={live} dismiss={dismiss}/>};
+        if(!bound||bound.occurrence!==id)return;
+        if('gaps' in bound)return {note:<p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>};
+        return {form:dismiss=><SummonAction {...props} offer={bound} dismiss={dismiss}/>};
+      }}/>}
     {failed?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
       result&&!bound&&saved!==undefined?<p>Review this revision in Players to enable sheet actions.</p>:null}
   </>;

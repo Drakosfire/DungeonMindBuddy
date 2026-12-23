@@ -18,7 +18,7 @@ export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:strin
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
   {status:'saved';record:CombatEncounterRecord});
 export type Casting={key:string;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:Attempt|{undo:string})=>Promise<Reply>};
-type Props={paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
+type Props={inspecting:boolean;paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
 
 export function AttackCast(props:Props){
   const [pools,update]=useState<Pool[]>();
@@ -27,7 +27,7 @@ export function AttackCast(props:Props){
   const inspect=useRef(casting.inspect);
   inspect.current=casting.inspect;
   useEffect(()=>{
-    if(!paid||!inspect.current)return;
+    if(!props.inspecting||!paid||!inspect.current)return;
     let active=true;
     update(undefined);
     void inspect.current({actor:actor.id,occurrence,version,cast:crypto.randomUUID(),selected:false,
@@ -35,14 +35,16 @@ export function AttackCast(props:Props){
         if(active)update(r.pools);
       }).catch(()=>{/* Cast rechecks current availability and reports failures. */});
     return ()=>{active=false};
-  },[paid,key,actor.id,occurrence,version]);
+  },[props.inspecting,paid,key,actor.id,occurrence,version]);
   const [open,show]=useState(false);
   const storage=JSON.stringify(['combat.cast',props.casting.key,props.version,props.actor.id,props.occurrence]);
   const [resume,setResume]=useState(()=>{try{return !!sessionStorage.getItem(storage)}catch{return false}});
   function clear(){try{sessionStorage.removeItem(storage)}catch{/* unavailable */}setResume(false)}
   return <>
-    <button className="attack-open" type="button" onClick={()=>show(true)}>{resume?'Resume':'Cast'} · SRD 5.2.1</button>
-    {pools&&<small>{pools.map(p=>`L${p.level} · ${p.remaining??'?'}/${p.capacity}`).join('   ')}</small>}
+    <button className="spell-cast" type="button" aria-haspopup="dialog"
+      aria-label={(resume?'Resume ':'Cast ')+props.name} title="SRD 5.2.1"
+      onClick={()=>show(true)}>{resume?'Resume':'Cast'}</button>
+    {props.inspecting&&pools&&<small className="spell-balances">{pools.map(p=>`L${p.level} · ${p.remaining??'?'}/${p.capacity}`).join('   ')}</small>}
     {open&&createPortal(<Wizard {...props} storage={storage} clear={clear} dismiss={()=>show(false)}/>,document.body)}
   </>;
 }
@@ -105,7 +107,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   function cancel(){if(!lock.current){clear();dismiss()}}
   return <dialog className="combat-effects attack-wizard" ref={dialog} aria-label={'Cast '+name}
     onCancel={e=>{e.preventDefault();cancel()}}>
-    <header><strong>✧ {name} · {actor.name}</strong><button type="button" aria-label="Cancel cast" disabled={busy} onClick={cancel}>×</button></header>
+    <header><strong>✧ {name} · {actor.name} <small>SRD 5.2.1</small></strong><button type="button" aria-label="Cancel cast" disabled={busy} onClick={cancel}>×</button></header>
     {error?<div role="alert">{error} <button disabled={busy} onClick={()=>void run(input)}>Retry</button></div>:
     <fieldset disabled={busy}>
     {reply?.status==='feature'&&<>

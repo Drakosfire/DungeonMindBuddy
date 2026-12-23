@@ -56,10 +56,13 @@ it('opens the pinned PC, cancels without writing, and revalidates before adding 
   const read=vi.spyOn(api,'companion').mockResolvedValue(offer);
   const commit=vi.fn(()=>true);
   render(<CombatPlayerSheet world="test" pin={actor.player_sheet!} actor={actor} draft={draft} commit={commit} close={()=>{}}/>);
-  fireEvent.click(await screen.findByText('Summon Fey'));
+  fireEvent.click(await screen.findByRole('button',{name:'Summon Fey'}));
+  expect(screen.queryByText('Summon')).toBeNull();
+  fireEvent.click(await screen.findByRole('button',{name:'Cast Summon Fey'}));
   fireEvent.click(screen.getByText('Cancel'));
   expect(commit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Summon Fey'));
+  expect(screen.getByRole('button',{name:'Cast Summon Fey'})).toHaveFocus();
+  fireEvent.click(screen.getByRole('button',{name:'Cast Summon Fey'}));
   fireEvent.change(screen.getByLabelText('Name'),{target:{value:'Moss'}});
   fireEvent.click(screen.getByText('Fuming'));
   read.mockResolvedValueOnce(null);
@@ -81,7 +84,7 @@ it('invalidates a pending summon when the encounter is being replaced',async()=>
   const commit=vi.fn(()=>true);
   const props={world:'test',pin:actor.player_sheet!,actor,draft,close:()=>{}};
   const view=render(<CombatPlayerSheet {...props} commit={commit}/>);
-  fireEvent.click(await screen.findByText('Summon Fey'));
+  fireEvent.click(await screen.findByRole('button',{name:'Cast Summon Fey'}));
   fireEvent.click(screen.getByText('Fuming'));
   fireEvent.click(screen.getByText('Summon'));
   expect(read).toHaveBeenCalledTimes(2);
@@ -196,7 +199,7 @@ it('casts from the accepted occurrence only after selecting targets and a starti
     evidence:{spans:[{page:1,id:'sleep',text:'Sleep',locator:{field:'spellName1'}}]}}} as api.SavedReading);
   const spend=vi.fn(async()=>{}),close=vi.fn();
   render(<CombatPlayerSheet world="test" pin={actor.player_sheet!} actor={actor} draft={scene} spend={spend} close={close}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Sleep'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Cast Sleep'}));
   const submit=await screen.findByRole('button',{name:/Cast · Level 3/});
   expect(submit).toBeDisabled();
   fireEvent.click(screen.getByLabelText('Creature'));
