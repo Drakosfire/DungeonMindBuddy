@@ -11,10 +11,20 @@ from .world_session_records import SessionRecord, visible_session_title
 
 
 PREFIX = "completed-session:"
-DESCRIPTIONS = {
+LEGACY_DESCRIPTIONS = {
     "review": "Session notes and closing reflections. Check for what actually happened in play.",
     "preparation": "Combat rosters captured for this session. Preparation alone cannot establish participation.",
     "plan": "Original Adventure plan for this session. A plan alone cannot establish participation.",
+}
+
+
+DESCRIPTIONS = {
+    "review": "Session notes and closing reflections. Check outcomes, participation and explicit exclusions. "
+              "For a comparison, also select the matching intent or preparation records.",
+    "preparation": "Combat rosters captured for this session. Select for prepared options, including those "
+                   "potentially left unused. Check play separately in the review. A roster cannot prove play.",
+    "plan": "Original Adventure plan for this session. Select for intended options and changes from the plan. "
+            "Compare with the roster for preparation and the review for outcomes. A plan cannot prove play.",
 }
 
 
@@ -42,6 +52,10 @@ def choices(index):
 
 
 def candidates(events):
+    return _candidates(events, DESCRIPTIONS)
+
+
+def _candidates(events, descriptions):
     from .jev_retrieval_contract import RetrievalCandidate
 
     opened = {e.handle for e in events if type(e) is WorldSessionRead}
@@ -49,7 +63,7 @@ def candidates(events):
         RetrievalCandidate(
             handle=handle,
             label=f"{visible_session_title(row)} · ended {row.ended_at.isoformat()}",
-            kind=DESCRIPTIONS[kind],
+            kind=descriptions[kind],
         )
         for handle, (row, kind) in choices(catalog(events)).items() if handle not in opened
     )
@@ -59,9 +73,12 @@ def require_offer(events, parent):
     offered = tuple(row for row in parent.candidates if row.handle.startswith(PREFIX))
     if not offered:
         return
-    eligible = {row.handle: row for row in candidates(events)}
-    if any(eligible.get(row.handle) != row for row in offered):
-        raise ValueError("Completed session choice differs from the admitted World inventory")
+    # Historical parents bind the entire prior vocabulary. Never mix versions in a ballot.
+    for descriptions in (DESCRIPTIONS, LEGACY_DESCRIPTIONS):
+        eligible = {row.handle: row for row in _candidates(events, descriptions)}
+        if all(eligible.get(row.handle) == row for row in offered):
+            return
+    raise ValueError("Completed session choice differs from the admitted World inventory")
 
 
 def require_selection(execution, event):
