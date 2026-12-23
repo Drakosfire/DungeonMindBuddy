@@ -75,6 +75,9 @@ def verify_quote(claim, preview, opened, index, saved):
         record_sha256=claim.support.record_sha256,
     )
     extra = {}
+    # verify_context has already bound these positions to the original ledger.
+    if "related_indices" in opened["data"]:
+        extra["related_indices"] = opened["visibleRelated"]
     if "passage_context" in opened["data"]:
         extra["passage_context"] = opened["data"]["passage_context"]
         require(opened.get("contextRequested") is True
@@ -109,7 +112,7 @@ def verify_writer(authorization, prompt):
     )
 
 
-def records(path, saved, turn, trace, *, legacy=False):
+def records(path, saved, turn, trace, *, legacy=False, context_only=False):
     ledger = load(path, "session-ledger")
     execution = SurfaceNativeExecutionV1.model_validate(ledger)
     audit_loop(path, ledger["events"])
@@ -145,7 +148,7 @@ def records(path, saved, turn, trace, *, legacy=False):
     events = answers.selected_records(execution)
     project = answers.claim_projector(execution)
     opened = load(path, "session-sources")
-    verify_context(opened, execution, completion["answer_segments"], legacy=legacy)
+    verify_context(opened, execution, completion["answer_segments"], legacy=legacy, context_only=context_only)
     cited = set()
     positions = set()
     for i, item in enumerate(completion["answer_segments"]):
@@ -191,7 +194,7 @@ def record_reads(seen, ids):
     seen.update(ids)
 
 
-def inspect_group(directory, *, legacy=False):
+def inspect_group(directory, *, legacy=False, context_only=False):
     seen, previous, prior_rows = set(), set(), []
     scope = None
     result = {}
@@ -219,7 +222,7 @@ def inspect_group(directory, *, legacy=False):
             ),
             "Changed history or scope",
         )
-        inputs, reopened, ids = records(path, saved, rows[-1], trace, legacy=legacy)
+        inputs, reopened, ids = records(path, saved, rows[-1], trace, legacy=legacy, context_only=context_only)
         record_reads(seen, ids)
         result[step["id"]] = dict(
             previous=len(previous),

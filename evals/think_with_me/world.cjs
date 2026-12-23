@@ -475,7 +475,7 @@ const labels = {
 
 async function reopen(page, saved, index, timeout = 5000) {
   const claim = saved.citation_preview.answer_segments[index];
-  const { source, title, ended_at, read_id } = claim;
+  const { read_id } = claim;
   const path =
     "/api/live/agent/worlds/" +
     encodeURIComponent(saved.world_id) +
@@ -486,23 +486,18 @@ async function reopen(page, saved, index, timeout = 5000) {
     "/" +
     encodeURIComponent(read_id);
   const original = new URL(path, page.url()).href;
-  const contextual = original + "?include_context=true";
+  const claims = saved.citation_preview.answer_segments;
+  const linked = claims.filter(s => s.kind === "session_record_claim").length > 1;
+  const contextual = original + "?include_context=true" + (linked ? "&include_related=true" : "");
   const row = completed(page, saved.sequence);
-  const label =
-    "Read " + labels[source] + " · " + title + " · " + ended_at.slice(0, 10);
-  const occurrence = saved.citation_preview.answer_segments
-    .slice(0, index)
-    .filter(
-      (s) =>
-        s.kind === "session_record_claim" &&
-        s.source === source &&
-        s.title === title &&
-        s.ended_at.slice(0, 10) === ended_at.slice(0, 10),
-    ).length;
-  const button = row
-    .locator("[data-conversation-reply]")
-    .getByRole("button", { name: label, exact: true })
-    .nth(occurrence);
+  function marker(i) {
+    const {source, title, ended_at} = claims[i];
+    const label = "Read " + labels[source] + " · " + title + " · " + ended_at.slice(0, 10);
+    const occurrence = claims.slice(0, i).filter(s => s.kind === "session_record_claim"
+      && s.source === source && s.title === title && s.ended_at.slice(0, 10) === ended_at.slice(0, 10)).length;
+    return row.locator("[data-conversation-reply]").getByRole("button", {name:label, exact:true}).nth(occurrence);
+  }
+  const button = marker(index);
   const [response] = await Promise.all([
     page.waitForResponse(
       (r) =>
@@ -519,9 +514,44 @@ async function reopen(page, saved, index, timeout = 5000) {
     exact: true,
   });
   const extra = Object.hasOwn(data, "passage_context");
-  const target = extra ? panel.locator("p > mark") : panel.getByText(data.quote, {exact:true});
+  const target = extra ? panel.locator("p > mark") : panel.locator(".world-plan-agent-answer").getByText(data.quote, {exact:true});
   await target.waitFor({ state: "visible", timeout });
   const result = {data, visibleQuote: await target.innerText(), contextRequested: true};
+  const group = panel.getByRole("group", {name:"Also cited from this session", exact:true});
+  if (linked) {
+    const ids = data.related_indices;
+    assert(Array.isArray(ids));
+    assert.equal(await group.count(), ids.length ? 1 : 0);
+    const links = group.getByRole("button");
+    assert.equal(await links.count(), ids.length);
+    result.relatedRequested = true;
+    result.visibleRelated = [];
+    const positions = new Map();
+    for (const [i, claim] of claims.entries()) {
+      if (claim.kind !== "session_record_claim") continue;
+      const reference = marker(i);
+      await reference.waitFor({state:"visible",timeout});
+      const number = await reference.innerText({timeout});
+      assert.match(number, /^[1-9]\d*$/);
+      assert(!positions.has(number), "Duplicate session citation number");
+      positions.set(number, i);
+    }
+    for (const [j, i] of ids.entries()) {
+      assert(Number.isInteger(i) && i !== index && (!j || i > ids[j-1]));
+      assert.equal(claims[i]?.kind, "session_record_claim");
+      const link = links.nth(j);
+      assert(await link.isVisible());
+      const number = await link.innerText();
+      assert.equal(positions.get(number), i);
+      const source = labels[claims[i].source];
+      assert.equal(await link.getAttribute("aria-label"), "Open citation " + number + ", " + source);
+      assert.equal((await link.locator("xpath=ancestor::label[1]").innerText({timeout})).replace(/^[0-9]+\s*/, ""), source);
+      result.visibleRelated.push(positions.get(number));
+    }
+  } else {
+    assert(!Object.hasOwn(data,"related_indices"));
+    assert.equal(await group.count(),0);
+  }
   if (extra) {
     assert.equal(await target.textContent(), data.quote);
     result.visibleContext = await target.locator("..").innerText();

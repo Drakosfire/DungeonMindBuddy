@@ -157,6 +157,45 @@ def test_context_must_match_the_cited_passage_even_with_identical_quotes():
             check(changed)
 
 
+    # Nonadjacent claims share one session. Another event has the same
+    # title and timestamp but a different review or run.
+    segments = [claim.model_dump(mode="json"), {"kind":"discussion"}, claim.model_dump(mode="json")]
+    pair = {"0": current, "2": current}
+    verify_context(pair, execution, segments, context_only=True)
+    with pytest.raises(ValueError):
+        verify_context(pair, execution, segments)
+
+    def linked(row, indices):
+        return dict(row, relatedRequested=True, visibleRelated=indices,
+                    data=dict(row["data"], related_indices=indices))
+
+    first = linked(current, [2])
+    second = linked(current, [0])
+    both = {"0":first, "2":second}
+    verify_context(both, execution, segments)
+    with pytest.raises(ValueError):
+        verify_context(both, execution, segments, context_only=True)
+    for changed in (linked(current, []), linked(current, [1]), linked(current, [2, 2]),
+                    linked(current, [2.0]), dict(first, relatedRequested=False),
+                    dict(first, visibleRelated=[]), dict(first, data=current["data"])):
+        with pytest.raises(ValueError):
+            verify_context(dict(both, **{"0":changed}), execution, segments)
+    with pytest.raises(ValueError):
+        verify_context({"0":first, "2":linked(current,[False])}, execution, segments)
+    for delta in (dict(run_id=uuid4()), dict(review_revision=2)):
+        other = event.model_copy(update=dict(event_id=uuid4(), sequence=2,
+            record=record.model_copy(update=dict(session=pointer.model_copy(update=delta)))))
+        separate = SimpleNamespace(events=(event, other), policy=execution.policy)
+        other_claim = answers.claim_projector(separate)(dict(kind="session_record_claim", text="Fox stayed.",
+            selection_id="record1.0", supporting_quote="Fox stayed."))
+        other_row = dict(current, data=dict(current["data"], read_id=str(other.event_id),
+                                           record_sha256=other_claim.support.record_sha256))
+        separate_segments = [*segments[:2], other_claim.model_dump(mode="json")]
+        verify_context({"0":linked(current, []), "2":linked(other_row, [])}, separate, separate_segments)
+        with pytest.raises(ValueError):
+            verify_context({"0":first, "2":linked(other_row, [0])}, separate, separate_segments)
+
+
 def test_observe_rejects_missing_preview_and_capture_before_grading(monkeypatch):
     from evals.think_with_me import journey_replay as replay
 
