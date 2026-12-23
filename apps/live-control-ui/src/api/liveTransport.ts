@@ -404,7 +404,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const method = (init?.method ?? "GET").toUpperCase();
   const [base] = path.split("?", 1);
   if (base === "/api/live/workspace-documents/pages/cited-recap") {
-    return method === "GET" && init?.body == null && /^\?world_id=[a-z0-9_-]+&digest=[a-f0-9]{64}$/.test(path.slice(base.length));
+    return method === "GET" && init?.body == null && /^\?world_id=[a-z0-9_-]+&source=srev%3A[a-f0-9]{64}&digest=[a-f0-9]{64}$/.test(path.slice(base.length));
   }
   const players = playersPath.exec(base);
   if (players) {

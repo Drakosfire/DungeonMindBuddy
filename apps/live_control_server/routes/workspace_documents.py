@@ -1012,6 +1012,7 @@ def read_connected_page(operation_id: UUID, world_id: str, request: Request):
 @router.get("/workspace-documents/pages/cited-recap")
 def get_cited_recap(
     request: Request, response: Response, world_id: str,
+    source: Annotated[str, Query(pattern=r"^srev:[a-f0-9]{64}$")],
     digest: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
 ):
     from application_state.content.pages import cited_recap
@@ -1019,7 +1020,7 @@ def get_cited_recap(
     if getattr(request.state, "guest_build_world", None) is not None:
         raise HTTPException(403)
     require_hosted_document_inventory(request, world_id)
-    result = cited_recap(world_id, digest)
+    result = cited_recap(world_id, source, digest)
     require_hosted_document_inventory(request, world_id)
     response.headers["Cache-Control"] = "private, no-store"
     return result

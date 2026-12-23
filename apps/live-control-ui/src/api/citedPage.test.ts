@@ -9,7 +9,7 @@ it("pins the exact byte offset when repeated text follows Unicode", async () => 
   const digest = await hashText(body);
   const page = {world: "one", page: "id", revision: 1, body};
   vi.mocked(apiFetch).mockResolvedValue(page);
-  const pin = {world: "one", digest};
+  const pin = {world: "one", source: "srev:" + "a".repeat(64), digest};
   expect(await citationHref(pin, "sea")).toBeNull();
   const href = await citationHref({...pin, start: 7}, "sea");
   expect(href).toContain("start=7&end=10");

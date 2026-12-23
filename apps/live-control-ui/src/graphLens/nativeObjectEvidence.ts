@@ -35,7 +35,7 @@ function evidenceForRecords(detail: NativeGraphEntity, supporting: ReadonlySet<s
    }
    if(packet.schema!=='dmb_native_graph_source_v1') throw new Error('Source unavailable');
    return {content:packet.source.text, title:'Supporting source · exact excerpt', pagePin:{
-     world:detail.scope.managed_world_id,digest:packet.source.body_sha256,start:packet.source.span_start_byte,
+     world:detail.scope.managed_world_id,source:packet.source.source_revision_id,digest:packet.source.body_sha256,start:packet.source.span_start_byte,
    }};
   }});
  }

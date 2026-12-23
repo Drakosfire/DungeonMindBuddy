@@ -7,7 +7,7 @@ async function passage(world: string, key: string, signal: AbortSignal) {
   const start = Number(params.get("start")), end = Number(params.get("end"));
   if (params.get("world") !== world || params.get("revision") !== "1" || !params.has("start") ||
       !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) return null;
-  const page = await readPage({world, digest}, signal);
+  const page = await readPage({world, source: params.get("source") ?? "", digest}, signal);
   if (!page || page.page !== params.get("documentId")) return null;
   const bytes = new TextEncoder().encode(page.body);
   if (end > bytes.length) return null;

@@ -9380,3 +9380,27 @@ def test_combat_effect_history_requires_owner_and_rechecks_binding(hosted, monke
     assert edge["recorded"]["position"] == 3
     monkeypatch.setattr(creatures.native, "binding", lambda _: dict(native_world_id="native", binding_version=2))
     assert hosted.client.request("GET",path).status_code == 409
+
+
+@pytest.mark.parametrize("world, session, expected", [
+    ("managed", "owner-session", 200),
+    ("managed", "other-session", 403),
+    ("foreign", "owner-session", 403),
+    ("managed&world_id=foreign", "owner-session", 403),
+])
+def test_cited_page_requires_current_owner(hosted, monkeypatch, world, session, expected):
+    from application_state.content import pages
+
+    calls = []
+    monkeypatch.setattr(pages, "cited_recap", lambda *args: calls.append(args))
+    path = "/api/live/workspace-documents/pages/cited-recap"
+    source = "srev:" + "a" * 64
+    digest = "b" * 64
+    response = hosted.client.request(
+        "GET", f"{path}?world_id={world}&source={source}&digest={digest}", session=session,
+    )
+    assert response.status_code == expected, response.text
+    assert calls == ([("managed", source, digest)] if expected == 200 else [])
+    if expected == 200:
+        assert response.json() is None
+        assert "no-store" in response.headers["cache-control"]
