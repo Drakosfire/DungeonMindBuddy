@@ -47,6 +47,16 @@ class Ruling(BaseModel):
     scope: Literal["monster", "character"]
 
 
+class Settlement(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int = Field(gt=0)
+    settle: str = Field(min_length=1, max_length=128)
+    scope: Literal["monster", "character"]
+    defense: Literal["normal", "resistance", "immunity", "vulnerability"]
+    save: int | None = Field(None, ge=-100, le=100)
+    answers: list[dict] = Field(max_length=3)
+
+
 class Undo(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(gt=0)
@@ -88,7 +98,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "e94375cc18aeac769fee7388bd576b84cd9e936ea30979b59756ac18eaf7ec03"
+        != "8e80b57ce82693d960ec1b3caf0f2bf9e12c06d0bc3a3f6832df0f84f0fbcf03"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -231,7 +241,7 @@ def bind(pair, sheet, attempt):
             for r in program["decision"]["routes"]
             if r["id"] == spec["action"]
         )
-        if step.get("on_hit") != spec.get("on_hit"):
+        if any(step.get(k) != spec.get(k) for k in ("on_hit", "delayed", "miss")):
             raise Gap("Mismatched hit effect")
         dice = step["dice"]
         if step["scale"] == "dice" and step["growth"]["basis"] == "character":
@@ -608,13 +618,19 @@ def evaluate(saved, attempt, binding):
     if first.get("decision", {}).get("kind") != "targets":
         return first
     rider = spec.get("on_hit")
-    if rider:
+    if rider or spec.get("delayed"):
         if state and (state.pending or state.cursor < state.processed):
             raise Conflict("Resolve pending decisions or return to the current turn.")
         if targets and not attempt.requirements_checked:
             raise Conflict("Confirm casting range and components.")
         first["decision"].update(
-            on_hit=rider, range=spec["range"], components=spec["components"]
+            **(
+                {"on_hit": rider}
+                if rider
+                else {"delayed": spec["delayed"], "miss": spec["miss"]}
+            ),
+            range=spec["range"],
+            components=spec["components"],
         )
     if not targets:
         if attempt.answers:
@@ -630,6 +646,20 @@ def evaluate(saved, attempt, binding):
     if result.get("status") == "proposal":
         remaining = {e.id: e for e in state.active if e.next_attack} if state else {}
         for event in result["events"]:
+            if spec.get("delayed") or "delayed" in event:
+                from .delayed_damage import checked
+
+                checked(
+                    attempt,
+                    spec,
+                    [event["target"]] if event["hit"] else [],
+                    [event["delayed"]] if "delayed" in event else [],
+                    event["critical"],
+                )
+                if event["hit"]:
+                    event["effect_label"] = spec["name"]
+                else:
+                    event["miss_damage"] = True
             due = {
                 key
                 for key, e in remaining.items()
@@ -684,6 +714,12 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         from . import cast_commit
 
         _require_integrity(saved)
+        if isinstance(attempt, Settlement):
+            from .delayed_damage import settle
+
+            reply = settle(saved, attempt)
+            authorize()
+            return reply
         last = saved.draft.last_cast
         if last and last.revision == saved.revision:
             if isinstance(attempt, Undo):

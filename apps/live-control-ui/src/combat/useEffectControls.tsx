@@ -11,7 +11,7 @@ export function guardLinks(next:AnyCombatDraft) {
 }
 
 export function useEffectControls<D extends AnyCombatDraft>(
-  draft:D|null,disabled:boolean,write:(before:D,next:D)=>boolean,savedHistory?:React.ReactNode,
+  draft:D|null,disabled:boolean,write:(before:D,next:D)=>boolean,savedHistory?:React.ReactNode,settle?:import('./LaterRoll').Settle,
 ) {
   const undo=useRef<{before:D;after:D}|null>(null);
   const [panel,open]=useState<{source:string|null;anchor:HTMLElement;turn?:boolean;resume?:(resolved:D)=>D;editor?:{condition?:string}}|null>(null);
@@ -137,7 +137,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
       const last=undo.current;
       if(last?.after===draft)write(draft,last.before);
     }}>Undo effect</button>}
-    {panel&&!disabled&&<EffectPanel savedHistory={savedHistory} draft={draft} source={panel.source} turn={panel.turn} advancing={!!panel.resume} editor={panel.editor} close={close}
+    {panel&&!disabled&&<EffectPanel settle={settle} savedHistory={savedHistory} draft={draft} source={panel.source} turn={panel.turn} advancing={!!panel.resume} editor={panel.editor} close={close}
       commit={next=>{
         if(next.schema!==draft.schema)return false;
         const resolved=next as D;
