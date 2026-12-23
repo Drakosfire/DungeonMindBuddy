@@ -357,7 +357,7 @@ def undo(saved, cast, refund=None):
         data["effects"] = last["effects"]
     elif any(
         (
-            (item.get("speed") or item.get("prevention"))
+            (item.get("speed") or item.get("prevention") or item.get("next_attack"))
             and item["id"] == "hit:" + str(cast)
         )
         or (item.get("terrain") and item["id"] == "ground:" + str(cast))

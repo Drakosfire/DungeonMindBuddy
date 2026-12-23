@@ -553,3 +553,25 @@ def test_unrelated_attack_keeps_modifier():
     result = c.evaluate(saved, a, c.bind(pair, sheet, a))
     assert result["decision"]["mode"] == "normal"
     assert saved.draft.effects.active[0].next_attack
+
+
+def test_reader_undo_first_next_roll_effect():
+    from apps.live_control_server.services import cast_commit
+
+    saved, attempt, _, _ = fixture(False, [armed()])
+    raw = saved.model_dump(mode="json", by_alias=True)
+    raw["draft"]["effects"]["active"][0]["id"] = "hit:" + str(attempt.cast)
+    raw["draft"]["last_cast"] = {
+        "cast": str(attempt.cast),
+        "revision": saved.revision,
+        "request": attempt.version,
+        "receipt": attempt.version,
+        "artifact": attempt.version,
+        "before": {},
+        "effects": None,
+        "undone": False,
+        "hits": 0,
+        "damage": 0,
+    }
+    restored = cast_commit.undo(CombatEncounterRecord.model_validate(raw), attempt.cast)
+    assert restored.effects is None and restored.last_cast.undone
