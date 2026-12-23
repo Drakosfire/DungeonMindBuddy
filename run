@@ -104,14 +104,14 @@ case "${1:-}" in
     ;;
   app-db)
     shift
-    exec uv run --no-sync python "$ROOT/scripts/dev_app_database.py" "$@"
+    exec uv run --no-sync python -m scripts.dev_app_database "$@"
     ;;
   fixture-web)
     shift
     exec uv run --no-sync python -m scripts.dev_fixture_web "$@"
     ;;
   -h|--help)
-    printf '%s\n' 'Usage: ./run [doctor [--json] | setup [--offline] | app-db {start,seed,status,down} | fixture-web {serve,status,down}]' \
+    printf '%s\n' 'Usage: ./run [doctor [--json] | setup [--offline] | app-db {start,seed,status,down,test} | fixture-web {serve,status,down}]' \
       'Use ./run setup to install dependencies and ./run doctor to check prerequisites.'
     exit 0
     ;;

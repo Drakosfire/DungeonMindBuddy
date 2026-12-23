@@ -40,6 +40,7 @@ class AppAssignment:
     admin_dsn: str = field(repr=False)
     locator: dict[str, str | int]
     receipt: Path
+    local_socket: Path | None = None
 
 
 def replace_database(dsn: str, database: str) -> str:
@@ -115,7 +116,8 @@ def existing_assignment() -> AppAssignment:
         raise ValueError("CI needs a current explicitly owned App workstream")
     pin = record["database"]
     dsn = os.environ[DATABASE_ENV]
-    assignment = AppAssignment(dsn, replace_database(dsn, "postgres"), pin, receipt)
+    local_socket = Path(record["local_socket"]) if "local_socket" in record else None
+    assignment = AppAssignment(dsn, replace_database(dsn, "postgres"), pin, receipt, local_socket)
     verify_assignment(assignment)
     return assignment
 
@@ -135,14 +137,25 @@ def app_workstream(*, accepted: Callable[[], bool] | None = None) -> Iterator[Ap
         return
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Assign a retained CI App owner; local CI never falls back to an operator database")
-    admin = os.environ[ADMIN_ENV]
-    parts = _endpoint(admin)
-    if parts.get("dbname") != "postgres":
-        raise ValueError("CI admin endpoint must name postgres")
     template = os.environ[TEMPLATE_ENV]
     if not template.startswith("dungeonbuddy_app_state_test_"):
         raise ValueError("GitHub CI requires its disposable job-owned App seed")
-    work = Path(os.environ[ROOT_ENV]).resolve()
+    with owned_app_workstream(
+        os.environ[ADMIN_ENV], template, Path(os.environ[ROOT_ENV]).resolve(),
+        owner="CI aggregate job", accepted=accepted,
+    ) as assignment:
+        yield assignment
+
+
+@contextmanager
+def owned_app_workstream(
+    admin: str, template: str, work: Path, *, owner: str,
+    accepted: Callable[[], bool] | None = None, local_socket: Path | None = None,
+) -> Iterator[AppAssignment]:
+    """Hold one verified clone for a job on a caller-owned App template."""
+    parts = _endpoint(admin)
+    if parts.get("dbname") != "postgres":
+        raise ValueError("CI admin endpoint must name postgres")
     work.mkdir(mode=0o700, parents=True, exist_ok=True)
     receipt = work / "app-owner.json"
     try:
@@ -151,7 +164,7 @@ def app_workstream(*, accepted: Callable[[], bool] | None = None) -> Iterator[Ap
         raise RuntimeError("Inspect the existing CI workstream receipt before allocating another clone") from error
     with claim:
         receipt.chmod(0o600)
-        json.dump({"owner": "CI aggregate job", "pid": os.getpid(),
+        json.dump({"owner": owner, "pid": os.getpid(),
                    "stage": "claiming", "cleanup_complete": False}, claim)
     # Exclusive durable claim precedes all clone allocation. An interrupted claim
     # remains visible and requires inspection rather than silent replacement.
@@ -162,13 +175,16 @@ def app_workstream(*, accepted: Callable[[], bool] | None = None) -> Iterator[Ap
     pin = {"host": parts["host"], "port": int(parts["port"]), "database": template,
            "oid": identity[0], "system_identifier": identity[1]}
     from evals.buddy_benchmark.disposable_database import disposable_benchmark_database
-    record = {"owner": "CI aggregate job", "role": "per-run App", "pid": os.getpid(), "stage": "allocating", "cleanup_complete": False}
+    record = {"owner": owner, "role": "per-run App", "pid": os.getpid(),
+              "stage": "allocating", "cleanup_complete": False}
+    if local_socket is not None:
+        record["local_socket"] = str(local_socket)
     _write(receipt, record)
     clone = None
     try:
         with disposable_benchmark_database(admin, pin) as owned:
             clone = owned
-            assignment = AppAssignment(replace_database(admin, owned["database"]), admin, owned, receipt)
+            assignment = AppAssignment(replace_database(admin, owned["database"]), admin, owned, receipt, local_socket)
             record.update(database=owned, stage="running")
             _write(receipt, record)
             failure = None
@@ -212,10 +228,14 @@ def app_workstream(*, accepted: Callable[[], bool] | None = None) -> Iterator[Ap
                     raise
 
 
+def assignment_variables(assignment: AppAssignment) -> dict[str, str]:
+    return {OWNER_ENV: str(assignment.receipt), DATABASE_ENV: assignment.dsn,
+            ADMIN_ENV: assignment.admin_dsn}
+
+
 @contextmanager
 def assignment_environment(assignment: AppAssignment) -> Iterator[None]:
-    values = {OWNER_ENV: str(assignment.receipt), DATABASE_ENV: assignment.dsn,
-              ADMIN_ENV: assignment.admin_dsn}
+    values = assignment_variables(assignment)
     previous = {key: os.environ.get(key) for key in values}
     os.environ.update(values)
     try:
@@ -257,8 +277,14 @@ def postgres_client(command: str, assignment: AppAssignment, arguments: list[str
                        "PGDATABASE": parts["dbname"], "PGUSER": parts["user"]})
     if parts.get("password"):
         env["PGPASSWORD"] = parts["password"]
-    result = _RUN([command, "--dbname", parts["dbname"], *arguments], env=env, stdout=output or subprocess.PIPE,
-                  stderr=subprocess.PIPE)
+    argv = [command, "--dbname", parts["dbname"], *arguments]
+    stdout = output if output is not None else subprocess.PIPE
+    if assignment.local_socket is None:
+        result = _RUN(argv, env=env, stdout=stdout, stderr=subprocess.PIPE)
+    else:
+        from scripts.dev_app_database import run_container_postgres_client
+
+        result = run_container_postgres_client(assignment.local_socket, int(parts["port"]), argv, env, stdout)
     if result.returncode:
         detail = result.stderr.decode(errors="replace")
         if parts.get("password"):
