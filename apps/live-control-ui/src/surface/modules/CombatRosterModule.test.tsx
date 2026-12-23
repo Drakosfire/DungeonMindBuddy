@@ -150,7 +150,7 @@ describe("CombatRosterModule", () => {
     vi.spyOn(playersApi,'companion').mockResolvedValue(null);
     vi.spyOn(playersApi,'stagedOffer').mockResolvedValue(null);
     vi.spyOn(playersApi,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'v',review:'accepted'},
-      evidence:{spans:(paid?[spell,'SRD 5.2.1 159','Wizard']:[spell,'PHB-2024 274','Invocation']).map((text,i)=>({page:1,id:String(i),text,locator:{field:['spellName1','spellPage1','spellSource1'][i]}}))}}} as playersApi.SavedReading);
+      evidence:{spans:(paid?[spell,'SRD 5.2.1 159','Wizard','Wizard','INT']:[spell,'PHB-2024 274','Eldritch Invocations','Warlock','CHA']).map((text,i)=>({page:1,id:String(i),text,locator:{field:['spellName1','spellPage1','spellSource1','spellCastingClass0','spellCastingAbility0'][i]}}))}}} as playersApi.SavedReading);
     const cast=vi.spyOn(combatApi,'castDecision').mockImplementation(async(_w,_e,revision,x:any):Promise<any>=>{
       if(paid&&x.undo)throw Error('Slots changed after this cast.');
       if(paid&&!x.slot)return {status:'ask',decision:{kind:'slot',options:[2]},pools:[{level:2,sequence:7,remaining:1,capacity:3}]};

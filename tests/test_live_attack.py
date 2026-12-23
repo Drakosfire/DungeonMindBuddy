@@ -348,13 +348,32 @@ def test_reader_cannot_partially_undo_paid_cast():
     from apps.live_control_server.services import cast_commit
 
     saved, attempt, _, _ = fixture()
-    payment = dict(native="world", pc="pc", actor="a", pool="slot:2",
-                   reading=attempt.version, sequence=1, starting=1, remaining=0,
-                   operation="cast", spent_turn=attempt.version)
+    payment = {
+        "native": "world",
+        "pc": "pc",
+        "actor": "a",
+        "pool": "slot:2",
+        "reading": attempt.version,
+        "sequence": 1,
+        "starting": 1,
+        "remaining": 0,
+        "operation": "cast",
+        "spent_turn": attempt.version,
+    }
     raw = saved.model_dump(mode="json", by_alias=True)
-    raw["draft"]["last_cast"] = dict(payment=payment, cast=str(attempt.cast),
-        revision=1, request=attempt.version, receipt=attempt.version, artifact=attempt.version,
-        before={}, effects=None, undone=False, hits=0, damage=0)
+    raw["draft"]["last_cast"] = {
+        "payment": payment,
+        "cast": str(attempt.cast),
+        "revision": 1,
+        "request": attempt.version,
+        "receipt": attempt.version,
+        "artifact": attempt.version,
+        "before": {},
+        "effects": None,
+        "undone": False,
+        "hits": 0,
+        "damage": 0,
+    }
     with pytest.raises(ApplicationStateConflictError, match="Paid undo"):
         cast_commit.undo(CombatEncounterRecord.model_validate(raw), attempt.cast)
 
@@ -363,4 +382,73 @@ def test_legacy_resource_write_cannot_supply_turn():
     from apps.live_control_server.services.live_pool import validate_change
 
     with pytest.raises(ApplicationStateConflictError, match="Turn evidence"):
-        validate_change(None, NS(spent_turn="a"*64))
+        validate_change(None, NS(spent_turn="a" * 64))
+
+
+@pytest.mark.skipif(
+    not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker integration"
+)
+@pytest.mark.parametrize("focus", [False, True])
+def test_area_cantrip(focus):
+    saved, a, pair, sheet = fixture(
+        False, [active("focus", "b", ["b"])] if focus else []
+    )
+    fields = {
+        "spellCastingClass0": "Wizard",
+        "spellSource1": "Wizard",
+        "spellCastingAbility0": "INT",
+        "spellName1": "Acid Splash",
+        "spellPage1": "PHB-2024 239",
+        "spellSaveDC0": "15",
+    }
+    for span in pair[1].evidence.spans:
+        if span.id == "spellAtkBonus0":
+            span.locator = Widget(field="spellSaveDC0", occurrence=1)
+        span.text = fields.get(span.locator.field, span.text)
+    sheet.update(classes="Wizard 6", abilities={"int": 18}, attacks="")
+
+    def run():
+        return c.evaluate(saved, a, c.bind(pair, sheet, a))
+
+    assert run()["decision"]["area"]
+    a.targets = ["b", "a"]
+    a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
+    if focus:
+        a.reviewed = {"focus": "neutral"}
+        a.rulings["b"].save = 1
+    r = run()
+    assert r["decision"]["count"] == 2
+    a.answers.append({"request": r["request"], "value": {"faces": [5, 6]}})
+    for _ in range(2):
+        r = run()
+        assert r["decision"]["kind"] == "save"
+        a.answers.append(
+            {
+                "request": r["request"],
+                "value": {
+                    "d20": [20 if r["decision"]["target"] == "a" else 1],
+                    "dice": {},
+                },
+            }
+        )
+    r = run()
+    if focus:
+        assert r["decision"]["kind"] == "concentration"
+        a.answers.append({"request": r["request"], "value": {"d20": [1], "dice": {}}})
+        r = run()
+        assert r["ended"] == ["focus"]
+    assert [e["life"]["hp"] for e in r["events"]] == [29, 40]
+    from apps.live_control_server.services import cast_commit
+
+    draft = cast_commit.change(saved, a, r)
+    assert draft.last_cast.damage == 11
+    copy = type(draft).model_validate_json(draft.model_dump_json(by_alias=True))
+    assert (
+        cast_commit.undo(
+            saved.model_copy(update={"revision": 2, "draft": copy}), a.cast
+        ).entities
+        == saved.draft.entities
+    )
+    a.targets = ["b", "b"]
+    with pytest.raises(ApplicationStateConflictError):
+        run()
