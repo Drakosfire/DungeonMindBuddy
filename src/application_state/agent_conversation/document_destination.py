@@ -34,17 +34,29 @@ def _plain_discussion(conn, world, key):
 def _recent_save(conn, turn, observed):
     rows = conn.execute("""SELECT t.turn_id, t.status, t.user_text, t.assistant_text,
             t.completion->>'answer_context_status', t.completion->'answer_segments',
-            EXISTS (SELECT 1 FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
+            (SELECT c.capability FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
         FROM agent.turn t WHERE t.world_id=%s AND t.conversation_id=%s AND t.sequence < %s
         ORDER BY t.sequence DESC LIMIT %s""",
         (turn.world_id, turn.conversation_id, turn.sequence, WORLD_HISTORY_LIMIT)).fetchall()
     if not rows or rows[0][0] != observed:
         raise Conflict("Previous answer changed")
     discussion = []
+    reversed_turn = None
     for key, status, user, reply, context, segments, claimed in rows:
         if status != "completed":
             break
+        if claimed == "undo_document":
+            from .document_undo import read_receipts
+
+            if reversed_turn is not None or not conn.execute("""SELECT 1 FROM agent.objective_transition
+                    WHERE turn_id=%s AND capability=%s AND outcome='committed'""", (key, claimed)).fetchone():
+                break
+            reversed_turn = read_receipts(conn, turn.world_id, turn.conversation_id, {key: reply})[key].original
+            discussion.append((user, reply))
+            continue
         if claimed:
+            if reversed_turn is not None and key != reversed_turn:
+                break
             # The caller must prove this exact claim has a live document receipt.
             return key, [(user, reply), *reversed(discussion)]
         if (context != "discussion" or not segments
