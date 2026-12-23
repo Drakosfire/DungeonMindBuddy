@@ -282,8 +282,23 @@ export function useWorkspaceDocumentAuthoring(
     void draftWriter.write(next,()=>localStateRef.current===next).catch(()=>{});
   },[draftWriter]);
 
+  const [archivedDraft, setArchivedDraft] = useState<WorkspaceDocumentSnapshot | null>(null);
+  const archived = !!snapshot && archivedDraft === snapshot;
+  const archiveMessage = "This page was archived. Copy your unsaved edits to a new page before leaving.";
+  const retainArchivedDraft = useCallback((basis: WorkspaceDocumentSnapshot, nextSnapshot: WorkspaceDocumentSnapshot) => {
+    if (nextSnapshot.record.status !== "discarded") return false;
+    const record = nextSnapshot.record;
+    const verified = args.surface === "build" && record.kind === args.kind &&
+      record.world_id === basis.record.world_id && record.document_id === args.documentId &&
+      record.require_processing_intent && record.revision === nextSnapshot.loaded_revision &&
+      Number.isSafeInteger(record.revision) && record.revision > basis.loaded_revision && snapshotRef.current === basis;
+    if (verified) setArchivedDraft(basis);
+    dispatch({type:"SAVE_FAILED",message:verified ? archiveMessage : "Couldn’t confirm the save. Your edits are still here."});
+    return true;
+  }, [args.documentId, args.kind, args.surface, dispatch]);
+
   const initialSnapshot = useRef(args.initialSnapshot);
-  const openFromSnapshot = useCallback(async (options?: { clearLocalFirst?: boolean; useInitialSnapshot?: boolean }) => {
+  const openFromSnapshot = useCallback(async (options?: { clearLocalFirst?: boolean; useInitialSnapshot?: boolean; failedSaveBasis?: WorkspaceDocumentSnapshot }) => {
     dispatch({ type: options?.clearLocalFirst ? "DISCARD_STARTED" : "OPEN_STARTED" });
     saveGenerationRef.current += 1;
     verificationGenerationRef.current += 1;
@@ -302,6 +317,8 @@ export function useWorkspaceDocumentAuthoring(
         ? provided
         : await readSnapshot(args.documentId);
       if (openGeneration !== openGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
+      // The page may have been archived between the conflict check and this read.
+      if (options?.failedSaveBasis && retainArchivedDraft(options.failedSaveBasis, nextSnapshot)) return;
       const admittedRaw = storage.getItem(workspaceDocumentStorageKey(args.documentId));
       if(options?.clearLocalFirst && admittedRaw!==null)throw new Error("Another tab wrote a draft during discard. Its copy was kept; reopen the page.");
       const stored = options?.clearLocalFirst
@@ -370,7 +387,7 @@ export function useWorkspaceDocumentAuthoring(
         message: loadError instanceof Error ? loadError.message : "Unable to load workspace document.",
       });
     }
-  }, [args.documentId, args.kind, args.surface, dispatch, emptyMarkdownFallback, storage,draftWriter,useProtectedLayoutStorage,readSnapshot]);
+  }, [args.documentId, args.kind, args.surface, dispatch, emptyMarkdownFallback, storage,draftWriter,useProtectedLayoutStorage,readSnapshot,retainArchivedDraft]);
 
   useEffect(() => {
     void openFromSnapshot({ useInitialSnapshot: true });
@@ -674,6 +691,7 @@ export function useWorkspaceDocumentAuthoring(
   }, [args.documentId, storage, recoveryVersion,persistenceStatus]);
 
   const saveMarkdown = useCallback(async () => {
+    if (archived) return;
     if (!editor || !snapshot || !localState) return;
     const entryGeneration=editorMutationGenerationRef.current;
     try { await draftWriter.drain(); } catch(error) {dispatch({type:"SAVE_FAILED",message:error instanceof Error?error.message:"The local copy is not verified."});return;}
@@ -890,9 +908,10 @@ export function useWorkspaceDocumentAuthoring(
           if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
           if (fresh.record.world_id === snapshot.record.world_id && fresh.record.document_id === args.documentId &&
               fresh.loaded_revision !== expectedRevision && fresh.record.require_processing_intent) {
+            if (retainArchivedDraft(snapshot, fresh)) return;
             await draftWriter.drain();
             if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
-            await openFromSnapshot();
+            await openFromSnapshot({failedSaveBasis:snapshot});
             return;
           }
         } catch { /* Keep the editor intact until the user can reconnect. */ }
@@ -904,7 +923,7 @@ export function useWorkspaceDocumentAuthoring(
           : saveError instanceof Error ? saveError.message : "Markdown save failed.",
       });
     }
-  }, [openFromSnapshot, sourceBlocksSave, args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
+  }, [archived, retainArchivedDraft, openFromSnapshot, sourceBlocksSave, args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
 
   const discardLocalDraft = useCallback(async () => {
     if (await openFromSnapshot({ clearLocalFirst: true }) && editor) releaseManualSave(editor);
@@ -1093,7 +1112,7 @@ export function useWorkspaceDocumentAuthoring(
     return composerDisabledReason(layoutSource);
   }, [layoutSource, pageComposerEnabled]);
 
-  const saveDisabledReason = persistenceStatus.pending ? "The latest local draft is still saving."
+  const saveDisabledReason = archived ? archiveMessage : persistenceStatus.pending ? "The latest local draft is still saving."
     : persistenceStatus.error ? persistenceStatus.error
     : phase === "conflict" ? "The browser draft and saved version differ. Review conflicting copies before saving."
     : !editor ? "The editor is still loading."
@@ -1117,7 +1136,7 @@ export function useWorkspaceDocumentAuthoring(
     status: legacyStatus,
     manualSaveRequired: localState?.manual_save_required === true,
     phase,
-    error: machine.error,
+    error: archived ? archiveMessage : machine.error,
     snapshot,
     record,
     reconciliation,
@@ -1129,7 +1148,7 @@ export function useWorkspaceDocumentAuthoring(
     pageComposerDisabledReason,
     localAdmission,
     statusLabel:persistenceStatus.pending?"Saving local copy…":persistenceStatus.error?"Local copy needs attention":statusLabel,
-    saveDisabled: !editor
+    saveDisabled: archived || !editor
       || !isEditorInteractive(phase)
       || isSaveDisabled(phase)
       || (requireDirtyToSave && !dirty)
