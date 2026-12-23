@@ -132,7 +132,7 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
         <button onClick={()=>{if(change(()=>damageCheck(draft,source,Number(damage)))) enter('');}}>Queue check only</button>
       </details>}
       {(item.summon_ids.length>0||active.some(child=>child.owner_id===item.id))&&<div><small>{consequence(draft,item.id)}</small></div>}
-      <button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>End {item.name}</button>
+      <button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>End {item.name}{item.speed?.expires==='elapsed'&&item.target_ids.length>1?' for everyone':''}</button>
     </article>)}
     {!source&&savedHistory}
     {!!state?.recent.length&&<details><summary>Recent decisions</summary>{state.recent.map(row=>

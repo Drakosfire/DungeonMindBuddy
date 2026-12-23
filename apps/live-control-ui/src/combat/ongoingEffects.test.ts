@@ -626,3 +626,15 @@ it('retains the suppressed self-cast as a source control without a second bonus'
   expect(rowEffects(both.effects!.active,'caster').map(e=>e.id)).toEqual(['swift','second']);
   expect(rowEffects(both.effects!.active,'target').map(e=>e.id)).toEqual(['second']);
 });
+
+it('does not double debit the last position when it is skipped across a wrap',()=>{
+  const cast=beginEffect(step(step(encounter())),{...swift,source_id:'target',target_ids:['caster']});
+  const wolf=step(step(cast));
+  wolf.entities=wolf.entities.map(e=>e.id==='target'?{...e,defeated:true}:e);
+  const once=step(wolf);
+  expect(once.effects!.active[0].speed).toMatchObject({remaining_cycles:1,awaiting_source:true});
+  expect(step(step(once)).effects!.active).toHaveLength(0);
+  const restored={...once,entities:once.entities.map(e=>({...e,defeated:false}))};
+  expect(step(restored).effects!.active).toHaveLength(1);
+  expect(step(step(restored)).effects!.active).toHaveLength(0);
+});
