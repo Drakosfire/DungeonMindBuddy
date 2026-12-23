@@ -19,7 +19,7 @@ PRODUCTS = dict(
     candidate="fb8ea8dbe6eaacd3681c0177f71b6ba4c433882e",
 )
 BUNDLES = dict.fromkeys(
-    PRODUCTS, "66ec1f8ab28cdbc6412f44d1561f635e6411d51154aeab2b8b462c0f2f4a77ac"
+    PRODUCTS, "69f2e580f02911a845793448d8c613d60ffa853b1cf2ed97d8d922419583bfbc"
 )
 
 
