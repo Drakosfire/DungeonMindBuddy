@@ -4980,7 +4980,7 @@ def test_hosted_saved_trace_requires_exact_world(hosted, monkeypatch):
     response = hosted.client.request("GET", path)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
-    service.list_context_trace_attempts.assert_called_once_with(world_id="managed", turn_id=turn_id)
+    service.list_context_trace_attempts.assert_called_once_with(world_id="managed", turn_id=turn_id, include_exchange=True)
 
 
 def test_hosted_build_suggestion_requires_exact_owner_and_selectors(hosted, monkeypatch):

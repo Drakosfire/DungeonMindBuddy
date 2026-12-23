@@ -190,7 +190,7 @@ function CopyTrace({ trace }: { trace: BuddyTurnContextTrace }) {
     }
   }
   return <div><button type="button" onClick={() => void copy()} disabled={status === 'copying'}
-    title="Copy this attempt as Markdown, including its captured record">{status === 'copying' ? 'Copying…' : 'Copy trace'}</button>
+    title="Copy the saved message, reply and captured record for this attempt as Markdown">{status === 'copying' ? 'Copying…' : 'Copy trace'}</button>
     <span role="status">{status === 'copied' ? 'Trace copied.' : status === 'failed' ? 'Couldn’t copy the trace. Try again or allow clipboard access.' : ''}</span></div>
 }
 
