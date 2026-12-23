@@ -126,7 +126,7 @@ def _timed(data, key, name, caster, targets, notes="", **terms):
             owner_id=None,
             concentration=False,
             notes=notes,
-            instructions=[],
+            instructions=terms.pop("instructions", []),
             rounds_left=None,
             **terms,
         )
@@ -189,7 +189,12 @@ def change(saved, attempt, result, payment=None):
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
-        if not event["hit"] and "restored" not in event and "temporary" not in event:
+        if (
+            not event["hit"]
+            and not event.get("miss_damage")
+            and "restored" not in event
+            and "temporary" not in event
+        ):
             continue
         k = event["target"]
         row = actors[k]
@@ -310,6 +315,28 @@ def change(saved, attempt, result, payment=None):
                     }
                 )
     for event in result["events"]:
+        if due := event.get("delayed"):
+            if saved.draft.effects is not None:
+                old = saved.draft.effects.model_dump(mode="json")
+            _timed(
+                data,
+                "later:" + due["id"],
+                event["effect_label"],
+                due["source"],
+                [due["target"]],
+                delayed={**due, "turn_started": False},
+                instructions=[
+                    dict(
+                        action="reminder",
+                        timing="end",
+                        whose="target",
+                        dc=None,
+                        ends_on_success=False,
+                        amount=f"{due['count']}d{due['sides']}",
+                        instruction=f"Resolve {due['damage_type']} damage",
+                    )
+                ],
+            )
         if "timed_effect" in event:
             if saved.draft.effects is not None:
                 old = saved.draft.effects.model_dump(mode="json")

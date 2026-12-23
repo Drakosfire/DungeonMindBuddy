@@ -1768,7 +1768,7 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByText('Difficult Terrain')).toBeNull();
   });
 
-  it('restores a critical later roll for explicit manual settlement without changing HP',async()=>{
+  it.each([true,false])('restores a critical later roll, manual settlement %s',async manual=>{
     const id='later:'+'a'.repeat(64);
     const armed={id,name:'Splash',source_id:entity.id,target_ids:['ally'],owner_id:null,summon_ids:[],
       concentration:false,notes:'',rounds_left:null,end_queued_for:'ally',
@@ -1788,12 +1788,30 @@ describe("CombatRosterModule", () => {
     const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
     click('Open');
     fireEvent.click(await screen.findByText('1 due'));
-    expect(screen.getByText(/critical hit doubles these dice/)).toBeVisible();
-    click('Resolved at table');
+    if(manual){
+      fireEvent.click(screen.getByText('Resolve at table'));
+      expect(screen.getByText(/critical hit doubles these dice/)).toBeVisible();
+      click('Resolved at table');
+    }else{
+      const api=vi.spyOn(combatApi,'castDecision');
+      for(const reply of [
+        {status:'ask',request:'critical',decision:{kind:'later_critical_dice'}},
+        {status:'ask',request:'dice',decision:{kind:'delayed_damage',count:4,sides:4}},
+        {status:'proposal',ended:[],life:{hp:6,temporary:0,dead:false,incapacitated:false,prone:false}}
+      ])api.mockResolvedValueOnce(reply as unknown as Awaited<ReturnType<typeof combatApi.castDecision>>);
+      click('Roll damage →');
+      fireEvent.click(await screen.findByText('Double dice'));
+      fireEvent.change(await screen.findByLabelText(/Damage · 4d4/),{target:{value:'1 2 1 2'}});
+      click('Apply damage');
+      await waitFor(()=>expect(screen.queryByText('1 due')).toBeNull());
+      expect(api.mock.calls.at(-1)?.[3]).toMatchObject({settle:'due',answers:[
+        {request:'critical',value:true},{request:'dice',value:[1,2,1,2]},
+      ]});
+    }
     expect(screen.queryByText('1 due')).toBeNull();
     expect(screen.queryByText('Resolved at table')).toBeNull();
     fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));
-    expect(screen.getByLabelText('HP for Knight')).toHaveValue('12');
+    expect(screen.getByLabelText('HP for Knight')).toHaveValue(manual?'12':'6');
   });
 
   it('shows the next attack on the recipient and lets the GM clear a manual roll',async()=>{

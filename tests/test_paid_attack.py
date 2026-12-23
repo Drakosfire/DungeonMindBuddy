@@ -1687,3 +1687,131 @@ def test_only_funded_attack_level_requires_current_balance(monkeypatch):
         run()
     a.slot = 3
     assert run()["decision"]["count"] == 4
+
+
+@pytest.mark.parametrize(
+    "attack,face", [(True, 1), (True, 15), (True, 20), (False, 1), (False, 20)]
+)
+def test_delayed_transaction(monkeypatch, attack, face):
+    saved, a, pair, sheet = wizard()
+    level, name, page = (
+        (2, "Acid Arrow", 107) if attack else (4, "Vitriolic Sphere", 172)
+    )
+    sheet.update(
+        classes="Wizard 7", attacks="Acid Arrow · +7 · 4d4 Acid" if attack else ""
+    )
+    spans = pair[1].evidence.spans
+    spans[:] = [s for s in spans if not s.id.startswith("spellSlotHeader")]
+    key = f"spellSlotHeader{level}"
+    spans.append(
+        NS(id=key, page=5, text="1 Slot O", locator=Widget(field=key, occurrence=1))
+    )
+    for span in spans:
+        if not attack and span.id == "spellAtkBonus0":
+            span.locator = Widget(field="spellSaveDC0", occurrence=1)
+        span.text = {
+            "spellName1": name,
+            "spellPage1": f"SRD 5.2.1 {page}",
+            "spellSaveDC0": "15",
+        }.get(span.locator.field, span.text)
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run()["pools"]
+    a.sequences = {str(level): 0}
+    a.adjust = {str(level): 1}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {str(level): 1}
+    a.slot = level
+    assert run()["decision"]["delayed"]
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character", modifier=None if attack else 0)}
+    a.requirements_checked = True
+
+    def answer(**value):
+        a.answers.append(dict(request=run()["request"], value=value))
+
+    if not attack:
+        answer(faces=[1] * 10)
+    answer(d20=[face], dice={})
+    if attack:
+        answer(faces=[1] * (8 if face == 20 else 4), apply=False)
+        if face == 15:
+            ask = c.attack_worker.ask
+
+            def altered(data):
+                result = ask(data)
+                if result.get("status") == "proposal":
+                    result["events"][0]["delayed"]["count"] += 1
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(c.attack_worker, "ask", altered)
+                with pytest.raises(c.Conflict, match="later damage identity"):
+                    run()
+            assert latest(None, None, None, None, "slot:2") == (1, 1)
+    assert run()["status"] == "saved"
+    draft = current[0].draft
+    assert latest(None, None, None, None, f"slot:{level}") == (2, 0)
+    assert draft.entities[1].hp == 40 - (
+        {1: 2, 15: 4, 20: 8}[face] if attack else 10 if face == 1 else 5
+    )
+    if face != 1 if attack else face == 1:
+        (effect,) = draft.effects.active
+        assert effect.delayed.count == (2 if attack else 5)
+        assert effect.delayed.critical == (face == 20)
+        assert not effect.delayed.turn_started
+        assert effect.target_ids == ["b"]
+    else:
+        assert not draft.effects or not draft.effects.active
+        return
+
+    from application_state.combat_encounters.effects import EffectPrompt
+
+    draft.active_turn_entity_id = "b"
+    effect.delayed.turn_started = True
+    draft.effects.pending.append(
+        EffectPrompt(
+            id="later",
+            effect_id=effect.id,
+            actor_id="b",
+            instruction_index=0,
+            damage=None,
+            dc=None,
+            amount="2d4",
+            instruction="Resolve damage",
+        )
+    )
+    from application_state.combat_encounters.effects import Boundary, DecisionRecord
+
+    h = draft.effects.history
+    h.ticks.append(Boundary(id="end", actor="b", kind="turn.end", number=2))
+    h.decisions.append(
+        DecisionRecord(
+            id="later",
+            effect=effect.id,
+            step=0,
+            at=len(h.ticks) - 1,
+            actor="b",
+            result="pending",
+        )
+    )
+    request = c.Settlement(
+        revision=current[0].revision,
+        settle="later",
+        scope="character",
+        defense="resistance",
+        answers=[],
+    )
+    with pytest.raises(c.Conflict):
+        run(request.model_copy(update={"revision": 1}))
+    if face == 20:
+        request.answers.append(dict(request=run(request)["request"], value=True))
+    q = run(request)
+    assert q["decision"]["kind"] == "delayed_damage"
+    count = effect.delayed.count * (2 if face == 20 else 1)
+    request.answers.append(dict(request=q["request"], value=[2] * count))
+    result = run(request)
+    assert result["life"]["hp"] == draft.entities[1].hp - count
+    assert run(request) == result
+    assert latest(None, None, None, None, f"slot:{level}") == (2, 0)

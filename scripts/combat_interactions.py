@@ -23,8 +23,8 @@ class Context(Strict):
     conditions: dict[Key, list[Key]]
 
 
-def interaction_snapshot(record, facts, context):
-    base = project(record, facts)
+def interaction_snapshot(record, facts, context, *, resolving=None):
+    base = project(record, facts, resolving=resolving)
     review = Context.model_validate(context)
     if review.record_digest != base["record"] or review.review_digest != base["review"]:
         raise ValueError("stale composition context")

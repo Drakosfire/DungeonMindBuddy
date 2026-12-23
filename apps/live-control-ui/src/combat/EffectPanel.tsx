@@ -1,3 +1,4 @@
+import {LaterRoll,type Settle} from './LaterRoll';
 import {removeParticipant} from './companions';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -7,7 +8,7 @@ import {damageCheck,editPrompt,endEffect,expiredIds,recoveryBlocked,promptAction
 import type {EffectPrompt} from './ongoingEffects';
 import './EffectPanel.css';
 
-function Decision({draft,row,change,advancing}:{advancing?:boolean;draft:AnyCombatDraft;row:EffectPrompt;change:Change}) {
+function Decision({draft,row,change,advancing,settle}:{settle?:Settle;advancing?:boolean;draft:AnyCombatDraft;row:EffectPrompt;change:Change}) {
   const [edited,set]=useState(row);
   const [resource,choose]=useState('');
   const parent=draft.effects!.active.find(item=>item.id===row.effect_id)!;
@@ -20,9 +21,11 @@ function Decision({draft,row,change,advancing}:{advancing?:boolean;draft:AnyComb
   if(parent.delayed){
     const d=parent.delayed;
     return <fieldset><legend>{actorLabel(draft,row.actor_id)} · {parent.name}</legend>
+      {settle&&<LaterRoll {...{draft,row,change,settle}} due={d}/>}
+      <details open={!settle}><summary>Resolve at table</summary>
       <p>Resolve {d.count}d{d.sides} {d.damage_type} damage at the table.
         {d.critical?' Decide whether the critical hit doubles these dice.':''} Update HP and concentration manually.</p>
-      <button onClick={()=>apply('applied')}>Resolved at table</button>
+      <button onClick={()=>apply('applied')}>Resolved at table</button></details>
     </fieldset>;
   }
   return <fieldset>
@@ -55,7 +58,7 @@ function Decision({draft,row,change,advancing}:{advancing?:boolean;draft:AnyComb
   </fieldset>;
 }
 
-export function EffectPanel({draft,source,commit,close,editor,turn,advancing,savedHistory}:{
+export function EffectPanel({draft,source,commit,close,editor,turn,advancing,savedHistory,settle}:{settle?:Settle;
   savedHistory?:React.ReactNode;
   turn?:boolean;advancing?:boolean;
   editor?:{condition?:string};
@@ -93,7 +96,7 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
     {!editor&&<>
     {advancing&&<small role="status">{state?.pending.length} due · Advances automatically after the last check</small>}
     {state?.pending.filter(row=>!source||row.actor_id===source||active.some(a=>a.id===row.effect_id&&a.source_id===source))
-      .slice(0,advancing?1:undefined).map(row=><Decision advancing={advancing} key={row.id} draft={draft} row={row} change={change}/>)}
+      .slice(0,advancing?1:undefined).map(row=><Decision settle={settle} advancing={advancing} key={row.id} draft={draft} row={row} change={change}/>)}
     {!turn&&<>
     {!!state?.review_summons.length&&<p>Review summons · {state.review_summons.map(name).join(', ')}. Creatures remain on the roster.
       {draft.schema==='dmb_combat_encounter_draft_v1'&&state.review_summons.map(id=>

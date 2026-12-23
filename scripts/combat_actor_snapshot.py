@@ -54,7 +54,7 @@ def digest(value):
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def project(record, facts):
+def project(record, facts, *, resolving=None):
     """No queries, name matching, or writes. Bind the review to the exact record."""
     saved = CombatEncounterRecord.model_validate(record)
     review = Facts.model_validate(facts)
@@ -123,7 +123,7 @@ def project(record, facts):
     state = saved.draft.effects
     effects = {}
     if state:
-        if state.cursor != state.processed or state.pending:
+        if state.cursor != state.processed or (state.pending and state.pending[0].id != resolving):
             raise ValueError("unsettled boundary")
         for effect in state.active:
             if effect.rounds_left == 0:
