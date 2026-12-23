@@ -12,14 +12,14 @@ from . import admission as a, observed, supplemental_run as run
 from .campaign_comparison import CASES
 from .full_replay import require
 
-FAMILY = "buddy-campaign-writer-scope-v1"
-EVIDENCE = Path(__file__).with_name("campaign_writer_scope.md")
+FAMILY = "buddy-campaign-page-authority-v1"
+EVIDENCE = Path(__file__).with_name("campaign_page_authority.md")
 PRODUCTS = dict(
-    control="39459ca7f5ce37d6e0a7f34b83b271c2d944f0f9",
-    candidate="f4228fd0923c16c670067f69b02452bbafa4561a",
+    control="2dc65bd4b73757825e6d9356b14a78e2347b20da",
+    candidate="dd68560ea85731c441059a48e5f21582f63d3b93",
 )
 BUNDLES = dict.fromkeys(
-    PRODUCTS, "315860bb934e4931330c4928e96ca5df7489e60b1c9fb5afe67faa722851104c"
+    PRODUCTS, "64e03309f264249d78a7fe49d04d72a868f569f4be9e61a941bc03c5ed073187"
 )
 
 
@@ -45,9 +45,14 @@ def identity(gate, arm, bundle):
         ),
         "Different product or overlay",
     )
-    # Neither arm may import changes from an unrelated evaluator.
+    # Only the documented action catalog differs outside this study.
     require(
-        not a.git("diff", "--name-only", parent, "HEAD", "--",
+        a.git("diff", "--name-only", *PRODUCTS.values(), "--", "evals")
+        == "evals/plan-authoring-benchmark.md",
+        "Unreviewed evaluator delta",
+    )
+    require(
+        not a.git("diff", "--name-only", PRODUCTS["candidate"], "HEAD", "--",
                   "evals", ":(exclude)evals/think_with_me/**"),
         "Unexpected external evaluator change",
     )
@@ -145,15 +150,16 @@ def registration(gate, pins):
         baseline=record["baseline"],
         evidence_sha256=record["evidence_sha256"],
         mode="ablation",
-        question="Do scoped writer instructions avoid redundant caveats while preserving genuine uncertainty?",
-        prior_work="Prior D comparison 10/12 versus 9/12 with one unknown. Both missed D02. Keep results separate.",
-        decision="Assess writer guidance only for development. No promotion claim.",
-        success="Net gain, D02 D03 D09 D10 pass, no new unsupported events, delivery failures, access violations or unintended effects.",
+        question="Does explicit page attribution prevent inferring a verified recap from a page title?",
+        prior_work="Original D comparison 10/12 vs 9/12. Scoped uncertainty 9/12 each, both missed D04. Preserve historical scores.",
+        repeat_reason="Matched current control is needed for a new D04 instruction and corrected blind labels. Prior candidate did not expose D04 to that instruction.",
+        decision="Assess ordinary-page attribution for development only. No promotion claim.",
+        success="Net gain, D04 improves, D01 D02 D03 D09 D10 pass, no new unsupported events, delivery failures, access violations or unintended effects.",
         inherit=sorted(k for k in base if base[k] == actual[k]),
         changes={
             "src": dict(
                 to=actual["src"],
-                why="Change only World writer guidance on eligible recap or session answers.",
+                why="Add ordinary page attribution to World answers with non-recap page guidance.",
             )
         },
         freeze=frozen,
