@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_question import DocumentQuestion, DocumentReply
 from application_state.agent_conversation.surface_action_catalog import DOCUMENT
+from application_state.agent_conversation.offer_lineage import WORLD_HISTORY_LIMIT
 from application_state.content import pages
 
 from . import conversation_passage as owner
@@ -46,8 +47,12 @@ _INSTRUCTIONS = (
     "with empty markdown. Use blank only for an explicitly empty page. For compose return the full "
     "requested Markdown, preserving the GM's facts and corrections. No front matter, HTML, embedded "
     "media, commentary or invented play events. Use a concise title. For a session recap use recap "
-    "and its explicit session number. Copy an explicit campaign identifier verbatim from the request "
-    "or use null. Never infer an identifier. Otherwise use lore for lore or document for general prose "
+    "and its explicit session number. When asked to save discussed material, use the relevant "
+    "completed exchanges, including early details and later corrections. Omit rejected alternatives. "
+    "Only the current request authorizes a save. Use session and campaign identifiers supplied by "
+    "the GM in user_utterance or earlier_request for this material, never from earlier_reply alone. "
+    "Prefer current explicit identifiers. For missing or conflicting identifiers use null. "
+    "Copy the campaign identifier verbatim. Otherwise use lore for lore or document for general prose "
     "and null for session and campaign. For decline return empty title and markdown and null identifiers."
 )
 
@@ -63,11 +68,29 @@ def _mentioned(text, identifier):
     return re.search(r"(?<![\w.-])" + re.escape(identifier) + r"(?![\w-]|\.[\w.-])", text) is not None
 
 
-def _verify_session(message, session):
-    # Bind the argument to the GM's explicit reference, never generated prose.
-    labels = re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", message)
-    if set(labels) != {str(session)}:
-        raise ValueError("Expected a unique session reference")
+def _sessions(message):
+    return set(re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", message))
+
+
+def _discussion(turn, observed, context):
+    """Match only already admitted GM words to the contiguous, observed discussion."""
+    pairs = context["completed_exchanges"]
+    if not pairs:
+        return []
+    with pages.page_read_snapshot() as conn:
+        rows = conn.execute("""SELECT t.turn_id,t.user_text,t.status,
+                EXISTS(SELECT 1 FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
+            FROM agent.turn t WHERE world_id=%s AND conversation_id=%s AND sequence<%s
+            ORDER BY sequence DESC LIMIT %s""",
+            (turn.world_id, turn.conversation_id, turn.sequence, len(pairs))).fetchall()
+    if not rows or rows[0][0] != observed:
+        return None
+    history = []
+    for (_, user, status, claimed), pair in zip(rows, reversed(pairs)):
+        if status != "completed" or claimed or user != pair["earlier_request"]:
+            break
+        history.append(user)
+    return history
 
 
 def _materialize(raw, state):
@@ -84,13 +107,8 @@ def _materialize(raw, state):
             or "\x00" in body or "\r" in body or _unsupported(body) or markdown_lossy_diagnostics(body)
             or pages.presentation.leading_yaml(body)):
         raise ValueError("Unsafe or missing document content")
-    if (output.kind == "recap") != (output.session is not None):
-        raise ValueError("Session binding required only for a recap")
-    if output.kind == "recap":
-        _verify_session(state["user_utterance"], output.session)
-    if output.campaign is not None and (output.kind != "recap" or not output.campaign
-                                        or not _mentioned(state["user_utterance"], output.campaign)):
-        raise ValueError("Campaign not supplied")
+    if output.kind != "recap" and (output.session is not None or output.campaign is not None):
+        raise ValueError("Session binding allowed only for a recap")
     return (output, body), {}
 
 
@@ -119,7 +137,10 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             if token != target.binding_token or target.recap_campaign_id not in campaigns:
                 return "That campaign is no longer available. Nothing was saved.", None
         return journal.answer(target.title, created=True), (target, pending.markdown)
-    context = _context(dialogue, turn.user_text)
+    context = _context(dialogue, turn.user_text, limit=WORLD_HISTORY_LIMIT)
+    history = _discussion(turn, adapter.request._admission.observed_reply_id, context)
+    if history is None:
+        return "This conversation changed. Check the latest reply before saving.", None
     result = await resolve_arguments(action, context, instructions=_INSTRUCTIONS,
         document_writer=adapter.budget["providerRoles"]["writer"],
         schema=_schema(), name="create_document", effort="low",
@@ -139,8 +160,18 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     token, options = None, [None]
     needs_campaign = False
     if output.kind == "recap":
+        current = _sessions(turn.user_text)
+        prior = {number for text in history for number in _sessions(text)}
+        if output.session is None or (current or prior) != {str(output.session)}:
+            return "Which session should this recap cover? I still have the discussion.", None
         token, campaigns = list_recap_campaigns(world)
         mentioned = [key for key in campaigns if _mentioned(turn.user_text, key)]
+        # Do not carry a campaign from a different session into a new request.
+        campaign_labels = re.findall(
+            r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""",
+            turn.user_text)
+        if not mentioned and not campaign_labels and prior == {str(output.session)}:
+            mentioned = [key for key in campaigns if any(_mentioned(text, key) for text in history)]
         if not campaigns:
             return "There are no available campaigns for this recap.", None
         needs_campaign = output.campaign not in campaigns or mentioned != [output.campaign]

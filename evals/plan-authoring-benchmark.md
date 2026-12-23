@@ -499,6 +499,17 @@ Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 O
 [Elderwyld authoring journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#phase-4--turn-conversation-into-work),
 record whether the World menu offered and selected `write_document` for a new
 page and `edit_document` for an immediate correction by title or last saved result.
+**ACT creation from discussion (Elderwyld).** Establish Session 32 and its
+campaign in the GM’s opening notes. Develop the recap through ten exchanges,
+including an early GM correction, a later rejected idea, navigation and reload.
+Send exactly “Create a new document page, of type recap and populate it with these details”.
+Require one populated Recap with the established campaign and session, the
+accepted correction, no rejected material and no repetition or approval.
+Check the actual writer input, saved and reopened text and Undo independently.
+Contrast ordinary document creation, a session mentioned only by Buddy,
+conflicting destinations, a stale view and a current explicit session change.
+Record controlled responses separately from real model quality and latency.
+
 For a previous-result edit, interpose one or two discussion-only exchanges
 before the request. Verify the last observed reply separately from the original
 save. An intervening action, conflicting page mention, stale observation or
