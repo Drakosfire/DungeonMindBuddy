@@ -413,6 +413,10 @@ def test_area_cantrip(focus):
     assert run()["decision"]["area"]
     a.targets = ["b", "a"]
     a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
+    a.rulings["b"].cover = "half"
+    with pytest.raises(c.Conflict, match="Unexpected cover"):
+        run()
+    a.rulings["b"].cover = None
     if focus:
         a.reviewed = {"focus": "neutral"}
         a.rulings["b"].save = 1
