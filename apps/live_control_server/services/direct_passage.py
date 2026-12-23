@@ -1,5 +1,6 @@
 """Find the author’s source after an admitted passage action. No editor or Page mutation."""
 from dataclasses import dataclass
+import re
 
 from psycopg.errors import LockNotAvailable, QueryCanceled
 
@@ -89,10 +90,15 @@ async def compare(action, *, world_id, message, dialogue, authorize):
         check_access()
         with pages.page_read_snapshot() as conn:
             titles = pages.saved_prose_titles(conn, world_id)
-        terms = revision_discovery.terms
-        title_terms = {term for title in titles.values() for term in terms(title or "")}
-        mentioned = title_terms.intersection(terms(" ".join(search[1:])))
-        search = [message, *sorted(mentioned)]
+        # A title nominates candidates only. Keep co-mentioned titles together.
+        names = [title for title in titles.values() if title and title.strip()]
+        search = [message]
+        for text in (message, *(row["earlier_request"] for row in reversed(context["completed_exchanges"]))):
+            named = [title for title in names
+                     if re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", text, re.I)]
+            if named:
+                search.extend(named)
+                break
         check_access()
         snapshot = _snapshot(world_id, search)
     if isinstance(snapshot, str):
