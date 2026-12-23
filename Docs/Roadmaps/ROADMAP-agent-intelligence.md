@@ -268,6 +268,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Writer effort](../../evals/think_with_me/campaign-writer-effort-results.md) held.** Medium reasoning on 16 unchanged retained inputs passed 7/10 reuse and 6/6 factual controls. Two answers stopped after recounting events. Only 3/10 passed reuse and supported each cited statement independently. Keep low effort and separate the recommendation from its supporting facts.
 
+**[Advice structure](../../evals/think_with_me/campaign-advice-structure-results.md) held.** All ten opened with discussion, six offered concrete uses for both options, seven passed reuse and all six factual controls passed. Only one of nine roster claims had full support in its own excerpt. Keep the mounted reference.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
