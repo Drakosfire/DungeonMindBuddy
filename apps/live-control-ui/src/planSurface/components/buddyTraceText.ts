@@ -78,18 +78,29 @@ function describe(event: BuddyTraceObservation): string {
   }
 }
 
-/** Export captured data only; no lazy prompt/source fetches or private exception files. */
+// Keep headings, quoted instructions and fences inside the speaker's block.
+function utterance(value: string | null | undefined, fallback: string) {
+  return value == null ? fallback : value.split(/\r\n?|\n/).map(line => `    ${line}`).join('\n')
+}
+
+/** Use only this authorized turn and attempt. Never fetch prompts or other turns. */
 export function buddyTraceText(trace: BuddyTurnContextTrace): string {
   const failed = trace.terminal_status === 'failed' || trace.terminal_status === 'interrupted'
   const failures = trace.observations.filter(event => event.kind === 'failure' && event.phase !== 'trace_capture')
   // A JSON string avoids Markdown fences in user-authored captured prose closing the record block.
-  const record = JSON.stringify(trace, null, 2).split('\n').map(line => `    ${line}`).join('\n')
+  const { exchange, ...captured } = trace
+  const record = JSON.stringify(captured, null, 2).split('\n').map(line => `    ${line}`).join('\n')
   return [
     `# ${failed ? 'Reply error report' : 'How Buddy built this reply'}`,
     `World: ${trace.world_id}\nConversation: ${trace.conversation_id}\nTurn: ${trace.turn_id}\nTrace: ${trace.trace_id}\nAttempt: ${trace.attempt}`,
     `Reply status: ${trace.terminal_status ?? 'in progress'}\nCapture status: ${trace.capture_status}${trace.capture_failure_code ? ` · ${trace.capture_failure_code}` : ''}\nStarted: ${trace.started_at}\nClosed: ${trace.closed_at ?? 'not closed'}`,
     ...(failed && !failures.length ? ['The specific cause was not recorded for this attempt.'] : []),
     'Capture completeness is separate from reply success. Historical observations grant no new evidence authority.',
+    '## User',
+    utterance(exchange?.user_text, 'Original message unavailable.'),
+    '## Buddy',
+    utterance(trace.terminal_status === 'completed' ? exchange?.assistant_text : null,
+      trace.terminal_status === 'completed' ? 'Saved reply unavailable.' : 'No completed reply for this attempt.'),
     '## Execution timeline',
     'Each recorded observation is listed, including lifecycle and usage updates for the same provider call; do not sum those updates as separate charges.',
     ...trace.observations.map(event => `${event.sequence + 1}. ${(event.elapsed_ms / 1000).toFixed(1)}s · ${describe(event)}`),

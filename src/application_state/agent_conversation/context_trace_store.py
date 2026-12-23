@@ -14,6 +14,7 @@ from application_state.agent_conversation.context_trace import (
     MAX_CONTEXT_TRACE_BYTES,
     MAX_SOURCE_PASSAGE_CHARS_PER_TURN,
     TraceContextSnapshot,
+    TraceExchange,
     TraceHistoricalSourceReferenceV1,
     TraceGraphTool,
     TraceAuthoredGraphReferenceV1,
@@ -569,7 +570,7 @@ class TurnContextTraceStore:
         return matches[0]
 
     def list_attempts(
-        self, *, world_id: str, turn_id: UUID,
+        self, *, world_id: str, turn_id: UUID, include_exchange: bool = False,
     ) -> list[TurnContextTraceV1]:
         from application_state.agent_conversation.service import _ready_dsn
 
@@ -579,7 +580,7 @@ class TurnContextTraceStore:
             with storage_phase("context_trace_execution_read"):
                 turn = conn.execute(
                     "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution), "
-                    "conversation_id, graph_context_receipt, "
+                    "conversation_id, graph_context_receipt, attempt, status, user_text, assistant_text, "
                     "(SELECT opening FROM agent.capability_claim g WHERE g.turn_id=agent.turn.turn_id) "
                     "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
                     (world_id, turn_id),
@@ -595,7 +596,7 @@ class TurnContextTraceStore:
         with storage_phase("context_trace_decode"):
             traces = [_load_trace(row[0]) for row in rows]
         with storage_phase("context_trace_replay_projection"):
-            active, conversation, active_receipt, opening = turn
+            active, conversation, active_receipt, attempt, status, user, assistant, opening = turn
             for index, (trace, row) in enumerate(zip(traces, rows, strict=True)):
                 # A receipt-only recovery owns a new attempt, never the original prompt.
                 transferred = opening is not None and opening["attempt"] == trace.attempt
@@ -628,7 +629,11 @@ class TurnContextTraceStore:
                         for event in trace.observations if isinstance(event, TraceGraphTool)
                         and str(event.execution_event_id) in sequences
                     }
+                # An earlier interrupted attempt must not inherit a later retry's reply.
+                answered = trace.attempt == attempt and status == trace.terminal_status == "completed"
                 traces[index] = trace.model_copy(update={
+                    "exchange": TraceExchange(user_text=user, assistant_text=assistant if answered else None)
+                    if include_exchange else None,
                     "writer_evidence_sequences": _writer_evidence_sequences(trace, execution, next_start),
                     "decision_actions": trace_decision_actions(execution, start=trace.execution_start_sequence, stop=next_start) or None,
                     "effective_retrieval_selections": effective_retrieval_selections(execution, start=trace.execution_start_sequence, stop=next_start) or None,
