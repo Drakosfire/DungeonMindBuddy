@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "eaa73f30b80daec5a880f4409a35006bd16622a98f44388fb1fd40284230dc47"
+        != "d3f20136ae987399b7071f745e01d6f8c0698910a935be92adb15b3e2e7b44a0"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -41,6 +41,10 @@ def resolve(base, attempt, spec, grant, eligible):
         any(
             quote.get(field) != save.get(field)
             for field in (
+                "type_save",
+                "visible",
+                "alternative",
+                "object_damage",
                 "on_failure",
                 "shape",
                 "radius",
@@ -79,6 +83,11 @@ def resolve(base, attempt, spec, grant, eligible):
                 "kind": "targets",
                 **({"on_failure": condition} if condition else {}),
                 "area": True,
+                **{
+                    k: save[k]
+                    for k in ("type_save", "visible", "alternative", "object_damage")
+                    if k in save
+                },
                 "count": limit,
                 **({"on_death": save["on_death"]} if "on_death" in save else {}),
                 **({"selection": selection} if selection else {}),
@@ -106,16 +115,25 @@ def resolve(base, attempt, spec, grant, eligible):
         raise Conflict("Select each affected creature once.")
     facts = {}
     for key, r in attempt.rulings.items():
-        if r.modifier is None or r.advantage or r.disadvantage:
+        term = save.get("type_save")
+        answer = r.type_answer
+        if term and (answer is None or answer.tag != term["type"]):
+            raise Conflict("Confirm each target’s creature type.")
+        forced = bool(term and answer and answer.matches and term["op"] == "fail")
+        if forced and r.modifier is not None:
+            raise Conflict("No modifier for automatic failure.")
+        if (not forced and r.modifier is None) or r.advantage or r.disadvantage:
             raise Conflict(
                 "Enter save modifiers. Resolve external advantage or disadvantage manually."
             )
-        bonuses = {ability: r.modifier}
+        bonuses = {} if forced else {ability: r.modifier}
         if r.save is not None:
-            if ability == "constitution" and r.save != r.modifier:
+            if not forced and ability == "constitution" and r.save != r.modifier:
                 raise Conflict("Check Constitution modifiers.")
             bonuses["constitution"] = r.save
         facts[key] = {"scope": r.scope, "bonuses": bonuses}
+        if answer:
+            facts[key]["type_answer"] = answer.model_dump()
         if direct:
             if r.cover in direct["blocked"] or r.cover not in direct["save_bonus"]:
                 raise Conflict("Choose a target with a clear path.")
