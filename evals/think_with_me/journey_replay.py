@@ -226,10 +226,12 @@ def observe(path, record, step, fixtures, *, legacy=False):
     ledger = load(path, "session-ledger")
     execution = SurfaceNativeExecutionV1.model_validate(ledger)
     opened = load(path, "session-sources")
-    if opened or any(s["kind"] == "session_record_claim"
-                     for s in (saved.get("citation_preview") or {}).get("answer_segments", [])):
-        verify_context(opened, execution, history["turns"][-1]["plan_context"]["completion"]["answer_segments"],
-                       legacy=legacy)
+    segments = history["turns"][-1]["plan_context"]["completion"]["answer_segments"]
+    verify_context(opened, execution, segments, legacy=legacy)
+    preview = (saved.get("citation_preview") or {}).get("answer_segments", [])
+    require(set(opened) == {str(i) for i, item in enumerate(preview)
+                            if item["kind"] == "session_record_claim"},
+            "Missing or extra session preview")
     events = ledger["events"]
     loop = audit_loop(path, events)
     pins, reads = source_pins(events, record, fixtures)

@@ -155,3 +155,15 @@ def test_context_must_match_the_cited_passage_even_with_identical_quotes():
     ):
         with pytest.raises(ValueError):
             check(changed)
+
+
+def test_observe_rejects_missing_preview_and_capture_before_grading(monkeypatch):
+    from evals.think_with_me import journey_replay as replay
+
+    completion = {"answer_segments": [{"kind": "session_record_claim"}]}
+    history = {"turns": [{"plan_context": {"completion": completion}}]}
+    monkeypatch.setattr(replay, "check_turn", lambda *args: (history, {}, {}, {}))
+    monkeypatch.setattr(replay, "load", lambda *args: {})
+    monkeypatch.setattr(replay, "SurfaceNativeExecutionV1", SimpleNamespace(model_validate=lambda data: None))
+    with pytest.raises(ValueError, match="Missing or extra citation"):
+        replay.observe(None, None, None, None)
