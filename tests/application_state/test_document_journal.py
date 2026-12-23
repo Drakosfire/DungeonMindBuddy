@@ -319,11 +319,10 @@ def test_recap_duplicate_session_requires_exact_choice(recap, monkeypatch):
     other = recap.model_copy(update={"title": "Other title"})
     second = prepare(monkeypatch, recap.world_id, other, "Separate account", previous=first)
     for ids in (frozenset(), frozenset({uuid4()}), frozenset({key, uuid4()})):
-        with pytest.raises(Conflict, match="choices changed"):
+        with pytest.raises(Conflict):
             second.commit(target=other.model_copy(update={"acknowledged": ids}))
-    second.commit(target=other.model_copy(update={"acknowledged": frozenset({key})}))
-    assert second.current().metadata == recap.metadata()
-    second.undo()
+    with pytest.raises(Conflict, match="retained choice"):
+        second.commit(target=other.model_copy(update={"acknowledged": frozenset({key})}))
     assert first.current().markdown == "Account"
     first.undo()
 

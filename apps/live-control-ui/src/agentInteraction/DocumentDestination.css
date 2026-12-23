@@ -1,0 +1,18 @@
+.document-destination {
+  min-inline-size: 0;
+  margin: .5rem 0;
+  padding: .65rem;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: .55rem;
+  overflow-wrap: anywhere;
+}
+.document-destination legend { font-weight: 600; padding-inline: .25rem; }
+.document-destination__choices { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+.document-destination__choices button {
+  max-inline-size: 100%;
+  min-block-size: 2.25rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.document-destination__choices button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

@@ -158,6 +158,8 @@ def commit(conn, turn, command, subject, reply):
     actor = actor_key(subject)
     target = command.target
     creating = isinstance(target, creation.NewPage)
+    from .document_question import verify_selection
+    verify_selection(conn, turn, command, actor)
     pointer = get_world_state(conn, turn.world_id)
     if (not pointer or pointer.active_conversation_id != turn.conversation_id
             or pointer.revision != command.pointer_revision or target.world_id != turn.world_id
