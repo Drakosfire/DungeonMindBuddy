@@ -79,6 +79,8 @@ export interface EffectInstruction {
 
 export interface OngoingEffect extends EffectLinks {
   condition?: {action:string;program:string;name:string;until:"end_caster_next_turn";source_turn_started:boolean};
+  delayed?: {id:string;cast:string;source:string;target:string;action:string;slot:number;program:string;
+    critical:boolean;count:number;sides:number;damage_type:string;when:'end_target_next_turn';turn_started:boolean};
   next_attack?: {action:string;program:string;kind:"next_attack";role:"defender"|"attacker";
     mode:"advantage"|"disadvantage";until:"end_of_casters_next_turn"|"end_of_recipients_next_turn";turn_started:boolean};
   terrain?: {action:string;program:string;terrain:"Difficult Terrain";substrate:"ground_in_cylinder";
@@ -198,6 +200,17 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
     if(effect.terrain&&(effect.speed||effect.condition||effect.prevention||effect.concentration||
       effect.stages||effect.owner_id||effect.instructions.length||effect.summon_ids.length||
       effect.rounds_left!==null||effect.target_ids.length))return false;
+    if(effect.delayed){
+      const later=effect.delayed, step=effect.instructions[0];
+      const prompts=state.pending.filter(row=>row.effect_id===effect.id);
+      if(effect.id!=='later:'+later.id||effect.source_id!==later.source||effect.target_ids.length!==1||
+        effect.target_ids[0]!==later.target||effect.owner_id||effect.summon_ids.length||effect.concentration||
+        effect.stages||effect.condition||effect.next_attack||effect.speed||effect.prevention||effect.terrain||
+        effect.rounds_left!==null||effect.round_queued||prompts.length>1||(prompts.length&&!later.turn_started)||
+        (effect.end_queued_for&&(!later.turn_started||effect.end_queued_for!==later.target))||
+        effect.instructions.length!==1||step.action!=='reminder'||step.timing!=='end'||step.whose!=='target'||
+        step.ends_on_success||step.dc!==null)return false;
+    }
     const roll=effect.next_attack;
     if(roll&&(effect.terrain||effect.speed||effect.prevention||effect.condition||effect.end_queued_for||effect.round_queued||
       (roll.role==='defender')!==(roll.mode==='advantage')||
@@ -236,6 +249,6 @@ export function rowEffects(active:OngoingEffect[],id:string) {
     if(change&&effect.target_ids.includes(id)&&change.feet>(strongest.get(change.action)?.speed?.feet??0))
       strongest.set(change.action,effect);
   }
-  return active.filter(a=>a.prevention||a.next_attack ? a.target_ids.includes(id) : a.speed ? strongest.get(a.speed.action)===a :
+  return active.filter(a=>a.prevention||a.next_attack||a.delayed ? a.target_ids.includes(id) : a.speed ? strongest.get(a.speed.action)===a :
     (!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
 }

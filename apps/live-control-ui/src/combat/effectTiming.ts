@@ -38,6 +38,7 @@ function due(h:History, number:number|null, active: OngoingEffect[], timing: Eff
   const expired = expiredIds(active);
   for (const effect of active) {
     if (expired.has(effect.id)) continue;
+    if(effect.delayed&&!effect.delayed.turn_started)continue;
     if(effect.stages&&effect.stages.phase!=='repeat')continue;
     if (timing === 'end' && effect.end_queued_for === turn) continue;
     if (timing === 'round' && effect.round_queued) continue;
@@ -136,6 +137,8 @@ export function effectBoundary<D extends AnyCombatDraft>(
       delete next.end_queued_for;
       if(next.prevention?.expires==='source_next_end'&&next.source_id===to)
         next.prevention={...next.prevention,source_turn_started:true};
+      if(next.delayed&&next.delayed.target===to)
+        next.delayed={...next.delayed,turn_started:true};
       if(next.next_attack&&clockOwner(next)===to)
         next.next_attack={...next.next_attack,turn_started:true};
       if(next.terrain&&next.source_id===to)

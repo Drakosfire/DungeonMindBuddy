@@ -1768,6 +1768,34 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByText('Difficult Terrain')).toBeNull();
   });
 
+  it('restores a critical later roll for explicit manual settlement without changing HP',async()=>{
+    const id='later:'+'a'.repeat(64);
+    const armed={id,name:'Splash',source_id:entity.id,target_ids:['ally'],owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:null,end_queued_for:'ally',
+      instructions:[{action:'reminder',timing:'end',whose:'target',dc:null,amount:'2d4',
+        instruction:'Later',ends_on_success:false} as const],
+      delayed:{id:'a'.repeat(64),cast:'x',source:entity.id,target:'ally',action:'opaque',slot:2,program:'b'.repeat(64),
+        critical:true,count:2,sides:4,damage_type:'Acid',when:'end_target_next_turn',turn_started:true} as const};
+    const initial=record({draft:{...record().draft,active_turn_entity_id:'ally',
+      entities:[{...entity,name:'Mage'},{...entity,id:'ally',order:2,name:'Knight',hp:12,max_hp:15}],
+      effects:{cursor:1,processed:1,recent:[],review_summons:[],active:[armed],pending:[{
+        id:'due',actor_id:'ally',effect_id:id,instruction_index:0,damage:null,dc:null,amount:'2d4',instruction:'Later'}]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    fireEvent.click(await screen.findByText('1 due'));
+    expect(screen.getByText(/critical hit doubles these dice/)).toBeVisible();
+    click('Resolved at table');
+    expect(screen.queryByText('1 due')).toBeNull();
+    expect(screen.queryByText('Resolved at table')).toBeNull();
+    fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));
+    expect(screen.getByLabelText('HP for Knight')).toHaveValue('12');
+  });
+
   it('shows the next attack on the recipient and lets the GM clear a manual roll',async()=>{
     const armed={id:'armed',name:'Signal',source_id:entity.id,target_ids:['ally'],owner_id:null,summon_ids:[],
       concentration:false,notes:'',rounds_left:null,instructions:[],

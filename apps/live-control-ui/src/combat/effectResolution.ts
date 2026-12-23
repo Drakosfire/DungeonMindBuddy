@@ -217,6 +217,7 @@ export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, de
     return settleExpired(action === 'damage' ? damageCheck(changed, actor.id, value!) : changed);
   }
   const base = withEffects(draft, updated);
+  if(parent.delayed)return endEffect(base,parent.id);
   if(parent.stages){
     if(result==='skipped')throw Error('Resolve the saving throw or end this effect.');
     if(result==='success')return endEffect(base,parent.id);

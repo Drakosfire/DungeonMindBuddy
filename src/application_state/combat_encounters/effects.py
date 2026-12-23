@@ -101,7 +101,26 @@ class NextAttack(_State):
         return self
 
 
+class LaterDamage(_State):
+    id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    cast: Identity
+    source: Identity
+    target: Identity
+    action: Identity
+    slot: int = Field(ge=1, le=9)
+    program: str = Field(pattern=r"^[0-9a-f]{64}$")
+    critical: bool
+    count: int = Field(ge=1, le=100)
+    sides: int = Field(ge=2, le=100)
+    damage_type: Identity
+    when: Literal["end_target_next_turn"]
+    turn_started: bool
+
+
 class OngoingEffect(_State):
+    delayed: LaterDamage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     next_attack: NextAttack | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -138,6 +157,22 @@ class OngoingEffect(_State):
 
     @model_validator(mode="after")
     def check_timed(self):
+        if due := self.delayed:
+            if (
+                self.id != "later:" + due.id or self.source_id != due.source
+                or self.target_ids != [due.target] or self.owner_id or self.summon_ids
+                or self.concentration or self.stages or self.condition or self.next_attack
+                or self.speed or self.prevention or self.terrain or self.rounds_left is not None
+                or self.round_queued or (self.end_queued_for is not None and
+                    (not due.turn_started or self.end_queued_for != due.target))
+                or len(self.instructions) != 1
+            ):
+                raise ValueError("A later roll belongs to a single recipient")
+            step = self.instructions[0]
+            if (step.action, step.timing, step.whose, step.ends_on_success, step.dc) != (
+                "reminder", "end", "target", False, None
+            ):
+                raise ValueError("Later damage requires a recipient end-turn decision")
         if self.next_attack and (
             self.terrain or self.condition or self.speed or self.prevention
             or self.concentration or self.stages or self.owner_id or self.instructions
@@ -317,6 +352,10 @@ class EncounterEffects(_State):
             actor_refs(effect.summon_ids)
             if effect.instructions and not effect.target_ids:
                 raise ValueError("Recurring instructions need a target")
+            if effect.delayed:
+                prompts = [p for p in self.pending if p.effect_id == effect.id]
+                if len(prompts) > 1 or (prompts and not effect.delayed.turn_started):
+                    raise ValueError("Invalid later damage occurrence")
             if effect.concentration:
                 if effect.source_id in concentrating:
                     raise ValueError("A caster can concentrate on only one effect")

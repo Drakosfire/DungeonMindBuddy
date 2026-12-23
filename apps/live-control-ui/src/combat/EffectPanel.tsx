@@ -17,6 +17,14 @@ function Decision({draft,row,change,advancing}:{advancing?:boolean;draft:AnyComb
   const apply=(result:'success'|'failure'|'applied'|'skipped')=>change(()=>resolvePrompt(
     result==='skipped'?draft:editPrompt(draft,edited),row.id,
     {result,resource,value:amount?Number(edited.amount):undefined}));
+  if(parent.delayed){
+    const d=parent.delayed;
+    return <fieldset><legend>{actorLabel(draft,row.actor_id)} · {parent.name}</legend>
+      <p>Resolve {d.count}d{d.sides} {d.damage_type} damage at the table.
+        {d.critical?' Decide whether the critical hit doubles these dice.':''} Update HP and concentration manually.</p>
+      <button onClick={()=>apply('applied')}>Resolved at table</button>
+    </fieldset>;
+  }
   return <fieldset>
     <legend>{actorLabel(draft,row.actor_id)} · {parent.name} · {action}</legend>
     {row.damage!==null&&<strong>{row.damage} damage</strong>}
