@@ -200,11 +200,12 @@ def project_opening(turns, *, world_id, conversation_id, limit, project, objecti
     return pairs
 
 
-def opening_dialogue(turns, *, world_id, conversation_id):
+def opening_dialogue(turns, *, world_id, conversation_id, complete_history=False):
+    limit = len(turns) if complete_history else WORLD_HISTORY_LIMIT
     pairs, focus = project_opening(turns, world_id=world_id, conversation_id=conversation_id,
-                           limit=WORLD_HISTORY_LIMIT, project=completed_pair, objectives=True)
+                           limit=limit, project=completed_pair, objectives=True)
     if focus is not None and not any(prior_base(t)[0].turn_id == focus.offer_turn_id
-                                     for t in turns[-WORLD_HISTORY_LIMIT:]):
+                                     for t in turns[-limit:]):
         pairs.insert(0, focus.dialogue_pair())
     return list(dialogue_messages(pairs)), focus
 

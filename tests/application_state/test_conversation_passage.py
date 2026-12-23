@@ -712,7 +712,10 @@ def test_followup_through_discussion(chat, mode):
 
 
 @pytest.mark.parametrize("competing", [False, True])
-def test_prior_correction_across_discussion(chat, competing):
+def test_prior_correction_across_discussion(chat, competing, monkeypatch):
+    from application_state.agent_conversation import document_destination
+
+    monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 2)
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
     saved = chat.post(message="Save a new page called Crossing. " + OLD)
@@ -795,7 +798,9 @@ def test_resume_restored_document(chat, mode):
 
 @pytest.mark.parametrize("mode", ["created", "edited", "discussion", "other", "named", "stale",
                                   "wrong_actor", "later_save", "reversed", "known", "unknown", "archived"])
-def test_chat_undo_target(chat, mode):
+def test_chat_undo_target(chat, mode, monkeypatch):
+    from application_state.agent_conversation import document_destination
+    monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 1)
     from application_state.agent_conversation.conversation_objective import actor_key
     from application_state.agent_conversation.document_destination import resolve_undo
     from application_state.errors import ApplicationStateConflictError
@@ -906,6 +911,7 @@ def test_develop_then_create(chat, monkeypatch, case):
         topics.extend(["How would that sound at the table?", "Keep the prose spare.",
                        "Could the river have a voice?", "No, leave out the voice.",
                        "What would a player notice?", "Just keep the established details."])
+        topics.extend(f"Review detail {n} without changing it." for n in range(42))
     if case == "multiple":
         topics.append("Compare with Session 31.")
     if case == "missing":

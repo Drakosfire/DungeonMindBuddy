@@ -62,3 +62,14 @@ even if the current request clearly authorizes a save.
   fresh requests. Preserve historical evidence and reject incomplete writes.
   Test discussion, explicit save, ambiguity, preview, recovery and Undo
   against the same authorized material.
+
+## Document follow-through
+
+The default World opening now walks scoped history in chronological order
+after fetching newest-first batches. Reference checks still run per batch.
+Document actions use all admitted pairs. The mounted recap case verifies
+52 preceding exchanges, including the first instruction, reach the creation
+request. The previous-save test uses two-row batches to exercise paging,
+a competing destination and Undo. These checks use controlled responses.
+They do not establish live writing quality. Historical offer reconstruction,
+separate routing formats and other specialist budgets remain distinct.

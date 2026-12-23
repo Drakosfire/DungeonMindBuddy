@@ -31,18 +31,32 @@ def _plain_discussion(conn, world, key):
             and [item["kind"] for item in outcome["attachments"]] == ["completion"])
 
 
-def _recent_save(conn, turn, observed):
-    rows = conn.execute("""SELECT t.turn_id, t.status, t.user_text, t.assistant_text,
+def _prior_rows(conn, turn):
+    before = turn.sequence
+    while True:
+        rows = conn.execute("""SELECT t.sequence, t.turn_id, t.status, t.user_text, t.assistant_text,
             t.completion->>'answer_context_status', t.completion->'answer_segments',
             (SELECT c.capability FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
         FROM agent.turn t WHERE t.world_id=%s AND t.conversation_id=%s AND t.sequence < %s
         ORDER BY t.sequence DESC LIMIT %s""",
-        (turn.world_id, turn.conversation_id, turn.sequence, WORLD_HISTORY_LIMIT)).fetchall()
-    if not rows or rows[0][0] != observed:
+            (turn.world_id, turn.conversation_id, before, WORLD_HISTORY_LIMIT)).fetchall()
+        for row in rows:
+            yield row[1:]
+        if len(rows) < WORLD_HISTORY_LIMIT:
+            return
+        before = rows[-1][0]
+
+
+def _recent_save(conn, turn, observed):
+    from itertools import chain
+
+    remaining = _prior_rows(conn, turn)
+    first = next(remaining, None)
+    if not first or first[0] != observed:
         raise Conflict("Previous answer changed")
     discussion = []
     reversed_turn = None
-    for key, status, user, reply, context, segments, claimed in rows:
+    for key, status, user, reply, context, segments, claimed in chain((first,), remaining):
         if status != "completed":
             break
         if claimed == "undo_document":

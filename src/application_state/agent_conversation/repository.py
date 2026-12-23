@@ -1592,16 +1592,27 @@ def opening_context(conn, world_id, conversation_id, *, before_sequence):
     from .native_plan_opening import prior_graph_save
     from .offer_lineage import WORLD_HISTORY_LIMIT
 
-    rows, references, proposals, _ = _turn_page_inputs(
-        conn, world_id, conversation_id, limit=WORLD_HISTORY_LIMIT,
-        before_sequence=before_sequence, lookahead=False, opening=True,
-    )
-    if not rows and get_conversation(conn, world_id, conversation_id) is None:
+    # Keep reference joins bounded per batch, without clipping the conversation.
+    # Fetch every earlier page here, so no supplemental offer rows are needed.
+    batches = []
+    while True:
+        rows, references, proposals, more = _turn_page_inputs(
+            conn, world_id, conversation_id, limit=WORLD_HISTORY_LIMIT,
+            before_sequence=before_sequence, lookahead=True, opening=False,
+        )
+        if not rows:
+            break
+        batches.append([_turn_from_row(conn, row, references=references[row["turn_id"]],
+                        proposal_payloads=proposals, opening=True, project_only=True)
+                        for row in rows])
+        if not more:
+            break
+        before_sequence = rows[0]["sequence"]
+    if not batches and get_conversation(conn, world_id, conversation_id) is None:
         raise ApplicationStateNotFoundError("conversation not found in verified World")
-    turns = [_turn_from_row(conn, row, references=references[row["turn_id"]],
-                            proposal_payloads=proposals, opening=True, project_only=True)
-             for row in rows]
-    dialogue, objective = opening_dialogue(turns, world_id=world_id, conversation_id=conversation_id)
+    turns = [turn for batch in reversed(batches) for turn in batch]
+    dialogue, objective = opening_dialogue(turns, world_id=world_id, conversation_id=conversation_id,
+                                           complete_history=True)
     # Dialogue contains fresh role/content dicts. An objective can reference
     # retained execution evidence, so detach it before giving it to the caller.
     return dialogue, deepcopy(objective), prior_graph_save(turns)
