@@ -84,6 +84,8 @@ At 11a3c9de334, 14 retained Build checks and eight mounted World checks passed. 
 
 ### 1A. Recognize a GM-designated recap
 
+[Cited attribution](../../evals/think_with_me/campaign-cited-attribution-results.md) stopped at D07. D04 reopened the passage but still confused the title with a Recap designation. Preserve the failed attempt without scoring.
+
 [Ordinary page attribution](../../evals/think_with_me/campaign-page-authority-results.md) improved the D comparison from 11/12 to 12/12. Hold the candidate. The only changed writer request correctly distinguished an ordinary account from verified play, but the saved answer omitted its citation. Require the attributed fact to reopen at the exact passage and keep any unresolved play status separate. [Scoped uncertainty](../../evals/think_with_me/campaign-writer-scope-results.md) removed redundant warnings without a verified score gain. Keep these runs separate from recall and Elderwyld.
 
 [Recap recognition](../../evals/think_with_me/recap-transfer-results.md) improved from 7/13 to 12/13. The separate [comparison study](../../evals/think_with_me/campaign-comparison-results.md) remains on hold. It gained implicit reuse, lost heading accuracy and split on ordinary page attribution. Campaign separation improved but a generic caveat obscured what was known. Retain both studies as historical diagnostics. Further tuning must address observed failures in Elderwyld or existing benchmarks. Signed-in verification remains open.
