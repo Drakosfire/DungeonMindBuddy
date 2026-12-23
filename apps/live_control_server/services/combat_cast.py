@@ -21,6 +21,7 @@ from .character_binding import Gap, _Fields
 
 
 class Ruling(BaseModel):
+    remove: str | None = Field(None, min_length=1, max_length=80, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid", strict=True)
     cover: Literal["none", "half", "three_quarters", "total"] | None = Field(
         None, exclude_if=lambda v: v is None
@@ -75,7 +76,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "969e62209eba7bc375567bd3ac1a55d886110d13d83aa75db6b03067dd150802"
+        != "9d71d03c25c0ab3129b834b819e76e8d8ecbc791d046438278248fc5e5181977"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -133,7 +134,7 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         ability = read("CastingAbility0").lower()
-        if spec.get("temporary"):
+        if spec.get("temporary") or spec.get("removal"):
             if ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
                 raise Gap
             return (
@@ -265,12 +266,28 @@ def bind(pair, sheet, attempt):
     )
 
 
+def _timed_policies():
+    policies = {
+        (r["program"], r["action"]): r.get("save", {}).get("on_failure")
+        for r in save_cast.catalog()
+    }
+    for row in _attack_catalog()["rows"]:
+        rider = row.get("on_hit", {})
+        if rider.get("kind") == "condition":
+            policies[digest(rider), row["action"]] = rider
+    return policies
+
+
 def evaluate(saved, attempt, binding):
     spec, source, grant = binding
     actor = attempt.actor
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
+    if not spec.get("removal") and any(
+        r.remove is not None for r in attempt.rulings.values()
+    ):
+        raise Conflict("Unexpected condition choice.")
     if spec.get("recovery") and len(attempt.targets) > 6:
         raise Conflict("Check healing recipients")
     if not spec.get("recovery") and (
@@ -308,6 +325,12 @@ def evaluate(saved, attempt, binding):
         raise Conflict("Choose the sequential SRD ruling.")
     if spec.get("temporary"):
         return temporary_cast.resolve(saved, attempt, spec, grant, rows[actor])
+    if spec.get("removal"):
+        from . import condition_recovery
+
+        return condition_recovery.resolve(
+            saved, attempt, spec, grant, rows, _timed_policies()
+        )
     if spec.get("recovery"):
         return recovery_cast.resolve(saved, attempt, spec, grant, rows)
     if grant["printed_damage_bonus"] and not attempt.selected:
@@ -353,14 +376,7 @@ def evaluate(saved, attempt, binding):
     for effect in state.active if state else []:
         if term := effect.condition:
             if policies is None:
-                policies = {
-                    (r["program"], r["action"]): r.get("save", {}).get("on_failure")
-                    for r in save_cast.catalog()
-                }
-                for row in _attack_catalog()["rows"]:
-                    rider = row.get("on_hit", {})
-                    if rider.get("kind") == "condition":
-                        policies[digest(rider), row["action"]] = rider
+                policies = _timed_policies()
             policy = policies.get((term.program, term.action))
             if (
                 not policy

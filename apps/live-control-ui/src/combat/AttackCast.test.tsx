@@ -352,3 +352,26 @@ it('explains the marker only for lethal damage',async()=>{
   fireEvent.click(screen.getByRole('button',{name:'Cast Lethal'}));
   expect(await screen.findByText(/Creatures killed become frozen statues/)).toBeTruthy();
 });
+
+it.each(['one','all'])('uses live condition choices with no healing roll: %s',async mode=>{
+  const send=paidFixture([3],balances,true,{healing:true,area:false,count:1,
+    removal:{mode,names:['Blinded','Poisoned']},matches:{ally:{choices:['Blinded','Poisoned'],restored:0}},
+    amount:mode==='all'?70:0,casting_time:'Action'},'Recovery',true);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Recovery'}));
+  fireEvent.click(await screen.findByLabelText('Target Ally'));
+  const cast=screen.getByText('Cast · Level 3');
+  if(mode==='one'){
+    expect(cast).toBeDisabled();
+    fireEvent.click(screen.getByRole('button',{name:'Poisoned'}));
+    expect(cast).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('Target Wizard'));
+    expect(cast).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Target Ally'));
+    expect(cast).toBeDisabled();
+    fireEvent.click(screen.getByRole('button',{name:'Blinded'}));
+  }else expect(screen.getByText('Ends Blinded, Poisoned')).toBeTruthy();
+  expect(screen.queryByText(/Roll healing/)).toBeNull();
+  fireEvent.click(cast);
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({targets:['ally'],requirements_checked:true}));
+  expect(send.mock.lastCall?.[0].rulings.ally.remove).toBe(mode==='one'?'Blinded':undefined);
+});
