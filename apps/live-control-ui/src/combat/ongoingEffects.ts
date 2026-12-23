@@ -87,7 +87,8 @@ export interface OngoingEffect extends EffectLinks {
     ends:"end_of_casters_next_turn";extra_foot_per_foot:number;source_turn_started:boolean};
   prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
     expires:"source_next_end"|"target_next_start";source_turn_started:boolean};
-  speed?: {action:string;kind:"reduce_speed";feet:number;include_special:true;expires:"source_next_start"};
+  speed?: {action:string;kind:"reduce_speed";feet:number;include_special:true;expires:"source_next_start"}
+    | {action:string;kind:"increase_speed";feet:number;include_special:true;expires:"elapsed";remaining_cycles:number;awaiting_source:boolean};
   stages?: {phase:"first"|"repeat"|"final";initial:string;final:string;ends_on_damage:boolean};
   end_queued_for?: string;
   round_queued?: boolean;
@@ -183,7 +184,7 @@ export interface EncounterEffects {
 }
 
 /** Check relationships only after checking the generated JSON shape. */
-export function validEffectState(draft: {effects?: EncounterEffects | null; entities: {id: string}[]}) {
+export function validEffectState(draft: {schema?: string; effects?: EncounterEffects | null; entities: {id: string}[]}) {
   const state = draft.effects;
   if (state == null) return true;
   const actors = new Set(draft.entities.map(actor => actor.id));
@@ -219,8 +220,10 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
     if(ban&&(effect.condition||effect.speed||
       (ban.operation==='regain_hp')!==(ban.expires==='source_next_end')||
       (ban.source_turn_started&&ban.expires!=='source_next_end')))return false;
+    const elapsed=effect.speed?.expires==='elapsed';
+    if(elapsed&&(draft.schema!=='dmb_combat_encounter_draft_v1'||effect.end_queued_for||effect.round_queued||!effect.target_ids.length))return false;
     if((effect.speed||ban||roll)&&(effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
-      effect.summon_ids.length||effect.rounds_left!==null||effect.target_ids.length!==1))return false;
+      effect.summon_ids.length||effect.rounds_left!==null||(!elapsed&&effect.target_ids.length!==1)))return false;
     if(effect.stages&&(!effect.owner_id||effect.target_ids.length!==1||effect.instructions.length!==1||
       effect.instructions[0].action!=="save"||!state.active.some(owner=>owner.id===effect.owner_id&&owner.concentration)))return false;
     if (effect.instructions.length && !effect.target_ids.length) return false;
@@ -242,13 +245,23 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
 
 
 // Preserve independent lifetimes. Only the strongest instance of the same change applies.
-export function rowEffects(active:OngoingEffect[],id:string) {
+export function strongestSpeed(active:OngoingEffect[],id:string) {
   const strongest=new Map<string,OngoingEffect>();
   for(const effect of active){
     const change=effect.speed;
-    if(change&&effect.target_ids.includes(id)&&change.feet>(strongest.get(change.action)?.speed?.feet??0))
+    if(change&&effect.target_ids.includes(id)&&change.feet>=(strongest.get(change.action)?.speed?.feet??0))
       strongest.set(change.action,effect);
   }
-  return active.filter(a=>a.prevention||a.next_attack||a.delayed ? a.target_ids.includes(id) : a.speed ? strongest.get(a.speed.action)===a :
+  return strongest;
+}
+
+export function rowEffects(active:OngoingEffect[],id:string) {
+  const strongest=strongestSpeed(active,id);
+  return active.filter(a=>a.prevention||a.next_attack||a.delayed ? a.target_ids.includes(id) : a.speed ?
+    strongest.get(a.speed.action)===a || (a.speed.expires==='elapsed'&&a.source_id===id) :
     (!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
+}
+
+export function remainingRounds(count:number) {
+  return count + (count === 1 ? ' round remaining' : ' rounds remaining');
 }

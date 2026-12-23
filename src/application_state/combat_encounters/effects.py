@@ -48,6 +48,17 @@ class SpeedChange(_State):
     expires: Literal["source_next_start"]
 
 
+class ElapsedSpeed(_State):
+    """Count complete initiative cycles independently of retained history."""
+    action: Identity
+    kind: Literal["increase_speed"]
+    feet: int = Field(ge=1, le=100)
+    include_special: Literal[True]
+    expires: Literal["elapsed"]
+    remaining_cycles: int = Field(ge=1, le=2_147_483_647)
+    awaiting_source: bool
+
+
 class TimedCondition(_State):
     action: Identity
     program: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -133,7 +144,7 @@ class OngoingEffect(_State):
     condition: TimedCondition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    speed: SpeedChange | None = Field(
+    speed: SpeedChange | ElapsedSpeed | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     stages: SaveStages | None = Field(
@@ -194,6 +205,9 @@ class OngoingEffect(_State):
             raise ValueError("A timed condition needs recipients and its own source turn")
         if self.prevention and (self.speed or self.condition):
             raise ValueError("A hit restriction has its own lifetime")
+        elapsed = isinstance(self.speed, ElapsedSpeed)
+        if elapsed and (self.end_queued_for or self.round_queued or not self.target_ids):
+            raise ValueError("Elapsed speed needs recipients and a separate clock")
         if (self.speed or self.prevention) and (
             self.concentration
             or self.stages
@@ -201,7 +215,7 @@ class OngoingEffect(_State):
             or self.instructions
             or self.summon_ids
             or self.rounds_left is not None
-            or len(self.target_ids) != 1
+            or (not elapsed and len(self.target_ids) != 1)
         ):
             raise ValueError(
                 "A timed hit needs one recipient and its own source turn"
