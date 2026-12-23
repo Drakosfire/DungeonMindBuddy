@@ -15,28 +15,30 @@ from application_state.content.types import sha256_utf8
 from application_state.errors import ApplicationStateConflictError as Conflict
 
 from .action_change import InverseReceipt, SavedDocument, VerifiedChange
+from . import document_creation as creation
 from .document_receipt import Change, Version, prove_restored, verify_undo
 
 if TYPE_CHECKING:
     from .conversation_objective import Dispatch
 
-EDIT = "edit_document"
+WRITE = "write_document"
 
 
 @dataclass(frozen=True)
-class Edit:
+class Write:
     """The Page owner supplies an already resolved, layout-checked edit."""
     dispatch: "Dispatch"
     principal: object
     pointer_revision: int
-    target: Version
+    target: Version | creation.NewPage
     working_copy_revision: int | None
     markdown: str
     presentation: pages.PagePresentation | None
 
 
-def answer(title):
-    return f"Updated “{title}”."
+def answer(title, *, created=False):
+    verb = "Created" if created else "Updated"
+    return f"{verb} “{title}”."
 
 
 def _link(saved, inverse=None):
@@ -44,7 +46,7 @@ def _link(saved, inverse=None):
     return SavedDocument(
         turn_id=saved.turn_id, document_id=after.document_id, title=after.title,
         work_revision_id=after.work_revision_id,
-        change=VerifiedChange(before=f"{before.title} · revision {before.revision_n}",
+        change=VerifiedChange(before=f"{before.title} · revision {before.revision_n}" if before else None,
                               after=f"{after.title} · revision {after.revision_n}", undo=inverse),
     )
 
@@ -83,17 +85,28 @@ def _records(conn, world, conversation, *, turns=None, document=None):
             LEFT JOIN agent.passage_receipt u ON u.turn_id=t.turn_id AND u.inverse
             WHERE t.world_id=%s AND t.conversation_id=%s AND c.capability=%s
               AND c.grant_basis='instruction' AND {scope}""",
-            (world, conversation, EDIT, list(turns) if turns is not None else str(document))).fetchall()
+            (world, conversation, WRITE, list(turns) if turns is not None else str(document))).fetchall()
     for turn, actor, text, payload, key, reversal in rows:
         saved = Change.model_validate(payload)
-        _require_edit(saved)
+        if saved.before is None:
+            prove_restored(saved, saved.after, [])
+            if saved.after.document_id != creation.document_id(turn):
+                raise Conflict("Wrong first-save allocation")
+        else:
+            _require_edit(saved)
         if (saved.turn_id != turn or saved.actor_key != actor or saved.conversation_id != conversation
                 or saved.after.world_id != world):
             raise Conflict("Document receipt belongs to another instruction")
         undo = None
-        if key is not None:
+        if key is not None and saved.before is None:
+            undo = creation.Archive.model_validate(reversal)
+            if (key != uuid5(turn, f"undo:{WRITE}") or undo.turn_id != turn
+                    or not undo.before.equivalent(saved.after)
+                    or undo.discarded_revision != undo.before.object_revision + 1):
+                raise Conflict("Document archive differs from its instruction")
+        elif key is not None:
             undo = Change.model_validate(reversal)
-            if (key != uuid5(turn, f"undo:{EDIT}") or not undo.inverse or undo.turn_id != turn
+            if (key != uuid5(turn, f"undo:{WRITE}") or not undo.inverse or undo.turn_id != turn
                     or undo.actor_key != actor or undo.conversation_id != conversation
                     or not undo.before or undo.before.object_revision < saved.after.object_revision
                     or not undo.before.equivalent(saved.after) or not undo.after.equivalent(saved.before)):
@@ -103,15 +116,16 @@ def _records(conn, world, conversation, *, turns=None, document=None):
 
 
 def _inverse(undo):
-    return InverseReceipt(operation_id=uuid5(undo.turn_id, f"undo:{EDIT}"),
-                          receipt=str(undo.after.work_revision_id))
+    return InverseReceipt(operation_id=uuid5(undo.turn_id, f"undo:{WRITE}"),
+                          receipt=(f"discarded:{undo.before.document_id}:{undo.discarded_revision}"
+                                   if isinstance(undo, creation.Archive) else str(undo.after.work_revision_id)))
 
 
 def read_receipts(conn, world, conversation, answers):
     """AtomicEffect supplies the pending answer during commit and saved answers on reload."""
     links = {}
     for saved, undo, _ in _records(conn, world, conversation, turns=answers):
-        if answers[saved.turn_id] != answer(saved.after.title):
+        if answers[saved.turn_id] != answer(saved.after.title, created=saved.before is None):
             raise Conflict("Document differs from the saved answer")
         links[saved.turn_id] = _link(saved, _inverse(undo) if undo else None)
     return links
@@ -138,23 +152,34 @@ def commit(conn, turn, command, subject, reply):
 
     actor = actor_key(subject)
     target = command.target
+    creating = isinstance(target, creation.NewPage)
     pointer = get_world_state(conn, turn.world_id)
     if (not pointer or pointer.active_conversation_id != turn.conversation_id
             or pointer.revision != command.pointer_revision or target.world_id != turn.world_id
-            or command.dispatch.capability != EDIT or reply != answer(target.title)):
+            or command.dispatch.capability != WRITE or reply != answer(target.title, created=creating)):
         raise Conflict("Document lost its original conversation or reply")
     conn.execute("SET LOCAL lock_timeout = '500ms'")
-    if Version.locked(conn, turn.world_id, target.document_id) != target:
-        raise Conflict("The selected document has changed")
-    _authorize(command.principal, turn.world_id, actor)
-    source, layout = target.history(conn)
-    if ((layout is None) != (command.presentation is None)
-            or pages.presentation.leading_yaml(source.markdown) != pages.presentation.leading_yaml(command.markdown)):
-        raise Conflict("Document edit changed protected layout or front matter")
-    after = _write(conn, target, command.markdown, command.presentation, command.working_copy_revision)
+    if creating:
+        if command.working_copy_revision is not None or command.presentation is not None:
+            raise Conflict("New document cannot carry an editor revision")
+        _authorize(command.principal, turn.world_id, actor)
+        after = creation.create(conn, target, turn.turn_id, command.markdown)
+        _authorize(command.principal, turn.world_id, actor)
+    else:
+        if Version.locked(conn, turn.world_id, target.document_id) != target:
+            raise Conflict("The selected document has changed")
+        _authorize(command.principal, turn.world_id, actor)
+        source, layout = target.history(conn)
+        if ((layout is None) != (command.presentation is None)
+                or pages.presentation.leading_yaml(source.markdown) != pages.presentation.leading_yaml(command.markdown)):
+            raise Conflict("Document edit changed protected layout or front matter")
+        after = _write(conn, target, command.markdown, command.presentation, command.working_copy_revision)
     saved = Change(turn_id=turn.turn_id, conversation_id=turn.conversation_id, actor_key=actor,
-                   before=target, after=after, inverse=False)
-    _require_edit(saved)
+                   before=None if creating else target, after=after, inverse=False)
+    if creating:
+        prove_restored(saved, after, [])
+    else:
+        _require_edit(saved)
     _store(conn, saved, turn.turn_id)
     return _link(saved)
 
@@ -177,7 +202,7 @@ def undo(conn, world, turn, root, principal, key):
     """Serialize duplicate clicks on the original completed turn, then lock the Page."""
     from .passage_action import _authorize
 
-    if turn != root or key != uuid5(turn, f"undo:{EDIT}"):
+    if turn != root or key != uuid5(turn, f"undo:{WRITE}"):
         raise Conflict("Wrong document operation")
     row = conn.execute("""SELECT conversation_id FROM agent.turn
         WHERE turn_id=%s AND world_id=%s AND status='completed' FOR UPDATE""", (turn, world)).fetchone()
@@ -188,7 +213,7 @@ def undo(conn, world, turn, root, principal, key):
     if not record:
         raise Conflict("Missing document receipt")
     saved, prior, text = record
-    if text != answer(saved.after.title):
+    if text != answer(saved.after.title, created=saved.before is None):
         raise Conflict("Missing document answer")
     _authorize(principal, world, saved.actor_key)
     doc = saved.after.document_id
@@ -197,14 +222,20 @@ def undo(conn, world, turn, root, principal, key):
         prove_restored(saved, prior.before, chain)
         for change in chain:
             change.after.history(conn)
-        saved.before.history(conn)
         saved.after.history(conn)
         prior.before.history(conn)
-        prior.after.history(conn)
+        if saved.before is not None:
+            saved.before.history(conn)
+            prior.after.history(conn)
         return _inverse(prior)
     current = Version.locked(conn, world, doc)
-    revision, layout = verify_undo(conn, saved, _intervening(conn, saved, current))
+    original = verify_undo(conn, saved, _intervening(conn, saved, current))
     _authorize(principal, world, saved.actor_key)
+    if original is None:
+        archived = creation.archive(conn, turn, current)
+        _store(conn, archived, key)
+        return _inverse(archived)
+    revision, layout = original
     restored = _write(conn, current, revision.markdown, layout, repository.get_working_copy_revision(conn, doc))
     if not restored.equivalent(saved.before):
         raise Conflict("Document did not return to its original state")
