@@ -45,6 +45,7 @@
       "tests/test_conversation_measurement.py",
       "tests/test_conversation_lab.py",
       "tests/test_campaign_comparison.py",
+      "tests/test_campaign_packets.py",
       "tests/test_conversation_bundle.py",
       "tests/test_conversation_command.py",
       "tests/test_conversation_lanes.py",
