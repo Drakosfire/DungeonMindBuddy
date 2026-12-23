@@ -276,7 +276,9 @@ a compatible reader before enabling writes and keep it for recovery.
 
 Seven of 339 Spell nodes produced reviewed interactions without a supplied spell list. Three attacks, three damage saves and one staged save replayed offline. Two more stopped after partial compilation. Of 330 holds, 18 failed root evidence checks and 312 lacked a usable entry. No new spell qualified.
 
-Only the three attack routes use the live attack catalog. Sleep and Summon Fey still have separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Before expanding Cast, require the frozen audit to discover an additional interaction through typed graph changes alone. Keep eligibility and spatial rulings with the GM.
+Only the three attack routes use the live attack catalog. Sleep and Summon Fey still have separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
+
+**[H4 · Poison Spray](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)** — Revision 13 constructed 8/339 offline. One new attack came from typed Gold relationships with the other 338 outcomes unchanged. Runtime admission remains separate.
 
 ### H5.4–H5.6 · Levelled attacks from the statblock
 
