@@ -78,3 +78,17 @@ it('bounds saved consequences independently of HP changes',()=>{
   expect(valid({kind:'push_away',feet:10})).toBe(false);
   expect(valid(...Array(9).fill(move))).toBe(false);
 });
+
+it('checks restriction timing and recipient cardinality on recovery',()=>{
+  const term={kind:'prevent',action:'opaque',program:'a'.repeat(64),operation:'opportunity_attack',
+    expires:'target_next_start',source_turn_started:false};
+  const valid=(prevention:typeof term,target_ids=['other'])=>isCombatRecoveryDraft({...draft,
+    entities:[actor,{...actor,id:'other',order:2}],
+    effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
+      id:'hit',name:'Spell',source_id:'actor',target_ids,owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:null,instructions:[],prevention}]}});
+  expect(valid(term)).toBe(true);
+  expect(valid({...term,source_turn_started:true})).toBe(false);
+  expect(valid({...term,operation:'regain_hp'})).toBe(false);
+  expect(valid(term,['actor','other'])).toBe(false);
+});
