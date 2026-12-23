@@ -124,13 +124,12 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
                     schema_name=name,
                 )
             )
-            if call is None or provider.consume_completed_text(provider.actual_response, model) != result.text:
+            if call is None:
                 raise ValueError("Unverified action interpretation")
             raw = result.text
         obs = result.observation
         elapsed = (perf_counter() - started) * 1000
         call.update(
-            status="ok",
             duration_ms=elapsed,
             response_model=obs.response_model,
             usage=dict(
@@ -139,6 +138,11 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
                 output_tokens=obs.output_tokens,
             ),
         )
+        # Preserve reported usage even when the provider answered with the
+        # wrong model. The attempt remains failed until its identity checks pass.
+        if turn is None and provider.consume_completed_text(provider.actual_response, model) != result.text:
+            raise ValueError("Unverified action interpretation")
+        call["status"] = "ok"
         answer = strict_json(raw)
         if evidence is not None:
             return evidence.accept(admitted, raw, answer, call)

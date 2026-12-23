@@ -399,11 +399,27 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
             usage=dict(input_tokens=90, output_tokens=32, total_tokens=122,
                        input_tokens_details=dict(cached_tokens=0), output_tokens_details=dict(reasoning_tokens=0))))
 
-    monkeypatch.setattr(conversation_document, "resolve_arguments", chat.resolve)
+    attempts = []
+
+    async def recorded(action, *args, **kwargs):
+        try:
+            return await chat.resolve(action, *args, **kwargs)
+        finally:
+            attempts.append(dict(action.calls[-1]))
+
+    def check_attempt():
+        call = attempts[-1]
+        assert call["requested_model"] == model
+        assert call["response_model"] == ("gpt-6-luna" if mismatch == wires[-1]["text"]["format"]["name"] else model)
+        assert call["status"] == ("error" if mismatch == wires[-1]["text"]["format"]["name"] else "ok")
+        assert call["usage"] == dict(status="reported", input_tokens=90, output_tokens=32)
+
+    monkeypatch.setattr(conversation_document, "resolve_arguments", recorded)
     monkeypatch.setattr(plan_jev_writer, "PlanWriterProvider",
                         lambda **kw: provider(api_key="test", transport=httpx.MockTransport(respond), **kw))
     saved = chat.post("workspace", message, previous=prior)
     wire, = wires
+    check_attempt()
     assert wire["model"] == model
     assert not wire["tools"] and wire["text"]["format"]["name"] == "create_document"
     assert json.loads(wire["input"][0]["content"]) == dict(user_utterance=message,
@@ -417,6 +433,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert page.markdown == prior["assistant_text"]
     chat.vote = "edit_document"
     changed = chat.post("plan", "Change Dawn to Sunrise in that document.", previous=saved)
+    check_attempt()
     if mismatch == "edit_document":
         assert wires[1]["model"] == model
         assert not changed.get("saved_document")
