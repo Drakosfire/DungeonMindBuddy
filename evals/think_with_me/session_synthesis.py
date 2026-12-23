@@ -1,6 +1,7 @@
 """One isolated comparison component on archived final writer envelopes."""
 
 import asyncio
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ from evals import jev_creative as sdk
 from . import admission, session_continuity as continuity
 from .full_replay import require
 
-FAMILY = "buddy-campaign-claim-boundary"
+FAMILY = "buddy-campaign-quote-order"
 REFERENCE = Path(__file__).with_name("campaign-ground-advice.md")
 RECEIPT = "cf0ea11d666b70ccc11837d3"
 SOURCE = "43a947964faa37c7a7dd48f16d188c981b56d65511d16263a37736f6853b0139"
@@ -27,7 +28,10 @@ ORDER = tuple((i, "R04") for i in (1, 3, 5, 7, 9, 11, 13, 15, 17, 18)) + (
     (20, "cold"),
 )
 MODEL = "gpt-6-luna"
-PROFILE = "individual_support"
+PROFILE = "quote_order"
+CONTROL = "47af6126ed191d14d6f5ce3bff351d8b79bfcafbcd073475bd370fa506ce6210"
+BEFORE = ("kind", "text", "selection_id", "supporting_quote")
+AFTER = ("kind", "selection_id", "supporting_quote", "text")
 RESOLVED = """Resolve the session before naming any entries. Use the GM's latest correction
 to identify both the session and the category requested. If a single session
 cannot be identified, ask only which one the GM means. Stop there. Otherwise
@@ -98,23 +102,36 @@ def archive(gate, root):
     return sources
 
 
+def reorder(body, *, reverse=False):
+    candidate = deepcopy(body)
+    variants = candidate["text"]["format"]["schema"]["properties"]["answer_segments"]["items"]["anyOf"]
+    claims = [v for v in variants if v.get("properties", {}).get("kind", {}).get("const") == "session_record_claim"]
+    require(len(claims) == 1, "Missing or repeated session schema")
+    claim = claims[0]
+    before, after = (AFTER, BEFORE) if reverse else (BEFORE, AFTER)
+    props = claim["properties"]
+    require(tuple(props) == before and tuple(claim["required"]) == before
+            and claim["additionalProperties"] is False, "Changed session fields")
+    claim["properties"] = {key: props[key] for key in after}
+    claim["required"] = list(after)
+    return candidate
+
+
 async def construct_jobs(sources):
     jobs = {}
+    controls = []
     for key, (sha, body) in sources.items():
-        candidate = change(body)
         original = await sdk.send(body)
         require(sdk.hash_bytes(original) == sha, "Original SDK bytes changed")
+        control = change(body)
+        previous = await sdk.send(control)
+        controls.append(sdk.hash_bytes(previous))
+        candidate = reorder(control)
         changed = await sdk.send(candidate)
-        # No changes to evidence, schema, messages, tools or sampling.
-        expected = original.replace(
-            json.dumps(body["instructions"], ensure_ascii=False).encode(),
-            json.dumps(candidate["instructions"], ensure_ascii=False).encode(),
-            1,
-        )
-        require(
-            changed == expected and original != changed, "Non-instruction wire delta"
-        )
+        restored = await sdk.send(reorder(candidate, reverse=True))
+        require(restored == previous and previous != changed, "Schema order did not round trip")
         jobs[key] = (candidate, changed)
+    require(sdk.hash_bytes("".join(controls).encode()) == CONTROL, "Individual support control drift")
     require(len({raw for _, raw in jobs.values()}) == 16, "Duplicate requests")
     return jobs
 
@@ -153,6 +170,7 @@ def prepare(gate, root):
         source=SOURCE,
         prior=RECEIPT,
         change=sdk.hash_bytes(GUIDANCE.encode()),
+        control=CONTROL,
         order=list(jobs),
         wires={k: sdk.hash_bytes(raw) for k, (_, raw) in jobs.items()},
     ), jobs
@@ -176,15 +194,15 @@ def main(mode, root, manifest=None, out=None):
         baseline="ground-advice-final-writers",
         mode="comparison",
         evidence_sha256=gate.digest(REFERENCE),
-        question="Can one fact per citation reduce cross-stage attribution errors without losing actionable reuse or factual precision?",
-        prior_work="Grounded advice passed 7/10 reuse but nine answers exceeded a citation. Resolution alone eeafefaabd911ceb9cf174cc passed 7/10 reuse and six factual checks. Keep that text and isolate a claim support paragraph.",
+        question="Does selecting the source and quote before generating claim text improve support without losing correct reuse advice?",
+        prior_work="Individual support 92da25d9e37b1608cf44069a passed 16/16. Three claims crossed stages and one was uncertain. Roster scope lost two content passes. Reuse individual support unchanged except for field order.",
         decision="Writer diagnostic only. No mounted or promotion credit. Any lost pass, unsupported assertion or unresolved support holds.",
-        success="Two independent readers. Require all six factual checks, at least 9/10 reuse, all historical grounded and resolution successes retained, all required sources, no cross-stage citation errors, split or uncertain support. Compare R04 claims blind with resolution alone. Report omissions separately.",
+        success="Keep 10/10 reuse and 6/6 factual with all required sources. Require every R04 claim supported by its own quote. Report omissions and actual output order. Split, uncertain or missing evidence holds.",
         inherit=["model", "scope"],
         changes=dict(
             comparison=dict(
                 to=PROFILE,
-                why="Append one claim support paragraph to the frozen session resolution variant.",
+                why="Only reorder session claim properties and required keys from individual support. No instruction, evidence, capability or model change versus that control.",
             )
         ),
         freeze=frozen,

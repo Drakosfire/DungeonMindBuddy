@@ -169,3 +169,32 @@ def test_resolution_preserves_original_comparison_verbatim():
     assert original == study.SESSION_COMPARISON.text
     assert study.GUIDANCE == study.RESOLVED + "\n\n" + study.SUPPORT
     assert study.GUIDANCE.count(study.SESSION_COMPARISON.text) == 1
+
+
+def test_session_field_order_is_local_and_reversible():
+    import json
+    from evals.think_with_me import session_synthesis as study
+
+    props = {k: {"type": "string"} for k in study.BEFORE}
+    props["kind"]["const"] = "session_record_claim"
+    claim = dict(properties=props, required=list(props), additionalProperties=False)
+    variants = [{"type": "string"}, claim]
+    body = dict(text=dict(format=dict(schema=dict(properties=dict(
+        answer_segments=dict(items=dict(anyOf=variants)))))))
+    before = json.dumps(body)
+    result = study.reorder(body)
+    assert json.dumps(body) == before
+    assert json.dumps(result) != before
+    assert json.dumps(study.reorder(result, reverse=True)) == before
+    with pytest.raises(ValueError):
+        study.reorder(result)
+    variants.append(claim)
+    with pytest.raises(ValueError):
+        study.reorder(body)
+    variants.pop()
+    claim["required"].pop()
+    with pytest.raises(ValueError):
+        study.reorder(body)
+    variants.pop()
+    with pytest.raises(ValueError):
+        study.reorder(body)
