@@ -284,7 +284,52 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/condition_hit)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/temporary)
+
+**Revision 24 · Choose temporary HP after the roll.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/308)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/temporary)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/166)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/31)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8673)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8674).
+
+Both 339-root comparisons preserved 21 proofs and gained only False Life.
+22 constructed, Hideous Laughter partial, 316 held. Combat admits
+21 generated actions (6 attacks, 10 saves, 4 heals, 1 temporary HP grant).
+Sleep still uses its authored runtime. Complete simulation remains unmeasured.
+
+PU is an audit category. Aid changes current and maximum HP. Heroism
+refreshes on a trigger. Neither qualifies for an instantaneous buffer.
+Use the existing replacement context, link the pool once to absorption
+and follow its expiration link from the death graph. Damage consumes
+the pool first. Healing cannot replenish it. Finishing a long rest
+clears it in the engine. In Combat the GM clears it manually because
+filling slots does not signal that a rest occurred.
+
+The caster is the sole recipient. The slot adds a flat increment.
+Existing temporary HP makes a post-roll decision necessary even when
+the offer is lower or equal. Bind the choice to the exact roll,
+revision, pool balance, cast and actor. Either decision pays once.
+Limit admission to verified Wizard sheets with supported self grants,
+living casters and no unresolved caster effects.
+
+196 ingestion tests, 34 Rust tests, 21 release grant outcomes, prior
+attack and save controls, 104 server and 144 UI tests, two database
+controls. A follow-up attack consumed the saved buffer before HP.
+Independent review added redirected and stacked proposal tests.
+Both fail without changing the encounter or slots.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51313760220)
+b7e1d644 passed readiness and signed-out checks. Signed-in H59,
+Buffer Test Wizard at 36/36 HP. Level 1 granted 7 with no target
+selection (130). Reload and undo restored 0 (131). Set an existing
+18. Level 2 offered 12 and kept 18 (133). Undo (134), then take
+12 (135). Both spent one slot. Reload and undo restored 18 and
+balances 4/4 and 3/3 (136). Cleared the fixture amount and restored
+the original current actor, round 4 (138). The saved test PC remains.
+Roster writes can time out before the result is visible. Check the
+full roster before retrying the same operation. A World conversation
+test failed once in CI, passed alone and passed on unchanged rerun.
 
 **Revision 23 · A paid hit can change later attacks.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/305)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/condition_hit)
