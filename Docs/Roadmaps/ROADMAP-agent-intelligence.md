@@ -84,6 +84,8 @@ At 11a3c9de334, 14 retained Build checks and eight mounted World checks passed. 
 
 ### 1A. Recognize a GM-designated recap
 
+[Ordinary account comparison](../../evals/think_with_me/campaign-ordinary-account-results.md) met its development criteria, 11/12 → 12/12. D04 preserved the source link and limited uncertainty to the actual session. Only this case received the changed instruction. No broader recall credit or release decision.
+
 [Cited attribution](../../evals/think_with_me/campaign-cited-attribution-results.md) stopped at D07. D04 reopened the passage but still confused the title with a Recap designation. Preserve the failed attempt without scoring.
 
 [Ordinary page attribution](../../evals/think_with_me/campaign-page-authority-results.md) improved the D comparison from 11/12 to 12/12. Hold the candidate. The only changed writer request correctly distinguished an ordinary account from verified play, but the saved answer omitted its citation. Require the attributed fact to reopen at the exact passage and keep any unresolved play status separate. [Scoped uncertainty](../../evals/think_with_me/campaign-writer-scope-results.md) removed redundant warnings without a verified score gain. Keep these runs separate from recall and Elderwyld.
