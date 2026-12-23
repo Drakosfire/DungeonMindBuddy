@@ -55,3 +55,31 @@ def test_drift():
     for text in (" ", "x"*513, "\x00"):
         with pytest.raises(ValueError):
             check.construct(p, archived_sha256=digest(p), evidence=text)
+
+
+@pytest.mark.parametrize("origin", [None, "plan", "build", "play"])
+def test_offline_sdk_wire(origin, monkeypatch):
+    import asyncio
+    import socket
+    from evals.think_with_me import opening_decision as run
+
+    def denied(*args, **kwargs):
+        pytest.fail("Unexpected network access")
+
+    monkeypatch.setattr(socket.socket, "connect", denied)
+    p = original(origin)
+    job = check.construct(p, archived_sha256=digest(p), evidence="History")
+    result = asyncio.run(run.decide(job))
+    assert set(result["votes"]) == {q.name for q in job[1].questions}
+    assert result["operation"] in ("discover_more", "finish_retrieval")
+
+
+def test_wrong_bytes_before_send():
+    import asyncio
+    from evals.think_with_me import opening_decision as run
+    from generationengine.providers.errors import ProviderError
+
+    p = original("plan")
+    parent, decision, wire = check.construct(p, archived_sha256=digest(p), evidence="History")
+    with pytest.raises(ProviderError):
+        asyncio.run(run.decide((parent, decision, wire + b" ")))
