@@ -278,3 +278,54 @@ used 22,124 input and 3,854 output tokens. HTTP time totaled 5.186 seconds
 with median 0.288 and nearest-rank p95 0.523. No billed price was available.
 No writer, source execution, effects or new answer grades. These historical
 comparisons establish neither mounted gains nor a release decision.
+
+### Choosing the session and the eligible options
+
+**Hold.** Six factual answers met the content checks. Only five of ten
+reuse answers did. The two independent readers, blind to condition and
+historical grades, saw the same cases in opposite orders and agreed on
+all 16 outcomes. This is an isolated writer result. Preserve the original
+45/52 recall and 7/10 reuse observations and all previous holds.
+
+| Existing position | Retained outcome | Writer content on the same input |
+| --- | --- | --- |
+| Standard Home cold and Home R01–03 | Four passes | Four passes |
+| Adventure Prep R03 | Added someone from another session | Named only the four participants from Sluice |
+| Ambiguous cold | Listed participants before asking | Asked which session without revealing participants |
+| R04 Adventure Prep, Graph and cross-page | Three passes | Three passes |
+| R04 Combat Tracker and Statblock | Two failures | Both recommended the two unused options with support |
+| R04 Home, Adventure Run, Players and Ingest | Four passes | All four recommended all six threats |
+| R04 Build | Recommended only the reserve | Recommended all six threats |
+
+All ten reuse outputs supplied valid references to the plan, roster
+and scene note for Sluice. The five misses included the four threats
+already played. The question asks which planned threats could be reused.
+A rematch is a plausible literal interpretation. The existing rubric
+requires the unused options. The prior comparison component explicitly
+excluded used entries by default. Its replacement requested the complete
+recommended set without preserving that exclusion. The failure pattern is
+consistent with that change. Several sentences changed together, so the
+experiment cannot identify the effect of a single sentence.
+
+Keep the unused-option default unless the GM asks for returning threats.
+Isolate session identification and clarification from advice in any next
+comparison. Verify a named session or correction still resolves the subject,
+and that an unresolved tie stops the answer before any participant list.
+
+#### Evidence and limits
+
+[Buddy #8631](https://github.com/Drakosfire/DungeonMindBuddy/pull/8631)
+at `4e985e4bae700b64cdd4dfceeb5df27509ef01d1` reproduced all 16 original
+SDK envelopes from grounded advice receipt `cf0ea11d666b70ccc11837d3`
+and changed only the comparison text. [OverMind #294](https://github.com/Drakosfire/DungeonOverMind/pull/294)
+at `57957f2dbefc116f358fb0d1a13f5d3d83adb190` bound the changed requests.
+Receipt `175257a494c9897a0aab39f0` completed once. Every response validated
+against its original schema. The claim projector resolved the selected
+passages and quotes against the retained ledgers. No new retrieval, tool
+execution, delivery, persistence, browser reopening or effects were tested.
+This does not grant a mounted score or demonstrate stability.
+
+GPT-6 Luna fast used 35,722 input and 7,766 output tokens across 16 distinct
+requests with no retries. Provider time totaled 43.988 seconds, median
+3.281 and nearest-rank p95 4.084. First prose median was 2.227 seconds
+and p95 3.105. Billed cost was unavailable on all 16.
