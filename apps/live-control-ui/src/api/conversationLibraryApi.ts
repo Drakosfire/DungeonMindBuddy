@@ -42,6 +42,20 @@ export async function undoSavedAction(world: string, conversation: string, turn:
   return value.undo;
 }
 
+export interface DocumentReversal {
+  turn_id:string; original:string; document_id:string; inverse:import('./types').InverseReceipt;
+}
+export function isDocumentReversal(value:unknown, turn:Record<string,unknown>): value is DocumentReversal {
+  if (!exactObject(value, ['turn_id','original','document_id','inverse'])) return false;
+  const notice=value as Record<string,unknown>;
+  const owner=turn.provenance as Record<string,unknown>|undefined;
+  return turn.status==='completed' && owner?.capability_reply===true
+    && owner.direct_graph_write==null && owner.graph_write_root_turn_id==null
+    && !['graph_write_receipt','saved_passage','prepared_roster','saved_document','user_question'].some(k=>k in turn)
+    && uuid(notice.turn_id) && notice.turn_id===turn.turn_id && uuid(notice.original)
+    && notice.original!==notice.turn_id && uuid(notice.document_id) && isInverse(notice.inverse);
+}
+
 export function isSavedDocument(value: unknown, turn: Record<string, unknown>): value is import('./types').SavedDocumentLink {
   if (!exactObject(value, ['turn_id','document_id','work_revision_id','title','change'])) return false;
   const link = value as Record<string, unknown>;

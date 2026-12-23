@@ -873,6 +873,9 @@ def test_chat_undo_execution(chat, mode):
         assert not original.get("undo") and chat.read().markdown == NEW
         return
     assert original.get("undo"), result["assistant_text"]
+    notice = dict(turn_id=result["turn_id"], original=saved["turn_id"],
+                  document_id=saved["saved_document"]["document_id"], inverse=original["undo"])
+    assert result["document_reversal"] == chat.post(repeat=True)["document_reversal"] == notice
     assert chat.read().markdown == OLD
     assert len(pages.list_pages(world_id=WORLD)) == 2
     if mode == "continue":

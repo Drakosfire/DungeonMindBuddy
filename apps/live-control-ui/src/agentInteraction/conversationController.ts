@@ -1,3 +1,4 @@
+import {observeDocumentReceipt} from "./documentReceipt";
 import {isWorldSelection} from "./authoredGraphReferences";
 import type {AgentConversationTurnLifecycleV1, AuthoredReference, WorldConversationSubmission} from "../api/types";
 
@@ -52,6 +53,7 @@ export type SavedReply = Readonly<{
   authored_references?: import("../api/types").AuthoredReferenceInput;
   accent_preview?: import("../ui/appearanceSettings").AppearanceAccent;
   prepared_roster?: import("../api/conversationLibraryApi").PreparedRoster;
+  document_reversal?: import("../api/conversationLibraryApi").DocumentReversal;
   saved_document?: import("../api/types").SavedDocumentLink;
   saved_passage?: import("../api/types").SavedPassageLink;
   retry_lineage?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["retry_lineage"];
@@ -198,6 +200,10 @@ export function createConversation(
       recovery:undefined, memoryOnly:done ? undefined : row.memoryOnly,
       preview:done ? undefined : row.preview});
     if (done) release(row.key);
+    const undo=reply.document_reversal;
+    if (undo && reply.status==="completed") {
+      observeDocumentReceipt({world,turn:undo.original,documentId:undo.document_id,undone:true});
+    }
     if (!active) queueMicrotask(pump);
     return true;
   }

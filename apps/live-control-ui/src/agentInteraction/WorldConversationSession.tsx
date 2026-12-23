@@ -349,6 +349,17 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
         suggestion:row.saved.suggestion,
         answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
     }
+    // History already reflects reversals. Join a newer chat acknowledgment
+    // to its exact original without mutating the retained history or live row.
+    for (const {saved:reply} of rows) {
+      const undo=reply?.document_reversal;
+      if (!reply || !undo) continue;
+      const prior=saved.get(undo.original);
+      const link=prior?.result.saved_document;
+      if (!prior || prior.conversation!==reply.conversation || prior.sequence>=reply.sequence ||
+          !link || link.document_id!==undo.document_id || link.change.undo) continue;
+      prior.result={...prior.result,saved_document:{...link,change:{...link.change,undo:undo.inverse}}};
+    }
     // A live retry can postdate the page. Join its exact receipt to the
     // original, still-visible revision before considering it for grouping.
     for (const [id,child] of saved) {

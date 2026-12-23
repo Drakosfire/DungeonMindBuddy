@@ -506,6 +506,14 @@ reversed receipt must not silently redirect the edit. Also test an earlier corre
 later rejected alternative beyond the original three exchanges. Verify that
 the admitted dialogue from the save reaches the editor in order. A competing
 page outside the old window still blocks unnamed edits.
+For ACT-6, exercise both the Undo control and an explicit conversational
+`undo_document` instruction after discussion. Verify that the original turn
+and its single inverse match the immediate reply, exact lookup and reopened
+history. Check that an already open Build page refreshes without replacing
+unsaved work. A repeated request must leave earlier changes intact. Include
+a question about Undo and a request naming an unknown or discarded page.
+None should write. Record provider decisions separately from controlled
+transaction and browser checks.
 After undoing an edit, make a different edit to the restored page without
 renaming it. Verify the writer sees the reversal and the restored text.
 An archived creation or a later independent save cannot supply this target. No historical score changes.
