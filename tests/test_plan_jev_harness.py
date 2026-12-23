@@ -1664,6 +1664,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "For each premise drawn from a session passage" in packet["instructions"]
                 assert "identify the requested subset" in packet["instructions"]
                 assert "Cite each" in packet["instructions"]
+                assert packet["instructions"].count("offer each qualifying") == 1
+                assert "For factual questions" in packet["instructions"]
                 assert "cut from the roster." not in req.content.decode()
                 passages = {p["kind"]: p for r in records for p in r["passages"]}
                 assert ("scene_note" in passages) == (session_kind == "compare_records")
@@ -4001,7 +4003,11 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
 
 
 @pytest.mark.parametrize("with_notes", [True, False])
-def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes):
+@pytest.mark.parametrize("question", [
+    "Which crew were planned, prepared and actually sent out on the water?",
+    "Which of the crew could I send next time who didn't go out?",
+])
+def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes, question):
     """Inspect an actual writer request and reopen each scripted claim against its own read."""
     from dataclasses import replace
     from uuid import uuid4
@@ -4031,7 +4037,7 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
     monkeypatch.setattr(campaign_session, "read_campaign_session", with_roster)
     with hosted_discussion(monkeypatch) as boundary:
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
-            message_override="Which crew were planned, prepared and actually sent out on the water?",
+            message_override=question,
             hosted=boundary, session_kind="compare_records" if with_notes else "without_notes")
     *claims, summary = turn.completion.answer_segments
     assert [c.source for c in claims] == ["original_plan", "prepared_roster"] + (["scene_note"] if with_notes else [])
