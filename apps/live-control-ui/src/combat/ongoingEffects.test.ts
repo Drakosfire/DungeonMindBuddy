@@ -485,7 +485,7 @@ it('retains the original deadline when a caster releases only themselves',()=>{
 });
 
 it('keeps hit restrictions on recipients and consumes only their own turn boundary',()=>{
-  const hp:OngoingEffect={...slow,speed:undefined,id:'hp',target_ids:['target'],
+  const hp:OngoingEffect={...focus,summon_ids:[],concentration:false,id:'hp',target_ids:['target'],
     prevention:{kind:'prevent',action:'a',program:'d'.repeat(64),operation:'regain_hp',
       expires:'source_next_end',source_turn_started:false}};
   const oa:OngoingEffect={...hp,id:'oa',prevention:{...hp.prevention!,action:'b',
