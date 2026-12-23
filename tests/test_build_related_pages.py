@@ -1280,3 +1280,23 @@ def test_recap_authority_is_per_read_with_local_campaign_groups():
     assert [(r["campaign_group"], r["session"]) for r in roles[:3]] == [(1, 31), (2, 31), (1, 32)]
     assert roles[3:] == [{"role": ROLE}, {"role": ROLE}]
     assert "north" not in str(roles) and "south" not in str(roles)
+
+
+def test_recover_unselected_recap_offer_before_any_page_read():
+    from uuid import uuid4
+    from application_state.agent_conversation.native_play_source_settlement import NativePlaySourceSettledV1
+
+    offer = dict(world_id="elderwyld", document_id=uuid4(), registry_revision=3,
+                 title="Session 31", visibility="internal")
+    settlement = dict(
+        event_id=uuid4(), sequence=2, started_event_id=uuid4(),
+        authority=dict(managed_world_id="elderwyld", failure_code="native_source_head_unavailable"),
+        query=dict(managed_world_id="elderwyld", reason="native_graph_head_unavailable"),
+    )
+    for binding in ({}, {"recap": dict(document_class="recap", campaign_id="longmont-c2", session=31)}):
+        pointer = {**offer, **binding}
+        event = NativePlaySourceSettledV1(**settlement, world_pages=(pointer,))
+        stored = event.model_dump_json(by_alias=True)
+        restored = NativePlaySourceSettledV1.model_validate_json(stored)
+        assert restored.world_pages[0].model_dump() == pointer
+        assert restored.model_dump_json(by_alias=True) == stored
