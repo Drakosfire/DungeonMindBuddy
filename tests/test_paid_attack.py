@@ -1883,3 +1883,15 @@ def test_paid_touch(monkeypatch):
     run(c.Undo(undo=a.cast, revision=3))
     assert current[0].draft.effects == saved.draft.effects
     assert latest(None, None, None, None, "slot:2") == (3, 1)
+
+
+def test_touch_holds_staged_condition_before_quote():
+    from apps.live_control_server.services import timed_cast
+
+    saved, a, _, _ = wizard()
+    rows = {r.id: r for r in saved.draft.entities}
+    stage = NS(target_ids=[a.actor], name="Incapacitated", speed=None,
+               terrain=None, prevention=None, delayed=None, next_attack=None)
+    state = NS(active=[stage], pending=[])
+    with pytest.raises(c.Conflict, match="active caster effects"):
+        timed_cast.resolve(NS(draft=NS(effects=state)), a, {}, {}, rows)
