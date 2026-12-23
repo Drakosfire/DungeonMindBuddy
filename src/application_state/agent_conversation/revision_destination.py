@@ -312,7 +312,7 @@ def _successor_paragraph(conn, prior, ref, verify, statement, quote):
 def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph_claim=None,
                        verify_successor=None, original_account=False):
     """Populate this decision's row cache with the exact cited turns."""
-    from .build_related_pages import RelatedPageClaim, records, validate_claims
+    from .build_related_pages import RelatedPageClaim, citation_pages, validate_claims
     from . import repository
     from .dialogue_projection import prior_base
     from .offer_lineage import cited_claims, matches_account
@@ -354,8 +354,13 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
         claim = _page_claim(prior, ref)
         if claim is not None:
             if len(objective.citations) == 1 and isinstance(segment, RelatedPageClaim):
-                previous_markdown = next(read.markdown for read in records(prior.graph_context_execution)
-                                         if read.read_id == segment.read_id)
+                from .native_execution import FocusedRecapRead
+
+                read = next(row for row in citation_pages(prior.graph_context_execution)
+                            if row.read_id == segment.read_id)
+                # A focused excerpt never authorizes relocation through unseen text.
+                if not isinstance(read, FocusedRecapRead):
+                    previous_markdown = read.markdown
             claims.append(claim)
             continue
         graph = [c for group in ("native_assertion_citations", "native_clause_citations")

@@ -2774,6 +2774,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     with pytest.raises(ValueError, match="Focused recap"):
                         validate_claims(turn.completion.model_copy(update=dict(answer_segments=[forged])),
                                         turn.graph_context_execution)
+                if not compare_saved:
+                    from application_state.agent_conversation.offer_lineage import cited_claims
+                    from application_state.agent_conversation.revision_destination import resolve_cited_page
+                    from application_state.agent_conversation.revision_objective import RevisionObjective
+                    from application_state.content import pages
+
+                    (text, ref), = cited_claims(turn)
+                    scope = dict(world_id=world, conversation_id=turn.conversation_id)
+                    objective = RevisionObjective(**scope, offer_turn_id=turn.turn_id, offer_sequence=turn.sequence,
+                        correction="It was bronze.", citations=(ref,), proposal=dict(kind="revision_offer",
+                            text="Change the metal?", basis_quote=text, author_quote="bronze",
+                            account_support="one cited source revision"))
+                    current = SimpleNamespace(**scope, sequence=turn.sequence + 1)
+                    with pages.page_read_snapshot() as conn:
+                        assert resolve_cited_page(conn, current, objective, {turn.turn_id: turn}) == "discovery_required"
                 changed_page = save_page(tmp_path, retained.work.object_id, "Changed after the answer.")
                 assert changed_page.revision > claim.page.registry_revision
                 with pytest.raises(ValueError, match="only a cited passage"):
