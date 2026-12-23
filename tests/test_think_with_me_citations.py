@@ -509,9 +509,9 @@ def test_transfer_passages(tmp_path, fault):
             verify(tmp_path, record, saved)
 
 
-def test_visible_excerpts_keep_paragraphs_and_only_strip_known_heading_syntax():
+def test_visible_excerpts_keep_paragraphs_and_only_strip_heading_syntax():
     from evals.think_with_me.recap_readback import _rendered
 
     assert _rendered(["Iria entered.", "Penn followed."]) == "Iria entered.\n\nPenn followed."
     assert _rendered(["# The lockhouse"]) == "The lockhouse"
-    assert _rendered(["# Unexpected"]) == "# Unexpected"
+    assert _rendered(["Winch # 31"]) == "Winch # 31"

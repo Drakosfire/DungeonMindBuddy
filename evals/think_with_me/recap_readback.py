@@ -25,7 +25,7 @@ def _same(left, right):
 def _rendered(excerpts):
     # Only the two heading-only negatives use Markdown. Preserve all API bytes.
     return "\n\n".join(
-        text[2:] if text in {"# The lockhouse", "# Winch"} else text
+        text.removeprefix("# ")
         for text in excerpts
     )
 
