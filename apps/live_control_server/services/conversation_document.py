@@ -71,6 +71,16 @@ def _sessions(message):
     return set(re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", message))
 
 
+def _campaign_labels(text, campaigns):
+    """Detect explicit identifiers including unavailable siblings of numbered campaigns."""
+    labels = re.findall(
+        r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""", text)
+    prefixes = {re.sub(r"\d+$", "", key) for key in campaigns if re.fullmatch(r"[\w.-]*[A-Za-z._-]\d+", key)}
+    for prefix in prefixes:
+        labels.extend(re.findall(r"(?<![\w.-])" + re.escape(prefix) + r"\d+(?![\w-]|\.[\w.-])", text, re.I))
+    return {value.rstrip(".") for value in labels}
+
+
 def _discussion(turn, observed, context):
     """Match only already admitted GM words to the contiguous, observed discussion."""
     pairs = context["completed_exchanges"]
@@ -165,20 +175,10 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         token, campaigns = list_recap_campaigns(world)
         mentioned = [key for key in campaigns if _mentioned(turn.user_text, key)]
         # Do not carry a campaign from a different session into a new request.
-        label = re.compile(
-            r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""")
-        # Recognize alternate numbered identifiers in the same campaign family
-        # even when the requested campaign is unavailable.
-        prefixes = {re.sub(r"\d+$", "", key) for key in campaigns if re.fullmatch(r"[A-Za-z]+\d+", key)}
-        def identifiers(text):
-            labels = {value.rstrip(".") for value in label.findall(text)}
-            for prefix in prefixes:
-                labels.update(re.findall(r"(?<![\w.-])" + re.escape(prefix) + r"\d+(?![\w-])", text))
-            return labels
-        labels = identifiers(turn.user_text)
+        labels = _campaign_labels(turn.user_text, campaigns)
         if not mentioned and not labels and prior == {str(output.session)}:
             mentioned = [key for key in campaigns if any(_mentioned(text, key) for text in history)]
-            labels = {value for text in history for value in identifiers(text)}
+            labels = {value for text in history for value in _campaign_labels(text, campaigns)}
         if labels - set(mentioned):
             mentioned = []
         if not campaigns:

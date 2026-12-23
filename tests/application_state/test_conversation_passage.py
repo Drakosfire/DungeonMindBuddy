@@ -950,3 +950,10 @@ def test_develop_then_create(chat, monkeypatch, case):
         assert page.metadata.recap_campaign_id == "C20"
     assert chat.post(repeat=True)["saved_document"] == result["saved_document"]
     assert chat.undo(result) == chat.undo(result)
+
+
+@pytest.mark.parametrize(("known", "unknown"), [("north-c2", "north-c99"), ("C20", "c99")])
+def test_unavailable_numbered_campaign(known, unknown):
+    from apps.live_control_server.services.conversation_document import _campaign_labels
+
+    assert _campaign_labels(f"Save the recap for {unknown}.", [known]) == {unknown}
