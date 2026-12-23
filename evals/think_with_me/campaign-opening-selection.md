@@ -73,3 +73,18 @@ Keep the original launcher at 25da440d8389 for historical replay. The follow-up 
 Use the same launcher module with plan RECALL_RUN PAIRED_RUN PRIOR_OUTPUT, then check with the plan path appended. Only the separately reviewed registration permits dispatch with a fresh output path. Maximum 17 candidate-only Jev decisions once each. Preserve both receipt directories. No calls to a writer, reads, effects, scoring or promotion.
 
 Require discovery without focused reads for the four R01 positions, A04, B04, T01, T04 and I03. Require the focused A04 contrast to read only the saved card. B03, B09, T02, T03, I01 and I02 must stay in discussion without optional lookup. B10 must retain its Adventure proposal. No drafts, previews or other actions. Any miss holds the change. Verify raw choices and resolved routes separately.
+
+## Mixed evidence result
+
+**Hold. Stop expanding the read_source description for this failure.** The added guidance changed no primary choice across the ten previously tested positions or the seven transfer positions. It preserved both historical Adventure gains but fixed neither the unnecessary offer nor the missing record selection. These are descriptive results from one decision per request.
+
+| Group | Met the declared route | Misses |
+| --- | ---: | --- |
+| Ten positions with prior temporal guidance | 9/10 | B09 still allowed optional research |
+| Seven transfer positions with original menus | 4/7 | T02 and I02 allowed optional research. T04 did not seek the record |
+
+The four R01 menus, A04, B04, T01 and I03 selected discovery. The focused A04 selected only the saved plan. B10 alone selected a proposal. No draft or preview was selected. B03, T03 and I01 stayed in discussion with no optional offer. B09, T02 and I02 selected discussion but gave source inclusion 0.59, 0.74 and 0.51 respectively. In T02 and I02 the primary choice was discussion with probability 1.0. The separate scope question asks whether records are allowed if needed. It can permit a tool even when the primary choice does not request one. A change to read_source wording does not directly change that question.
+
+T04 selected discussion at 0.69 versus World research at 0.28. Its opening contained all three earlier exchanges, including the prior assistant's summary of the session note. A summary in chat can help explain why the request resembles a recap of conversation. That interpretation is a hypothesis. The summary does not supply a verifiable citation. Distinguish a request to attribute a fact to its original record from a request to restate what people said in the conversation. Evaluate the former through actual source reads, passage use and reopening. Preserve explicit source restrictions. Do not infer a writer failure from a decision-only experiment.
+
+[Buddy #8584](https://github.com/Drakosfire/DungeonMindBuddy/pull/8584) at 755064ffd0af and [OverMind #277](https://github.com/Drakosfire/DungeonOverMind/pull/277) at 92abcdf8c825 produced completed receipt 372d6d7f2e02a64017307833. Verified each of 17 request hashes, raw votes, HTTP 200 and one sending/response event pair, plus the ten earlier selection hashes. Jev 1.14.0 reported 19,781 input and 3,008 output tokens. HTTP durations totaled 4.524 seconds with median 0.245 and nearest-rank p95 0.472 seconds. No billed price was supplied. No writer, lookup or campaign effect executed. No change to recall scores or release status.
