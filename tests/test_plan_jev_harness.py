@@ -422,6 +422,50 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
         saved_origin=origin, saved_markdown=markdown)
 
 
+def test_world_rejects_false_focused_recap_before_writing(application_state_dsn, monkeypatch, tmp_path, request):
+    from hashlib import sha256
+    from uuid import uuid4
+    from application_state.agent_conversation.native_execution import SavedDiscussionExcerpt
+    from application_state.agent_conversation import rules_authority_store
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import discussion_origin_read
+    from tests.page_fixtures import create_page_fixture, save_page
+
+    body = "A secret lantern flickers."
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="The crossing",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    saved = save_page(tmp_path, page.document_id, body)
+    digest = sha256(body.encode()).hexdigest()
+    origin = dict(work=dict(kind="build", object_id=str(page.document_id),
+                            expected_revision=saved.revision, expected_content_sha256=digest))
+    original = discussion_origin_read._excerpt
+
+    def forge(world, target, work):
+        excerpt = original(world, target, work)
+        reference = dict(world_id=world, document_id=page.document_id, registry_revision=saved.revision,
+                         title=excerpt.title, visibility="internal", content_sha256=digest,
+                         recap=dict(document_class="recap", campaign_id="east", session=31))
+        return SavedDiscussionExcerpt(**excerpt.model_dump(),
+            focused_recap=dict(page=reference, markdown=body, read_id=uuid4()))
+
+    failures = []
+    verify = rules_authority_store._verify_focused_recap
+
+    def observed(*args, **kwargs):
+        try:
+            return verify(*args, **kwargs)
+        except ApplicationStateConflictError as exc:
+            failures.append(str(exc))
+            raise
+
+    monkeypatch.setattr(discussion_origin_read, "_excerpt", forge)
+    monkeypatch.setattr(rules_authority_store, "_verify_focused_recap", observed)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "saved_forged", request,
+                      message_override="What happens here?", saved_origin=origin, saved_markdown=body)
+    assert failures == ["Saved recap no longer matches its authorized revision"]
+
+
 def test_world_discussion_preview_without_proposal(application_state_dsn, monkeypatch, tmp_path, request):
     from hashlib import sha256
     from application_state.engine import connect
@@ -2238,6 +2282,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert first.status_code == 200, first.text[:500]
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
+    if evidence == "saved_forged":
+        assert events[-1]["kind"] == "error"
+        assert len(decisions.calls) == 1 and not wire.calls and not draft_requests
+        return
     if first_read == "read" and review_move == "revoked":
         assert events[-1]["kind"] == "error"
         assert len(optional_calls) == len(decisions.calls) == 1

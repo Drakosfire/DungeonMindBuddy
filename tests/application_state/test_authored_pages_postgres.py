@@ -1679,3 +1679,61 @@ def test_recap_transfer_contrasts(world):
                 verify_document(scope, doc, dict(pin, revision=pin["revision"] + 1))
             with pytest.raises(ApplicationStateNotFoundError):
                 verify_document(local if doc.foreign else world, doc, pin)
+
+
+def test_focused_recap_writer_requires_current_designation(world):
+    from application_state.agent_conversation.native_execution import SavedDiscussionExcerpt
+    from application_state.agent_conversation.rules_authority_store import _verify_focused_recap
+    from application_state.errors import ApplicationStateValidationError
+
+    page = pages.create_page(
+        world_id=world, title="Log", require_processing_intent=True,
+        metadata=pages.PageMetadata(document_class="lore"),
+    )
+    key = ident(page)
+    body = "Névé hid the bell."
+    committed, _ = pages.commit_page(
+        key, body, world_id=world, expected_revision=page.page.object_revision,
+        expected_working_copy_revision=None,
+    )
+
+    def excerpt(revision, *, campaign="east", session=31, document=key, text=body, **changes):
+        digest = sha256_utf8(text)
+        reference = dict(world_id=world, document_id=document, registry_revision=revision,
+                         title="Log", visibility="internal", content_sha256=digest,
+                         recap=dict(document_class="recap", campaign_id=campaign, session=session))
+        reference.update(changes)
+        return SavedDiscussionExcerpt(
+            world_id=world, title=reference["title"], text=text, truncated=False,
+            target=dict(work=dict(kind="build", object_id=str(document),
+                                  expected_revision=revision, expected_content_sha256=digest)),
+            focused_recap=dict(page=reference, markdown=text, read_id=uuid4()),
+        )
+
+    conflict = "no longer matches"
+    with pages.world_read_transaction() as conn, pytest.raises(ApplicationStateConflictError, match=conflict):
+        _verify_focused_recap(conn, world, excerpt(committed.page.object_revision), replay=False)
+
+    updated = pages.update_page(key, world_id=world, expected_revision=committed.page.object_revision,
+                                recap_campaign_id="east", recap_session=31)
+    revision = updated.page.object_revision
+    exact = excerpt(revision)
+    with pages.world_read_transaction() as conn:
+        _verify_focused_recap(conn, world, exact, replay=False)
+        for change in (dict(campaign="west"), dict(session=30), dict(title="Session 31"),
+                       dict(visibility="player_safe"), dict(text="Invented"), dict(document=uuid4())):
+            with pytest.raises(ApplicationStateConflictError, match=conflict):
+                _verify_focused_recap(conn, world, excerpt(revision, **change), replay=False)
+        with pytest.raises(ApplicationStateValidationError, match="another World"):
+            _verify_focused_recap(conn, "other", exact, replay=False)
+        with pytest.raises(ApplicationStateValidationError, match="projection"):
+            _verify_focused_recap(conn, world, exact.model_copy(update={"text": "Invented"}), replay=False)
+
+    pages.update_page(key, world_id=world, expected_revision=revision,
+                      recap_campaign_id="east", recap_session=32)
+    with pages.world_read_transaction() as conn, pytest.raises(ApplicationStateConflictError, match=conflict):
+        _verify_focused_recap(conn, world, exact, replay=False)
+    # Replay already requires the identical stored writer event. No fresh read.
+    _verify_focused_recap(None, world, exact, replay=True)
+    _verify_focused_recap(None, world, exact.model_copy(update={"focused_recap": None}), replay=False)
+    _verify_focused_recap(None, world, "unavailable", replay=False)
