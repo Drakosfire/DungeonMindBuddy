@@ -1,0 +1,13 @@
+# Does more writer reasoning improve synthesis?
+
+Keep the [strongest retained result](campaign-context-recall.md#latest-supplied-group-experiment), receipt 9bab0d921bafe0d1eedbd52a at 7c83d6d8efe, 47/52 recall and 8/10 reuse. The [plan citation assessment](https://github.com/Drakosfire/DungeonMindBuddy/pull/8734) also reached 47/52 with 6/10 reuse. All 20 reuse writers received the same target-session records. Seven of the latter requests had identical parsed inputs after removing only earlier assistant prose, yet four passed and three failed. The differences could reflect history, sampling or both. The [advice experiment](campaign-ground-advice.md#historical-implications-of-advice) on another prefix gained reuse at the expense of factual controls. Neither observation isolates effort.
+
+## Frozen diagnostic
+
+Run the archived ten R04 positions in original group order followed by the same six controls as the advice study. Keep the strongest run's actual messages, evidence, field order, prompt, policy, schema, streaming and GPT-6 Luna fast. Bind its completed receipt, report and exact provider request bytes via its original observer at adb6dd2b328. Change only reasoning effort from low to medium. Verify the inverse SDK bytes for every item before sending. No low resend. One call each at most, no retries, tools, Jev, effects, browser, private campaign, sealed material or production. A break stops dispatch. Keep all 16 positions, report any missing evidence.
+
+## Decision
+
+Use two independent opposite-order blind readings of answer content. Check the requested set, played and prepared distinctions, cut and reserve, GM choice, unsupported implications and tied-session clarification. Preserve the frozen content key. Bind selected quotes to the original authorized passages. Require plan, roster and play support for reuse and the corresponding source for each factual position. Separately audit each cited reuse statement in isolation with two blind readers given title, source class and exact quote. Record splits as unknown. Distinguish absent citations, insufficient excerpts, wrong recommendations and incorrect reasoning in advice. No credit for unresolved judgments.
+
+Consider a mounted comparison only for at least 9/10 reuse and 6/6 factual with no lost pass, unsupported historical claim or unresolved support. Report actual call count, first prose and completion timing, usage, price availability, gains and losses against retained outcomes. This comparison fixes the actual preceding assistant turns. It cannot measure downstream changes to the dialogue, mounted delivery or causal reliability from one sample. Keep all original scores and holds.
