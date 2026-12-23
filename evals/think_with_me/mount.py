@@ -182,7 +182,7 @@ def exchange(process, command):
 
 
 @contextmanager
-def browser(bundle, record, directory, *, arm=None, both_world=False, journey=None):
+def browser(bundle, record, directory, *, arm=None, both_world=False, journey=None, experiment=None):
     from apps.live_control_server import main
     from apps.live_control_server.hosted_worker import with_startup_gc
 
@@ -208,7 +208,14 @@ def browser(bundle, record, directory, *, arm=None, both_world=False, journey=No
                 "apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"
             ),
         ):
-            mount = Mounted(main.create_app(), bundle, record)
+            app = main.create_app()
+            if experiment is not None:
+                from .observation import Journal
+
+                journal = Journal(directory / "observations", app, world, experiment)
+            mount = Mounted(app, bundle, record)
+            if experiment is not None:
+                mount.observations = journal
             mount.arm = arm
             mount.journey = journey
             mount.both_world = both_world
@@ -316,5 +323,7 @@ def browser(bundle, record, directory, *, arm=None, both_world=False, journey=No
             finally:
                 server.should_exit = True
                 thread.join(timeout=20)
+                if experiment is not None:
+                    immutable_save(directory, "observer-tips", journal.seal())
                 if thread.is_alive():
                     raise RuntimeError("Browser server did not stop")

@@ -43,3 +43,15 @@ The integration check requires `TEST_CONVERSATION_CORE_CHECKOUT` at the locked C
 ## Page evidence replay
 
 Run `recap_replay.audit` after validating the original World execution, provider attempts and saved turn. Supply the registered case and product arm independently of the receipt. Compare the catalog, actual decision offers, approved reads, final writer input and saved citations separately. Record absent page input as a gap even when the read succeeded. A citation without corresponding input fails verification. Passage readback remains mandatory on both browser views. Presence in a writer request does not establish that the answer used the evidence correctly.
+
+## Independent observation
+
+Both products already support the version-only local World profile. Pass
+`experiment={"version": "world_experiment_v1"}` to the mounted browser on each arm.
+The optional adapter and read-only checks come from the Slice 8 assessment
+at 18ab2c1de61b. Keep each arm's closed journal tips in its private receipt.
+Run `observed.audit(arm_directory, 13)` after closure on each side and compare
+its client digests to the receipt during replay. This verifies observed
+requests against independent attempts, prompt hashes and Pi records.
+It cannot substitute for the saved reply, browser, source or effect checks.
+Without the argument the existing mounted runner remains unchanged.
