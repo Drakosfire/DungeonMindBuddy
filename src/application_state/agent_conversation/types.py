@@ -29,6 +29,7 @@ from .dialogue_projection import DialogueProposal
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
 from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
+from .action_change import SavedDocument
 from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
@@ -7463,6 +7464,7 @@ class Turn(StrictModel):
     user_text: str
     assistant_text: str | None
     prepared_roster: PreparedRoster | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_document: SavedDocument | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     failure_code: str | None
@@ -7556,6 +7558,13 @@ class Turn(StrictModel):
     def validate_claim_expiry(self) -> "Turn":
         from .revision_commit import receipt as revision_receipt
         revision_receipt(self)
+        if self.saved_document is not None and (
+            self.status != "completed" or not self.provenance.capability_reply
+            or self.saved_document.turn_id != self.turn_id or self.saved_passage is not None
+            or self.prepared_roster is not None or self.graph_write_receipt is not None
+            or self.graph_context_execution is not None or self.completion is not None
+        ):
+            raise ValueError("Saved document requires its completed owner turn")
         if self.prepared_roster is not None and (
             self.status != "completed" or not self.provenance.capability_reply
             or self.prepared_roster.turn_id != self.turn_id or self.saved_passage is not None

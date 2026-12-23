@@ -321,7 +321,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       references?:import("../api/types").AuthoredReferenceInput|null;
       review?:import("./WorldDraftReview").DraftReview;
       suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"accent_preview"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"accent_preview"|"prepared_roster"|"saved_document"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
@@ -536,9 +536,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
           <AppearanceControl proposedAccent={item.result.accent_preview} route={origin.surface+":"+origin.instance}/>}
         {item.status === "completed" && item.result.prepared_roster &&
           <PreparedRosterResult receipt={item.result.prepared_roster}/>}
-        {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage) &&
+        {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage || item.result.saved_document) &&
           <SavedAction world={world} conversation={item.conversation} turn={id} summary={null}
-            graph={item.result.graph_write_receipt} passage={item.result.saved_passage}/>}
+            graph={item.result.graph_write_receipt} passage={item.result.saved_passage} documentLink={item.result.saved_document}/>}
         {item.status === "completed" && observedReply && pointer?.expected_active_conversation_id === item.conversation
           && item.result.user_question?.surfaces.includes(origin.surface) && questionState(rows,id) !== "retired" &&
           <ConversationQuestion disabled={questionState(rows,id) === "pending"}

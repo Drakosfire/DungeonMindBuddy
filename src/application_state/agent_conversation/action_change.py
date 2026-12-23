@@ -25,6 +25,14 @@ class VerifiedChange(Closed):
         return self
 
 
+class SavedDocument(Closed):
+    turn_id: UUID
+    document_id: UUID
+    title: str
+    work_revision_id: UUID
+    change: VerifiedChange
+
+
 class PreparedRoster(Closed):
     """Display coordinates of the historical result, never a preparation command."""
 

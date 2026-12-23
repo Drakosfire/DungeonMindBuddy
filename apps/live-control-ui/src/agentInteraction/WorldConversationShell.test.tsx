@@ -1,3 +1,4 @@
+import {watchDocumentReceipts} from "./documentReceipt";
 import {webcrypto} from "node:crypto";
 import {Editor} from "@tiptap/core";
 import {createBuildComposeBridge,type BuildComposeBridge} from "../buildSurface/buildComposeBridge";
@@ -90,7 +91,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
+let effect:"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
 let nextBuild:{turn:string;action:string}|undefined;
@@ -167,6 +168,10 @@ beforeEach(()=>{
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{prepared_roster:{turn_id,document_id:thread,scene_id:"scene:gate",
         encounter_id:choiceKey,revision:1,roster_count:8,outcome:"created"}});
+    } else if (effect==="document") {
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{saved_document:{turn_id,document_id:thread,work_revision_id:choiceKey,title:"Session 32",
+        change:{before:"Session 32 · revision 1",after:"Session 32 · revision 2"}}});
     } else if (effect==="passage") {
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{saved_passage:{turn_id,document_id:thread,title:"Watch",
@@ -3738,4 +3743,65 @@ it("keeps the original Send and correction through Home, Build, both Adventure c
   await screen.findByText("Reply 7");
   expect(screen.getByText("Correction. It marks the safe route away.")).toBeVisible();
   expect(requests).toHaveLength(7);
+});
+it("opens the exact document, reverses its original turn and reopens the undone result",async({onTestFinished})=>{
+  const matching=vi.fn(),other=vi.fn();
+  onTestFinished(watchDocumentReceipts("world",thread,matching));
+  onTestFinished(watchDocumentReceipts("world",choiceKey,other));
+  onTestFinished(watchDocumentReceipts("other",thread,other));
+  effect="document";
+  loseTerminal=true;
+  const view=render(shell("plan"));
+  send("Correct the saved recap.");
+  const link=await screen.findByRole("link",{name:"Open Session 32 ↗"});
+  expect(link).toHaveAttribute("href","/build?world=world&documentId="+thread);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  view.unmount();
+  const reloaded=render(fourth());
+  expect(matching).toHaveBeenCalledTimes(1);
+  const undo=await screen.findByRole("button",{name:"Undo"});
+  const turn=saved[0].turn_id;
+  const inverse={operation_id:crypto.randomUUID(),receipt:crypto.randomUUID()};
+  history.mockResolvedValueOnce({response:Response.json({turn_id:turn,undo:inverse})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
+  fireEvent.click(undo);
+  await screen.findByText("Undone");
+  expect(history).toHaveBeenCalledWith("/api/live/agent/worlds/world/conversations/"+thread+"/turns/"+turn+"/undo",
+    expect.objectContaining({method:"POST"}));
+  reloaded.unmount();
+  const receipt=saved[0].saved_document as {change:Record<string,unknown>};
+  receipt.change.undo=inverse;
+  render(shell("build"));
+  await screen.findByText("Undone");
+  expect(screen.queryByRole("button",{name:"Undo"})).toBeNull();
+  expect(screen.queryByRole("link",{name:"Open Session 32 ↗"})).toBeNull();
+  fireEvent.click(screen.getByText("View revisions"));
+  expect(screen.getByText("Session 32 · revision 2")).toBeVisible();
+  expect(matching).toHaveBeenCalledTimes(2);
+  expect(other).not.toHaveBeenCalled();
+});
+
+it.each(["select","cancel"])("distinguishes the Cancel campaign from cancellation after navigation (%s)",async action=>{
+  effect="choice";
+  const view=render(shell("plan"));
+  send("Save a session recap.");
+  await screen.findByRole("group",{name:"Which watcher?"});
+  view.unmount();
+  const question_turn=saved[0].turn_id;
+  saved[0].user_question={question_turn,mode:"choose",surfaces:["plan","workspace"],
+    prompt:"Where should I save this recap?",preview:"Crossing · Session 32",consequence:"Save a new page.",
+    choices:[choiceKey,crypto.randomUUID()].map((key,i)=>({key,name:i?"C2":"Cancel",
+      kind:"Campaign",detail:"",view:null}))};
+  render(fourth());
+  const pick=await screen.findByRole("button",{name:"Save to Cancel"});
+  expect(screen.queryByLabelText("Your answer")).toBeNull();
+  const cancel=screen.getByRole("button",{name:"Cancel"});
+  if(action==="cancel"){
+    fireEvent.click(cancel);
+    await waitFor(()=>expect(requests[1]?.message).toBe("Cancel request"));
+    expect(requests[1].conversation_baseline.question_answer).toEqual({question_turn,action:"cancel"});
+    return;
+  }
+  fireEvent.click(pick);
+  await waitFor(()=>expect(requests[1]?.message).toBe("Cancel · Campaign"));
+  expect(requests[1].conversation_baseline.question_answer).toEqual({question_turn,action:"select",key:choiceKey});
 });

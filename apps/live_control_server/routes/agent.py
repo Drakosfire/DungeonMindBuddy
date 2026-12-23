@@ -1643,6 +1643,8 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
         # Turn validation has already verified the final binding against the objective.
         if values["lifecycle_status"] == "completed":
             from application_state.agent_conversation.revision_commit import saved_passage_link
+            if document := getattr(turn, "saved_document", None):
+                values["saved_document"] = document
             link = saved_passage_link(turn)
             if link:
                 values["saved_passage"] = link

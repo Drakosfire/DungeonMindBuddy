@@ -223,6 +223,7 @@ def project_saved_turn(
     from .surface_action_catalog import requested_accent
     accent = requested_accent(execution) if completed else None
     roster = getattr(meta, "prepared_roster", None) if completed else None
+    document = getattr(meta, "saved_document", None) if completed else None
     passage = saved_passage_link(meta) if completed else None
     preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
     attachments = list(_attachments(turn, meta, base, plan_action_id, draft_count if completed else 0))
@@ -243,6 +244,7 @@ def project_saved_turn(
         **({"client_thread_id": client_thread_id} if client_thread_id else {}),
         **({"saved_statblocks": sheets} if sheets else {}),
         **({"accent_preview": accent} if accent else {}),
+        **({"saved_document": document.model_dump(mode="json")} if document else {}),
         **({"prepared_roster": roster.model_dump(mode="json")} if roster else {}),
         **({"saved_passage": passage.model_dump(mode="json")} if passage else {}),
         **({"user_question": user_question} if user_question else {}),

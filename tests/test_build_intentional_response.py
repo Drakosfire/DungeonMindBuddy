@@ -1005,8 +1005,15 @@ def test_world_opening_keeps_factual_source_scope_and_verifies_earlier_discussio
             "preview_graph_connect": None, "prepare_combat": None, "preview_prepare_combat": None,
             "revise_passage": None, "preview_revise_passage": None,
         }
+        old = "eb2fbfdf94e8b7ed7f3154f79bb56cd65507606ec6dad9069da7a4460194b8b9"
+        assert c.known_semantics(old, "1023207cc491e1e234db11b74a707f9bee73660d011bba9fdb83f5b9bead594e")
+        prior_actions = {**previous, "graph_add": None, "graph_create_and_connect": None}
+        assert c.opening_work_question(old, contextual=contextual)["criteria"] == prior_actions
+        create = "9b0725c82e156a58053f0f31d9f83cd72d6895d25f62f659a52a69e8bf7a8b4b"
+        assert c.known_semantics(create, "993fbd843758eccacca8408730f7c2ab68bbc095b5a1c0e088a7e809fd14b6f1")
+        assert c.opening_work_question(create, contextual=contextual)["criteria"] == {**prior_actions, "write_document": None}
         assert c.opening_work_question(c.WORLD_MENU, contextual=contextual)["criteria"] == {
-            **previous, "graph_add": None, "graph_create_and_connect": None,
+            **prior_actions, "write_document": None, "edit_document": None,
         }
     current = c.opening_discussion_source_question(menu_digest=c.WORLD_MENU)
     assert c._PRIOR_SCOPED_MENU == "7d7ae328158fef4e7483da3c64f34c0440fab377dd44119ab6478ba5dc2cfa59"

@@ -512,6 +512,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                 from .surface_action_catalog import ACCENT_PREVIEWS
                 if accent := ACCENT_PREVIEWS.get(row.get("opening_action")):
                     message["accent_preview"] = accent
+            if row.get("saved_document"):
+                message["saved_document"] = row["saved_document"].model_dump(mode="json")
             if row.get("prepared_roster"):
                 message["prepared_roster"] = row["prepared_roster"].model_dump(mode="json")
             if row.get("pending_question") and row["status"] == "completed":

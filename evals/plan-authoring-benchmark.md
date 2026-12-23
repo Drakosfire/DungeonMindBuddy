@@ -7,6 +7,10 @@ assessment local.
 
 ## Action catalog
 
+**Choose a destination once.** In the [mounted document cases](../tests/application_state/test_conversation_passage.py), ask to save a numbered recap without the campaign. Reload and choose the campaign on another surface. Require the exact original content, no second composition, a recoverable link and both replay and Undo. Check cancellation, changed binding, duplicate title and changed conflict set. Creating a separate copy must preserve the original.
+
+**Create a document from conversation.** [Mounted creation tests](../tests/application_state/test_conversation_passage.py) exercise Home, Build, Adventure and Play. Verify one populated page, saved link, exact replay and Undo. A request to copy the last answer must preserve the full observed reply after navigation. Test duplicates, discussion, invalid content and missing context without writes. Controlled responses establish execution only. Use the [Elderwyld journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md) for actual intent, campaign binding and writing quality.
+
 Exercise the same saved Adventure with a place question, a paraphrase, a pronoun follow-up and a scene question. With editing unavailable, verify one Plan dispatch against the same revision and no edit capture. Check explicit changes separately.
 
 **Source-free Adventure append.** [Verify placement and replay](../tests/test_plan_jev_authoring.py) with conversation-only intent, no offered reads and an explicit finish vote. Expect two controller calls, one writer, one unapplied proposal and no calls on replay. Keep mixed Rules retrieval independent.
@@ -434,6 +438,15 @@ Score each origin and variant separately. Record user sends, required gestures, 
 Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 Old Mill cases and four historical DO-IT regressions. Report unobserved cells explicitly.
 
 ### DO-IT
+
+**Document extensions of ACT.** Keep the original rows and scores intact. For the
+[Elderwyld authoring journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#phase-4--turn-conversation-into-work),
+record whether the World menu offered and selected `write_document` for a new
+page and `edit_document` for an immediate correction by title or last saved result.
+Verify the same document ID from a different surface, only the requested body
+change, stable campaign and session, both inverses after reload and no duplicate
+on replay. A changed campaign or stale page must prevent the edit. Controlled
+action tests do not establish model choice or signed-in coverage.
 
 **Regression only.** These frozen cases start from a genuine prior suggestion or requested preview. Preserve voluntary acceptance and its recovery. Never require this exchange on the direct path or teach Buddy to ask for the words “Do it.” Score the historical sequence independently of [ACT-1 through ACT-7](#act-show-and-undo).
 

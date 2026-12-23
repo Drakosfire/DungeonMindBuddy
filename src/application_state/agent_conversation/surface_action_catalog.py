@@ -190,6 +190,31 @@ PASSAGE = Capability(
                         passage_action.SavedPassageLink, "saved_passage"),
 )
 
+from . import document_journal
+from .document_question import DocumentQuestion, DocumentReply
+
+
+DOCUMENT = Capability(
+    document_journal.WRITE,
+    "Save a new standalone Build document or recap now, including saving supplied or earlier writing "
+    "as a new page. A discussion, chat draft, hypothetical, quotation, preview, correction to an existing "
+    "page or request for a Graph object does not request creation.",
+    None, "Save one new standalone document in this World.", DocumentQuestion, DocumentReply, document_journal.verified_change,
+    ("workspace", "build", "plan", "play"),
+    atomic=AtomicEffect(document_journal.Write, document_journal.commit, document_journal.read_receipts,
+                        document_journal.SavedDocument, "saved_document"),
+)
+
+EDIT_DOCUMENT = Capability(
+    document_journal.EDIT,
+    "Save changes now to an existing Build document or recap identified by title or a previous saved "
+    "document in this conversation. Includes correcting, adding or revising its contents. Do not "
+    "choose for conversation-only corrections, examples, questions, a preview, creating a new page, "
+    "editing an Adventure card or finding an unspecified original passage.",
+    None, "Update the identified document without changing its properties.", None, None,
+    document_journal.verified_edit, DOCUMENT.surfaces, atomic=DOCUMENT.atomic,
+)
+
 # These existing operations have receipt links but no proposal, question or inverse.
 ADD = Capability(
     "graph_add",
@@ -205,7 +230,8 @@ CREATE_CONNECTED = Capability(
     None, "Create a new object and connect it to one existing object in one Graph commit.",
     None, None, None, ("build", "plan"), trace_links=frozenset({"node_id", "assertion_id"}),
 )
-CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)})
+PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)
+CAPABILITIES = MappingProxyType({item.key: item for item in (*PRE_DOCUMENT, DOCUMENT, EDIT_DOCUMENT)})
 SAVED_BUILD_OFFER = (CONNECT.key, ADD.key, CREATE_CONNECTED.key)
 PRIOR_BUILD_OFFER = (CONNECT.key, PREPARE.key, PASSAGE.key)
 

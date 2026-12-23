@@ -113,8 +113,10 @@ def bindings():
     from .conversation_roster_action import PREPARE_BINDING
 
     from .conversation_passage import PASSAGE_BINDING
+    from .conversation_document import DOCUMENT_BINDING
+    from .conversation_document_edit import EDIT_BINDING
 
-    return (CONNECT_BINDING, PREPARE_BINDING, PASSAGE_BINDING, *CREATION_BINDINGS)
+    return (CONNECT_BINDING, PREPARE_BINDING, PASSAGE_BINDING, *CREATION_BINDINGS, DOCUMENT_BINDING, EDIT_BINDING)
 
 
 def available(adapter):
