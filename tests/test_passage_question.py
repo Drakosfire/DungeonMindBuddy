@@ -161,6 +161,7 @@ def test_writer_only_supplies_one_paragraph(monkeypatch, pending, text):
     def respond(request):
         wire = json.loads(request.content)
         assert not wire["tools"] and wire["text"]["format"]["name"] == "passage_wording"
+        assert "max_output_tokens" not in wire
         state = json.loads(wire["input"][0]["content"])
         assert state == dict(**correction.model_dump(mode="json"), title=passage.title,
                              original_paragraph=passage.text, prior_preview=None)
@@ -183,3 +184,31 @@ def test_writer_only_supplies_one_paragraph(monkeypatch, pending, text):
         result = asyncio.run(run)
         assert result.outcome == ("already_present" if text == passage.text else "revised" if text else "needs_detail")
     assert len(action.calls) == 1 and action.calls[0]["usage"]["input_tokens"] == 60
+
+
+def test_document_creation_has_no_output_cutoff(monkeypatch):
+    provider = plan_jev_writer.PlanWriterProvider
+    action = SimpleNamespace(renew=lambda: None, calls=[], trace=None, observe=None)
+    answer = {"markdown": "The courier crossed the bridge. " * 600}
+
+    def respond(request):
+        wire = json.loads(request.content)
+        assert "max_output_tokens" not in wire
+        assert wire["text"]["format"]["name"] == "create_document"
+        return httpx.Response(200, json=dict(
+            id="resp_test", object="response", created_at=1, status="completed", model=action_arguments.MODEL,
+            output=[dict(type="message", id="msg_test", role="assistant", status="completed",
+                         content=[dict(type="output_text", text=json.dumps(answer), annotations=[])])],
+            usage=dict(input_tokens=60, output_tokens=3600, total_tokens=3660,
+                       input_tokens_details=dict(cached_tokens=0), output_tokens_details=dict(reasoning_tokens=0))))
+
+    monkeypatch.setattr(plan_jev_writer, "PlanWriterProvider",
+                        lambda **kw: provider(api_key="test", transport=httpx.MockTransport(respond), **kw))
+    result = asyncio.run(action_arguments.resolve_arguments(
+        action, {"user_utterance": "Write the recap."}, instructions="Write the requested Markdown.",
+        document_writer=dict(provider="openai", model=action_arguments.MODEL, api_mode="responses"),
+        schema=dict(type="object", properties={"markdown": {"type": "string"}},
+                    required=["markdown"], additionalProperties=False),
+        name="create_document", effort="low", validate=lambda value: (value, {})))
+    assert result == answer
+    assert len(action.calls) == 1 and action.calls[0]["usage"]["output_tokens"] == 3600
