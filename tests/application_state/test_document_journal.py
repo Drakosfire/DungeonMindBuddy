@@ -3,6 +3,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
+import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -32,7 +33,7 @@ def bind(monkeypatch):
     monkeypatch.setattr(opening, "bindings", lambda: (*bindings, binding))
 
 
-def prepare(monkeypatch, scope, document, replacement):
+def prepare(monkeypatch, scope, document, replacement, previous=None):
     principal = access.HostedOwnerGraphPrincipal(role="gm", auth_method="hosted_owner",
         managed_world_id=scope, dms_subject="gm", subject="hosted_dms:gm")
 
@@ -44,13 +45,13 @@ def prepare(monkeypatch, scope, document, replacement):
         target = journal.Version.locked(conn, scope, document)
         working = content.get_working_copy_revision(conn, document)
     service = AgentConversationService()
-    conversation = new(service, scope)
+    conversation = previous.conversation if previous else new(service, scope)
     pointer = service.get_world_pointer(scope)
     actor = actor_key(principal.subject)
     client = str(uuid4())
     text = "Correct the saved document."
     baseline = ConversationBaseline(expected_active_conversation_id=conversation,
-        expected_pointer_revision=pointer.revision, observed_reply_id=None)
+        expected_pointer_revision=pointer.revision, observed_reply_id=previous.turn if previous else None)
     admission = service.admit_conversation(scope, actor, client, baseline, message=text)
     accepted = service.accept_turn(TurnSubmission(
         world_id=scope, conversation_id=conversation, client_turn_id=client, idempotency_key=world_turn_key(scope, client),
@@ -91,7 +92,7 @@ def prepare(monkeypatch, scope, document, replacement):
         return pages.snapshot_page(str(document), world_id=scope)
 
     return SimpleNamespace(commit=commit, undo=undo, history=history, current=current,
-                           principal=principal, original=target, turn=ident)
+                           principal=principal, original=target, turn=ident, conversation=conversation)
 
 
 @pytest.fixture
@@ -182,3 +183,37 @@ def test_same_title_replay_does_not_rebind_after_another_edit(edit):
                       expected_working_copy_revision=state.working_copy_revision)
     assert edit.undo() == receipt
     assert edit.current().markdown == "New user text"
+
+
+def test_pointer_cannot_advance_during_page_write(edit, monkeypatch):
+    write = journal._write
+
+    def check_lock(*args):
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            with unit_of_work() as peer:
+                peer.execute("SELECT 1 FROM agent.world_state WHERE world_id=%s FOR UPDATE NOWAIT",
+                             (edit.original.world_id,))
+        return write(*args)
+
+    monkeypatch.setattr(journal, "_write", check_lock)
+    edit.commit()
+
+
+def test_two_changes_reverse_only_in_order_and_replay_after_reload(edit, monkeypatch):
+    edit.commit()
+    later = prepare(monkeypatch, edit.original.world_id, edit.original.document_id, "Last", previous=edit)
+    later.commit()
+    with pytest.raises(Conflict):
+        edit.undo()
+    assert edit.current().markdown == "Last"
+    second = later.undo()
+    assert edit.current().markdown == "After"
+    first = edit.undo()
+    assert first == edit.undo()
+    assert second == later.undo()
+    assert edit.current().markdown == "Before"
+    assert edit.current().committed_revision.revision_n == 5
+    history = library.read_saved_turns(edit.original.world_id, edit.conversation)["turns"]
+    assert [row["saved_document"]["change"]["undo"] for row in history] == [
+        first.model_dump(mode="json"), second.model_dump(mode="json"),
+    ]
