@@ -23,3 +23,15 @@ and [hosted access tests](../../../../tests/test_hosted_native_graph_access.py)
 for focused checks. Follow the [local Play runbook](../../../../Docs/Runbooks/RUNBOOK-local-play-dogfood.md)
 for a disposable encounter. The [H4 attack replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/attacks/README.md)
 owns the offline rules proof.
+
+### Simultaneous saves
+
+The generated saveCatalog mirrors the pinned server saves.json. A Wizard
+cantrip with a matching accepted grant and verified DC uses the same Cast
+dialog. Choose all area members on the tracker once, enter each save bonus
+(including explicit zero), then one damage roll and the requested saves.
+RulesEngine evaluates one batch. Only the completed proposal enters the
+existing revision-checked cast and undo transaction. The receipt holds four
+recipients. Track larger groups, external advantage/disadvantage, unreviewed
+conditions and unsupported consequences manually. Paid save programs are
+transfer controls only. Keep geometry with the GM.

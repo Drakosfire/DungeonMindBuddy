@@ -1,0 +1,1 @@
+{"pin":"b16b55b1860d709d5cd8431de70d636a66b5a0264051e587cc5d423ed5ea090d","rows":[{"action":"spell_acid_splash","grants":[{"ability":"Intelligence","caster":"wizard","source":"Wizard"}],"name":"Acid Splash","references":["SRD 5.2.1 107","PHB-2024 239"],"save":{"ability":"dexterity","radius":5,"sides":6,"tiers":[[1,1],[5,2],[11,3],[17,4]]},"type":"Acid"}]}

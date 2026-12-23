@@ -8,7 +8,7 @@ import * as api from '../players/api';
 import type {CombatEncounterDraft} from './combatTypes';
 import type {Casting} from './AttackCast';
 afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
-it.each([['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant)=>{
+it.each([['Acid Splash','239',4,'Wizard','Wizard'],['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant)=>{
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const record:api.Snapshot={pc_id:'pc',revision:2,operation_id:crypto.randomUUID(),created_at:'',
@@ -26,7 +26,7 @@ it.each([['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Wa
     {page:1,id:'caster',text:cls,locator:{field:'spellCastingClass0'}},
     {page:1,id:'grant',text:grant,locator:{field:'spellSource1'}}]}}} as api.SavedReading);
   const send=vi.fn(async (x:any)=>x.answers.length?{status:'saved'}:{status:'ask',request:'q',bonus:7,damage_type:'Fire',decision:x.targets.length?
-    {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,eligible:['b','c']}});
+    {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,area:count===4,ability:'dexterity',eligible:['b','c']}});
   const casting={key:'world-revision',send} as Casting;
   const close=vi.fn();
   const mount=()=>render(<CombatRosterWorkspace playerWorld="test" casting={casting} draft={draft} renderRow={(e,p)=>
@@ -39,6 +39,19 @@ it.each([['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Wa
   expect(screen.getByLabelText('Target Pilot')).toBeDisabled();
   fireEvent.click(target.closest('tr')!);
   expect(target).toHaveAttribute('aria-pressed','true');
+  if(count===4){
+    fireEvent.click(target);
+    expect(target).toHaveAttribute('aria-pressed','false');
+    fireEvent.click(target);
+    fireEvent.click(screen.getByLabelText('Target Other'));
+    const button=screen.getByText(/Roll shared damage/);
+    expect(button).toBeDisabled();
+    for(const name of ['Target','Other'])fireEvent.change(screen.getByLabelText(name+' save bonus'),{target:{value:'0'}});
+    fireEvent.click(button);
+    await screen.findByLabelText('d20');
+    expect(send.mock.lastCall?.[0].targets).toEqual(['b','c']);
+    return;
+  }
   if(count>1){
     fireEvent.click(target);
     expect(target).toHaveTextContent('×2');

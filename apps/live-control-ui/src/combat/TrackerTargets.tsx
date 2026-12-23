@@ -8,6 +8,7 @@ export type Targeting = {
   choose: (id:string,add:boolean)=>void;
   cancel: ()=>void;
   busy: boolean;
+  area?: boolean;
 };
 export const TrackerTargets=createContext<{
   host: RefObject<HTMLDivElement|null>;
@@ -21,7 +22,7 @@ export function TargetRow({entity:e,mode:m,hidden}:{entity:CombatEntity;mode:Tar
   const full=m.targets.length>=m.limit;
   const disabled=m.busy||!eligible||(full&&!count&&m.limit>1);
   function pick(){
-    if(!disabled)m.choose(e.id,!(full&&count));
+    if(!disabled)m.choose(e.id,!((m.area||full)&&count));
   }
   return <tr hidden={hidden} className="tracker-pick" data-selected={!!count} data-eligible={eligible}
     onClick={pick}>
@@ -32,9 +33,9 @@ export function TargetRow({entity:e,mode:m,hidden}:{entity:CombatEntity;mode:Tar
           <span aria-hidden="true">{!eligible?'—':count?'✓':'◎'}</span>
           <small>{e.init??'–'}</small><strong>{e.companion?'↳ ':''}{e.name}</strong>
           <span>AC {e.ac??'?'}</span><span>HP {e.hp??'?'}/{e.max_hp??'?'}</span>
-          <span>{!eligible?'Unavailable':count?'×'+count:full&&m.limit>1?'':'＋'}</span>
+          <span>{!eligible?'Unavailable':count?m.area?'Selected':'×'+count:full&&m.limit>1?'':'＋'}</span>
         </button>
-        {count>0&&m.limit>1&&<button type="button" disabled={m.busy} aria-label={'Remove attack from '+e.name}
+        {!m.area&&count>0&&m.limit>1&&<button type="button" disabled={m.busy} aria-label={'Remove attack from '+e.name}
           onClick={event=>{event.stopPropagation();m.choose(e.id,false)}}>−</button>}
       </div>
     </td>

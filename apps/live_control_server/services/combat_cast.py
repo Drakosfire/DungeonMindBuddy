@@ -15,13 +15,14 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_attacks import attack_snapshot, digest, interaction_snapshot
 
-from . import attack_worker, paid_slots
+from . import attack_worker, paid_slots, save_cast
 from . import character_storage as storage
 from .character_binding import Gap, _Fields
 
 
 class Ruling(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    modifier: int | None = Field(None, ge=-100, le=100, exclude_if=lambda v: v is None)
     advantage: bool = False
     disadvantage: bool = False
     defense: Literal["normal", "resistance", "immunity", "vulnerability"] = "normal"
@@ -91,7 +92,7 @@ def bind(pair, sheet, attempt):
         reference = read("Page" + index[1])
         (spec,) = (
             r
-            for r in catalog["rows"]
+            for r in catalog["rows"] + save_cast.catalog()
             if r["name"] == name and reference in r["references"]
         )
         cls = read("CastingClass0")
@@ -121,6 +122,31 @@ def bind(pair, sheet, attempt):
             raise Gap("Cantrip")
         ability = read("CastingAbility0").lower()
         prof = int(fields.field("ProfBonus").text)
+        if "save" in spec:
+            dc = int(read("SaveDC0"))
+            score = sheet["abilities"][ability]
+            if (
+                attempt.selected
+                or not 1 <= level <= 20
+                or ability != spec["ability"][:3].lower()
+                or not isinstance(score, int)
+                or prof != 2 + (level - 1) // 4
+                or dc != 8 + prof + (score - 10) // 2
+            ):
+                raise Gap
+            return (
+                spec,
+                source,
+                {
+                    "level": level,
+                    "dc": dc,
+                    "selections": [],
+                    "printed_damage_bonus": 0,
+                    "action": spec["action"],
+                    "occurrence": attempt.occurrence,
+                    "version": attempt.version,
+                },
+            )
         bonus = int(read("AtkBonus0"))
         if (
             ability != spec["ability"][:3].lower()
@@ -271,6 +297,14 @@ def evaluate(saved, attempt, binding):
         raise Conflict(
             "Resolve relevant conditions or check active effects before casting."
         )
+    if "save" in spec and state:
+        # The simultaneous resolver requires a rule identity for every active
+        # effect. Only explicitly reviewed neutral or unrelated effects can be
+        # represented without a roll contribution.
+        for effect in state.active:
+            facts["effects"].setdefault(
+                effect.id, {"rule": "reviewed:maintenance-only"}
+            )
     context = {
         "record_digest": digest(record),
         "review_digest": digest(facts),
@@ -278,6 +312,24 @@ def evaluate(saved, attempt, binding):
         "conditions": {k: ["unknown"] * len(r.conditions) for k, r in rows.items()},
     }
     base = interaction_snapshot(record, facts, context)
+    if "save" in spec:
+        if rows[actor].waiting_to_enter or (state and state.pending):
+            raise Conflict("Resolve pending turns first.")
+        return save_cast.resolve(
+            base,
+            attempt,
+            spec,
+            grant,
+            [
+                k
+                for k, r in rows.items()
+                if not r.defeated
+                and not r.waiting_to_enter
+                and not r.conditions
+                and r.hp
+                and r.max_hp
+            ],
+        )
     reviewed = {
         "snapshot": digest(base),
         "actor": actor,
