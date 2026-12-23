@@ -284,7 +284,42 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/wave)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/fixed_area)
+
+**Revision 20 · Linked areas and fixed damage.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/293)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/fixed_area)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/157)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/27)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8633)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8634).
+
+Fire Storm combined the existing linked cube relationship with shared
+damage and object ignition. Mixed damage, reactions and creature traits
+remain separate gaps. [Compiler](https://github.com/Drakosfire/RulesIngestion/pull/156)
+replays preserved all 17 programs, with 339 opaque identities, 38 omissions
+and 22 negatives. 18 construct, Hideous Laughter remains partial and 320
+are held. 17 live generated paths comprise four attacks, nine saves and
+four heals. Sleep remains authored in Combat. Full coverage is unmeasured.
+
+A higher slot affects the casting level independently of the damage.
+Require explicit fixed terms. Do not assume fixed when scaling data is
+missing. The release worker returned 7d10 at levels 7–9 versus Fireball's
+12d6, 13d6 and 14d6. Each quote spent one selected slot. Transactions
+at all three levels resolved mixed saves and undo. Keep the ruling keys
+identical when testing duplicate membership or a different check masks
+the defect. The GM places the cubes, selects the union of one to four
+living creatures once and handles ignition of eligible objects. Live
+grant coverage is Cleric only.
+
+[Publish](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51288153799)
+completed the image but timed out connecting to the host. Confirmed
+the candidate, registry digest and predecessor before retrying
+[activation only](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51288840569).
+Live 9cf7d18a1d7 matched the candidate. Signed-in disposable encounter
+revisions 72–76 used a level 17 Cleric with DC 18. At level 7, a shared
+21 dealt 21 and 10. At level 9, the same 7d10 total dealt 10 each on two
+successes. One ignition notice persisted on each reload. Undo cleared
+the notice and restored both targets to 36 HP and both slots to 1/1.
 
 **Revision 19 · Area consequences on a shared roll.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/289)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/wave)
