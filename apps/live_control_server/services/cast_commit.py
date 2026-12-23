@@ -102,6 +102,8 @@ def change(saved, attempt, result):
 def undo(saved, cast):
     data = saved.draft.model_dump(mode="json", by_alias=True)
     last = data.get("last_cast")
+    if last and last.get("payment"):
+        raise Conflict("Paid undo requires the slot-aware writer.")
     if (
         not last
         or last["cast"] != str(cast)
