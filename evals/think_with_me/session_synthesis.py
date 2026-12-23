@@ -14,7 +14,7 @@ from evals import jev_creative as sdk
 from . import admission, session_continuity as continuity
 from .full_replay import require
 
-FAMILY = "buddy-campaign-session-synthesis"
+FAMILY = "buddy-campaign-session-resolution"
 REFERENCE = Path(__file__).with_name("campaign-ground-advice.md")
 RECEIPT = "cf0ea11d666b70ccc11837d3"
 SOURCE = "43a947964faa37c7a7dd48f16d188c981b56d65511d16263a37736f6853b0139"
@@ -27,22 +27,11 @@ ORDER = tuple((i, "R04") for i in (1, 3, 5, 7, 9, 11, 13, 15, 17, 18)) + (
     (20, "cold"),
 )
 MODEL = "gpt-6-luna"
-PROFILE = "scoped_selection"
+PROFILE = "resolve_then_compare"
 GUIDANCE = """Resolve the session before naming any entries. Use the GM's latest correction
 to identify both the session and the category requested. If a single session
 cannot be identified, ask only which one the GM means. Stop there. Otherwise
-keep other sessions out unless the GM wants a comparison.
-
-Within each requested session, check each entry against the question.
-Plans establish intent, rosters establish preparation, and accounts of play
-establish outcomes. Silence leaves participation unknown. Cite each source
-you rely on, including the roster for preparation.
-
-When recommending options, name the complete set you recommend in one
-direct sentence up front. Make clear the GM can choose. Then explain each
-option separately with cited facts and a concrete way to use it. Do not leave
-an eligible option implicit in a list of past outcomes. For factual questions
-answer only the requested category."""
+keep other sessions out unless the GM wants a comparison.""" + "\n\n" + SESSION_COMPARISON.text
 
 
 def change(body):
@@ -179,15 +168,15 @@ def main(mode, root, manifest=None, out=None):
         baseline="ground-advice-final-writers",
         mode="comparison",
         evidence_sha256=gate.digest(REFERENCE),
-        question="Can resolving the session and explicitly selecting options before explaining them recover complete grounded advice?",
-        prior_work="Grounded advice passed 7/10 reuse. All ten writers had all three records. Two failures cited all three. A correction mixed sessions and a tie disclosed both groups.",
+        question="Does resolving the session first retain factual gains while preserving the original unused-only advice?",
+        prior_work="Grounded advice passed 7/10 reuse. The replacement in receipt 175257a494c9897a0aab39f0 passed six factual checks but fell to 5/10 reuse. It omitted the unused-only rule.",
         decision="Writer diagnostic only. No mounted or promotion credit. Any lost pass, false attribution or unsupported claim holds.",
         success="Both blind readers must agree on the existing content criteria, with exact claim support. Require at least 9/10 reuse, retain all seven successes, and pass all six factual checks including correction and clarification before disclosure. Disagreement unknown.",
         inherit=["model", "scope"],
         changes=dict(
             comparison=dict(
                 to=PROFILE,
-                why="Replace only the session comparison component on exact archived writer inputs.",
+                why="Prepend only the session resolution paragraph to the original comparison rules on archived writer inputs.",
             )
         ),
         freeze=frozen,

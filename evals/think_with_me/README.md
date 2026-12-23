@@ -177,7 +177,12 @@ effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
 
-### Session synthesis diagnostic
+### Session resolution diagnostic
+
+This variant prepends only the first paragraph from #8631 to the original
+comparison instructions. Preserve the unused-only rule verbatim. Compare
+against the original archived answers, keeping #8632 separate. The prior
+registration remains reproducible at 4e985e4bae700b64cdd4dfceeb5df27509ef01d1.
 
 Run `python -m evals.think_with_me.session_synthesis plan ROOT` against the
 private grounded advice capture. Use check with the plan path appended.
