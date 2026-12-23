@@ -132,8 +132,9 @@ describe("CombatRosterModule", () => {
     };
   }
 
-  it.each(['cantrip','paid attack'])('handles undo of a nonlethal %s from the turn rail without an empty prompt',async(kind)=>{
-    const paid=kind==='paid attack';
+  it.each(['cantrip','paid attack','paid attack from collapsed row'])('handles undo of a nonlethal %s from the turn rail without an empty prompt',async(kind)=>{
+    const paid=kind!=='cantrip';
+    const inspect=kind==='paid attack';
     const spell=paid?'Scorching Ray':'Fire Bolt';
     const sheet={pc_id:'p',operation_id:crypto.randomUUID(),revision:1,digest:'a'.repeat(64),
       created_at:'',sheet:fromFields([{CharacterName:'Pilot','CLASS  LEVEL':'Pilot 6'}])};
@@ -168,7 +169,7 @@ describe("CombatRosterModule", () => {
     fireEvent.click(await screen.findByLabelText('Open player sheet for Pilot'));
     const launch=await screen.findByRole('button',{name:'Cast '+spell});
     expect(cast).not.toHaveBeenCalled();
-    if(paid)fireEvent.click(screen.getByRole('button',{name:spell}));
+    if(inspect)fireEvent.click(screen.getByRole('button',{name:spell}));
     fireEvent.click(launch);
     for(let i=0;i<(paid?3:1);i++)fireEvent.click(await screen.findByLabelText('Target '+entity.name));
     fireEvent.click(screen.getByText(/Roll attacks/));
@@ -180,7 +181,7 @@ describe("CombatRosterModule", () => {
     const undo=await screen.findByRole('button',{name:/Undo cast/});
     expect(screen.queryByRole('dialog')).toBeNull();
     if(paid){
-      expect(cast.mock.calls[0][3]).toMatchObject({commit:false});
+      expect(cast.mock.calls[0][3]).toMatchObject({commit:!inspect});
       expect(undo.textContent).toContain('Spent 1 level 2 slot');
       fireEvent.click(undo);
       await screen.findByText(/Slots changed after this cast/);
