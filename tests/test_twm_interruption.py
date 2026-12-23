@@ -373,7 +373,8 @@ def test_supplemental_failure_matches_original_send(tmp_path, page, surface):
     turn = dict(turn_id="saved", user_text=step["message"],
                 lifecycle_status="interrupted", assistant_text=None)
     save(d, "request", request)
-    save(d, "browser", dict(status=200, submission=request,
+    save(d, "arrival", dict(location=dict(name=page)))
+    save(d, "browser", dict(status=200, submission=request, location=dict(name=page),
                             visible_ms=None, visibleTurn=None))
     save(d, "delivery-failure", dict(status=503, turn_id="saved"))
 
@@ -392,6 +393,9 @@ def test_supplemental_failure_matches_original_send(tmp_path, page, surface):
         with pytest.raises(ValueError, match="Unrecognized"):
             check(other + "_jev_delivery_failure")
     check(surface + "_jev_delivery_failure")
+    if page == "Home":
+        with pytest.raises(ValueError, match="Unrecognized"):
+            interrupted.terminal(d, turn, step=dict(step, page="Graph"))
     with pytest.raises(ValueError):
         interrupted.terminal(d, dict(turn, assistant_text="answer"), step=step)
     with pytest.raises(ValueError):
@@ -404,3 +408,24 @@ def test_supplemental_failure_matches_original_send(tmp_path, page, surface):
         interrupted.delivery_code(False, step=step, request=dict(request, client_thread_id="other"))
     with pytest.raises(ValueError):
         interrupted.delivery_code(False, step=step, request=dict(request, surface=dict(surface_id="other")))
+
+
+def test_supplemental_verify_original_page(tmp_path, monkeypatch):
+    simulate(tmp_path, monkeypatch)
+    d = tmp_path / "candidate" / "group-05" / "B06"
+    turn = load(d, "history-after")["turns"][0]
+    req = dict(load(d, "request"), surface=dict(surface_id="plan"))
+    (d / "request.json").write_text(json.dumps(req))
+    step = dict(id=d.name, message=req["message"], page="Adventure Prep")
+    location = dict(name=step["page"])
+    save(d, "arrival", dict(location=location))
+    browser = dict(load(d, "browser"), location=location, submission=req)
+    path = d / "browser.json"
+    path.write_text(json.dumps(browser))
+    assert interrupted.verify(d, turn, step=step)
+    with pytest.raises(ValueError, match="Ambiguous"):
+        interrupted.verify(d, turn, step=step, creative_partner=True)
+    for change in (dict(submission=dict(req, message="other")), dict(location=dict(name="Home"))):
+        path.write_text(json.dumps(dict(browser, **change)))
+        with pytest.raises(ValueError, match="Unrecognized"):
+            interrupted.verify(d, turn, step=step)

@@ -67,6 +67,8 @@ def terminal(path, turn, *, campaign=False, step=None):
         or (step is not None and (
             path.name != step["id"]
             or browser["submission"] != request
+            or browser["location"] != load(path, "arrival")["location"]
+            or browser["location"]["name"] != step["page"]
             or turn["lifecycle_status"] != "interrupted"
             or turn["assistant_text"] is not None
             or turn["user_text"] != request["message"]
