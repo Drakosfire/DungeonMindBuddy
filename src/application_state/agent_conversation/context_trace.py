@@ -483,7 +483,14 @@ ContextTraceObservation = Annotated[
 ]
 
 
+class TraceExchange(TraceModel):
+    user_text: str
+    assistant_text: str | None
+
+
 class TurnContextTraceV1(TraceModel):
+    # Projected only for authorized inspection, never populated by capture.
+    exchange: TraceExchange | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_version: Literal["dmb_turn_context_trace_v1"] = Field(
         default="dmb_turn_context_trace_v1", alias="schema"
     )
@@ -565,7 +572,7 @@ class TurnContextTraceV1(TraceModel):
                     ):
                         raise ValueError("present source context route differs from its captured source scope")
         encoded = json.dumps(
-            self.model_dump(mode="json", by_alias=True), ensure_ascii=True,
+            self.model_dump(mode="json", by_alias=True, exclude={"exchange"}), ensure_ascii=True,
             sort_keys=True, allow_nan=False,
         ).encode("utf-8")
         ceiling = MAX_CONTEXT_TRACE_BYTES - (
