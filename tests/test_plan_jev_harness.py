@@ -599,7 +599,8 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
 
 
 @pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
-def test_world_saved_recap_reopens_on_original_revision(application_state_dsn, monkeypatch, tmp_path, request, surface):
+@pytest.mark.parametrize("partial", [False, True])
+def test_world_saved_recap_reopens_on_original_revision(application_state_dsn, monkeypatch, tmp_path, request, surface, partial):
     from application_state.content import pages
     from tests.page_fixtures import create_page_fixture, save_page
     from tests.hosted_world_discussion import hosted_discussion
@@ -611,10 +612,16 @@ def test_world_saved_recap_reopens_on_original_revision(application_state_dsn, m
         "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
     updated = pages.update_page(page.document_id, world_id="managed", expected_revision=saved.revision,
         recap_campaign_id="east", recap_session=31)
+    gap = "The recap does not say who found it." if partial else None
+    question = "What did Névé hide and who found it?" if partial else "What did Névé hide?"
     with hosted_discussion(monkeypatch) as boundary:
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
-                                 message_override="What did Névé hide?", hosted=boundary, recap=True)
-    claim, = turn.completion.answer_segments
+                                 message_override=question, hosted=boundary, recap=True, recap_gap=gap)
+    claim, *rest = turn.completion.answer_segments
+    # This status describes grounding. It does not certify every part was answered.
+    assert turn.completion.answer_context_status == "authored_grounded"
+    assert [(part.kind, part.text) for part in rest] == ([("discussion", gap)] if partial else [])
+    assert turn.assistant_text == (f"{claim.text}\n{gap}" if partial else claim.text)
     assert claim.page.registry_revision == updated.page.object_revision
     assert claim.page.recap.model_dump() == dict(document_class="recap", campaign_id="east", session=31)
 
@@ -1231,7 +1238,7 @@ def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, requ
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
-                      recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
+                      recap=False, recap_gap=None, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
                       inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
@@ -1743,6 +1750,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 records = work["completed_sessions"]["records"]
                 assert {r["session_group"] for r in records} == {1}
                 assert "For each premise drawn from a session passage" in packet["instructions"]
+                assert "scoped answers" in packet["instructions"]
                 assert "identify the requested subset" in packet["instructions"]
                 assert "Cite each" in packet["instructions"]
                 assert "cut from the roster." not in req.content.decode()
@@ -1793,6 +1801,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 page = pages[-1]
                 assert page["title"].startswith("Canals")
                 if recap:
+                    assert "scoped answers" in packet["instructions"]
                     assert "A designated session recap can establish" in packet["instructions"]
                     assert "Use the passage to date events" in packet["instructions"]
                     assert "not played truth" not in packet["instructions"]
@@ -1863,6 +1872,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 claim = dict(kind="related_page_claim", text="Névé hid the silver bell.",
                              read_id="page0", supporting_quotes=["Névé hid the silver bell."])
                 segments = [claim, segment] if compare_saved else [claim]
+            if recap_gap:
+                segments.append(dict(kind="discussion", text=recap_gap))
             if session_kind in ("compare_records", "without_notes"):
                 segments = [*writer_claims, segment]
             if surface == "play" and evidence == "source":
@@ -2647,7 +2658,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "Névé hid the silver bell." in saved["assistant_text"]
         if not first_read:
             assert "public_rules_lookup" in decisions.calls[1].content.decode()
-        claim, = turn.completion.answer_segments
+        claim = turn.completion.answer_segments[0]
+        assert len(turn.completion.answer_segments) == (2 if recap_gap else 1)
         assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
         for call in [*decisions.calls, *wire.calls]:
             assert b"dmb-media:" not in call.content and b"22222222-2222-4222-8222-222222222222" not in call.content

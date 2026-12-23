@@ -339,3 +339,24 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
     assert "No usable session passage" in gap.instructions
     assert "share the latest end time" in gap.instructions
     assert "session_record_claim" not in gap.instructions
+
+
+@pytest.mark.parametrize("source", [{"completed_sessions": True}, {"recap_pages": True},
+                                    {"recap_pages": True, "completed_sessions": True}])
+def test_world_record_answer_explains_uncertainty_once(source):
+    from application_state.agent_conversation.response_prompt import WORLD_OUTPUT, RECORD_OUTPUT
+
+    def prompt(**kwargs):
+        return compose_response_prompt(world_discussion=True, **kwargs)
+
+    answer = prompt(**source)
+    assert answer.components.count(RECORD_OUTPUT) == 1
+    assert WORLD_OUTPUT not in answer.components
+    assert "limitations=[] and requested_detail_gaps=[]" in answer.instructions
+    assert "accounts of the same event" in answer.instructions
+    assert "For an explicit comparison, give the scoped answers directly" in answer.instructions
+    assert "only if the intended scope remains ambiguous and changes the answer" in " ".join(answer.instructions.split())
+    assert "Reserve requested_detail_gaps" not in answer.instructions
+    for other in (prompt(), prompt(**source, rules_instructions="Preserve specific rule gaps.")):
+        assert WORLD_OUTPUT in other.components
+        assert RECORD_OUTPUT not in other.components
