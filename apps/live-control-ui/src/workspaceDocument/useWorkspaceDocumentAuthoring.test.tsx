@@ -1620,6 +1620,39 @@ describe("saved passage refresh", () => {
       expect(result.current.dirty).toBe(["already dirty","edited during read"].includes(scenario));
     });
 
+  it.each(["clean", "dirty", "switched", "wrong world", "wrong page", "stale", "inconsistent"] as const)(
+    "retires only the clean editor on verified archive (%s)", async scenario => {
+      localStorage.clear();
+      let resolve!: (snapshot: WorkspaceDocumentSnapshot) => void;
+      const readSnapshot = vi.fn().mockResolvedValueOnce(committed(1))
+        .mockImplementationOnce(()=>new Promise<WorkspaceDocumentSnapshot>(done=>{resolve=done;}));
+      const {result}=renderHook(()=>useWorkspaceDocumentAuthoring({
+        documentId:BUILD_DOC_ID,surface:"build",kind:"worldbuilding_source",readSnapshot,
+      }));
+      await waitFor(()=>expect(result.current.phase).toBe("ready_clean"));
+      const stored = {...localStorage};
+      let current = true;
+      const refreshing = result.current.refreshSavedPassage("world",()=>current);
+      if (scenario==="dirty") act(()=>result.current.markDirty());
+      if (scenario==="switched") current = false;
+      const next = committed(scenario==="stale"?1:2);
+      next.record.status = "discarded";
+      if (scenario==="wrong world") next.record.world_id = "other";
+      if (scenario==="wrong page") next.record.document_id = "other";
+      if (scenario==="inconsistent") next.record.revision = 3;
+      await act(async()=>{ resolve(next); await refreshing; });
+      if (scenario==="clean") {
+        expect(result.current.phase).toBe("load_error");
+        expect(result.current.error).toMatch(/archived/);
+        expect(result.current.record).toBeNull();
+        expect(result.current.saveDisabled).toBe(true);
+        expect({...localStorage}).toEqual(stored);
+      } else {
+        expect(result.current.snapshot?.markdown).toBe("Two lamps.");
+        expect(result.current.dirty).toBe(scenario==="dirty");
+      }
+    });
+
   it.each([true,false])("keeps the newest overlapping refresh (first read finishes first: %s)",async first=>{
     localStorage.clear();
     const finish: Array<(snapshot:WorkspaceDocumentSnapshot)=>void>=[];
