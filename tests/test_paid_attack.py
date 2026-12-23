@@ -328,3 +328,63 @@ def test_unused_higher_slot_header():
     higher.text = "2 Slots O"
     with pytest.raises(c.Conflict):
         c.bind(pair, sheet, a)
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize(
+    "name,page,shape,extent,dice",
+    [("Fireball", 131, "sphere", 20, 8), ("Burning Hands", 114, "cone", 15, 5)],
+)
+def test_area_consequence_after_all_success(
+    monkeypatch, name, page, shape, extent, dice
+):
+    saved, a, pair, sheet = wizard()
+    fields = pair[1].evidence.spans
+    for item in fields:
+        item.text = {"spellName1": name, "spellPage1": f"SRD 5.2.1 {page}"}.get(
+            item.id, item.text
+        )
+    fields.append(
+        NS(
+            id="dc",
+            page=5,
+            text="15",
+            locator=Widget(field="spellSaveDC0", occurrence=1),
+        )
+    )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    levels = [row["level"] for row in run()["pools"]]
+    assert levels == ([3] if shape == "sphere" else [2, 3])
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {str(n): 1 for n in levels}
+    a.slot = 3
+    decision = run()["decision"]
+    assert (decision["shape"], decision["extent"]) == (shape, extent)
+    assert decision["area_effect"] == {
+        "condition": "burning",
+        "requires": ["flammable"],
+        "exclude": ["worn", "carried"],
+    }
+    a.requirements_checked = True
+    a.targets = ["a", "b"]
+    a.rulings = {key: c.Ruling(scope="character", modifier=2) for key in a.targets}
+    roll = run()
+    assert roll["decision"]["count"] == dice
+    a.answers.append({"request": roll["request"], "value": {"faces": [3] * dice}})
+    for _ in a.targets:
+        save = run()
+        assert save["decision"]["ability"] == "dexterity"
+        a.answers.append(
+            {"request": save["request"], "value": {"d20": [13], "dice": {}}}
+        )
+    assert run()["status"] == "saved"
+    draft = current[0].draft
+    assert all(e.hp == 40 - dice * 3 // 2 and not e.conditions for e in draft.entities)
+    assert draft.last_cast.artifact == c.bind(pair, sheet, a)[0]["program"]
+    assert latest(None, None, None, None, "slot:3") == (2, 0)
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert latest(None, None, None, None, "slot:3") == (3, 1)

@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "60fb230b06bcecf1ffa800345abc56ed8820c3cb226a836aebdeda562676b748"
+        != "3154396edfd95d8d19e48ba5f35fee0aec0a7d4ceee5866f332f8f6f52efb9df"
     ):
         raise Conflict("Changed save catalog")
     return json.loads(raw)["rows"]
@@ -36,7 +36,12 @@ def resolve(base, attempt, spec, grant, eligible):
         ):
             return quote
         raise Conflict("Check the current slot and turn.")
-    single = save["radius"] is None
+    if (
+        quote.get("area_effect") != save.get("area_effect")
+        or quote["program"] != spec["program"]
+    ):
+        raise Conflict("Mismatched area consequence.")
+    single = save.get("radius") is None and "shape" not in save
     if not ids:
         if attempt.answers:
             raise Conflict("Choose targets again.")
@@ -54,7 +59,10 @@ def resolve(base, attempt, spec, grant, eligible):
                 "eligible": eligible,
                 "ability": ability,
                 "dc": dc,
-                "radius": save["radius"],
+                "radius": save.get("radius"),
+                "shape": save.get("shape"),
+                "extent": save.get("extent"),
+                "area_effect": quote.get("area_effect"),
             },
         }
     if single and len(ids) != 1:

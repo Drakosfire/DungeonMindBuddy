@@ -45,3 +45,12 @@ An accepted class source and printed capacities are required. Blank higher
 slot headers contribute no capacity. Balances stay unknown until set.
 A single recipient uses the same save flow as a group but rejects a second
 target. Verify with tests/test_paid_attack.py and AttackCast.test.tsx.
+
+### Area consequences
+
+A factory quote binds the shape and the separate object consequence to
+the same damage program as the catalog. Show the GM's object instruction
+before the shared roll and beside the current saved cast, even if every
+creature saved. Use the receipt artifact to recover the instruction after
+reload. Undo only changes tracked participants and resources. The GM
+determines membership, tracks objects and reverses external changes.
