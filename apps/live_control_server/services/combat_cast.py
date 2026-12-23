@@ -28,6 +28,7 @@ class Ruling(BaseModel):
     modifier: int | None = Field(None, ge=-100, le=100, exclude_if=lambda v: v is None)
     advantage: bool = False
     disadvantage: bool = False
+    condition_immune: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     defense: Literal["normal", "resistance", "immunity", "vulnerability"] = "normal"
     save: int | None = Field(None, ge=-100, le=100)
     scope: Literal["monster", "character"]
@@ -70,6 +71,16 @@ class Attempt(BaseModel):
     answers: list[dict] = Field(default_factory=list, max_length=24)
 
 
+def _attack_catalog():
+    raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
+    if (
+        sha256(raw).hexdigest()
+        != "e6a3430b3c03c0b0968b7fe706d0e066be54c77d200300ff3e935de7b61ff3f4"
+    ):
+        raise Conflict("Changed rules catalog")
+    return json.loads(raw)
+
+
 def bind(pair, sheet, attempt):
     if (
         not pair
@@ -78,13 +89,7 @@ def bind(pair, sheet, attempt):
     ):
         raise Conflict("Reopen the accepted character sheet.")
     fields = _Fields(*pair)
-    raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
-    if (
-        sha256(raw).hexdigest()
-        != "8013cd131e3ac62fa788ab74ec89bcc8b456c234aabfb2b45b135c6050ae2b19"
-    ):
-        raise Conflict("Changed rules catalog")
-    catalog = json.loads(raw)
+    catalog = _attack_catalog()
     try:
         span = next(s for s in fields.spans if s.id == attempt.occurrence)
         index = re.fullmatch(r"spellName(\d+)", span.locator.field)
@@ -204,7 +209,7 @@ def bind(pair, sheet, attempt):
         if step.get("on_hit") != spec.get("on_hit"):
             raise Gap("Mismatched hit effect")
         dice = step["dice"]
-        if step["scale"] == "dice":
+        if step["scale"] == "dice" and step["growth"]["basis"] == "character":
             dice = next(
                 n
                 for minimum, n in reversed(step["growth"]["tiers"])
@@ -262,6 +267,9 @@ def evaluate(saved, attempt, binding):
         r.cover is not None for r in attempt.rulings.values()
     ):
         raise Conflict("Unexpected cover ruling.")
+    hit_condition = spec.get("on_hit", {}).get("kind") == "condition"
+    if not hit_condition and any(r.condition_immune for r in attempt.rulings.values()):
+        raise Conflict("Unexpected condition immunity.")
     condition = spec.get("save", {}).get("on_failure")
     if condition and any(
         r.defense not in ("normal", "immunity") or r.save is not None
@@ -299,6 +307,8 @@ def evaluate(saved, attempt, binding):
             item["features"] = list(grant["selections"])
         if rule:
             flags[k] = rule.model_dump(include={"advantage", "disadvantage", "scope"})
+            if hit_condition:
+                flags[k]["condition_immune"] = rule.condition_immune
             if rule.save is not None:
                 saves[k] = {"constitution": rule.save}
             if not condition and rule.defense != "normal":
@@ -322,6 +332,10 @@ def evaluate(saved, attempt, binding):
                     (r["program"], r["action"]): r.get("save", {}).get("on_failure")
                     for r in save_cast.catalog()
                 }
+                for row in _attack_catalog()["rows"]:
+                    rider = row.get("on_hit", {})
+                    if rider.get("kind") == "condition":
+                        policies[digest(rider), row["action"]] = rider
             policy = policies.get((term.program, term.action))
             if (
                 not policy
@@ -329,7 +343,7 @@ def evaluate(saved, attempt, binding):
                 or policy["until"] != term.until
             ):
                 raise Conflict("Check the active condition program.")
-            if policy["cannot_see"]:
+            if policy.get("cannot_see"):
                 sight_blocked.update(effect.target_ids)
             for recipient in effect.target_ids:
                 sources.setdefault(recipient, []).append(term.program)
@@ -466,12 +480,17 @@ def evaluate(saved, attempt, binding):
     if result.get("status") == "proposal":
         for event in result["events"]:
             expected = None
-            if rider and event["hit"]:
+            if (
+                rider
+                and event["hit"]
+                and not attempt.rulings[event["target"]].condition_immune
+            ):
                 expected = {
                     "action": spec["action"],
                     "source": actor,
                     "target": event["target"],
                     "change": rider,
+                    **({"program": digest(rider)} if hit_condition else {}),
                 }
             if ("timed_effect" in event) != (expected is not None) or event.get(
                 "timed_effect"
