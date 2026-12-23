@@ -17,6 +17,10 @@ def build_schema():
     for key, node in [("", schema), *schema['$defs'].items()]:
         if 'properties' in node:
             optional = {'deleted_mechanics', 'waiting_to_enter', 'player_sheet'}
+            if key == 'PoolReceipt':
+                optional.add('spent_turn')
+            if key == 'CastReceipt':
+                optional.add('payment')
             if key == 'CombatEntity':
                 optional.update({'companion', 'companion_card'})
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:

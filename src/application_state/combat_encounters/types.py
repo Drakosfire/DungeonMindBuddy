@@ -313,6 +313,7 @@ class CombatGroup(BaseModel):
 
 
 class PoolReceipt(BaseModel):
+    spent_turn: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid", strict=True)
     native: str = Field(min_length=1, max_length=256)
     pc: str = Field(min_length=1, max_length=256)
@@ -337,6 +338,7 @@ class BeforeHit(BaseModel):
 
 
 class CastReceipt(BaseModel):
+    payment: PoolReceipt | None = Field(default=None, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid")
     cast: UUID
     revision: int = Field(gt=0)
