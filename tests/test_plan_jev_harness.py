@@ -1464,6 +1464,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                                     probabilities={"include": float(include), "exclude": float(not include)})
                         continue
                     if session_kind and candidate["kind"].startswith(("Session notes", "Original Adventure", "Combat rosters")):
+                        assert "review" in candidate["kind"] or "explicit exclusions" in candidate["kind"]
                         target = {"plan": "Original Adventure", "preparation": "Combat rosters"}.get(
                             session_kind, "Session notes")
                         if session_kind in ("compare_records", "without_notes"):
@@ -3634,6 +3635,27 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
     assert event.event_id in closure.read_event_ids and event.selection_event_id == closure.selection_event_id
     assert len(closure.read_event_ids) == (2 if kind == "mixed" else 1)
     from application_state.agent_conversation import world_session_selection as selection
+    if kind == "review" and surface == "workspace":
+        from types import SimpleNamespace
+
+        prefix = execution.events[:event.sequence]
+        current = selection.candidates(prefix)
+        legacy = selection._candidates(prefix, selection.LEGACY_DESCRIPTIONS)
+        from application_state.agent_conversation.jev_retrieval_contract import retrieval_exclusions_for_replay
+
+        assert len(current) == 3 and current != legacy
+        result = SimpleNamespace(answers={f"candidate_{i}": SimpleNamespace(selected="exclude") for i in range(3)})
+        excluded = retrieval_exclusions_for_replay(SimpleNamespace(candidates=current), result)
+        assert excluded.total == 3
+        assert [row.handle for row in excluded.candidates] == [row.handle for row in current]
+        assert [row.handle for row in current] == [row.handle for row in legacy]
+        for ballot in (legacy, current, current[:1]):
+            selection.require_offer(prefix, SimpleNamespace(candidates=ballot))
+        for invalid in (current[:1] + legacy[1:],
+                        (current[0].model_copy(update={"kind": current[1].kind}),),
+                        (current[0].model_copy(update={"label": "Another session"}),)):
+            with pytest.raises(ValueError, match="admitted World inventory"):
+                selection.require_offer(prefix, SimpleNamespace(candidates=invalid))
     before = execution.model_copy(update={"events": execution.events[:event.sequence]})
     with pytest.raises(ValueError, match="Only the App owner"):
         selection.materialize(before, event, lambda _: None)

@@ -36,6 +36,8 @@ When the writer receives a verified recap, apply its passage-level authority con
 
 ### Campaign recall
 
+For completed sessions, record descriptions guide selection of complementary evidence for each requested comparison. The record handles and read permissions stay fixed. Replay accepts the original descriptions as a set, rejecting mixed versions within one ballot.
+
 When one session has passages from multiple record types, the writer receives comparison guidance. It should cite intent, preparation and play separately, answer the requested subset first and avoid inferring a reason from silence.
 
 Jev determines whether the question needs evidence in the ordinary opening. The shared service discovers permitted session records regardless of the current page. Resolve the session from actual play and the GM’s corrections. A newer plan, a recently edited page or the currently open session cannot by itself establish the last session played.
