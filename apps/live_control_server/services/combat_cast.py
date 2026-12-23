@@ -452,7 +452,7 @@ def evaluate(saved, attempt, binding):
                     }
                 )
             continue
-        if effect.prevention or effect.terrain:
+        if effect.prevention or effect.terrain or effect.delayed:
             continue
         if term := effect.condition:
             if policies is None:

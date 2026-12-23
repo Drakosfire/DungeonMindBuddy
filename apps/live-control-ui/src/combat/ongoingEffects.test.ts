@@ -548,3 +548,30 @@ it('tracks next attack deadlines on the source or recipient through replay',()=>
   expect(caster.effects!.active.map(e=>e.id)).toEqual(['marked']);
   expect(step(caster).effects!.active).toEqual([]);
 });
+
+it('holds only the next recipient end and consumes one later roll through reload',()=>{
+  const delayed={id:'a'.repeat(64),program:'b'.repeat(64),cast:'cast',action:'opaque',
+    source:'caster',target:'caster',slot:2,critical:false,count:2,sides:4,damage_type:'Acid',
+    when:'end_target_next_turn',turn_started:false} as const;
+  const later:OngoingEffect={...burn,source_id:'caster',id:'later:'+delayed.id,delayed,instructions:[
+    {...damage,timing:'end',action:'reminder'}]};
+  const draft=beginEffect(encounter(),later);
+  const leave=(d:CombatEncounterDraft)=>prepareTurn(d,stepCombatTurn(d,'next'));
+  expect(leave(draft)).toBeNull();
+  const wolf=step(draft);
+  expect(leave(wolf)).toBeNull();
+  const target=step(wolf);
+  expect(leave(target)).toBeNull();
+  const caster=step(target);
+  expect(caster.effects!.active[0].delayed!.turn_started).toBe(true);
+  const held=JSON.parse(JSON.stringify(leave(caster))) as CombatEncounterDraft;
+  expect(held.effects!.pending).toHaveLength(1);
+  expect(leave(held)).toBe(held);
+  const prompt=held.effects!.pending[0];
+  expect(prompt.actor_id).toBe('caster');
+  const resolved=resolvePrompt(held,prompt.id,{result:'applied'});
+  expect(resolved.effects!.active).toEqual([]);
+  expect(resolved.effects!.pending).toEqual([]);
+  expect(leave(resolved)).toBeNull();
+  expect(()=>resolvePrompt(resolved,prompt.id,{result:'applied'})).toThrow(/closed/);
+});

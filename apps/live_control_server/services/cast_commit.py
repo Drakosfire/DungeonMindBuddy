@@ -180,6 +180,7 @@ def change(saved, attempt, result, payment=None):
     if any(
         item["id"]
         in {prefix + str(attempt.cast) for prefix in ("hit:", "save:", "ground:")}
+        or item.get("delayed", {}).get("cast") == str(attempt.cast)
         for item in data.get("effects", {}).get("active", [])
     ):
         raise Conflict(
@@ -377,6 +378,7 @@ def undo(saved, cast, refund=None):
             (item.get("speed") or item.get("prevention") or item.get("next_attack"))
             and item["id"] == "hit:" + str(cast)
         )
+        or (item.get("delayed") and item["delayed"]["cast"] == str(cast))
         or (item.get("terrain") and item["id"] == "ground:" + str(cast))
         or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])
