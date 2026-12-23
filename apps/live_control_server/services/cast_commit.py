@@ -84,18 +84,13 @@ def _activate(data, event, cast):
     )
 
 
+def _empty_effects():
+    return {"cursor": 0, "processed": 0, "pending": [], "active": [],
+            "recent": [], "review_summons": []}
+
+
 def _timed(data, key, name, caster, targets, notes="", **terms):
-    state = data.setdefault(
-        "effects",
-        {
-            "cursor": 0,
-            "processed": 0,
-            "pending": [],
-            "active": [],
-            "recent": [],
-            "review_summons": [],
-        },
-    )
+    state = data.setdefault("effects", _empty_effects())
     history = state.setdefault(
         "history",
         {
@@ -238,8 +233,12 @@ def change(saved, attempt, result, payment=None):
             raise Conflict("Check timed targets and payment.")
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")
+        elif "sense" in timed:
+            # Earlier readers restore an explicit prior state even for an
+            # unfamiliar writer. Never refund while leaving a grant active.
+            old = _empty_effects()
         _timed(data, "timed:" + str(attempt.cast), timed["name"], attempt.actor,
-               targets, speed=timed["speed"])
+               targets, **({"sense": timed["sense"]} if "sense" in timed else {"speed": timed["speed"]}))
     for event in result["events"]:
         for link in event.get("remove_links", []):
             old = saved.draft.effects.model_dump(mode="json")

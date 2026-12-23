@@ -479,3 +479,45 @@ it("confirms touch once for the selected creatures without a roll",async()=>{
   fireEvent.click(screen.getByRole("button",{name:"Cast · Level 2 · 2/2"}));
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:2,targets:[expect.any(String),"ally"],requirements_checked:true,rulings:{},answers:[]}));
 });
+
+it("requires fresh consent after retargeting a consumed material cast",async()=>{
+  const pools=[{level:6,capacity:1,remaining:1,sequence:1}];
+  const send=paidFixture([6],pools,true,{area:false,timed:true,count:1,requires_willing:true,
+    seconds:3600,change:{feet:120},material:{minimum_gp:25,consumed:true}},"True Seeing",true);
+  await screen.findByText(/L6 · 1\/1/);
+  fireEvent.click(screen.getByRole("button",{name:"Cast True Seeing"}));
+  const submit=await screen.findByRole("button",{name:/Cast · Level 6/});
+  for(const name of ["Wizard","Ally"]){
+    fireEvent.click(screen.getByRole("button",{name:"Target "+name}));
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/is willing and in reach/));
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Consume material/));
+    expect(submit).toBeEnabled();
+  }
+  fireEvent.click(submit);
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:6,targets:["ally"],willing:true,consume_material:true}));
+});
+
+import {SightCheck} from './SightCheck';
+it('checks all saved grants for the recipient and clears the previous distance',async()=>{
+  const settle=vi.fn().mockResolvedValueOnce({senses:[{visual_illusion_save:'automatic_success'}]})
+    .mockResolvedValueOnce({senses:[]});
+  const active=['one','two'].map(id=>({id,target_ids:['scout'],sense:{feet:120}})) as import('./ongoingEffects').OngoingEffect[];
+  const sight=(n:number)=><SightCheck active={active.slice(0,n)} recipient="scout" name="Scout" settle={settle}/>;
+  const {rerender}=render(sight(2));
+  fireEvent.click(screen.getByText('Check sight · Scout'));
+  const input=screen.getByRole('spinbutton',{name:'Distance (ft)'});
+  const query=screen.getByRole('button',{name:'Check range'});
+  expect(query).toBeDisabled();
+  fireEvent.change(input,{target:{value:'120'}});
+  fireEvent.click(query);
+  await screen.findByText(/Automatically succeed on saves/);
+  expect(settle).toHaveBeenCalledWith({sight:'scout',distance_feet:120});
+  fireEvent.change(input,{target:{value:'151'}});
+  expect(screen.queryByText(/Automatically succeed on saves/)).toBeNull();
+  fireEvent.click(query);
+  await screen.findByText(/Outside all active/);
+  rerender(sight(1));
+  expect(screen.queryByText(/Outside all active/)).toBeNull();
+});
