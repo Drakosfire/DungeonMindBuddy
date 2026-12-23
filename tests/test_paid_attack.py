@@ -1626,3 +1626,36 @@ def test_next_roll_transaction(monkeypatch, paid, face):
         assert draft.entities[1].hp == 40 - (5 if paid else 2)
     else:
         assert not draft.effects or not draft.effects.active
+
+
+def test_next_roll_cannot_impersonate_a_removable_condition():
+    from apps.live_control_server.services import cast_commit, condition_recovery
+
+    saved, a, _, _ = wizard()
+    raw = saved.model_dump(mode="json", by_alias=True)
+    rows = c.save_cast.catalog()
+    condition = next(r for r in rows if r["name"] == "Color Spray")
+    forged = next(r for r in rows if r["name"] == "Vicious Mockery")
+    cast_commit._apply_condition(
+        raw["draft"],
+        uuid4(),
+        dict(
+            condition=condition["save"]["on_failure"],
+            label="Color Spray",
+            action=forged["action"],
+            artifact=forged["program"],
+            source="b",
+            targets=["a"],
+        ),
+    )
+    saved = c.CombatEncounterRecord.model_validate(raw)
+    with pytest.raises(c.Conflict, match="caster conditions"):
+        condition_recovery.resolve(
+            saved,
+            a,
+            {},
+            {},
+            {r.id: r for r in saved.draft.entities},
+            c._timed_policies(),
+            set(),
+        )
