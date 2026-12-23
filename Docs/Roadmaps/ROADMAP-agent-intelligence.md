@@ -197,6 +197,14 @@ without receiving that plan. Check reader evidence coverage before changing
 the writer again. Preserve all verdicts. The tie case now asks the right
 question after naming both groups. Clarification must come first.
 
+The five retained isolated writers asked for clarification without naming
+participants on that same ambiguous input. They changed broader comparison
+instructions, so they do not establish an isolated effect. Version 2 of
+`session_time_tie` limits the clarification to the unresolved choice and
+defers the answer. Preserve explicit comparisons, names and corrections.
+Verify the next registered cold answer and ordinary controls before claiming
+a gain. No new score or change to the held advice variants.
+
 **[Session synthesis diagnostic](../../evals/think_with_me/campaign-ground-advice.md#choosing-the-session-and-the-eligible-options) held.**
 The writer passed six factual checks including correction and a tie, but
 only five reuse checks. All ten reuse answers cited the right three source
