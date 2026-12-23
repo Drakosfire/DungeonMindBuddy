@@ -127,6 +127,13 @@ In Adventure Run the review request still offered the relevant session notes. It
 
 The [record descriptions](../../src/application_state/agent_conversation/world_session_selection.py) and [comparison guidance](../../src/application_state/agent_conversation/response_prompt.py) already changed after Slice 8. Measure those changes on the unchanged schedule before adding more guidance. With nine reuse passes, reaching 49/52 also requires at least 40 of the other 42 positions, up from 37. Verify all origins and retain first-attempt losses. A repeated citation count cannot substitute for verified support.
 
+**[Session advice experiment](../../evals/think_with_me/campaign-session-options.md) held.**
+The candidate reached 43/52 recall. It offered exactly the intended options
+in 9/10 answers, but only 5/10 passed reuse. Four answers lost roster support
+and one implied prior preparation for an option cut before preparation.
+Preserve the 41/52 reference. Test factual support through the recommendation
+before adopting any change.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
