@@ -176,3 +176,20 @@ retains both displayed states, history, provider attempts, delivery veto and
 effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
+
+### Roster scope diagnostic
+
+Keep the original individual support results at
+dee17a71e0d81064cc845c649aa8fd9931701fa8. Restore all 16 registered
+request hashes by removing only the appended roster paragraph. Use
+`python -m evals.think_with_me.session_synthesis plan ROOT` with the same
+grounded advice archive. After review use `check ROOT PLAN` before the
+single `dispatch ROOT PLAN FRESH_OUTPUT`. No tools, retries or runtime edits.
+
+Keep the order and coverage requirements of the ten reuse and six factual
+checks. Require two blind readers to retain all sixteen content passes.
+Separately pool all R04 claims with the retained individual support arm.
+Apply the published claim audit in opposite orders. Require full support,
+including positive roster evidence, and hold any unresolved or split
+judgment. Check omitted sources separately. Report usage and limitations.
+No changes to original grades or promotion from this isolated comparison.
