@@ -458,3 +458,43 @@ stopped with receipt `926b7cb8980f289421cb3ad3` and HTTP 503 before either
 outbound call. The adapter looked for request seven in the first six
 requests' folder. The replacement separated the paths and ran the same
 byte checks offline before dispatch. All eight request hashes stayed fixed.
+
+### Switching documents and undoing successive changes
+
+The existing B04, B05 and ACT cases were combined on isolated copies of
+51 Elderwyld pages. A controlled Home creation established Session 32.
+The GM switched to the existing Session 31 recap by title on Adventure,
+changed the appended text by reference from Build, then asked Home and
+Adventure to reverse one change each. These were mounted service calls
+with simulated owner identity.
+
+**Initial failures remain recorded.** With controlled decisions, the
+second Undo stopped at an already reversed change on `8757fea6235e`.
+[8839](https://github.com/Drakosfire/DungeonMindBuddy/pull/8839) now
+matches chat reversals with original operations and verifies the restored
+page lineage. Manual changes, crossing to another document and stepping
+past an archived creation were tested separately.
+
+| Registration | Fresh requests | Observation | Mounted seconds | Input / output tokens |
+| --- | --- | --- | ---: | ---: |
+| [363](https://github.com/Drakosfire/DungeonOverMind/pull/363) | Named switch, Jev and Luna | Correct page, extra paragraph spacing, stopped | 3.021 | 4,363 / 292 |
+| [364](https://github.com/Drakosfire/DungeonOverMind/pull/364) | Follow-up edit, Jev and Luna | Edit selected, writer declined, stopped | 2.769 | 4,483 / 368 |
+| [365](https://github.com/Drakosfire/DungeonOverMind/pull/365) | Changed writer only | Exact replacement on Session 31 | 2.276 with replayed routing | 3,088 / 65 |
+| 365 | First Undo, Jev and Luna | Restored the appended version | 2.192 | 1,660 / 256 |
+| 365 | Second Undo, Jev and Luna | Restored original Session 31 | 2.606 | 2,018 / 422 |
+
+[8841](https://github.com/Drakosfire/DungeonMindBuddy/pull/8841) reproduced
+the exact expected append with the retained reply. The document ended in
+one newline and the writer supplied two. Buddy now shares the boundary.
+For the follow-up, both prior exchanges, the correct page and a unique
+matching quote were already present. [8842](https://github.com/Drakosfire/DungeonMindBuddy/pull/8842)
+told the writer the previous page was verified. Of the eight prepared
+requests only that writer instruction changed. Writer time was 1.875 s
+before and 1.876 s after. One observation cannot establish causality.
+
+Receipts in order were `c29a190f1481cbb777fcb9f0`, `601ca4e1e7f57b2270e3eb04`
+and `09fa4e29c360380ab8f6ccb9`. The last run replayed three earlier provider
+responses offline and made five fresh calls. Both inverse IDs matched
+their respective changes in reopened history. Session 32 stayed untouched
+until cleanup and the inventory returned to its 51 original IDs. No pooled
+pass, billed cost, first-visible-prose timing or production write credit.
