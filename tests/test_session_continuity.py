@@ -91,3 +91,18 @@ def test_bind_reopened_quote_to_preview_and_current_turn():
         verify_quote(claim, dict(preview, quote_sha256="c" * 64), opened, 1, saved)
     with pytest.raises(ValueError):
         verify_quote(claim, preview, dict(opened, visibleQuote="A C"), 1, saved)
+
+
+def test_same_evidence_needs_original_writer_and_exact_payload():
+    from evals.think_with_me.session_continuity import verify_writer
+
+    attempt = uuid4()
+    prompt = dict(provider_attempt_id=str(attempt), payload_sha256=OLD.sha)
+    verify_writer(SimpleNamespace(provider_attempt_id=attempt, envelope_sha256=OLD.sha), prompt)
+    for other in (
+        None,
+        SimpleNamespace(provider_attempt_id=uuid4(), envelope_sha256=OLD.sha),
+        SimpleNamespace(provider_attempt_id=attempt, envelope_sha256="d" * 64),
+    ):
+        with pytest.raises(ValueError, match="writer authorization"):
+            verify_writer(other, prompt)

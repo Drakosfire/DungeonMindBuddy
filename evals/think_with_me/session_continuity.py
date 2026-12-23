@@ -12,6 +12,8 @@ from application_state.agent_conversation.native_execution import (
 )
 from application_state.agent_conversation.rules_authority_types import canonical_sha256
 
+from application_state.agent_conversation.revision_output import producing_writer
+
 from .full_replay import check_turn, require
 from .journey_replay import audit_loop, digest
 from .reload_evidence import load
@@ -92,6 +94,15 @@ def verify_quote(claim, preview, opened, index, saved):
     )
 
 
+def verify_writer(authorization, prompt):
+    require(
+        authorization is not None
+        and str(authorization.provider_attempt_id) == prompt["provider_attempt_id"]
+        and authorization.envelope_sha256 == prompt["payload_sha256"],
+        "Detached writer authorization",
+    )
+
+
 def records(path, saved, turn, trace):
     ledger = load(path, "session-ledger")
     execution = SurfaceNativeExecutionV1.model_validate(ledger)
@@ -114,6 +125,7 @@ def records(path, saved, turn, trace):
         and o["api_mode"] == "responses"
         and o["provider_attempt_id"] == writer
     ]
+    verify_writer(producing_writer(execution), prompt)
     body = payload(path.parent, prompt)
     work = json.loads(body["input"][0]["content"])
     packet, refs = answers._project(execution)
