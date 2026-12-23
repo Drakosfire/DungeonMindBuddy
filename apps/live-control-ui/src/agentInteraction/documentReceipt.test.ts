@@ -5,11 +5,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("delivers only revision hints across tabs and ignores duplicate or late changes", async ({onTestFinished}) => {
   const channels = new Set<Channel>();
+  const sent:unknown[] = [];
   class Channel {
     constructor(readonly name:string) { channels.add(this); }
     onmessage?: (event:{data:unknown})=>void;
     postMessage(data:unknown) {
-      expect(Object.keys(data as object).sort()).toEqual(["turn","undone"]);
+      sent.push(data);
       for (const other of channels) if (other !== this && other.name === this.name) other.onmessage?.({data});
     }
     close() { channels.delete(this); }
@@ -33,6 +34,10 @@ it("delivers only revision hints across tabs and ignores duplicate or late chang
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(other).not.toHaveBeenCalled();
   expect(channels.size).toBe(2);
+  expect(sent).toStrictEqual([
+    ...[false,false,true,true,false].map(undone=>({turn:"turn",undone})),
+    {turn:"later",undone:false},
+  ]);
 });
 
 it("keeps local delivery if channels are unavailable", ({onTestFinished}) => {
