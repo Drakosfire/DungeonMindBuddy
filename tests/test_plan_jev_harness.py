@@ -4192,9 +4192,22 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
     assert [c.source for c in claims] == ["original_plan", "prepared_roster"] + (["scene_note"] if with_notes else [])
     assert summary.text == ("Scout was held back. Diver was cut from the roster." if with_notes
                             else "Participation is unknown.")
+    execution = turn.graph_context_execution
+    first = next(e for e in answers.selected_records(execution) if e.event_id == claims[0].read_event_id)
+    for field, value in (("run_id", uuid4()), ("review_revision", first.record.session.review_revision + 1)):
+        # Same title and date, distinct stored identity. Exercise the membership filter
+        # in isolation because the complete answer validator also rejects changed records.
+        pointer = first.record.session.model_copy(update={field: value})
+        changed = first.model_copy(update={"record": first.record.model_copy(update={"session": pointer})})
+        altered = execution.model_copy(update={
+            "events": tuple(changed if e is first else e for e in execution.events)})
+        assert answers._related_indices(turn.completion.answer_segments, altered, 0) == []
     for index, claim in enumerate(claims):
         opened = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id)
         assert opened["quote"] == claim.support.quote and opened["source"] == claim.source
+        linked = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id,
+                                    include_related=True)
+        assert linked == dict(opened, related_indices=[i for i in range(len(claims)) if i != index])
         context = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id, include_context=True)
         if claim.source == "prepared_roster":
             assert context == dict(opened, passage_context="Docks\nPilot\nScout")

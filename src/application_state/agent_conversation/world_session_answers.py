@@ -129,7 +129,23 @@ def _short_context(execution, claim):
     return None
 
 
-def open_quote(turn, world_id, turn_id, segment_index, read_id, *, include_context=False):
+def _related_indices(segments, execution, index):
+    """Return only other validated citation positions, never extra passages."""
+    identities = {
+        e.event_id: (e.record.world_id, e.record.session.run_id, e.record.session.review_revision)
+        for e in selected_records(execution) if e.record is not None
+    }
+    origin = segments[index]
+    target = identities[origin.read_event_id]
+    return [
+        i for i, other in enumerate(segments)
+        if i != index and type(other) is SessionClaim and other.world_id == origin.world_id
+        and identities[other.read_event_id] == target
+    ]
+
+
+def open_quote(turn, world_id, turn_id, segment_index, read_id, *, include_context=False,
+               include_related=False):
     from .native_completion import SurfaceNativeCompletionV1
     from .types import Turn
 
@@ -148,4 +164,7 @@ def open_quote(turn, world_id, turn_id, segment_index, read_id, *, include_conte
         context = _short_context(turn.graph_context_execution, claim)
         if context is not None:
             result["passage_context"] = context
+    if include_related:
+        result["related_indices"] = _related_indices(
+            turn.completion.answer_segments, turn.graph_context_execution, segment_index)
     return result
