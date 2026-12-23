@@ -180,6 +180,7 @@ def change(saved, attempt, result, payment=None):
     if any(
         item["id"]
         in {prefix + str(attempt.cast) for prefix in ("hit:", "save:", "ground:")}
+        or item.get("delayed", {}).get("cast") == str(attempt.cast)
         for item in data.get("effects", {}).get("active", [])
     ):
         raise Conflict(

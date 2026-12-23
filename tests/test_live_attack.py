@@ -616,3 +616,49 @@ def test_reader_undo_first_next_roll_effect():
     }
     restored = cast_commit.undo(CombatEncounterRecord.model_validate(raw), attempt.cast)
     assert restored.effects is None and restored.last_cast.undone
+
+
+def test_active_later_roll_reserves_cast_identity():
+    from apps.live_control_server.services import cast_commit
+
+    saved, attempt, _, _ = fixture(False, [armed()])
+    raw = saved.model_dump(mode="json", by_alias=True)
+    key = "a" * 64
+    effect = active("later:" + key, "a", ["b"])
+    effect.update(
+        concentration=False,
+        delayed=dict(
+            id=key,
+            cast=str(attempt.cast),
+            source="a",
+            target="b",
+            action="opaque",
+            slot=2,
+            program="b" * 64,
+            critical=False,
+            count=2,
+            sides=4,
+            damage_type="Acid",
+            when="end_target_next_turn",
+            turn_started=False,
+        ),
+        instructions=[
+            dict(
+                action="reminder",
+                timing="end",
+                whose="target",
+                instruction="Later",
+                amount="2d4",
+                dc=None,
+                ends_on_success=False,
+            )
+        ],
+    )
+    raw["draft"]["effects"]["active"].append(effect)
+    saved = CombatEncounterRecord.model_validate(raw)
+    attempt.targets = ["b"]
+    with pytest.raises(c.Conflict, match="owns this cast"):
+        cast_commit.change(
+            saved, attempt, {"cast": str(attempt.cast), "events": [{"target": "b"}]}
+        )
+    assert len(saved.draft.effects.active) == 2
