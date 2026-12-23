@@ -301,6 +301,26 @@ outside this receipt. It cannot establish visibility, range or an open
 reaction window. Track gains from untouched Gold separately from examples
 edited with the compiler. Shared execution alone cannot prove discovery.
 
+**H4 · Elapsed duration and additive Speed.** [Registration](https://github.com/Drakosfire/DungeonOverMind/pull/348),
+[reproduction and failures](https://github.com/Drakosfire/RulesIngestion/tree/3d7206a/evals/semantic_lifting/srd_effects/elapsed_speed),
+[RulesEngine controls](https://github.com/Drakosfire/RulesEngine/pull/44).
+Unchanged Gold supported 207 of 222 finite headers, including 126
+concentration maxima. Ten failed node support and five lacked a matching
+duration unit. All 339 route hashes retained, 37 constructed, 36 live
+generated entries. Zero new full casts. No deployment.
+
+Longstrider and Ray of Frost supplied opposing contributions. Reuse the
+overlap selector after filtering by each clock. End one recipient without
+discarding another or deleting a suppressed copy. A header cannot time
+a hit rider. 50 Rust replay cases passed including a mid-round hour,
+independent source turns and all nine slot ceilings.
+
+H5 needs the unmodified movement modes and elapsed time on the active
+branch. Players stores speed as text. Combat mechanicalHistory records
+ordered boundaries, not elapsed seconds. Do not infer a default base,
+grant an absent mode, or expire a mid-round cast at a global round end.
+Preserve current reduction receipts and Undo. Keep RB11 separate.
+
 **H4 · Target counts on unchanged Gold.** [Registration](https://github.com/Drakosfire/DungeonOverMind/pull/346)
 and [reproduction](https://github.com/Drakosfire/RulesIngestion/tree/615b0d1/evals/semantic_lifting/srd_effects/target_scaling).
 One compiler change projected seven previously held target ceilings from
