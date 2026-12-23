@@ -114,7 +114,7 @@ export function effectBoundary<D extends AnyCombatDraft>(
   if (movement !== 'round') {
     // Finish the outgoing turn before recording the new round or actor.
     for (const item of active) {
-      if (item.source_id !== from || !(item.condition?.source_turn_started||item.prevention?.source_turn_started)) continue;
+      if (item.source_id !== from || !(item.terrain?.source_turn_started||item.condition?.source_turn_started||item.prevention?.source_turn_started)) continue;
       const closed=endEffect({...before,effects:{...state,history,active,pending,recent}},item.id).effects!;
       ({active,pending,recent}=closed);
       history=historyOf(closed);
@@ -132,6 +132,8 @@ export function effectBoundary<D extends AnyCombatDraft>(
       delete next.end_queued_for;
       if(next.prevention?.expires==='source_next_end'&&next.source_id===to)
         next.prevention={...next.prevention,source_turn_started:true};
+      if(next.terrain&&next.source_id===to)
+        next.terrain={...next.terrain,source_turn_started:true};
       if(next.condition&&next.source_id===to)
         next.condition={...next.condition,source_turn_started:true};
     }

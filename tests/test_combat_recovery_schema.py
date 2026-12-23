@@ -175,3 +175,20 @@ def test_hit_prevention_recovery():
                    {"prevention":dict(term, expires="target_next_start")}):
         with pytest.raises(ValueError):
             OngoingEffect.model_validate({**data, **change})
+
+
+def test_ground_clock_recovery():
+    import pytest
+    from application_state.combat_encounters.effects import OngoingEffect
+
+    term = {"action":"opaque", "program":"c"*64, "terrain":"Difficult Terrain",
+            "substrate":"ground_in_cylinder", "ends":"end_of_casters_next_turn",
+            "extra_foot_per_foot":1, "source_turn_started":False}
+    data = {"id":"ground","name":"Test","source_id":"caster","target_ids":[],
+            "owner_id":None,"concentration":False,"notes":"","rounds_left":None,
+            "summon_ids":[],"instructions":[],"terrain":term}
+    assert OngoingEffect.model_validate(data).model_dump() == data
+    for change in ({"target_ids":["a"]},{"rounds_left":1},{"concentration":True},
+                   {"terrain":{**term,"ends":"end_of_turn"}}):
+        with pytest.raises(ValueError):
+            OngoingEffect.model_validate({**data, **change})
