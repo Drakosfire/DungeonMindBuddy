@@ -136,7 +136,7 @@ export function effectBoundary<D extends AnyCombatDraft>(
     const order = before.entities.map(entity => entity.id);
     active = active.map(item => {
       if (item.speed?.expires !== 'elapsed') return item;
-      const clock = advanceCycle(item.speed, order, from, to, item.source_id, closeRound);
+      const clock = advanceCycle(item.speed, order, from, to, item.source_id, closeRound, before.round_start_entity_id ?? null);
       if (!clock) {
         finished.add(item.id);
         return item;
