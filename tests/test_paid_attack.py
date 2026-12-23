@@ -742,8 +742,8 @@ def test_linked_union_fixed_pool(monkeypatch, level):
     a.targets = ["b", "a"]
     a.rulings = {key: c.Ruling(scope="character", modifier=2) for key in a.targets}
     a.requirements_checked = True
-    a.targets = ["b", "b"]
-    with pytest.raises(c.Conflict):
+    a.targets = ["b", "a", "b"]
+    with pytest.raises(c.Conflict, match="Select each affected creature once"):
         run()
     assert current[0].revision == 2
     assert latest(None, None, None, None, "slot:" + slot) == (1, 1)
