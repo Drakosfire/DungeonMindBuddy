@@ -1,4 +1,4 @@
-import {useEffect,useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {reference,type Spell} from './reference';
 import './spells.css';
 
@@ -34,15 +34,31 @@ function Inspection({spell}:{spell:Spell}){
   </>;
 }
 
-export function SpellRow({spell,action}:{spell:Spell;action?:(dismiss:()=>void)=>ReactNode}){
+export type SpellAction =
+  | {trigger:(inspecting:boolean)=>ReactNode}
+  | {form:(dismiss:()=>void)=>ReactNode}
+  | {note:ReactNode};
+
+export function SpellRow({spell,action}:{spell:Spell;action?:SpellAction}){
   const [open,toggle]=useState(false);
+  const [casting,setCasting]=useState(false);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const inline=action&&'form' in action;
+  function dismiss(){setCasting(false);trigger.current?.focus();}
   return <div className={open?"spell-entry spell-open":"spell-entry"}>
-    <button type="button" className="spell-name" aria-expanded={open} aria-label={spell.name}
-      onClick={()=>toggle(!open)}>{open&&<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="8"/><path d="M12 1 14 10 23 12 14 14 12 23 10 14 1 12 10 10Z" fill="currentColor"/></svg>}{spell.name}{action&&<span title="Combat action"> ◇</span>}
-      <small>{spell.context}</small></button>
+    <div className="spell-heading">
+      <button type="button" className="spell-name" aria-expanded={open} aria-label={spell.name}
+        onClick={()=>toggle(!open)}>{open&&<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="8"/><path d="M12 1 14 10 23 12 14 14 12 23 10 14 1 12 10 10Z" fill="currentColor"/></svg>}<span>{spell.name}</span>
+        <small>{spell.context}</small></button>
+      {action&&'trigger' in action&&action.trigger(open)}
+      {inline&&<button type="button" className="spell-cast" ref={trigger}
+        aria-label={'Cast '+spell.name} aria-expanded={casting}
+        onClick={()=>setCasting(!casting)}>Cast</button>}
+    </div>
+    {inline&&casting&&action.form(dismiss)}
     {open&&<div className="spell-inspection">
       <Inspection spell={spell} key={JSON.stringify([spell.name,spell.source,spell.context,spell.ambiguous])}/>
-      {action?.(()=>toggle(false))}
+      {action&&'note' in action&&action.note}
     </div>}
   </div>;
 }
