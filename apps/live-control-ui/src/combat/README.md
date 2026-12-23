@@ -61,3 +61,10 @@ GM picks direction and affected rows. Never infer an object consequence.
 When program IDs rotate, append displaced object notices from the previous
 catalog to priorAreaReceipts.json for display only. Keep that history out
 of grant matching, worker admission and current cast requests.
+
+For recovery casts, ask the GM for one injured, living recipient, confirmation
+of range, action availability, components and no extra healing modifiers,
+then the faces. Never submit a total or edit a shared pool outside the
+existing transaction. Use the receipt before-image to display the actual HP
+regained after capping. Leave zero HP, uncertain HP, competing conditions,
+affected actors and multiple recipients manual. Healing does not cause a hit.
