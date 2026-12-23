@@ -904,3 +904,80 @@ def test_condition_save_payment_and_later_attack(
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert current[0].draft.effects == saved.draft.effects
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="release binary")
+@pytest.mark.parametrize(
+    "tier,face,immune,defense",
+    [
+        (1, 15, False, "immunity"),
+        (2, 20, True, "normal"),
+        (3, 1, False, "normal"),
+        (3, 15, False, "normal"),
+    ],
+)
+def test_timed_hit_transaction(monkeypatch, tier, face, immune, defense):
+    from tests.test_graph_cast import caster
+
+    saved, a, pair, sheet = wizard()
+    sheet["attacks"] = "Ray of Sickness · +7 · 2d8 Poison"
+    spans = pair[1].evidence.spans
+    for item in spans:
+        item.text = {
+            "spellName1": "Ray of Sickness",
+            "spellPage1": "SRD 5.2.1 158",
+        }.get(item.id, item.text)
+    k = "spellSlotHeader1"
+    spans.append(
+        NS(id=k, page=5, text="4 Slots OOOO", locator=Widget(field=k, occurrence=1))
+    )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    levels = [r["level"] for r in run()["pools"]]
+    assert levels == [1, 2, 3]
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {str(n): 1 for n in levels}
+    a.slot = tier
+    assert run()["decision"]["on_hit"]["name"] == "Poisoned"
+    a.requirements_checked = True
+    a.targets = ["b"]
+    a.rulings = {
+        "b": c.Ruling(scope="character", condition_immune=immune, defense=defense)
+    }
+    q = run()
+    a.answers.append(dict(request=q["request"], value=dict(d20=[face], dice={})))
+    count = (tier + 1) * (2 if face == 20 else 1)
+    if face != 1:
+        q = run()
+        assert q["decision"]["count"] == count
+        a.answers.append(
+            dict(request=q["request"], value=dict(faces=[1] * count, apply=False))
+        )
+    assert run()["status"] == "saved"
+    assert latest(None, None, None, None, f"slot:{tier}") == (2, 0)
+    draft = current[0].draft
+    assert draft.entities[1].hp == 40 - (
+        0 if face == 1 or defense == "immunity" else count
+    )
+    if face != 1 and not immune:
+        (effect,) = draft.effects.active
+        assert effect.condition.name == "Poisoned" and effect.target_ids == ["b"]
+        assert "Ability checks" in effect.notes
+        _, attack, spells, pc = caster("Wizard")
+        attack.targets = ["b"]
+        attack.rulings = {"b": c.Ruling(scope="character")}
+        assert (
+            c.evaluate(current[0], attack, c.bind(spells, pc, attack))["decision"][
+                "mode"
+            ]
+            == "normal"
+        )
+    else:
+        assert not draft.effects or not draft.effects.active
+    run(c.Undo(undo=a.cast, revision=3))
+    assert current[0].draft.effects == saved.draft.effects
+    assert current[0].draft.entities[1].hp == 40
+    assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)

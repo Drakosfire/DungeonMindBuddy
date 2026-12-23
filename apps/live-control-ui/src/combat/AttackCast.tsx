@@ -9,14 +9,14 @@ import './EffectPanel.css';
 import './AttackCast.css';
 
 type Cover="none"|"half"|"three_quarters";
-type Ruling={cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
+type Ruling={condition_immune?:boolean;cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
 type Attempt={
   roll_mode?:"shared"|"individual";requirements_checked?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={mode?:string;on_failure?:{name:string;until:string};on_hit?:{feet:number};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -140,7 +140,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       {q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{singleSave?'One target':q.shape==='adjacent_cubes'?'Up to '+q.maximum_cubes+' × '+q.extent+' ft cubes':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
       {(q.area||q.healing||q.on_hit)&&<small>{q.range}{q.visible?' · Visible creature':q.healing&&q.radius?' · Visible point · '+q.radius+' ft radius':''} · {q.components}</small>}
       {q.on_failure&&<small>Failed save · {q.on_failure.name} until the end of your next turn. Check immunity and exceptional senses.</small>}
-      {q.on_hit&&<small>On hit · Speed and special speeds −{q.on_hit.feet} ft until the start of your next turn.</small>}
+      {q.on_hit?.kind==='condition'?<small>On hit · {q.on_hit.name} until the end of your next turn. Attacks and ability checks have disadvantage.</small>:q.on_hit&&<small>On hit · Speed and special speeds −{q.on_hit.feet} ft until the start of your next turn.</small>}
       {q.shape==='adjacent_cubes'&&<small>Each cube must touch at least one other cube. Select each creature once.</small>}
       {q.shape==='cube'&&<small>Place the origin on a face. Include yourself only if you choose.</small>}
       {q.consequences?.map(c=><small key={c.kind}>
@@ -177,7 +177,8 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
             </div>}
             {q.area&&<label>{q.ability} save bonus{q.direct?' before cover ':''} <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
             {!q.on_failure&&focus&&!sameSave&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
-            {q.on_failure?<label><input type="checkbox" checked={r.defense==='immunity'} onChange={e=>rule(id,{defense:e.target.checked?'immunity':'normal'})}/> Immune to {q.on_failure.name}</label>:<details><summary>Modifiers & defenses</summary>
+            {q.on_hit?.kind==='condition'&&<label><input type="checkbox" checked={!!r.condition_immune} onChange={e=>rule(id,{condition_immune:e.target.checked})}/> Immune to {q.on_hit.name}</label>}
+            {q.on_failure?<label><input type="checkbox" checked={r.defense==='immunity'} onChange={e=>rule(id,{defense:e.target.checked?'immunity':'normal'})}/> Immune to {q.on_failure.name}</label>:<details><summary>{q.on_hit?.kind==='condition'?'Modifiers & damage defenses':'Modifiers & defenses'}</summary>
               {!q.area&&<><label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
               <label><input type="checkbox" checked={!!r.disadvantage} onChange={e=>rule(id,{disadvantage:e.target.checked})}/> Disadvantage</label></>}
               <label><input type="checkbox" checked={r.scope==='monster'} onChange={e=>rule(id,{scope:e.target.checked?'monster':'character'})}/> Monster</label>
