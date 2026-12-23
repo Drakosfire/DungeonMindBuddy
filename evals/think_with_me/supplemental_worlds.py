@@ -128,6 +128,15 @@ def demonstration():
     }, {}
 
 
+def build_page(variant):
+    return DEMO.get(
+        variant,
+        ("Salt Road", "The crew is taking a salt wagon to market.")
+        if variant == "bridge"
+        else ("Travel", "Travel."),
+    )
+
+
 def plan_markdown(title, text):
     return (
         f"# {title}\n\n<!-- dmb-playable-element:v2 kind=beat id=beat:arrival -->\n## Arrival\n\n"
@@ -387,12 +396,7 @@ def seed(clone, variant, fixtures):
             [],
         )
         record["plan"] = record["session"]["plan"]
-    title, text = DEMO.get(
-        variant,
-        ("Salt Road", "The crew is taking a salt wagon to market.")
-        if variant == "bridge"
-        else ("Travel", "Travel."),
-    )
+    title, text = build_page(variant)
     with psycopg.connect(dsn) as connection:
         page, revision = pages.create_committed_lore_page(
             connection,

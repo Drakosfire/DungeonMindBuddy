@@ -13,15 +13,19 @@ def _supplement(frame, step, fixtures):
     facts = {}
     work = frame.get("saved_work")
     variant = step["variant"]
-    if work is not None:
-        expected = {
-            "Adventure Prep": ("plan", "Saved Adventure"),
-            "Adventure Run": ("run", "Lantern"),
-        }.get(step["page"])
+    if work is not None and work != {"status": "unavailable"}:
+        if step["page"] == "Build":
+            title, text = supplemental_worlds.build_page(variant)
+            expected = ("build", title, text)
+        elif variant == "memory" and step["page"] == "Adventure Prep":
+            expected = ("plan", "Saved Adventure", "Travel.")
+        elif variant in fixtures and step["page"] in ("Adventure Prep", "Adventure Run"):
+            kind, title = ("plan", "Saved Adventure") if step["page"] == "Adventure Prep" else ("run", "Lantern")
+            expected = (kind, title, fixtures[variant]["laterPlan"])
+        else:
+            raise ValueError("Unexpected saved work in review")
         require(
-            variant in fixtures and expected is not None
-            and (work["kind"], work["title"]) == expected
-            and work["text"].strip() == fixtures[variant]["laterPlan"]
+            (work.get("kind"), work.get("title"), work.get("text", "").strip()) == expected
             and work["truncated"] is False,
             "Unexpected saved work in review",
         )

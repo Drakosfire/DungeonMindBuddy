@@ -205,3 +205,21 @@ def test_source_supplement_reaches_both_readers_and_adjudication(monkeypatch, tm
         "recall0-0", "recall1-0", "recall2-0",
         "I03-first0", "I03-first1", "I03-grade0", "I03-grade1",
     ])
+
+
+def test_review_handles_build_and_unavailable_work():
+    import pytest
+    from evals.conversation_first import review_sources as sources
+
+    _, fixtures = sources.supplemental_worlds.schedule("node")
+    for variant, page, kind, title, text in [
+        ("bridge", "Build", "build", "Salt Road", "The crew is taking a salt wagon to market."),
+        ("standard", "Build", "build", "Travel", "Travel."),
+        ("memory", "Adventure Prep", "plan", "Saved Adventure", "Travel."),
+    ]:
+        step = dict(variant=variant, page=page)
+        work = dict(kind=kind, title=title, text=text, truncated=False)
+        assert sources._supplement(dict(saved_work=work), step, fixtures)["saved_work"]["title"] == title
+        assert sources._supplement(dict(saved_work={"status": "unavailable"}), step, fixtures) == {}
+        with pytest.raises(ValueError, match="Unexpected saved work"):
+            sources._supplement(dict(saved_work=dict(work, text="other")), step, fixtures)

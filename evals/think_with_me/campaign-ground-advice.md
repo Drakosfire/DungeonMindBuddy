@@ -105,8 +105,8 @@ packets invalidates review receipt replay. Do not reuse a score from one
 method as a result under the other.
 
 The optional supplement verifies the scheduled turn, completed answer and
-last writer request before either reader sees it. For Adventure it can supply
-the saved title and later plan text. For attribution and bridge questions
+last writer request before either reader sees it. For Adventure and Build it can supply
+the saved title and excerpt. Unavailable reads add no evidence. For attribution and bridge questions
 it can supply the original travel plan. Only recognized fixture values
 are included. An empty supplement says nothing about other reads. Session
 outcomes, source attribution and citation reopening keep their own checks.
