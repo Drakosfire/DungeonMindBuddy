@@ -10,18 +10,36 @@ Start at [WorldConversationHost](WorldConversationHost.tsx) and
 [WorldConversationSession](WorldConversationSession.tsx). Follow
 [World turn transport](../api/worldTurnApi.ts) to the [Agent route](../../../live_control_server/routes/agent.py)
 and [turn service](../../../live_control_server/services/agent_turn_service.py).
-For an interrupted reply, follow [recoveringConversation](recoveringConversation.ts)
-to the [conversation library route](../../../live_control_server/routes/conversation_library.py)
-and [saved outcome](../../../../src/application_state/agent_conversation/library.py).
+For an interrupted reply, follow the [saved-turn contract](../../../../Docs/Design/DESIGN-unified-world-conversation.md#turn-contract)
+and [recovery lifecycle rules](../../../../Docs/Design/DESIGN-unified-world-conversation.md#lifecycle-and-race-rules).
+[recoveringConversation](recoveringConversation.ts) calls
+[conversationDelivery](conversationDelivery.ts) to read through
+[`getWorldTurnOutcome`](../api/liveApi.ts) and the
+[`GET /turn-outcome` handler](../../../live_control_server/routes/conversation_library.py#L143).
+The [conversation library](../../../../src/application_state/agent_conversation/library.py)
+reads the original saved outcome.
 
 ## Focused checks
 
-Run Vitest from `apps/live-control-ui` with the [frontend dependencies](../../README.md#commands).
-Use the [owned PostgreSQL fixture](../../../../Docs/Guides/GUIDE-development-verification.md#focused-postgresql-checks)
-for the backend case.
+### Frontend-only dropped-stream recovery
 
-| Behavior | Prerequisite | File and selector |
-| --- | --- | --- |
-| Send through an object or source outage | Vitest | [Shell test](WorldConversationShell.test.tsx), `-t 'through object and source outages'` |
-| Browser recovery after a dropped stream | Vitest | [Shell test](WorldConversationShell.test.tsx), `-t 'recovers one dropped stream'` |
-| Read back the original saved turn | Owned PostgreSQL fixture | [Recovery test](../../../../tests/test_saved_turn_recovery.py), `test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_switch` |
+The [shell test](WorldConversationShell.test.tsx) uses a mocked API to read the
+original saved outcome, show the reply once, and accept the next question.
+Frontend dependencies are sufficient. Run `npm ci` in `apps/live-control-ui`
+if they need installation. Run the focused check from the repository root.
+
+```sh
+cd apps/live-control-ui
+npm test -- src/agentInteraction/WorldConversationShell.test.tsx \
+  -t 'recovers one dropped stream'
+```
+
+For Send during an object or source outage, use the same file with
+`-t 'through object and source outages'`.
+
+### Server-side saved-turn recovery
+
+The [recovery test](../../../../tests/test_saved_turn_recovery.py)
+`test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_switch`
+checks readback after a pointer switch with an
+[owned PostgreSQL fixture](../../../../Docs/Guides/GUIDE-development-verification.md#focused-postgresql-checks).
