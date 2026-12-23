@@ -6707,6 +6707,11 @@ class AgentConversationService:
             with storage_phase("completion_locked_owner_validation"):
                 if pending_current_access is not None and prepared_recovery and type(result.completion) is not BuildAuthoringCompletionV1:
                     raise ApplicationStateValidationError('Pending completion cannot borrow another lifecycle owner')
+                if atomic_command is not None:
+                    from .document_journal import Edit
+                    if type(atomic_command) is Edit:
+                        # Pin the original selection through commit. World precedes conversation and Page.
+                        repo.lock_world_state(conn, world_id)
                 pending_pointer = _lock_completion_app_pointer(
                     conn, world_id, result.conversation_id, revision_authority["authorize_current_access"]
                     if revision_authority is not None else pending_current_access)
