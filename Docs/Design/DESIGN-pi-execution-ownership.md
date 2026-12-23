@@ -205,7 +205,10 @@ host keeps the ordered original exchanges, validates exact quotes and
 persists the reply. No classifier, summary pass or memory write intervenes.
 
 When two usable kinds of evidence describe the same session, session_comparison
-v2 distinguishes factual recall from choosing among options. For advice,
+v3 keeps facts from different records in separate cited claims. The
+[prior candidate](https://github.com/Drakosfire/DungeonMindBuddy/pull/8558)
+sometimes put historical premises into uncited advice. Keep discussion for
+the consequence of the facts already established. For advice,
 connect each eligible option to its practical consequence while respecting
 a request for one choice. The GM retains the decision. This changes writer
 instructions only. The [campaign assessment](../../evals/think_with_me/campaign-recall-main.md)

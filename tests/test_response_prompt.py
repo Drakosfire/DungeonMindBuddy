@@ -290,7 +290,9 @@ def test_comparison_requires_multiple_usable_kinds_in_one_session():
     combined = prompt([plan, roster, dict(plan, kind="review")])
     assert combined.instructions.count("identify the requested subset") == 1
     component, = [c for c in combined.manifest()["components"] if c["name"] == "session_comparison"]
-    assert component["version"] == "2"
+    assert component["version"] == "3"
+    assert "including the roster for who was prepared" in component["text"]
+    assert "without introducing new history" in component["text"]
     assert "offer each qualifying" in component["text"]
     assert "confirmed unused options" in component["text"]
     assert "single choice" in component["text"]
