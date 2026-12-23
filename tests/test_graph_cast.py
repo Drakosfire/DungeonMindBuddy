@@ -119,3 +119,122 @@ def test_canonical_selected_class():
     binding = c.bind(pair, sheet, a)
     assert binding[2]["source"] == "warlock"
     assert c.evaluate(saved, a, binding)["decision"]["kind"] == "targets"
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="release binary")
+@pytest.mark.parametrize(
+    "roll,defense,hp",
+    [(1, "normal", 40), (12, "normal", 34), (20, "normal", 28), (12, "immunity", 40)],
+)
+@pytest.mark.parametrize("clock", [False, True, "active"])
+def test_timed_attack(monkeypatch, roll, defense, hp, clock):
+    from application_state.combat_encounters.effects import MechanicalHistory
+
+    prior = [active("prior", "a", [])] if clock == "active" else []
+    saved, a, pair, sheet = caster("Wizard", prior)
+    if prior:
+        saved.draft.effects.history = MechanicalHistory.model_validate(
+            dict(
+                version=1,
+                stream="existing",
+                ticks=[dict(id="old", kind="effect.applied", actor="a", number=1)],
+                intervals=[
+                    dict(
+                        effect="prior",
+                        name="Unknown",
+                        source="a",
+                        targets=[],
+                        applied=0,
+                        began=0,
+                        ended=None,
+                    )
+                ],
+                decisions=[],
+            )
+        )
+    if not clock:
+        saved.draft.effects = None
+    sheet["attacks"] = "Ray of Frost · +7 · 2d8 Cold"
+    for span in pair[1].evidence.spans:
+        span.text = {"spellName1": "Ray of Frost", "spellPage1": "SRD 5.2.1 157"}.get(
+            span.id, span.text
+        )
+    binding = c.bind(pair, sheet, a)
+
+    def run():
+        return c.evaluate(saved, a, binding)
+
+    assert run()["decision"]["on_hit"]["feet"] == 10
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character", defense=defense)}
+    with pytest.raises(c.Conflict, match="Confirm casting"):
+        run()
+    a.requirements_checked = True
+    for _ in range(4):
+        result = run()
+        if result["status"] != "ask":
+            break
+        q = result["decision"]
+        if q["kind"] == "damage":
+            assert q["count"] == (4 if roll == 20 else 2)
+            value = {"faces": [3] * q["count"], "apply": False}
+        else:
+            value = {"d20": [roll], "dice": {}}
+        a.answers.append({"request": result["request"], "value": value})
+    assert result["status"] == "proposal"
+    draft = cast_commit.change(saved, a, result)
+    assert draft.entities[1].hp == hp
+    if roll == 1:
+        assert draft.effects == saved.draft.effects
+        ask = c.attack_worker.ask
+
+        def null_effect(data):
+            reply = ask(data)
+            if reply.get("status") == "proposal":
+                reply["events"][0]["timed_effect"] = None
+            return reply
+
+        monkeypatch.setattr(c.attack_worker, "ask", null_effect)
+        with pytest.raises(c.Conflict, match="Mismatched hit effect"):
+            run()
+    else:
+        if prior:
+            assert draft.effects.active[:-1] == saved.draft.effects.active
+            assert (
+                draft.effects.history.intervals[:-1]
+                == saved.draft.effects.history.intervals
+            )
+            assert draft.effects.history.ticks[:-1] == saved.draft.effects.history.ticks
+            assert draft.effects.history.stream == "existing"
+        effect = draft.effects.active[-1]
+        assert (
+            effect.speed.feet == 10
+            and effect.source_id == "a"
+            and effect.target_ids == ["b"]
+        )
+        with pytest.raises(c.Conflict, match="previous hit"):
+            cast_commit.change(saved.model_copy(update={"draft": draft}), a, result)
+        assert draft.effects.history.ticks[-1].kind == "effect.applied"
+        assert draft.effects.history.intervals[-1].effect == effect.id
+        assert (
+            type(draft).model_validate_json(draft.model_dump_json(by_alias=True))
+            == draft
+        )
+        ask = c.attack_worker.ask
+
+        def lose_effect(data):
+            r = ask(data)
+            if r.get("status") == "proposal":
+                r["events"][0].pop("timed_effect")
+            return r
+
+        monkeypatch.setattr(c.attack_worker, "ask", lose_effect)
+        with pytest.raises(c.Conflict, match="Mismatched hit effect"):
+            run()
+    restored = cast_commit.undo(
+        saved.model_copy(update={"revision": 2, "draft": draft}), a.cast
+    )
+    assert (
+        restored.entities == saved.draft.entities
+        and restored.effects == saved.draft.effects
+    )
