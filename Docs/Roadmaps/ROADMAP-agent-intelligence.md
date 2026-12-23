@@ -95,6 +95,30 @@ Compare what was planned, prepared, played and left unused. In Slice 8, seven of
 
 Test whether the GM can distinguish a reserve from a threat cut before preparation without being handed the entire roster. Verify corrected history and cross-page follow-ups. Use the [frozen recall schedule](../../evals/think_with_me/campaign-recall.md) without additions.
 
+#### Where the 15 Slice 8 recall misses occurred
+
+Offline audit of the retained [Slice 8 report](https://github.com/Drakosfire/DungeonMindBuddy/pull/8478). Matched 52 unique positions to original client IDs, exact questions, saved outcomes and the last writer request by payload digest. Matched reopened session excerpts to the saved turn. No new Sends or grading. The original 37/52 stands. These are observations of the historical local assessment, not measurements of Elderwyld, current main or signed-in production.
+
+| Position | Evidence in the original attempt | Boundary to verify |
+| --- | --- | --- |
+| Adventure Prep and Run, R01 | Both selected the saved origin, made zero completed-session reads and answered from next-session material. | A request about the previous session must search the historical scope even with an open Adventure. Keep explicit requests about the open card local. |
+| Adventure Prep, R03 | The writer had dated records for two sessions and the answer included participants from both. | Keep the corrected question bound to the intended session. Allow an explicit comparison to include both. |
+| Statblock, R02 | The writer received the named preparation roster but questioned whether it came from Combat Tracker. No roster citation reopened. | Verify which preparation captures establish the requested provenance. Distinguish available names from an unsupported claim about how they were entered. |
+| Ambiguous cold question | Two different sessions in the writer request had identical end times. The answer picked one. | Ask which session when the tie affects the answer. Keep the missing-record control separate. |
+| All ten R04 follow-ups | Three lacked a relevant record at writing. Seven had the full set. None passed the complete reuse judgment. | Score evidence selection, attribution and requested subset independently before applying the original combined gate. |
+
+| R04 source for the intended session | Present in last writer request, out of ten | Represented by a reopened citation, out of ten |
+| --- | ---: | ---: |
+| Original plan | 10 | 9 |
+| Prepared roster | 8 | 1 |
+| Scene note | 9 | 5 |
+
+In Adventure Run the review request still offered the relevant session notes. Its recorded next move was to finish. Prior dialogue described the outcome but did not supply a source citation. In Players and the cross-page sequence the last decision offered the relevant roster and selected no further reads. For those two decisions match the ballot digest to the provider payload and the selected event ID to the ledger. For Run match the review body digest to the scheduler decision. These examples locate the stop without assuming model attention.
+
+**Decision.** More retrieval alone cannot meet the target. Even fixing all three incomplete R04 inputs leaves seven failures on fully supplied inputs. Prioritize the distinction between a prepared reserve and an earlier cut, cite the roster for preparation and the actual account for use or absence, and keep already used threats outside the requested unused set. The frozen question uses “reuse”, which can also mean repeating a played encounter. Preserve the original [subset and citation requirements](../../evals/think_with_me/recall.cjs) and report that interpretation limit.
+
+The [record descriptions](../../src/application_state/agent_conversation/world_session_selection.py) and [comparison guidance](../../src/application_state/agent_conversation/response_prompt.py) already changed after Slice 8. Measure those changes on the unchanged schedule before adding more guidance. With nine reuse passes, reaching 49/52 also requires at least 40 of the other 42 positions, up from 37. Verify all origins and retain first-attempt losses. A repeated citation count cannot substitute for verified support.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
