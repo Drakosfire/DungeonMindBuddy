@@ -258,3 +258,14 @@ def test_mixed_play_records_respect_both_citation_contracts():
                     dict(world_discussion=True, related_page_instructions="other")):
         with pytest.raises(ValueError, match="single World"):
             compose_response_prompt(recap_pages=True, **options)
+
+
+def test_empty_adventure_record_does_not_disqualify_saved_recap():
+    page = {"properties": {"kind": {"const": "related_page_claim"}}}
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": [page]}}}}
+    prompt = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                     recap_pages=True, answer_schema=schema)
+    assert "No usable session passage" not in prompt.instructions
+    assert "Use the saved recap independently" in prompt.instructions
+    assert "related_page_claim" in prompt.instructions
+    assert "session_record_claim" not in prompt.instructions

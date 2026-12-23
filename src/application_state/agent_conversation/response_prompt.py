@@ -384,9 +384,14 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
         if "base_output" in schema.get("properties", {}):
             schema = schema.get("$defs", {}).get("Base", {})
         if "session_record_claim" not in _segment_kinds(schema):
-            components += (ResponsePromptComponent("session_gap", "1",
+            gap = (
+                "The Adventure record supplied no usable passage. Use the saved recap independently. "
+                "Mention the missing record only if it affects the answer."
+                if recap_pages else
                 "No usable session passage was supplied. Explain any material uncertainty. "
-                "Keep claims supported by other sources separate."),)
+                "Keep claims supported by other sources separate."
+            )
+            components += (ResponsePromptComponent("session_gap", "2" if recap_pages else "1", gap),)
         else:
             authority = (
                 "Use notes, closing reflections and designated recaps for explicit participation or exclusion. "
