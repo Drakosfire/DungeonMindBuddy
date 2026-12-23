@@ -118,3 +118,21 @@ def test_retained_scope_proof(tmp_path, monkeypatch):
         with pytest.raises(ValueError):
             check_prior()
         file.write_bytes(before)
+
+
+@pytest.mark.parametrize("origin", [None, "plan", "build", "play"])
+def test_evidence_question_replay_and_guard(origin):
+    from evals.think_with_me import evidence_need as need
+    p = original(origin)
+    control = p.model_copy(update={"presentation": OpeningPresentation(focus_scope="document_v1")})
+    wire = check._wire(prepare_decision(control))
+    variant, _, candidate = need.construct_job(p, digest(control))
+    replay = type(p).model_validate_json(variant.model_dump_json(by_alias=True))
+    assert check._wire(prepare_decision(replay)) == candidate
+    if origin in ("plan", "build"):
+        assert json.loads(wire)["questions"]["requested_result"] == json.loads(candidate)["questions"]["requested_result"]
+    for drift in (wire, candidate + b" ", candidate.replace(b"discuss", b"edit")):
+        with pytest.raises(ValueError):
+            need.check_change(wire, drift)
+    with pytest.raises(ValueError):
+        need.construct_job(p, "0"*64)
