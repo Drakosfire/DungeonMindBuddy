@@ -176,3 +176,23 @@ retains both displayed states, history, provider attempts, delivery veto and
 effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
+
+### Supplemental grading after a failed delivery
+
+A newly registered supplemental schedule supplies its frozen steps at capture
+and replay. Count an interruption only with the original terminal, null SQL
+answer, one attempt, exact route, provider evidence, Pi prefix, ledger,
+effect drain and both displays. Any missing or contradictory binding stops
+verification. Require an observed opening and one invocation on this path.
+The retained Play stop predates the delivery marker and remains unscored.
+
+Keep the failed question in its original position. Never ask readers to
+grade absent prose. Subsequent dialogue contains a null answer for that
+position. Recall advances the checked thread sequence before failing the row.
+Attribution retains the history and fails the row. Implicit creativity gives
+no credit. Keep 52, four and three as denominators. Original provider calls
+remain available. Without a completed answer, answer timing and terminal
+usage and cost summaries are null. Do not treat those values as zero.
+
+This change requires a fresh evaluator pin. It grants no authority to
+dispatch a schedule or replace any prior result.

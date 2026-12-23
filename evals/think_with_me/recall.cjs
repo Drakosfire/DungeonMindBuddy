@@ -162,7 +162,23 @@ function report(evidence, inventory = pages) {
     const e = evidence[step.key];
     if (!e) return { ...step, status: "unreached" };
     try {
-      const identity = checkTurn(e.capture);
+      // The Python replay has independently checked the interrupted history,
+      // effects and original request. Advance identity without awarding credit.
+      let identity;
+      if (e.interrupted === true) {
+        const {saved, request} = e.capture;
+        assert.equal(saved.status, "interrupted");
+        assert.equal(saved.assistant_text, null);
+        assert.equal(saved.user_text, step.message);
+        assert.equal(request.message, step.message);
+        assert.equal(request.turn_id, saved.client_turn_id);
+        assert.equal(request.owner_scope.world_id, saved.world_id);
+        assert.equal(e.origin, step.page);
+        assert(saved.turn_id && saved.conversation_id && saved.world_id);
+        identity = {turn: saved.turn_id, thread: saved.conversation_id};
+      } else {
+        identity = checkTurn(e.capture);
+      }
       const { thread, turn, visible_ms, first_prose_ms } = identity;
       const prior = groups.get(step.group);
       assert(!turns.has(turn), "reused turn");
@@ -181,6 +197,8 @@ function report(evidence, inventory = pages) {
         sequence: e.capture.saved.sequence,
         world: e.capture.saved.world_id,
       });
+      if (e.interrupted === true)
+        return { ...step, status: "fail", reason: "delivery_failure" };
       grade(step, e, identity);
       return { ...step, status: "pass", first_prose_ms, visible_ms };
     } catch (err) {

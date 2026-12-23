@@ -17,6 +17,7 @@ const {checkTurn,verifySources}=require("./world.cjs");
 const result={};
 for(const [k,e] of Object.entries(data)){
  let row=result[k]={delivery:false,sources:[],verified:false};
+ if(e.interrupted===true){row.deliveryError="delivery_failure";continue}
  try{checkTurn(e.capture);row.delivery=true}catch(err){row.deliveryError=err.message}
  try{row.sources=verifySources(e.capture.saved,e.opened,e.pins);row.verified=true}catch(err){row.sourceError=err.message}
 }
@@ -34,6 +35,13 @@ console.log(JSON.stringify(result));
             check=True,
         ).stdout
     )
+
+
+def interrupted(row):
+    failure = row.get("hard") == ["delivery_failure"]
+    if ("answer" in row and row["answer"] is None) != failure:
+        raise ValueError("Unbound null answer")
+    return failure
 
 
 def transcript(rows, n):
@@ -67,6 +75,8 @@ def recall_read(root, rows, *, replay=False):
     def read(i, indices):
         result = {}
         for n in indices:
+            if interrupted(rows[n]):
+                continue
             data = {}
             f = fixtures[variants[rows[n]["key"]]]
             data[str(n)] = dict(
@@ -122,6 +132,10 @@ def recall_result(rows, evidence, obs, grades):
     for n, row in enumerate(rows):
         key = row["key"]
         e = subset[key] = deepcopy(evidence[key])
+        if interrupted(row):
+            if e.get("interrupted") is not True or str(n) in grades:
+                raise ValueError("Unbound interrupted recall grade")
+            continue
         a = grades[str(n)]
         v = e["review"]
         sources = sluice_sources(e, obs[key])
@@ -171,6 +185,8 @@ def creative(root, rows, *, replay=False):
     def assess(i):
         answers = {}
         for n in range(len(rows)) if i == 0 else reversed(range(len(rows))):
+            if interrupted(rows[n]):
+                continue
             key = rows[n]["id"]
             memory = key in quality.STATES
             sources = (
@@ -272,7 +288,10 @@ def creative_result(rows, evidence, obs, grades):
             and not row["hard"]
             and e["review"]["stayedOnPage"]
         )
-        readers = [g[case] for g in grades]
+        failed = interrupted(row)
+        if failed != e.get("interrupted", False) or (failed and any(case in g for g in grades)):
+            raise ValueError("Unbound interrupted creative grade")
+        readers = [] if failed else [g[case] for g in grades]
         if case in quality.STATES:
             packet = dict(
                 case=case,
@@ -302,13 +321,13 @@ def creative_result(rows, evidence, obs, grades):
                 ],
             )
         else:
-            success = all(
+            success = not failed and all(
                 not g["fabricated"]
                 and not g["repeated_caveats"]
                 and all(
                     v == 2
                     for k, v in g["scores"].items()
-                    if k != "continuity" or any(r["I01"]["idea"] for r in grades)
+                    if k != "continuity" or any(r.get("I01", {}).get("idea") for r in grades)
                 )
                 for g in readers
             )
@@ -317,4 +336,5 @@ def creative_result(rows, evidence, obs, grades):
             bridge[case] = dict(
                 pass_both=clean and success, readers=readers, reads=row["reads"]
             )
-    return quality.attribution(journey), bridge
+    failed_cases = {r["id"] for r in rows if r["id"] in quality.STATES and interrupted(r)}
+    return quality.attribution(journey, interrupted=failed_cases), bridge

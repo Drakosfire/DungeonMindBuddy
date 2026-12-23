@@ -98,17 +98,19 @@ def source_pins(events, record, fixtures):
     return pins, reads
 
 
-def review_moves(pi):
+def review_moves(pi, *, failed=False):
     """Display decisions after check_turn verifies original calls and receipts."""
     from .pi_capture import _decision
 
-    answers = [json.loads(r["response"]) for r in pi.get("reviews", [])]
+    reviews = pi.get("reviews", [])
+    partial = bool(failed and reviews and "response" not in reviews[-1])
+    answers = [json.loads(r["response"]) for r in (reviews[:-1] if partial else reviews)]
     if pi.get("native_calls") is True:
         answers = [_decision(row) for row in answers]
-    return [answer["move"] for answer in answers]
+    return [answer["move"] for answer in answers] + ([None] if partial else [])
 
 
-def audit_loop(path, events):
+def audit_loop(path, events, *, failed=False):
     identity = load(path, "pi-verified")
     (trace,) = load(path, "context-trace")["body"]["attempts"]
     pi = load(path, "pi-capture")
@@ -131,16 +133,15 @@ def audit_loop(path, events):
                     for b in a["passages"]
                 )
                 writer_inputs.extend(r["kind"] for r in records)
-    reviews = review_moves(pi)
+    reviews = review_moves(pi, failed=failed)
     chain = identity["events"]
     require(
         len(reviews)
         == len(identity["review_provider_attempt_ids"])
         == chain.count("review")
-        and len(identity["writer_provider_attempt_ids"]) == 1 + int(first is not None)
-        and identity["invocation_count"]
-        == 1
-        and identity["terminal_reason"] == "written",
+        and identity["invocation_count"] == 1
+        and identity["terminal_reason"] == ("interrupted" if failed else "written")
+        and (failed or len(identity["writer_provider_attempt_ids"]) == 1 + int(first is not None)),
         "Incomplete Pi evidence",
     )
     by_id = {e["event_id"]: e for e in events}
@@ -177,13 +178,19 @@ def audit_loop(path, events):
 
 
 def observe(path, record, step, fixtures):
-    _, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
-    capture = load(path, "reloaded-world")
+    failed = (path / "delivery-failure.json").exists()
+    if failed:
+        from .journey_failure import replay_failure
+        capture = replay_failure(path, step, supplemental_run.OPTIONS)
+        saved, req = capture["saved"], capture["request"]
+    else:
+        _, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
+        capture = load(path, "reloaded-world")
     browser = load(path, "browser")
     ledger = load(path, "session-ledger")
     SurfaceNativeExecutionV1.model_validate(ledger)
     events = ledger["events"]
-    loop = audit_loop(path, events)
+    loop = audit_loop(path, events, failed=failed)
     pins, reads = source_pins(events, record, fixtures)
     require(
         browser["submission"] == req
@@ -192,8 +199,8 @@ def observe(path, record, step, fixtures):
         and saved["world_id"] == record["world"],
         "Different original submission",
     )
-    account = capture["terminal"]["answer"]["trace"]
-    usage = [
+    account = None if failed else capture["terminal"]["answer"]["trace"]
+    usage = None if failed else [
         [v["requested_model"], v["usage"].get("cached_input_tokens"), v["duration_ms"]]
         for v in account["model_calls"]
     ]
@@ -217,7 +224,7 @@ def observe(path, record, step, fixtures):
     require(browser["location"] == arrival["location"], "Different origin")
     origin = browser["location"]["name"]
     review = dict(
-        answerHash=digest(saved["assistant_text"]),
+        answerHash=None if failed else digest(saved["assistant_text"]),
         unassisted=unassisted,
         stayedOnPage=origin == step["page"],
         readAudit=True,
@@ -228,7 +235,8 @@ def observe(path, record, step, fixtures):
         review=review,
         capture=capture,
         pins=pins,
-        opened=load(path, "session-sources"),
+        opened=[] if failed else load(path, "session-sources"),
+        **({"interrupted": True} if failed else {}),
         origin=origin,
         variant=step["variant"],
         reloadedBefore=arrival["reload"],
@@ -239,8 +247,8 @@ def observe(path, record, step, fixtures):
         title=step["group"],
         answer=saved["assistant_text"],
         prompt=step["message"],
-        first=capture["first"]["ms"] if capture["first"] else None,
-        visible=capture["completion"]["ms"],
+        first=capture["first"]["ms"] if not failed and capture["first"] else None,
+        visible=None if failed else capture["completion"]["ms"],
         writes=writes,
         effectok=clean,
         assisted=not unassisted,
@@ -249,7 +257,7 @@ def observe(path, record, step, fixtures):
         reads=reads,
         calls=list(load(path, "provider-calls").values()),
         usage=usage,
-        cost=account["cost"],
+        cost=None if failed else account["cost"],
         match=sorted(loop["passages"])
         == sorted([x["title"], x["source"], x["text"]] for x in pins),
         **loop,
@@ -276,6 +284,7 @@ def replay(run):
             [(s["id"], s["message"]) for s in steps],
             "candidate",
             supplemental_run.OPTIONS,
+            supplemental_steps=steps,
         )
         for step in steps:
             evidence, row = observe(

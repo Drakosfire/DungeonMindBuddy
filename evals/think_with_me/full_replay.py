@@ -190,13 +190,14 @@ def normalize(path, arm, options):
     return row
 
 
-def verify_group(directory, group, arm, options):
+def verify_group(directory, group, arm, options, *, supplemental_steps=None):
     rows = reload_evidence.delivery_rows(
         directory,
         group,
         arm,
         world_host=True,
         max_reviews=options.get("max_reviews", 1),
+        supplemental_steps=supplemental_steps,
     )
     require(rows == load(directory, "delivery"), "Changed delivery record")
 

@@ -321,7 +321,7 @@ def ledger(directory, record, group):
 
 def observe_group(session, group, directory, record, steps):
     try:
-        turns.record_group(session, group, directory)
+        turns.record_group(session, group, directory, supplemental_steps=steps)
         journey.retain(session, directory, steps)
         world_projection.retain(
             directory, group, "candidate", record, pi=True, pi_options=OPTIONS

@@ -195,12 +195,23 @@ def early_recall(root, start, steps):
             "Unclosed recall group",
         )
         for step in group:
-            saved = load(d / step["id"] / "reloaded-world.json")["saved"]
+            path = d / step["id"]
+            failed = (path / "delivery-failure.json").exists()
+            if failed:
+                delivery = load(path / "reload-evidence.json")
+                if delivery["hard"] != ["delivery_failure"] or (path / "reloaded-world.json").exists():
+                    raise ValueError("Contradictory delivery")
+                saved = delivery["saved"]
+                if saved["lifecycle_status"] != "interrupted" or saved["assistant_text"] is not None:
+                    raise ValueError("Invalid interrupted reading")
+            else:
+                saved = load(path / "reloaded-world.json")["saved"]
             rows.append(
                 dict(
                     title=step["group"],
                     key=step["key"],
                     answer=saved["assistant_text"],
+                    **({"hard": delivery["hard"]} if failed else {}),
                     prompt=step["message"],
                 )
             )
