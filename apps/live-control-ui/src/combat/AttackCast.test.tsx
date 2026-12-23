@@ -384,3 +384,17 @@ it.each([['regain_hp','cannot regain HP until the end of your next turn'],
   expect(await screen.findByText(new RegExp(description))).toBeVisible();
   expect(screen.queryByText(/Speed and special speeds/)).toBeNull();
 });
+
+it('asks for the type without assuming no and skips a forced initial save',async()=>{
+  const send=paidFixture([2],balances,true,{count:1,visible:true,type_save:{type:'Plant',op:'fail'}},'Blight');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Blight'}));
+  fireEvent.click(await screen.findByLabelText('Target Wizard'));
+  const confirm=screen.getByText(/Confirm sight, range & components/) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'No'}));
+  fireEvent.change(screen.getByLabelText('Wizard save bonus'),{target:{value:'2'}});
+  fireEvent.click(screen.getByRole('button',{name:'Yes'}));
+  expect(screen.queryByLabelText('Wizard save bonus')).toBeNull();
+  fireEvent.click(confirm);
+  await waitFor(()=>expect(Object.values(send.mock.lastCall?.[0].rulings??{})).toMatchObject([{type_answer:{tag:'Plant',matches:true}}]));
+});
