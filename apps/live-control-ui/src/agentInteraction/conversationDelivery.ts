@@ -62,7 +62,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   const {direct_graph_write:direct,graph_write_root_turn_id:root,capability_reply:capability} = saved.provenance;
   const graph = saved.graph_write_receipt;
   const reversal = saved.document_reversal;
-  if (reversal !== undefined && !isDocumentReversal(reversal,saved))
+  if (reversal !== undefined && (baseline.question_answer || !isDocumentReversal(reversal,saved)))
     throw new Error("Invalid document reversal.");
   const documentLink = saved.saved_document;
   if (documentLink !== undefined && (saved.status !== "completed" || !isSavedDocument(documentLink,saved)))
