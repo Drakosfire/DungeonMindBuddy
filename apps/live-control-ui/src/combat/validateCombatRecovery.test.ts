@@ -61,11 +61,11 @@ it('recovers only single-level companion links to this roster',()=>{
   expect(valid(actor,child,{...child,id:'sprite',order:3,companion:{controller_id:'fey',initiative:'independent'}})).toBe(false);
 });
 
-it.each([0,4,5,6,7])('checks saved cast recovery with %i before-images',count=>{
+it.each([0,4,5,6,7,8])('checks saved cast recovery with %i before-images',count=>{
   const pin='a'.repeat(64);
   const before=Object.fromEntries(Array.from({length:count},(_,i)=>[String(i),{hp:1,temp_hp:0,conditions:[],defeated:false}]));
   const last_cast={cast:'01234567-1234-1234-1234-123456789abc',revision:2,request:pin,receipt:pin,artifact:pin,before,effects:null,undone:false,hits:0,damage:0};
-  expect(isCombatRecoveryDraft({...draft,last_cast})).toBe(count<=6);
+  expect(isCombatRecoveryDraft({...draft,last_cast})).toBe(count<=7);
 });
 
 it('bounds saved consequences independently of HP changes',()=>{
