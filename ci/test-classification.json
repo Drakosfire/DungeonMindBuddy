@@ -193,6 +193,7 @@
       "apps/live-control-ui/src/buildSurface/reference/BuildReferenceCapability.test.tsx",
       "apps/live-control-ui/src/buildSurface/reference/BuildReferenceSearchProjection.test.tsx",
       "apps/live-control-ui/src/buildSurface/reference/buildBuildSurfaceInteractionPublication.test.ts",
+      "apps/live-control-ui/src/buildSurface/archivedBuildDraft.test.ts",
       "apps/live-control-ui/src/buildSurface/saveBuildProposal.test.ts",
       "apps/live-control-ui/src/buildSurface/useBuildAutosave.test.tsx",
       "apps/live-control-ui/src/buildSurface/useBuildExtraction.test.tsx",
