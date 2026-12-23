@@ -284,7 +284,44 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/restore)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/group)
+
+**Revision 17 · Chosen healing recipients.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/282)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/group)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/148)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/24)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8599)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8603)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8604).
+
+Two identical comparisons retained 13 prior proofs and added the last
+two instantaneous HU entries. 15 constructed, 2 partial, 322 held.
+Full simulation remains unmeasured. Mass Healing Word requires visible
+creatures. Mass Cure Wounds requires a visible point. The GM checks
+geometry, action availability, components and external modifiers.
+The SRD shared damage rule does not establish healing roll distribution.
+Ask once when multiple recipients are chosen. Each gets one modifier
+and its own HP cap. Retain revision 16 eligibility constraints.
+
+132 release-worker casts cover every supported slot level (3–9 and 5–9),
+one to six recipients and both multi-recipient choices. Deploy the
+[reader first](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51270740193)
+so rollback understands six before-images. Keep damage bounded to four.
+The optional PHB anchor for Mass Healing Word conflicts with SRD level 3.
+Exclude that alias pending separate source review. The SRD reference
+still works. Avoid repeating a roster write after a browser timeout.
+
+[Production 59627ac478db](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51273251945)
+passed public readiness and signed-out authentication. Signed-in Elderwyld
+test encounter revisions 46–54 used a disposable level-9 Cleric with
+Wisdom 18. Mass Healing Word at level 3 rolled 2 + 3 + 4 once for six,
+healing 2 + 5 × 9 = 47. The same-turn slot guard held after reload.
+Mass Cure Wounds at level 5 used separate rolls of 5 and 12 plus 4 each.
+The first answer left the saved revision unchanged. The second committed
+2 + 16 HP. Each cast spent one slot, persisted across reload and undid
+cleanly. Verified pools 2/2 and 1/1 and restored all test HP. Test records
+remain. 14 live generated paths (4 attack, 6 save, 4 healing). The other
+constructed spell, Sleep, still uses its authored interaction in Combat.
 
 **Revision 16 · Single-creature healing.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/280)
 → [comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/restore)
