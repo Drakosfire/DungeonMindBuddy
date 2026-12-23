@@ -213,12 +213,35 @@ and explain the tradeoff for the person choosing. Express relevant uncertainty i
 Leave limitations and requested_detail_gaps empty.""")
 
 
+SESSION_COMPARISON = ResponsePromptComponent("session_comparison", "1", """For a comparison, identify the requested subset before writing. Check each relevant
+entry against the records for that session. A plan establishes intent, a roster
+establishes preparation, and a play account can establish what happened. Cite each
+record you rely on, including the roster when explaining preparation. An omission
+alone cannot establish why something was absent. For options left unused, lead with
+the confirmed options and explain how their histories differ. Leave already used
+entries out unless the GM asks for them. Keep proposed next steps optional.""")
+
+
+def comparable_session_records(records):
+    """Only compare different kinds of usable evidence from the same session."""
+    kinds = {}
+    for record in records:
+        if record["passages"]:
+            group = kinds.setdefault(record["session_group"], set())
+            group.add(record["kind"])
+            if len(group) > 1:
+                return True
+    return False
+
+
 def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_schema=None, rules_instructions=None, related_page_instructions=None,
-                            recap_pages=False, completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False, accent_preview=None, build_review=None,
+                            recap_pages=False, completed_sessions=False, session_records=(), world_sheets=False, suggestion_unavailable=False, editable_chat=False, accent_preview=None, build_review=None,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     world_reply = world_discussion and not (current_draft and current_draft.get("requested_change"))
+    if session_records and not completed_sessions:
+        raise ValueError("Session records require completed session context")
     if recap_pages and (not world_discussion or direct_dialogue or related_page_instructions is not None):
         raise ValueError("Recap pages require a single World evidence contract")
     if direct_dialogue:
@@ -408,6 +431,8 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
                 "For each premise drawn from a session passage, use a separate session_record_claim with "
                 "its selection_id and a short unique supporting_quote copied from that passage. Keep other "
                 "sources, your conclusion and new ideas distinct."),)
+            if comparable_session_records(session_records):
+                components += (SESSION_COMPARISON,)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if plan_discussion and not rules_instructions and task in ("answer", "plan_contextual_discussion"):

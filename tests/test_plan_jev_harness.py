@@ -1661,6 +1661,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 records = work["completed_sessions"]["records"]
                 assert {r["session_group"] for r in records} == {1}
                 assert "For each premise drawn from a session passage" in packet["instructions"]
+                assert "identify the requested subset" in packet["instructions"]
+                assert "Cite each" in packet["instructions"]
                 assert "cut from the roster." not in req.content.decode()
                 passages = {p["kind"]: p for r in records for p in r["passages"]}
                 assert ("scene_note" in passages) == (session_kind == "compare_records")
@@ -1679,6 +1681,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             elif session_kind and not world_page:
                 work = json.loads(packet["input"][0]["content"])
                 selected, = work["completed_sessions"]["records"]
+                assert "identify the requested subset" not in packet["instructions"]
                 assert ("session_record_claim" in packet["instructions"]) == bool(selected["passages"])
                 assert ("No usable session passage" in packet["instructions"]) == (not selected["passages"])
                 if session_kind == "review":

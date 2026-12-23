@@ -270,3 +270,26 @@ def test_empty_adventure_record_does_not_disqualify_saved_recap():
     assert "Use the saved recap independently" in prompt.instructions
     assert "related_page_claim" in prompt.instructions
     assert "session_record_claim" not in prompt.instructions
+
+
+def test_comparison_requires_multiple_usable_kinds_in_one_session():
+    claim = {"properties": {"kind": {"const": "session_record_claim"}}}
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": [claim]}}}}
+    plan = dict(session_group=1, kind="plan", passages=[dict(text="A private detail")])
+    roster = dict(plan, kind="preparation")
+
+    def prompt(rows):
+        return compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                       session_records=rows, answer_schema=schema)
+
+    ordinary = prompt([]).instructions
+    for second in (plan, dict(roster, session_group=2), dict(roster, passages=[])):
+        assert prompt([plan, second]).instructions == ordinary
+    combined = prompt([plan, roster, dict(plan, kind="review")])
+    assert combined.instructions.count("identify the requested subset") == 1
+    assert "A private detail" not in combined.instructions
+    assert "including the roster" in combined.instructions
+    assert "An omission" in combined.instructions
+    assert "Silence leaves participation unknown" in combined.instructions
+    with pytest.raises(ValueError, match="require completed session context"):
+        compose_response_prompt(world_discussion=True, session_records=[plan, roster])
