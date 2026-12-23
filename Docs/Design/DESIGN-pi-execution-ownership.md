@@ -36,6 +36,18 @@ Apply the same rules to local operator exercise of the personal host.
    telemetry. See the [handoff requirements](../Roadmaps/ROADMAP-conversation-first.md#working-agreement-with-think-with-me).
    These are requirements. Acceptance still needs independent evidence.
 
+### Reversible tool decisions
+
+Apply the [reversible work decision](DESIGN-unified-world-conversation.md#reversible-work)
+at each tool. Record the current instruction independently of the sources
+that supplied arguments. Verify what reached the actual tool, including
+early corrections, later rejections and omitted material. Revalidate object
+identity and permission at commit. A routine internal transaction check
+need not become a second user decision. A rejected argument should leave
+the GM a useful way forward and retain available provider accounting.
+Use [ACT](../../evals/plan-authoring-benchmark.md#act-show-and-undo) to
+contrast direct execution, discussion, ambiguity and recovery.
+
 ## Slice 8 entry audit
 
 The initial review compared main `3d9c1b20eef` with standalone deployment

@@ -182,6 +182,17 @@ recovers the receipt before showing success. Older prepared reviews require
 a deliberate action to resume because opening the page grants no authority
 to publish them.
 
+## Conversational creation policy
+
+Apply [reversible work](DESIGN-unified-world-conversation.md#reversible-work)
+to standalone creation and creation with a relationship. The current
+instruction may refer to an entity developed in earlier discussion.
+Recover the intended name and attributes before asking the GM to repeat
+them. Keep existing endpoints, direction, World and all-or-nothing writes
+verified. Ask which existing entity only when that choice remains material.
+A domain prepare and confirm transaction need not add a user approval.
+The implementation described below still has narrower input support.
+
 ## Explicit create and connect commands in chat
 
 A signed-in World owner can ask Build chat to “Create a location named the
