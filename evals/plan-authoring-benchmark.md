@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Identify a saved account.** Contrast [D01 and D04](think_with_me/campaign_comparison.md) through ordinary World discussion. A verified recap can establish what happened. For an ordinary page whose title suggests a recap, identify the page by title, cite its account and distinguish what remains unverified about play. A request about the text itself needs no warning. Check the actual writer request and reopen the original revision.
+
 **Correct the original from another page.** Exercise [ordinary Send and a retained choice](../tests/application_state/test_conversation_passage.py) through the World opening on Home, Build and Adventure before and during a session. Contrast an explicit save, a proposed revision, a separate creative question, dismissal and a changed source. Verify the exact saved paragraph after reload, replay and Undo. Controlled model decisions cover plumbing only. Score the direct and contextual cases with live decisions independently.
 
 **Keep conversation available when an operation fails to register.** [Inject a failing action check](../Docs/Design/DESIGN-world-conversation-cutover-inventory.md#c3--isolate-a-failed-action-registration) on Home, Build and Adventure with and without play. Ask for a creative idea. Require the same answer and saved replay without warnings, lookups or effects. Verify other actions remain available and the failed operation cannot be claimed.
