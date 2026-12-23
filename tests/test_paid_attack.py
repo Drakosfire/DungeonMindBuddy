@@ -1176,3 +1176,90 @@ def test_saved_lethal_marker(monkeypatch):
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert current[0].draft.entities == saved.draft.entities
     assert latest(None, None, None, None, "slot:5") == (3, 1)
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize("heal,multiple", [(False, True), (True, False), (True, True)])
+def test_condition_removal_transaction(monkeypatch, heal, multiple):
+    from apps.live_control_server.services import cast_commit
+
+    saved, a, pair, sheet = wizard()
+    name, page, slot = ("Heal", 139, 7) if heal else ("Lesser Restoration", 144, 2)
+    sheet.update(classes="Cleric 13", abilities={"wis": 18}, attacks="")
+    spans = pair[1].evidence.spans
+    spans[:] = [s for s in spans if "SlotHeader" not in s.id]
+    for span in spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": "Cleric",
+            "spellCastingAbility0": "WIS",
+            "spellSource1": "Cleric",
+            "spellPage1": f"SRD 5.2.1 {page}",
+        }.get(span.id, span.text)
+    field = f"spellSlotHeader{slot}"
+    spans.append(
+        NS(id=field, page=5, text="1 Slot O", locator=Widget(field=field, occurrence=1))
+    )
+    raw = saved.model_dump(mode="json", by_alias=True)
+    draft = raw["draft"]
+    b = draft["entities"][1]
+    b.update(
+        hp=10 if heal else 100, max_hp=100, temp_hp=5, conditions=["poisoned", "Prone"]
+    )
+    draft["entities"].append(dict(b, id="other", order=3, name="Other", conditions=[]))
+    grant = next(r for r in c.save_cast.catalog() if r["name"] == "Color Spray")
+    cast_commit._apply_condition(
+        draft,
+        uuid4(),
+        dict(
+            condition=grant["save"]["on_failure"],
+            label="Color Spray",
+            action=grant["action"],
+            artifact=grant["program"],
+            source="a",
+            targets=["b", "other"] if multiple else ["b"],
+        ),
+    )
+    saved = c.CombatEncounterRecord.model_validate(raw)
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {str(slot): 0}
+    a.adjust = {str(slot): 1}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.slot = slot
+    a.sequences = {str(slot): 1}
+    choice = run()["decision"]
+    assert choice["matches"]["b"]["choices"] == ["Blinded", "Poisoned"]
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="monster")}
+    a.requirements_checked = True
+    if not heal:
+        with pytest.raises(c.Conflict):
+            run()
+        a.rulings["b"].remove = "Prone"
+        with pytest.raises(c.Conflict):
+            run()
+        a.rulings["b"].remove = "Blinded"
+    assert current[0].revision == 2
+    result = run()
+    assert result["status"] == "saved" and run() == result
+    after = current[0].draft
+    assert after.entities[1].hp == (90 if heal else 100)
+    assert after.entities[1].conditions == (
+        ["Prone"] if heal else ["poisoned", "Prone"]
+    )
+    assert after.entities[1].temp_hp == 5
+    assert after.last_cast.payment.remaining == 0
+    if multiple:
+        assert after.effects.active[0].target_ids == ["other"]
+        assert after.effects.history.intervals[0].targets == ["other"]
+    else:
+        assert (
+            not after.effects.active
+            and after.effects.history.intervals[0].ended is not None
+        )
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert current[0].draft.entities == saved.draft.entities
+    assert current[0].draft.effects == saved.draft.effects
+    assert latest(None, None, None, None, f"slot:{slot}") == (3, 1)
