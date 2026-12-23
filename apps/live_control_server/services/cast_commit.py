@@ -33,6 +33,20 @@ def _apply_condition(data, cast, effect):
 def _activate(data, event, cast):
     effect = event["timed_effect"]
     caster = effect["source"]
+    if effect["change"]["kind"] == "next_attack":
+        return _timed(
+            data,
+            "hit:" + str(cast),
+            event["effect_label"],
+            caster,
+            [effect["target"]],
+            next_attack={
+                "action": effect["action"],
+                "program": effect["program"],
+                "turn_started": False,
+                **effect["change"],
+            },
+        )
     if effect["change"]["kind"] == "prevent":
         return _timed(
             data,
@@ -207,6 +221,9 @@ def change(saved, attempt, result, payment=None):
         if life["prone"]:
             row["conditions"] = [*row["conditions"], "Prone"]
     ending = set(result["ended"])
+    # An eligible roll spends its modifiers even on a miss.
+    for event in result["events"]:
+        ending.update(event.get("consumed", []))
     old = None
     for event in result["events"]:
         for link in event.get("remove_links", []):

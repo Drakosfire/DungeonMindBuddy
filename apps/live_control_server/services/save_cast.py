@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "249e3a82a246f707ca7cec355ec5cf85f22148c73c0485ef4b31c19add0f934a"
+        != "b7d904a644313b8587178e02e2472810e3c0df8a03452cdef33f50311d2fa7f0"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -49,6 +49,7 @@ def resolve(base, attempt, spec, grant, eligible):
                 "alternative",
                 "object_damage",
                 "on_failure",
+                "perception",
                 "shape",
                 "radius",
                 "extent",
@@ -82,6 +83,11 @@ def resolve(base, attempt, spec, grant, eligible):
     elif roll_pools is not None:
         raise Conflict("Unexpected damage pools.")
     condition = save.get("on_failure")
+    modifier = None
+    if condition and condition.get("kind") == "next_attack":
+        modifier, condition = condition, None
+        if save.get("perception") != "see_or_hear":
+            raise Conflict("Check target requirements.")
     if condition and quote.get("ability") != ability:
         raise Conflict("Check the save ability.")
     direct = quote.get("direct")
@@ -101,6 +107,11 @@ def resolve(base, attempt, spec, grant, eligible):
             "decision": {
                 "kind": "targets",
                 **({"on_failure": condition} if condition else {}),
+                **(
+                    {"next_attack": modifier, "perception": save["perception"]}
+                    if modifier
+                    else {}
+                ),
                 "area": True,
                 **{
                     k: save[k]
@@ -135,7 +146,7 @@ def resolve(base, attempt, spec, grant, eligible):
         }
     if single and len(ids) != 1:
         raise Conflict("Choose exactly one recipient.")
-    if ("caps" in spec or direct) and not attempt.requirements_checked:
+    if ("caps" in spec or direct or modifier) and not attempt.requirements_checked:
         raise Conflict("Confirm casting range and components.")
     if len(set(ids)) != len(ids) or not set(ids).issubset(eligible):
         raise Conflict("Select each affected creature once.")
@@ -301,6 +312,25 @@ def resolve(base, attempt, spec, grant, eligible):
     event = proposal["event"]
     if rest or not event["settled"] or event["holds"] or event["pending"]:
         raise Conflict("Resolve outstanding consequences manually.")
+    timed = None
+    if modifier:
+        (target,) = ids
+        key = json.dumps(["initial", target], separators=(",", ":"), ensure_ascii=False)
+        passed = result["rolls"].get(key, {}).get("success")
+        if type(passed) is not bool:
+            raise Conflict("Check the target’s save.")
+        if not passed:
+            timed = {
+                "source": attempt.actor,
+                "target": target,
+                "action": spec["action"],
+                "change": modifier,
+                "program": digest(modifier),
+            }
+    if ("timed_effect" in proposal) != (timed is not None) or proposal.get(
+        "timed_effect"
+    ) != timed:
+        raise Conflict("Mismatched next attack effect.")
     allocation = event["allocation"]
     markers = proposal.get("death_markers", {})
     if "on_death" in save:
@@ -339,6 +369,11 @@ def resolve(base, attempt, spec, grant, eligible):
                 "target": k,
                 "hit": allocation["targets"][k]["taken"] > 0,
                 "life": event["life"][k],
+                **(
+                    {"timed_effect": timed, "effect_label": spec["name"]}
+                    if timed
+                    else {}
+                ),
                 **({"death_marker": markers[k]} if k in markers else {}),
                 "allocation": allocation["targets"][k],
             }

@@ -88,7 +88,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "9c4a74a4ee41dd35ad8937de27e060432b4113f67da1bc0431134c734da71a18"
+        != "e94375cc18aeac769fee7388bd576b84cd9e936ea30979b59756ac18eaf7ec03"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -282,6 +282,7 @@ def _timed_policies():
     policies = {
         (r["program"], r["action"]): r.get("save", {}).get("on_failure")
         for r in save_cast.catalog()
+        if r.get("save", {}).get("on_failure", {}).get("kind") != "next_attack"
     }
     for row in _attack_catalog()["rows"]:
         rider = row.get("on_hit", {})
@@ -350,6 +351,8 @@ def evaluate(saved, attempt, binding):
     if not hit_condition and any(r.condition_immune for r in attempt.rulings.values()):
         raise Conflict("Unexpected condition immunity.")
     condition = spec.get("save", {}).get("on_failure")
+    if condition and condition.get("kind") == "next_attack":
+        condition = None
     if condition and any(
         r.defense not in ("normal", "immunity") or r.save is not None
         for r in attempt.rulings.values()
@@ -427,19 +430,27 @@ def evaluate(saved, attempt, binding):
                 ]
         facts["actors"][k] = item
     state = saved.draft.effects
+    next_attacks = []
     sources = {}
     sight_blocked = set()
     policies = None
     relevant = set()
     for effect in state.active if state else []:
-        if effect.next_attack:
-            # Rollback reader cannot consume a qualifying roll safely.
-            recipients = effect.target_ids
-            if not spec.get("save") and (
-                actor in recipients if effect.next_attack.role == "attacker"
-                else targets.intersection(recipients)
-            ):
-                raise Conflict("Resolve this next attack manually and clear its modifier.")
+        if roll := effect.next_attack:
+            if "save" not in spec:
+                if state.cursor < state.processed:
+                    raise Conflict("Return to the current turn before rolling.")
+                term = roll.model_dump(exclude={"action", "program", "turn_started"})
+                if digest(term) != roll.program:
+                    raise Conflict("Check the next attack modifier.")
+                next_attacks.append(
+                    {
+                        "id": effect.id,
+                        "target": effect.target_ids[0],
+                        "action": roll.action,
+                        "program": roll.program,
+                    }
+                )
             continue
         if effect.prevention or effect.terrain:
             continue
@@ -508,6 +519,8 @@ def evaluate(saved, attempt, binding):
     }
     base = interaction_snapshot(record, facts, context)
     if "save" in spec:
+        if save.get("perception") and state and state.cursor < state.processed:
+            raise Conflict("Return to the current turn before casting.")
         if rows[actor].waiting_to_enter or (state and state.pending):
             raise Conflict("Resolve pending turns first.")
         # Preserve concentration ownership and the pinned original record.
@@ -547,6 +560,8 @@ def evaluate(saved, attempt, binding):
             effect["targets"] = []
     x["spans"] = {k: v for k, v in x["spans"].items() if k in facts["effects"]}
     snap["review"]["snapshot"] = digest(x)
+    if next_attacks:
+        snap["review"]["next_attacks"] = next_attacks
     if sources:
         snap["review"]["condition_sources"] = sources
     data = {
@@ -594,7 +609,18 @@ def evaluate(saved, attempt, binding):
     ]
     result = attack_worker.ask(data)
     if result.get("status") == "proposal":
+        remaining = {e.id: e for e in state.active if e.next_attack} if state else {}
         for event in result["events"]:
+            due = {
+                key
+                for key, e in remaining.items()
+                if e.target_ids[0]
+                == (actor if e.next_attack.role == "attacker" else event["target"])
+            }
+            if event.get("consumed", []) != sorted(due):
+                raise Conflict("Check the attack modifiers before applying this roll.")
+            for key in due:
+                del remaining[key]
             expected = None
             if (
                 rider
@@ -608,7 +634,7 @@ def evaluate(saved, attempt, binding):
                     "change": rider,
                     **(
                         {"program": digest(rider)}
-                        if hit_condition or rider["kind"] == "prevent"
+                        if hit_condition or rider["kind"] in {"prevent", "next_attack"}
                         else {}
                     ),
                 }

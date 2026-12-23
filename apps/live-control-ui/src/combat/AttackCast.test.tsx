@@ -443,3 +443,17 @@ it('validates the size and count quoted for each independent pool',async()=>{
   fireEvent.click(submit);
   await waitFor(()=>expect(send.mock.lastCall?.[0].answers).toMatchObject([{value:{faces:[10,1,2,3,6,2,5]}}]));
 });
+
+it('shows next attack against the recipient for a hit',async()=>{
+  paidFixture([2],balances,false,{count:1,on_hit:{kind:'next_attack'},range:'120 feet',components:'V, S'});
+  fireEvent.click(screen.getByRole('button',{name:'Cast Scorching Ray'}));
+  expect(await screen.findByText(/next attack against this creature.*advantage/)).toBeVisible();
+});
+it('confirms sight or hearing before rolling damage with a save rider',async()=>{
+  paidFixture([2],balances,true,{count:1,next_attack:{mode:'disadvantage'},perception:'see_or_hear'},'Blight');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Blight'}));
+  expect(await screen.findByText(/its next attack.*disadvantage/)).toBeVisible();
+  fireEvent.click(screen.getByLabelText('Target Wizard'));
+  fireEvent.change(screen.getByLabelText('Wizard save bonus'),{target:{value:'0'}});
+  expect((screen.getByText(/Confirm sight or hearing, range & components/) as HTMLButtonElement).disabled).toBe(false);
+});
