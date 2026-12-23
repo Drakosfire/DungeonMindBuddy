@@ -612,3 +612,69 @@ def test_group_one_recipient(monkeypatch):
     a.roll_mode = None
     a.answers = [{"request": run()["request"], "value": {"faces": [2] * 5}}]
     assert run()["status"] == "saved" and current[0].draft.entities[1].hp == 40
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize("fail,immune", [(True, True), (True, False), (False, False)])
+def test_independent_consequences(monkeypatch, fail, immune):
+    name, page = "Thunderwave", 169
+    saved, a, pair, sheet = wizard()
+    fields = pair[1].evidence.spans
+    for item in fields:
+        item.text = {"spellName1": name, "spellPage1": f"SRD 5.2.1 {page}"}.get(
+            item.id, item.text
+        )
+    fields.append(
+        NS(
+            id="dc",
+            page=5,
+            text="15",
+            locator=Widget(field="spellSaveDC0", occurrence=1),
+        )
+    )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    levels = [row["level"] for row in run()["pools"]]
+    assert levels == [2, 3]
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {str(n): 1 for n in levels}
+    a.slot = 3
+    decision = run()["decision"]
+
+    assert decision["shape"] == "cube" and decision["extent"] == 15
+    assert len(decision["consequences"]) == 3
+    a.targets = ["b", "a"]
+    a.rulings = {key: c.Ruling(scope="character", modifier=2) for key in a.targets}
+    if immune:
+        a.rulings["b"].defense = "immunity"
+    a.requirements_checked = True
+    r = run()
+    assert r["decision"]["count"] == 4
+    a.answers.append({"request": r["request"], "value": {"faces": [2, 3, 3, 3]}})
+    for _ in range(2):
+        r = run()
+        assert r["decision"]["ability"] == "constitution"
+        assert current[0].revision == 2
+        roll = 12 if fail and r["decision"]["target"] == "b" else 13
+        a.answers.append(
+            {"request": r["request"], "value": {"d20": [roll], "dice": {}}}
+        )
+    assert run()["status"] == run()["status"] == "saved"
+    draft = current[0].draft
+    assert [e.hp for e in draft.entities] == [35, 40 if immune else 29 if fail else 35]
+    expected = [{"kind": "push_away", "target": "b", "feet": 10}] if fail else []
+    expected.extend(
+        [
+            {"kind": "push_unsecured_inside_away", "feet": 10},
+            {"kind": "audible", "feet": 300},
+        ]
+    )
+    assert [x.model_dump() for x in draft.last_cast.consequences] == expected
+    assert latest(None, None, None, None, "slot:3") == (2, 0)
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert latest(None, None, None, None, "slot:3") == (3, 1)
+    assert not current[0].draft.last_cast.consequences
+    assert all(e.hp == 40 for e in current[0].draft.entities)

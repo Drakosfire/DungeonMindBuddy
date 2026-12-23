@@ -264,3 +264,14 @@ it('distinguishes identical names by roster position on a failed save',()=>{
   render(<SavedAreaConsequence entities={entities} consequences={[{kind:'push_away',target:'b',feet:10}]}/>);
   expect(screen.getByRole('status')).toHaveTextContent('Push Goblin · #2 10 ft away');
 });
+
+it('shows the chosen cube origin and independent outcomes before rolling',async()=>{
+  const save=saveCatalog.rows.find(row=>row.name==='Thunderwave')!.save;
+  paidFixture([3],balances,true,save,'Cube');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Cube'}));
+  await screen.findByText(/15 ft cube/);
+  expect(screen.getByText(/origin on a face/)).toBeTruthy();
+  expect(screen.getByText('Push 10 ft away on failure.')).toBeTruthy();
+  expect(screen.getByText(/unsecured objects entirely inside/)).toBeTruthy();
+  expect(screen.getByText('Audible within 300 ft.')).toBeTruthy();
+});

@@ -34,7 +34,7 @@ def change(saved, attempt, result, payment=None):
             },
         )
         if "restored" in event:
-            row["hp"]=event["hp"]
+            row["hp"] = event["hp"]
             continue
         life = event["life"]
         row.update(hp=life["hp"], temp_hp=life["temporary"], defeated=life["dead"])
@@ -93,6 +93,7 @@ def change(saved, attempt, result, payment=None):
         "request": digest(attempt.model_dump(mode="json")),
         "receipt": result["receipt"],
         "artifact": result["artifact"],
+        "consequences": result.get("consequences", []),
         "before": prior,
         "effects": old,
         "undone": False,
