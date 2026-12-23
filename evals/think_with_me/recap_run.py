@@ -23,6 +23,7 @@ from . import (
 from . import supplemental_run as run
 from .full_replay import require, verify_group
 from .recap_identity import (
+    CASES,
     FAMILY,
     EVIDENCE,
     PRODUCTS,
@@ -85,11 +86,11 @@ def replay_group(directory, case, arm):
     before = load(path, "history-before")
     require(not before["turns"], "Nonempty conversation")
     route.validate(load(path, "request"), before, case.message, b"return=saved-turn")
-    # C09's encounter is not an ended session.
+    # The Combat Tracker encounter is not an ended session.
     sessions = dict(record)
     if case.origin == "Combat Tracker":
         sessions.pop("other")
-    evidence, row = journey_replay.observe(path, sessions, step, {})
+    evidence, row = journey_replay.observe(path, sessions, step, lab.session_fixture(case))
     require(
         evidence["review"]["stayedOnPage"] and row["effectok"] and not row["assisted"],
         "Effect or journey violation",
@@ -131,7 +132,7 @@ def claim(gate, path, arm, index, pins):
         "Unverified study",
     )
     gate.verify_measurements(gate.requirements(record, actual), receipt["measurements"])
-    require(0 <= index < len(lab.transfer.CASES), "Unregistered case")
+    require(0 <= index < len(CASES), "Unregistered case")
     rank = 2 * index + order(index).index(arm)
     marks = parent / "originals"
     marks.mkdir(exist_ok=True)
@@ -159,7 +160,7 @@ def worker(arm, bundle, folder, send):
     pair(pins)
     with pi_capture.bind_workers(expected_scheduler=observed.SCHEDULER):
         counts = asyncio.run(run.worker.clients())
-        for i, case in enumerate(lab.transfer.CASES):
+        for i, case in enumerate(CASES):
             shared = json.loads(input())
             directory = folder / f"group-{i:02}"
             steps = lab.steps(case)
@@ -273,7 +274,7 @@ def child(root, arm, bundle, folder):
 
 
 def start_pair(stack, empty, i, children, output):
-    case = lab.transfer.CASES[i]
+    case = CASES[i]
     template, record = stack.enter_context(lab.matched(empty, case))
     shared = dict(template=template, record=record)
     save(output, case.key, shared)
@@ -286,7 +287,7 @@ def start_pair(stack, empty, i, children, output):
 
 
 def verify_pair(output, i):
-    case = lab.transfer.CASES[i]
+    case = CASES[i]
     shared = load(output, case.key)
     checks = {}
     clones = [shared["template"]]
@@ -302,7 +303,7 @@ def verify_pair(output, i):
 
 def replay_arm(output, arm):
     folder = output / arm
-    cases = lab.transfer.CASES
+    cases = CASES
     tips = observed.audit(folder, len(cases))
     for i, case in enumerate(cases):
         directory = folder / f"group-{i:02}"
@@ -417,7 +418,7 @@ def launch(mode, roots, bundles, output, core):
         ) as receipt:
             save(output, "receipt-id", receipt.name)
             save(output, "verified", gate.load(receipt))
-            for i, case in enumerate(lab.transfer.CASES):
+            for i, case in enumerate(CASES):
                 if i:
                     active = stack.enter_context(ExitStack())
                     start_pair(active, empty, i, children, output)

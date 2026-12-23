@@ -14,6 +14,7 @@ from application_state.world_catalog.service import create_world, list_worlds
 from evals.buddy_benchmark.cohort_capture import APP_DSN, CORE_DSN, require_read_only_core
 from evals.buddy_benchmark.disposable_database import disposable_benchmark_database
 from evals.conversation_first.synthetic import fingerprint
+from .campaign_comparison import CASES, Comparison
 from . import fixture, journey, recap_transfer as transfer, supplemental_worlds as worlds
 
 NEUTRAL = transfer.Document("River chart", "The north quay has three bollards.", None)
@@ -28,9 +29,15 @@ def steps(case):
                  page=case.origin, reload=False, message=case.message)]
 
 
+def session_fixture(case):
+    if not isinstance(case, Comparison) or not case.roster:
+        return {}
+    return {"session": {"prepared_roster": "Prepared: " + ", ".join(case.roster) + "."}}
+
+
 def _seed(app, case):
     fixture._database(app)
-    if list_worlds() or case not in transfer.CASES:
+    if list_worlds() or case not in (*transfer.CASES, *CASES):
         raise ValueError("Expected an empty disposable App and a registered case")
     world = create_world(name="[TEST] Low water").record.world_id
     record = dict(world=world, variant=case.key, build=transfer.commit(world, NEUTRAL),
@@ -43,8 +50,9 @@ def _seed(app, case):
         record["other"] = dict(template=template, review=dict(title=title))
     if case.scene_note:
         record["session"] = worlds._ended(world, dict(
-            title="Towpath", scene_note=case.scene_note, original_plan="Visit the river.",
-            ended_at="2026-12-17T18:00:00Z"), [])
+            title="Towpath" if not isinstance(case, Comparison) else ("Orchard" if case.roster else "Kiln"),
+            scene_note=case.scene_note, original_plan=getattr(case, "original_plan", "Visit the river."),
+            ended_at="2026-12-17T18:00:00Z"), list(getattr(case, "roster", ())))
     for doc in case.documents:
         scope = world
         if doc.foreign:
@@ -95,6 +103,20 @@ def verify(app, case, record):
         review = record["session"]["review"]
         if [s["text"] for s in review["sources"]] != [case.scene_note] or [r["sha256"] for r in reviews] != [review["sha256"]]:
             raise ValueError("Changed disputed session")
+        if isinstance(case, Comparison):
+            saved = worlds.read_campaign_session(
+                world_id=world, run_id=review["run_id"], review_revision=1,
+                include_plan=True, include_preparation=True,
+            )
+            session = record["session"]
+            if (saved.review["sha256"] != review["sha256"]
+                    or saved.plan.content_sha256 != session["plan"]["content_sha256"]
+                    or str(saved.plan.work_revision_id) != session["plan"]["work_revision_id"]
+                    or not saved.plan.markdown.endswith("\n" + case.original_plan + "\n")
+                    or tuple(name for row in saved.preparation for name in row.names) != case.roster
+                    or [row.template.model_dump(mode="json") for row in saved.preparation]
+                    != ([session["template"]] if case.roster else [])):
+                raise ValueError("Changed comparison sources")
     elif reviews:
         raise ValueError("Unexpected completed session")
 
@@ -114,7 +136,7 @@ def sources(case, original, arm):
         record["source_text"][doc.title] = doc.text
         record["expected_recap_by_title"][doc.title] = (
             dict(document_class="recap", campaign_id=doc.campaign, session=doc.session)
-            if arm == "candidate" and doc.session is not None else None
+            if (arm == "candidate" or isinstance(case, Comparison)) and doc.session is not None else None
         )
     return record
 
@@ -142,7 +164,7 @@ def isolated_arm(empty, template, record, case, arm, root):
     """Publish only the unrelated Build origin and restore restricted Core before mounting."""
     from .supplemental_run import distinct, provision
 
-    if arm not in ("control", "candidate") or case not in transfer.CASES:
+    if arm not in ("control", "candidate") or case not in (*transfer.CASES, *CASES):
         raise ValueError("Unknown transfer position")
     distinct(empty["app"], template)
     distinct(template, empty["core"])
