@@ -154,6 +154,21 @@ policy. A manifest cannot substitute a different model, transport or
 endpoint. Compare the actual serialized model IDs with the registered
 product before grading. Unsupported model fields fail validation.
 
+Set `opening.focus_scope` to `document_v1` in an isolated profile to test
+whether the GM means the focused document or a historical record. This
+changes only the two saved-work descriptions when those reads are offered.
+The combined read describes what a verified recap can support. The opening
+does not know the focused document class. The authorized read must establish
+it. With no saved-work offer the provider request stays unchanged. Omit this
+setting for historical profiles. Keep this experiment out of hosted delivery.
+
+The local setting `opening.scope_question=need_v1` asks whether the answer
+needs independent campaign evidence. It replaces the wording of the existing
+optional research question and both descriptions. It requires optional lookup.
+It does not select a source, authorize a read, change a threshold or add a
+question. Verify requested work, the optional offer and any actual read
+independently. Omit this field to preserve earlier profiles.
+
 Use writer_effort for composed replies and review.effort for evidence
 review. Supported levels are minimal, low and medium. Review defaults to
 low. Without a writer override the existing task policy applies.
