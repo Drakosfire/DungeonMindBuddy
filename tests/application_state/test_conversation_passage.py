@@ -402,3 +402,41 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
     page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert page.metadata.document_class is None
     assert page.markdown == prior["assistant_text"]
+
+
+@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted"])
+def test_recap_argument_binding(chat, monkeypatch, case):
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import conversation_document, recap_ingest_context as context
+
+    with unit_of_work() as conn:
+        native, version = conn.execute("""INSERT INTO workspace.world_native_binding
+            (world_id, native_world_id, status, binding_version, validated_at, validated_head_revision_id)
+            VALUES (%s,'native','active',1,'2026-12-23','head') RETURNING native_world_id,binding_version""",
+            (WORLD,)).fetchone()
+    binding = SimpleNamespace(native_world_id=native, binding_version=version, managed_world_id=WORLD)
+    monkeypatch.setattr(conversation_document, "list_recap_campaigns",
+                        lambda scope: (context.recap_binding_token(binding), ["C2", "C20"]))
+    monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    message = "Save a new Session 32 recap for C20. " + OLD
+    if case == "prefix":
+        chat.creation.update(campaign="C2")
+    elif case == "other":
+        message += " Also C2."
+    elif case == "wrong_session":
+        chat.creation.update(session=31)
+    elif case == "multiple":
+        message += " Include Session 31."
+    elif case == "omitted":
+        chat.creation.update(campaign=None)
+    saved = chat.post("workspace", message)
+    if case != "save":
+        assert "saved_document" not in saved
+        assert len(pages.list_pages(world_id=WORLD)) == 2
+        return
+    page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+    assert page.markdown == OLD
+    assert page.metadata == pages.PageMetadata(document_class="recap", recap_campaign_id="C20", recap_session=32)
+    assert chat.undo(saved) == chat.undo(saved)

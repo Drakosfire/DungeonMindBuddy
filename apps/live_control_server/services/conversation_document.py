@@ -1,4 +1,5 @@
 """Create a standalone Page only under the current World instruction."""
+import re
 from typing import Literal
 
 from markdown_it import MarkdownIt
@@ -56,6 +57,18 @@ def _unsupported(body):
                for part in (token, *(token.children or [])))
 
 
+def _mentioned(text, identifier):
+    # Identifier equality only. A prefix of another ID never grants a target.
+    return re.search(r"(?<![\w.-])" + re.escape(identifier) + r"(?![\w-]|\.[\w.-])", text) is not None
+
+
+def _verify_session(message, session):
+    # Bind the argument to the GM's explicit reference, never generated prose.
+    labels = re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", message)
+    if set(labels) != {str(session)}:
+        raise ValueError("Expected a unique session reference")
+
+
 def _materialize(raw, state):
     output = Creation.model_validate(raw)
     if output.mode == "decline":
@@ -72,8 +85,10 @@ def _materialize(raw, state):
         raise ValueError("Unsafe or missing document content")
     if (output.kind == "recap") != (output.session is not None):
         raise ValueError("Session binding required only for a recap")
+    if output.kind == "recap":
+        _verify_session(state["user_utterance"], output.session)
     if output.campaign is not None and (output.kind != "recap" or not output.campaign
-                                        or output.campaign not in state["user_utterance"]):
+                                        or not _mentioned(state["user_utterance"], output.campaign)):
         raise ValueError("Campaign not supplied")
     return (output, body), {}
 
@@ -109,6 +124,9 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     if output.kind == "recap":
         token, campaigns = list_recap_campaigns(world)
         campaign = output.campaign
+        mentioned = [key for key in campaigns if _mentioned(turn.user_text, key)]
+        if mentioned and mentioned != [campaign]:
+            return "Which single campaign should I use? I left the World unchanged.", None
         if campaign is None and len(campaigns) == 1:
             campaign = campaigns[0]
         if campaign not in campaigns:
