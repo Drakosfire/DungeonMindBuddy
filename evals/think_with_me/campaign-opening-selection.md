@@ -88,3 +88,55 @@ The four R01 menus, A04, B04, T01 and I03 selected discovery. The focused A04 se
 T04 selected discussion at 0.69 versus World research at 0.28. Its opening contained all three earlier exchanges, including the prior assistant's summary of the session note. A summary in chat can help explain why the request resembles a recap of conversation. That interpretation is a hypothesis. The summary does not supply a verifiable citation. Distinguish a request to attribute a fact to its original record from a request to restate what people said in the conversation. Evaluate the former through actual source reads, passage use and reopening. Preserve explicit source restrictions. Do not infer a writer failure from a decision-only experiment.
 
 [Buddy #8584](https://github.com/Drakosfire/DungeonMindBuddy/pull/8584) at 755064ffd0af and [OverMind #277](https://github.com/Drakosfire/DungeonOverMind/pull/277) at 92abcdf8c825 produced completed receipt 372d6d7f2e02a64017307833. Verified each of 17 request hashes, raw votes, HTTP 200 and one sending/response event pair, plus the ten earlier selection hashes. Jev 1.14.0 reported 19,781 input and 3,008 output tokens. HTTP durations totaled 4.524 seconds with median 0.245 and nearest-rank p95 0.472 seconds. No billed price was supplied. No writer, lookup or campaign effect executed. No change to recall scores or release status.
+
+## Focused document scope
+
+**Hold.** Eleven of twelve changed requests met the declared route.
+Both Adventure openings chose World research, and the explicit card-only
+question stayed on the saved plan. The implicit creative follow-up I02
+still offered an optional lookup. No source ran in this decision study.
+
+The [local profile](https://github.com/Drakosfire/DungeonMindBuddy/pull/8611)
+changed only the descriptions of the saved item and the saved item with
+World evidence. It kept the original World research description. The
+distinction is whether the GM means this document or a record of another
+time. Being in focus cannot establish which session a document describes.
+A verified recap may establish an event it explicitly records.
+
+| Existing position | Jev choice | Selected probability | Effective result |
+| --- | --- | ---: | --- |
+| R01 Build | World research | .82 | Discover records |
+| R01 Adventure Prep | World research | .71 | Discover records |
+| R01 Adventure Run | World research | .82 | Discover records |
+| A04 | World research | .58 | Discover records |
+| Card-only A04 contrast | Saved work | .50 | Saved plan alone |
+| B03 | Discuss | 1.00 | No lookup offer |
+| B04 | World research | .99 | Discover records |
+| B09 | Discuss | .60 | No lookup offer |
+| B10 | Adventure proposal | .85 | Proposal selected |
+| I01 | Discuss | .83 | No lookup offer |
+| I02 | Discuss | 1.00 | Optional lookup offered |
+| I03 | World research | .92 | Discover records |
+
+On “How could the crew help?” the separate source scope vote was .55
+include and .45 exclude. For B09 the same vote was .49 include and .51
+exclude. The latter crossed the threshold narrowly. A single observation
+cannot establish stability. The optional offer concerns what the writer
+may do. It neither proves a lookup nor measures the quality of a reply.
+
+The [evaluator](https://github.com/Drakosfire/DungeonMindBuddy/pull/8612)
+at `d0d329f3b941ef55f5490529b26d7d25730dbc4a` and
+[registration](https://github.com/Drakosfire/DungeonOverMind/pull/286)
+at `a8f286b762fade4f4205b65dca6ab8996d06ffcd` reconstructed 16 retained
+questions and one derived card contrast. Five unchanged menus stayed
+offline, workspace R01 and T01–T04. The earlier T04 miss is still open.
+The 12 changed menus were each sent once to Jev 1.14.0. Verified receipt
+`14ca74171852f94c43970005` and all request hashes, raw votes, parsed
+selections and single HTTP 200 event pairs. Total input and output were
+14,330 and 2,491 tokens. HTTP durations totaled 3.284 seconds, median
+0.244 and nearest-rank p95 0.583 seconds. No billed price was supplied.
+
+Keep the existing recall scores and all holds. No writer, draft, source,
+proposal execution or campaign effects were exercised. Inspect the
+independent source permission question before further changes to focused
+work. Do not relax the creative check or infer behavior on untouched menus.
