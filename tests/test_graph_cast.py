@@ -104,3 +104,18 @@ def test_cast(cls, roll, defense, hp):
         restored.entities == saved.draft.entities
         and restored.effects == saved.draft.effects
     )
+
+
+@pytest.mark.skipif(
+    not os.getenv("BUDDY_ATTACK_WORKER"), reason="release worker integration"
+)
+def test_canonical_selected_class():
+    saved, a, pair, sheet = caster("Warlock")
+    next(
+        s for s in pair[1].evidence.spans if s.id == "spellCastingClass0"
+    ).text = "WARLOCK"
+    sheet["attacks"] = sheet["attacks"].replace("d12", "d12+4")
+    a.selected = True
+    binding = c.bind(pair, sheet, a)
+    assert binding[2]["source"] == "warlock"
+    assert c.evaluate(saved, a, binding)["decision"]["kind"] == "targets"
