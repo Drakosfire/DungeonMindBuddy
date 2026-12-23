@@ -231,7 +231,7 @@ SESSION_ADVICE = ResponsePromptComponent("session_advice", "1", """When asked fo
 Keep its factual basis in separate cited claims. Cite the plan for intent, the
 prepared roster for what was ready and the play account for what happened.
 Keep each claim within what its cited passage supports. Put only your proposed
-next step in uncited advice. For factual questions, omit recommendations.""")
+next step in uncited advice. Omit recommendations only for purely factual questions.""")
 
 
 def has_session_advice_evidence(records):

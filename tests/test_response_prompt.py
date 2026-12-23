@@ -358,5 +358,6 @@ def test_session_advice_requires_all_three_sources_in_one_group(play_source):
     full = prompt(play, roster, plan, roster)
     assert full == prompt(plan, roster, play)
     assert full.count(advice) == 1
+    assert "only for purely factual questions" in full
     assert "including the roster" in full
     assert "private excerpt" not in full
