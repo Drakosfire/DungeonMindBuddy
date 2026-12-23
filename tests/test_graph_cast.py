@@ -126,9 +126,32 @@ def test_canonical_selected_class():
     "roll,defense,hp",
     [(1, "normal", 40), (12, "normal", 34), (20, "normal", 28), (12, "immunity", 40)],
 )
-@pytest.mark.parametrize("clock", [False, True])
+@pytest.mark.parametrize("clock", [False, True, "active"])
 def test_timed_attack(monkeypatch, roll, defense, hp, clock):
-    saved, a, pair, sheet = caster("Wizard")
+    from application_state.combat_encounters.effects import MechanicalHistory
+
+    prior = [active("prior", "a", [])] if clock == "active" else []
+    saved, a, pair, sheet = caster("Wizard", prior)
+    if prior:
+        saved.draft.effects.history = MechanicalHistory.model_validate(
+            dict(
+                version=1,
+                stream="existing",
+                ticks=[dict(id="old", kind="effect.applied", actor="a", number=1)],
+                intervals=[
+                    dict(
+                        effect="prior",
+                        name="Unknown",
+                        source="a",
+                        targets=[],
+                        applied=0,
+                        began=0,
+                        ended=None,
+                    )
+                ],
+                decisions=[],
+            )
+        )
     if not clock:
         saved.draft.effects = None
     sheet["attacks"] = "Ray of Frost · +7 · 2d8 Cold"
@@ -163,8 +186,27 @@ def test_timed_attack(monkeypatch, roll, defense, hp, clock):
     assert draft.entities[1].hp == hp
     if roll == 1:
         assert draft.effects == saved.draft.effects
+        ask = c.attack_worker.ask
+
+        def null_effect(data):
+            reply = ask(data)
+            if reply.get("status") == "proposal":
+                reply["events"][0]["timed_effect"] = None
+            return reply
+
+        monkeypatch.setattr(c.attack_worker, "ask", null_effect)
+        with pytest.raises(c.Conflict, match="Mismatched hit effect"):
+            run()
     else:
-        (effect,) = draft.effects.active
+        if prior:
+            assert draft.effects.active[:-1] == saved.draft.effects.active
+            assert (
+                draft.effects.history.intervals[:-1]
+                == saved.draft.effects.history.intervals
+            )
+            assert draft.effects.history.ticks[:-1] == saved.draft.effects.history.ticks
+            assert draft.effects.history.stream == "existing"
+        effect = draft.effects.active[-1]
         assert (
             effect.speed.feet == 10
             and effect.source_id == "a"
