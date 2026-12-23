@@ -7,7 +7,8 @@ and delivery. The existing roadmap, issue, or PR owns scope and current state.
 ## 1. Re-anchor
 
 Read the governing contract, the owning work record, current integration head,
-and overlapping PRs. Establish what the predecessor actually delivered, the
+and overlapping PRs. If current authority conflicts, reconcile the owning
+records before dispatching dependent work. Establish what the predecessor actually delivered, the
 invariant and failure cases for the next slice, and what remains unproven.
 Historical evidence is useful when it answers a specific question. Assess its
 revision and limits before relying on it.
@@ -30,7 +31,9 @@ checkpoint and split the work or resolve the boundary with its owner.
 
 Use one open implementation PR per workstream unless the assigned owner has
 authorized a stack or parallel-independent delivery. Record each stack parent,
-base, and merge/rebase order. Authorize a successor only after its predecessor
+base, and merge/rebase order. If dependent PRs have already accumulated without
+an authorized topology, stop dispatch and record a serial drain order with
+the owner. Authorize a successor only after its predecessor
 and state updates are verified.
 
 ### Safe parallelism

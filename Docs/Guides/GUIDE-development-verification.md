@@ -110,7 +110,7 @@ two long qualification workflows, [hosted validation](../../.github/workflows/ho
 and [World ownership](../../.github/workflows/world-ownership-core.yml).
 Preserve manual dispatch, workflow jobs, the short regression workflows, and
 the local verifier guard. Roll back the pause by restoring the exact parent
-trigger blocks from the original cutover. Keep job definitions, branch
+trigger blocks from the [original parent](https://github.com/Drakosfire/DungeonMindBuddy/tree/c93fe15abeb3b19adf3fd901ca8ec5ae558d43ab/.github/workflows). The [cutover diff](https://github.com/Drakosfire/DungeonMindBuddy/commit/854041e955e2857de92e572f8b0794b98b098eb7) identifies the exact two edits. Keep job definitions, branch
 protections, required contexts, and deployment safeguards intact.
 
 Before declaring a verifier cutover or rollback complete, verify the exact

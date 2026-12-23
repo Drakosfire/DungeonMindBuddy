@@ -53,6 +53,8 @@ tests/test_*.py (including nested directories) or UI .test. paths. Eleven
 met the path restrictions. This estimates avoided jobs, not release latency.
 Replay included both sides of cross-boundary renames, deletion, contract edits
 and stale base. Existing #2298, #2302 and #2288 use different workflow files.
+The denied revisions `800a` and `550975` stay on their original branches.
+Do not retry or transfer those revisions to another branch.
 
 ## UI cache pilot · db58e2a0b984
 
