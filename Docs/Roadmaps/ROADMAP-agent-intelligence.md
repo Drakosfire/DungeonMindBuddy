@@ -105,6 +105,12 @@ card-only request. Hold at 11/12 changed routes. The follow-up asking how
 the crew could help still offered optional research. Five unchanged menus
 stayed offline. Preserve the T04 attribution miss and prior scores.
 
+The [evidence question](../../evals/think_with_me/campaign-opening-selection.md#evidence-need)
+kept all six discussion requests free of lookup offers but missed T04
+again. Hold at 16/17. Inspect how a prior verified citation can be found
+and reauthorized when the GM asks which parts came from the record.
+Preserve independent evidence for each part of the answer.
+
 Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Inspect the existing multi-session questions and their cited passages. Score each part separately.
 
 ### 1C. Reconcile the records
