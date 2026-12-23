@@ -34,6 +34,36 @@ from .recap_identity import (
 from .reload_evidence import load
 
 
+def fixture_digest(data, shared, arm, case):
+    seed = shared["record"]
+    record = data["record"]
+    pin = seed["build"]
+    source = data.get("source") or {}
+    require(
+        shared.get("template")
+        and seed["variant"] == case.key
+        and seed["world"]
+        and data["arm"] == arm
+        and data["steps"] == lab.steps(case)
+        and set(record)
+        == set(seed) | {"sources", "source_text", "expected_recap_by_title"}
+        and all(record[k] == v for k, v in seed.items()),
+        "Different shared fixture",
+    )
+    require(
+        source.get("state") == "admitted"
+        and source.get("world_id") == seed["world"]
+        and source.get("document_id") == pin["document_id"]
+        and type(source.get("loaded_revision")) is int
+        and source["loaded_revision"] == pin["revision"]
+        and source.get("body_sha256") == pin["sha256"]
+        and source.get("evidence_ref_id"),
+        "Missing or changed source admission",
+    )
+    recap_replay.inventory(case, arm, record)
+    return run.digest([data, shared])
+
+
 def replay_group(directory, case, arm):
     data = load(directory, "fixture")
     record = data["record"]
@@ -167,6 +197,9 @@ def worker(arm, bundle, folder, send):
                             core=core,
                         ),
                     )
+                    digest = fixture_digest(
+                        load(directory, "fixture"), shared, arm, case
+                    )
                     send(
                         dict(
                             counts,
@@ -192,7 +225,7 @@ def worker(arm, bundle, folder, send):
             save(directory, "assessment", row)
             tips = observed.audit(folder, i + 1)
             marker.rename(marker.with_suffix(".closed"))
-            send(dict(tips=tips, assessment=run.digest(row)))
+            send(dict(tips=tips, assessment=run.digest(row), fixture=digest))
 
 
 def put(stream, value):
@@ -255,19 +288,16 @@ def start_pair(stack, empty, i, children, output):
 def verify_pair(output, i):
     case = lab.transfer.CASES[i]
     shared = load(output, case.key)
-    seed = shared["record"]
-    require(seed["variant"] == case.key and seed["world"], "Missing shared origin")
+    checks = {}
     clones = [shared["template"]]
     for arm in PRODUCTS:
         data = load(output / arm / f"group-{i:02}", "fixture")
-        require(
-            all(data["record"][k] == v for k, v in seed.items()),
-            "Different shared fixture",
-        )
+        checks[arm] = fixture_digest(data, shared, arm, case)
         for key in ("app", "core"):
             for previous in clones:
                 run.distinct(previous, data[key])
             clones.append(data[key])
+    return checks
 
 
 def replay_arm(output, arm):
@@ -276,12 +306,13 @@ def replay_arm(output, arm):
     tips = observed.audit(folder, len(cases))
     for i, case in enumerate(cases):
         directory = folder / f"group-{i:02}"
-        verify_pair(output, i)
+        checks = verify_pair(output, i)
         row = replay_group(directory, case, arm)
         proof = load(output, case.key + "-" + arm)
         client = load(directory / case.key, "request")["turn_id"]
         require(
             row == load(directory, "assessment")
+            and proof["fixture"] == checks[arm]
             and proof["assessment"] == run.digest(row)
             and proof["tips"][client] == tips[client],
             "Changed retained assessment",
@@ -369,6 +400,7 @@ def launch(mode, roots, bundles, output, core):
                 FAMILY, output / "plan.json", EVIDENCE, actual, frozen, check=True
             ):
                 measurements = construct()
+                verify_pair(output, 0)
                 gate.verify_measurements(
                     gate.requirements(record, actual), measurements
                 )
@@ -389,11 +421,12 @@ def launch(mode, roots, bundles, output, core):
                 if i:
                     active = stack.enter_context(ExitStack())
                     start_pair(active, empty, i, children, output)
-                verify_pair(output, i)
+                checks = verify_pair(output, i)
                 for arm in order(i):
                     process = children[arm]
                     put(process.stdin, str(receipt))
                     proof = receive(process)
+                    require(proof["fixture"] == checks[arm], "Changed worker fixture")
                     save(output, case.key + "-" + arm, proof)
                     print("Closed", case.key, arm, flush=True)
                 active.close()

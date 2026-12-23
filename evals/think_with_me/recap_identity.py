@@ -121,7 +121,10 @@ def registration(gate, pins):
         "apps": ["browser_ready", "scheduler_roundtrip"],
     }
     contract = {
-        k: {v: [arm + "_" + m for arm in PRODUCTS for m in metrics[k]]}
+        k: {
+            value: [arm + "_" + m for arm in PRODUCTS for m in metrics[k]]
+            for value in (base[k], v)
+        }
         for k, v in actual.items()
     }
     record = dict(
@@ -152,4 +155,5 @@ def registration(gate, pins):
     )
     gate.validate(record, plan, actual, frozen)
     gate.requirements(record, actual)
+    gate.requirements(record, base)
     return record, plan

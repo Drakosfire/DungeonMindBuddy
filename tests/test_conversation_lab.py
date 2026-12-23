@@ -260,3 +260,31 @@ def test_recap_one_shot_receipt(tmp_path, monkeypatch):
             mark.rename(mark.with_suffix(".closed"))
             with pytest.raises(ValueError, match="Repeated"):
                 runner.claim(gate,receipt,arm,i,{})
+
+
+def test_recap_source_admission_and_fixture_binding():
+    from evals.think_with_me import recap_run as runner
+
+    lab = runner.lab
+    case = lab.transfer.CASES[4]
+    neutral = lab.NEUTRAL
+    pin = dict(document_id="doc", revision=2, sha256=sha256(neutral.text.encode()).hexdigest())
+    seed = dict(world="world", variant=case.key, build=pin, documents=[])
+    shared = dict(template=dict(oid=11), record=seed)
+    record = lab.sources(case, dict(seed, sources={neutral.title: pin},
+                                     source_text={neutral.title: neutral.text}), "control")
+    receipt = dict(state="admitted", world_id="world", document_id="doc", loaded_revision=2,
+                   body_sha256=pin["sha256"], evidence_ref_id="ref")
+    data = dict(arm="control", record=record, steps=lab.steps(case), source=receipt)
+    check = runner.fixture_digest
+    digest = check(data, shared, "control", case)
+    assert digest != check(dict(data, source=dict(receipt, evidence_ref_id="other")), shared, "control", case)
+    for key in receipt:
+        with pytest.raises(ValueError, match="source admission"):
+            check(dict(data, source={**receipt, key: None}), shared, "control", case)
+    with pytest.raises(ValueError, match="source admission"):
+        check(dict(data, source={}), shared, "control", case)
+    with pytest.raises(ValueError, match="shared fixture"):
+        check(data, shared, "candidate", case)
+    with pytest.raises(ValueError, match="shared fixture"):
+        check(data, dict(shared, template=None), "control", case)
