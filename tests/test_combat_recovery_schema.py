@@ -56,7 +56,7 @@ def test_legacy_and_paid_cast_receipts():
     assert "spent_turn" not in schema["PoolReceipt"]["required"]
 
 
-def test_six_actor_receipt_reader_and_undo():
+def test_seven_actor_receipt_reader_and_undo():
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -68,7 +68,7 @@ def test_six_actor_receipt_reader_and_undo():
 
     pin = 'a' * 64
     cast = uuid4()
-    before = {str(i): dict(hp=i, temp_hp=2, defeated=False, conditions=[]) for i in range(1, 7)}
+    before = {str(i): dict(hp=i, temp_hp=2, defeated=False, conditions=[]) for i in range(1, 8)}
     receipt = CastReceipt(cast=cast, revision=2, request=pin, receipt=pin, artifact=pin,
                           before=before, effects=None, undone=False, hits=0, damage=0)
     draft = CombatEncounterDraft(title="Recovery", last_cast=receipt, entities=[
@@ -76,10 +76,10 @@ def test_six_actor_receipt_reader_and_undo():
     saved = SimpleNamespace(revision=2, draft=CombatEncounterDraft.model_validate_json(
         draft.model_dump_json(by_alias=True)))
     restored = undo(saved, cast)
-    assert [(r.hp, r.temp_hp) for r in restored.entities] == [(i, 2) for i in range(1, 7)]
+    assert [(r.hp, r.temp_hp) for r in restored.entities] == [(i, 2) for i in range(1, 8)]
     assert restored.last_cast.undone and not restored.last_cast.before
     with pytest.raises(ValidationError):
-        CastReceipt.model_validate({**receipt.model_dump(), 'before': {**before, '7': before['1']}})
+        CastReceipt.model_validate({**receipt.model_dump(), 'before': {**before, '8': before['1']}})
 
 
 def test_consequence_recovery_and_undo_without_hp_change():
