@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "b7d904a644313b8587178e02e2472810e3c0df8a03452cdef33f50311d2fa7f0"
+        != "2d1d6ae152b6f044fe794d494327269fdfca8c89aa2b8f0bae06442bafd88850"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -56,6 +56,7 @@ def resolve(base, attempt, spec, grant, eligible):
                 "width",
                 "maximum_cubes",
                 "range_feet",
+                "delayed",
                 "area_effect",
                 "on_death",
                 "selection",
@@ -141,12 +142,15 @@ def resolve(base, attempt, spec, grant, eligible):
                 "range_feet": save.get("range_feet"),
                 "direct": direct,
                 "consequences": quote.get("consequences"),
+                "delayed": quote.get("delayed"),
                 "area_effect": quote.get("area_effect"),
             },
         }
     if single and len(ids) != 1:
         raise Conflict("Choose exactly one recipient.")
-    if ("caps" in spec or direct or modifier) and not attempt.requirements_checked:
+    if (
+        "caps" in spec or direct or modifier or save.get("delayed")
+    ) and not attempt.requirements_checked:
         raise Conflict("Confirm casting range and components.")
     if len(set(ids)) != len(ids) or not set(ids).issubset(eligible):
         raise Conflict("Select each affected creature once.")
@@ -312,6 +316,20 @@ def resolve(base, attempt, spec, grant, eligible):
     event = proposal["event"]
     if rest or not event["settled"] or event["holds"] or event["pending"]:
         raise Conflict("Resolve outstanding consequences manually.")
+    from .delayed_damage import checked
+
+    recipients = []
+    if save.get("delayed"):
+        for target in ids:
+            key = json.dumps(
+                ["initial", target], separators=(",", ":"), ensure_ascii=False
+            )
+            passed = result["rolls"].get(key, {}).get("success")
+            if type(passed) is not bool:
+                raise Conflict("Check the target’s save.")
+            if not passed:
+                recipients.append(target)
+    later = checked(attempt, spec, recipients, proposal.get("delayed", []))
     timed = None
     if modifier:
         (target,) = ids
@@ -369,6 +387,11 @@ def resolve(base, attempt, spec, grant, eligible):
                 "target": k,
                 "hit": allocation["targets"][k]["taken"] > 0,
                 "life": event["life"][k],
+                **(
+                    {"delayed": later[k], "effect_label": spec["name"]}
+                    if k in later
+                    else {}
+                ),
                 **(
                     {"timed_effect": timed, "effect_label": spec["name"]}
                     if timed

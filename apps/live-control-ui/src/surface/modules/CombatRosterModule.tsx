@@ -873,7 +873,17 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const guideToolbar = running || Boolean(toolbar);
   const effects=useEffectControls(visibleDraft,replacingDraft,(before,next)=>
     draftRef.current===before&&updateDraft(()=>next),
-    visibleRecord&&<SavedEffectHistory key={JSON.stringify([visibleRecord.world_id,visibleRecord.encounter_id,visibleRecord.revision])} record={visibleRecord} scope={scope?.runScope}/>);
+    visibleRecord&&<SavedEffectHistory key={JSON.stringify([visibleRecord.world_id,visibleRecord.encounter_id,visibleRecord.revision])} record={visibleRecord} scope={scope?.runScope}/>,
+    !casting||!worldId||!visibleRecord||!visibleDraft?undefined:async body=>{
+      const generation=worldRequestGeneration.current;
+      if(dirty||operationsBlocked||pendingSave.current||availableRecovery||resourceLock.current===generation||
+        draftRef.current!==visibleDraft||recordRef.current!==visibleRecord)
+        throw Error('Wait for the encounter to save, then retry.');
+      const answer=await castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,body);
+      if(generation!==worldRequestGeneration.current||recordRef.current!==visibleRecord||draftRef.current!==visibleDraft)
+        throw Error('Encounter changed. Start the roll again.');
+      return answer;
+    });
   const controls = (
     <section ref={!toolbar && visibleRecord && visibleDraft ? turnRailRef : undefined}
       onKeyDown={toolbar ? event => {
