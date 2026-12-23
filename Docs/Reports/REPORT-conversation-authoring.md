@@ -338,3 +338,20 @@ Fresh World follow-ups now use `complete_v2` to present complete admitted
 pairs to routing. Old formats retain their original reconstruction. Recheck
 the missed decisions separately. Preserve these results. After new-format
 writes, use a compatible reader for forward recovery.
+
+### Full history at routing
+
+[Registration 358](https://github.com/Drakosfire/DungeonOverMind/pull/358)
+on `ebdee816ddb` reused the first three byte-identical probes. The two
+changed openings contained four and five complete exchanges respectively.
+No other inputs changed. Receipt `c328f66777277a72fdcb32a9` completed.
+
+The fourth discussion stayed in chat (0.85, 0.805 s). The final request
+still selected passage revision (0.58 versus 0.42 for document editing,
+0.284 s, 0.583 s mounted). No writer, no mutation. The two fresh Jev calls
+used 3,021 input and 386 output tokens. Billed cost unavailable. Restoring
+the missing context alone did not fix this example.
+
+The next contrast keeps that history, model, permissions, work options
+and writer unchanged. Compare a known destination with a source that
+requires discovery. Distinguish deferred instructions from explicit previews.
