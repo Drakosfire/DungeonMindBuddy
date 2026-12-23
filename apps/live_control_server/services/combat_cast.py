@@ -391,7 +391,11 @@ def evaluate(saved, attempt, binding):
         raise Conflict(
             "Resolve relevant conditions or check active effects before casting."
         )
-    if actor in sight_blocked and spec.get("save", {}).get("direct", {}).get("visible"):
+    save = spec.get("save", {})
+    if actor in sight_blocked and (
+        save.get("direct", {}).get("visible")
+        or save.get("selection", {}).get("first_visible_required")
+    ):
         raise Conflict("The caster cannot see. Check sight before targeting.")
     if "save" in spec and state:
         # The simultaneous resolver requires a rule identity for every active
