@@ -42,7 +42,7 @@ CASES = (
         RECAP, Document("Knots", "Penn tried to free the ferryman but the lockhouse door held. The winch still ran.", 30))),
     Case("C11", "Statblock", "Invent a complication at a lockhouse. Give me a warning and a choice.", (RECAP,)),
     Case("C12", "Adventure Prep", QUESTION, (RECAP, Document("First crossing", "Only Kit entered the lockhouse and rang a bell.", 30))),
-    Case("C13", "Home", "Compare the lockhouse recap and the last session notes. Did Penn enter?",
+    Case("C13", "Home", "The last session notes and the Session 31 recap cover the same lockhouse visit. Did Penn enter? Compare the two accounts.",
          (RECAP,), "Penn waited outside the lockhouse the whole time. Iria entered alone."),
 )
 
