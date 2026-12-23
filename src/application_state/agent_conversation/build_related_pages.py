@@ -241,6 +241,36 @@ def records(execution):
     return [e for e in execution.events if isinstance(e, RelatedPageRead)]
 
 
+def writer_pages(execution, excerpt):
+    """Keep catalog reads separate from the focused proof. Use one alias per page."""
+    reads = records(execution)
+    focus = getattr(excerpt, "focused_recap", None)
+    if focus is None:
+        return reads
+    if any(row.read_id == focus.read_id for row in reads):
+        raise ValueError("Focused read identity already used")
+    for i, row in enumerate(reads):
+        if row.page.document_id == focus.page.document_id:
+            if row.page != focus.page or row.role != RECAP_ROLE or row.markdown != focus.markdown:
+                raise ValueError("Conflicting saved recap revisions")
+            reads[i] = focus
+            return reads
+    return [*reads, focus]
+
+
+def citation_pages(execution):
+    """Only the producing writer can contribute a focused citation."""
+    from .native_execution import NATIVE_WRITER_TYPES
+
+    if not any(type(e) in NATIVE_WRITER_TYPES and getattr(e.discussion_saved, "focused_recap", None)
+               for e in execution.events):
+        return records(execution)
+    from .revision_output import producing_writer
+
+    writer = producing_writer(execution)
+    return writer_pages(execution, writer.discussion_saved if writer else None)
+
+
 def is_anchored_conversation_draft(execution, selection):
     from .types import BuildDraftContextCapturedV1
     from .build_intentional_response import is_anchored_chat_draft
@@ -647,13 +677,17 @@ def project_claim(segment, reads, *, passage_quotes=(), locate=None):
 
 
 def validate_claims(completion, execution):
-    rows = {e.read_id: e for e in records(execution)}
+    from .native_execution import FocusedRecapRead
+
+    rows = {e.read_id: e for e in citation_pages(execution)}
     for claim in completion.answer_segments:
         if not isinstance(claim, RelatedPageClaim):
             continue
         read = rows.get(claim.read_id)
         if read is None or claim.page != read.page:
             raise ValueError("Related page claim selects an unincluded exact page")
+        if isinstance(read, FocusedRecapRead) and not claim.passages:
+            raise ValueError("Focused recap requires an exact visible passage")
         content = read.markdown.encode("utf-8")
         for passage in claim.passages:
             excerpt = content[passage.start_byte:passage.end_byte]
@@ -661,7 +695,11 @@ def validate_claims(completion, execution):
                     or sha256(excerpt).hexdigest() != passage.content_sha256):
                 raise ValueError("Related page passage differs from its exact saved bytes")
             try:
-                excerpt.decode("utf-8")
+                quote = excerpt.decode("utf-8")
+                if isinstance(read, FocusedRecapRead):
+                    start = len(content[:passage.start_byte].decode("utf-8"))
+                    if read.locate(quote) != (start, start + len(quote)):
+                        raise ValueError("Focused recap passage outside visible evidence")
             except UnicodeDecodeError as error:
                 raise ValueError("Related page passage must contain complete UTF-8 characters") from error
 

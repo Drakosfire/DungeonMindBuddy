@@ -35,7 +35,7 @@ def build_case(tmp_path, monkeypatch, application_state_dsn):
     return build_case.__wrapped__(tmp_path, monkeypatch, application_state_dsn)
 
 
-def test_native_related_claim_locates_only_unique_verified_utf8_passages(monkeypatch):
+def test_native_related_claim_locates_only_unique_verified_utf8_passages():
     from types import SimpleNamespace
     from application_state.agent_conversation import build_related_pages as owner
     from application_state.agent_conversation.build_draft_answer import normalize_native_segment
@@ -63,18 +63,18 @@ def test_native_related_claim_locates_only_unique_verified_utf8_passages(monkeyp
         "start_byte": start, "end_byte": start + len(passage.encode()),
         "content_sha256": sha256(passage.encode()).hexdigest(),
     }]
-    monkeypatch.setattr(owner, "records", lambda _: [read])
-    owner.validate_claims(SimpleNamespace(answer_segments=[saved]), None)
+    execution = SimpleNamespace(events=[read])
+    owner.validate_claims(SimpleNamespace(answer_segments=[saved]), execution)
     forged = saved.model_copy(update={"passages": [saved.passages[0].model_copy(update={"start_byte": 0})]})
     with pytest.raises(ValueError, match="exact saved bytes"):
-        owner.validate_claims(SimpleNamespace(answer_segments=[forged]), None)
+        owner.validate_claims(SimpleNamespace(answer_segments=[forged]), execution)
     split = content.encode().index("é".encode()) + 1
     partial = owner.RelatedPagePassage(
         start_byte=split, end_byte=split + 1,
         content_sha256=sha256(content.encode()[split:split + 1]).hexdigest(),
     )
     with pytest.raises(ValueError, match="complete UTF-8 characters"):
-        owner.validate_claims(SimpleNamespace(answer_segments=[saved.model_copy(update={"passages": [partial]})]), None)
+        owner.validate_claims(SimpleNamespace(answer_segments=[saved.model_copy(update={"passages": [partial]})]), execution)
     with pytest.raises(ValueError, match="absent from its selected source"):
         normalize_native_segment({**row, "supporting_quotes": ["Wrong."]}, **kwargs)
     ambiguous, _ = normalize_native_segment(
@@ -1379,3 +1379,28 @@ def test_focused_recap_hides_session_citation_identity():
     title, text, _ = read.visible_excerpt()
     assert "Session" in text and turn not in title + text
     assert read.locate(turn) is None
+
+
+def test_focused_and_discovered_recaps_share_one_alias_per_revision():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.build_related_pages import RECAP_ROLE, writer_pages, evidence_roles
+    from application_state.agent_conversation.native_execution import FocusedRecapRead
+
+    page = dict(document_id=uuid4(), world_id="world", title="Log", registry_revision=4,
+                visibility="internal", content_sha256=sha256(b"Bell").hexdigest(),
+                recap=dict(document_class="recap", campaign_id="east", session=31))
+    focus = FocusedRecapRead(page=page, read_id=uuid4(), markdown="Bell")
+    excerpt = SimpleNamespace(focused_recap=focus)
+    discovered = RelatedPageRead(page=page, markdown="Bell", read_id=uuid4(), selection_event_id=uuid4(),
+                                 role=RECAP_ROLE, event_id=uuid4(), sequence=1)
+    other = discovered.model_copy(update=dict(read_id=uuid4(), page=focus.page.model_copy(update=dict(
+        document_id=uuid4(), recap=focus.page.recap.model_copy(update=dict(campaign_id="west"))))))
+    execution = SimpleNamespace(events=[other, discovered])
+    assert writer_pages(execution, excerpt) == [other, focus]
+    assert writer_pages(execution, None) == [other, discovered]
+    assert [r["campaign_group"] for r in evidence_roles(writer_pages(execution, excerpt))] == [1, 2]
+    with pytest.raises(ValueError, match="Conflicting"):
+        writer_pages(execution, SimpleNamespace(focused_recap=focus.model_copy(update=dict(
+            page=focus.page.model_copy(update=dict(registry_revision=3))))))
+    with pytest.raises(ValueError, match="identity"):
+        writer_pages(execution, SimpleNamespace(focused_recap=focus.model_copy(update=dict(read_id=other.read_id))))
