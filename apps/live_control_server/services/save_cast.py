@@ -13,11 +13,11 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "2d1d6ae152b6f044fe794d494327269fdfca8c89aa2b8f0bae06442bafd88850"
+        != "2ef3b8d0a3d2b056e86b252dc1ead7900eedda4130bd599b0ba172c70b8d7062"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
-    return data["rows"] + data["recovery"] + data["temporary"]
+    return data["rows"] + data["recovery"] + data["temporary"] + data["timed"]
 
 
 def resolve(base, attempt, spec, grant, eligible):
