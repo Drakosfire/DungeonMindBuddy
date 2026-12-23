@@ -495,6 +495,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", f"{BUILD_PDF_SOURCES_PATH}/open"): resolve_hosted_build_pdf_world,
     ("POST", f"{BUILD_PDF_SOURCES_PATH}/region:validate"): resolve_hosted_build_pdf_world,
     ("GET", BUILD_PAGE_INVENTORY_PATH): resolve_hosted_build_page_inventory,
+    ("GET", "/api/live/workspace-documents/pages/cited-recap"): resolve_hosted_build_page_inventory,
     ("POST", "/api/live/workspace-documents"): resolve_hosted_build_page_create,
     ("GET", "/api/live/workspace-documents/{document_id}"): resolve_hosted_build_page,
     ("PATCH", "/api/live/workspace-documents/{document_id}"): resolve_hosted_build_page_metadata,

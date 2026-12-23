@@ -465,6 +465,7 @@ def hosted(monkeypatch, request):
             ("POST", f"{access.BUILD_PDF_SOURCES_PATH}/open"): access.resolve_hosted_build_pdf_world,
             ("POST", access.BUILD_PDF_SOURCES_PATH): access.resolve_hosted_build_pdf_world,
             ("GET", access.BUILD_PAGE_INVENTORY_PATH): access.resolve_hosted_build_page_inventory,
+            ("GET", "/api/live/workspace-documents/pages/cited-recap"): access.resolve_hosted_build_page_inventory,
             ("POST", "/api/live/graph-preview/extraction-runs"): access.resolve_hosted_build_extraction,
             ("GET", "/api/live/graph-preview/extraction-runs"): access.resolve_hosted_saved_recap,
             ("GET", "/api/live/graph-preview/extraction-runs/{run_id}/recap-inspection"): access.resolve_hosted_saved_recap,
@@ -9380,6 +9381,30 @@ def test_combat_effect_history_requires_owner_and_rechecks_binding(hosted, monke
     assert edge["recorded"]["position"] == 3
     monkeypatch.setattr(creatures.native, "binding", lambda _: dict(native_world_id="native", binding_version=2))
     assert hosted.client.request("GET",path).status_code == 409
+
+
+@pytest.mark.parametrize("world, session, expected", [
+    ("managed", "owner-session", 200),
+    ("managed", "other-session", 403),
+    ("foreign", "owner-session", 403),
+    ("managed&world_id=foreign", "owner-session", 403),
+])
+def test_cited_page_requires_current_owner(hosted, monkeypatch, world, session, expected):
+    from application_state.content import pages
+
+    calls = []
+    monkeypatch.setattr(pages, "cited_recap", lambda *args: calls.append(args))
+    path = "/api/live/workspace-documents/pages/cited-recap"
+    source = "srev:" + "a" * 64
+    digest = "b" * 64
+    response = hosted.client.request(
+        "GET", f"{path}?world_id={world}&source={source}&digest={digest}", session=session,
+    )
+    assert response.status_code == expected, response.text
+    assert calls == ([("managed", source, digest)] if expected == 200 else [])
+    if expected == 200:
+        assert response.json() is None
+        assert "no-store" in response.headers["cache-control"]
 
 
 def test_hosted_cast_requires_both_world_scopes(hosted, monkeypatch):

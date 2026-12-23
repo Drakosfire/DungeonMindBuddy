@@ -84,3 +84,15 @@ it('keeps citation qualifications on a resolved document name',async()=>{
  render(<SourceCitationEvidence identity="turn" prefetchTitles statements={[{choices:[c]}]}/>);
  expect(await screen.findByRole('button',{name:'1. Document · provisional'})).toBeVisible();
 });
+
+it('keeps Plan citation actions available without navigating to the linked Page',async()=>{
+ const load=vi.fn(async()=>'Verified text');
+ const ref={...choice(load),savedReferenceMarkdown:'[Source](#dmb-ref:citation:example)',
+   pagePin:{world:'world',source:'srev:'+'a'.repeat(64),digest:'b'.repeat(64)}};
+ render(<SourceCitationEvidence identity="plan-reference" statements={[{choices:[ref]}]}/>);
+ fireEvent.click(screen.getByText('Plan citation actions'));
+ fireEvent.click(screen.getByRole('button',{name:/Source 1 ·/}));
+ expect(await screen.findByRole('button',{name:'Copy Plan citation'})).toBeVisible();
+ expect(screen.getByText('Verified text')).toBeVisible();
+ expect(load).toHaveBeenCalledOnce();
+});

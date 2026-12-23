@@ -10,7 +10,10 @@ export type PlanCitationTarget = {
 };
 export const PlanCitationTargetContext = createContext<PlanCitationTarget | null>(null);
 
-export type CitationChoice={key:string;number:number;retainText?:boolean;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string;mapRegionHref?:string}|{pngBase64:string;title:string}>};
+import {citationHref, type PagePin} from '../../api/citedPage';
+import {navigatePrimaryAppHref} from '../../chrome/appNavigation';
+
+export type CitationChoice={pagePin?:PagePin;key:string;number:number;retainText?:boolean;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string;mapRegionHref?:string;pagePin?:PagePin}|{pngBase64:string;title:string}>};
 type Props={preserveReply?:boolean;clearOnHide?:boolean;evidenceScope?:string;warmFirst?:boolean;identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
 /** One disclosure owner; transport adapters must verify the exact cited bytes. */
 export function SourceCitationEvidence(props:Props) {
@@ -22,7 +25,7 @@ export function SourceCitationEvidence(props:Props) {
 }
 function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,evidenceScope,warmFirst,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,inspectOnMount=false,onClose,wave}:Props & {wave:number;warmed:{current:string | undefined}}) {
   const panel=useId(),epoch=useRef(0);
-  const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string;mapRegionHref?:string}|null>(null);
+  const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string;mapRegionHref?:string;pagePin?:PagePin}|null>(null);
   const [copyStatus,setCopyStatus]=useState<string|null>(null);
   const [attachStatus, setAttachStatus] = useState<{target: string; message: string} | null>(null);
   const planTarget = useContext(PlanCitationTargetContext);
@@ -101,13 +104,28 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
     return()=>{cancelled=true;};
   },[identity,prefetchTitles,wave]);
   function close(){epoch.current++;setOpened(null);setCopyStatus(null);setAttachStatus(null);onClose?.();}
-  async function open(choice:CitationChoice) {
+  async function open(choice:CitationChoice, inline = false) {
     if(opened?.choice.key===choice.key){close();return;}
     const current=++epoch.current;setCopyStatus(null);setAttachStatus(null);setOpened({choice,status:'loading'});
-    try {const result=await readChoice(choice);if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'ready',...(typeof result==='string' ? {content:result} : result)});}
+    try {
+      const result=await readChoice(choice);
+      if(current!==epoch.current || getReadWaveVersion()!==wave)return;
+      const pin = choice.pagePin ?? (typeof result !== 'string' && 'content' in result ? result.pagePin : undefined);
+      const text = typeof result === 'string' ? result : 'content' in result ? result.content : null;
+      if (!inline && pin && text) {
+        const href = await citationHref(pin, text).catch(() => null);
+        if(current!==epoch.current || getReadWaveVersion()!==wave)return;
+        if (href) {
+          close();
+          navigatePrimaryAppHref(href, {allowBuildTargetChange:true});
+          return;
+        }
+      }
+      setOpened({choice,status:'ready',...(typeof result==='string' ? {content:result} : result)});}
     catch {if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'unavailable'});}
   }
   const choices=statements.flatMap(s=>s.choices);
+  const references = choices.filter(c => c.pagePin && c.savedReferenceMarkdown);
   useEffect(() => {
     if (inspectOnMount && choices[0]) void open(choices[0]);
   }, [identity, inspectOnMount, wave]);
@@ -136,6 +154,13 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
         : <SourceCitation key={c.key} number={String(c.number)} title={c.title}
           label={c.label} expanded={opened?.choice.key===c.key}
           controls={opened?.choice.key===c.key ? panel : undefined} onIntent={intent(c)} onOpen={()=>{void open(c);}}/>)}</span>)}
+    {!inspectOnMount && references.length > 0 && <details>
+      <summary>Plan citation actions</summary>
+      {references.map(c => <button key={c.key} type="button" aria-controls={panel}
+        aria-expanded={opened?.choice.key === c.key} onClick={() => void open(c, true)}>
+        Source {c.number} · {titles[c.key] ?? c.title}
+      </button>)}
+    </details>}
     {opened ? <section id={panel} className="source-citation-evidence__panel" aria-label={`Opened source ${opened.choice.kind}`} aria-live="polite">
       <header><strong>{opened.title ?? opened.choice.title}</strong><button type="button" autoFocus={inspectOnMount} onClick={close}>Close {opened.choice.kind}</button></header>
       {opened.status==='ready' && opened.choice.savedReferenceMarkdown ? <button type="button" onClick={async()=>{

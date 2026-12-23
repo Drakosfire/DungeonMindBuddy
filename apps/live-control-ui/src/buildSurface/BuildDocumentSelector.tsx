@@ -28,6 +28,15 @@ function formatShortDate(iso: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+function pageCampaign(page: WorkspaceDocumentRecord) {
+  return (page.document_class === "recap" ? page.recap_campaign_id : null) ?? page.campaign_id ?? "";
+}
+
+function pageDetail(page: WorkspaceDocumentRecord, label: string) {
+  return page.document_class === "recap" && page.recap_session
+    ? `${label} · Session ${page.recap_session}` : label;
+}
+
 function appendPages(pages: PickerEntry[], records: WorkspaceDocumentRecord[], detail: string) {
   const counts = new Map<string, number>();
   for (const { title } of records) {
@@ -35,7 +44,8 @@ function appendPages(pages: PickerEntry[], records: WorkspaceDocumentRecord[], d
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   for (const page of records) pages.push({
-    id: page.document_id, page, category: "Pages", detail,
+    id: page.document_id, page, category: "Pages",
+    detail: pageDetail(page, detail),
     label: counts.get(page.title.trim().toLowerCase()) === 1
       ? page.title
       : `${page.title} · ${page.document_class ?? "lore"} · updated ${formatShortDate(page.updated_at)}`,
@@ -108,7 +118,7 @@ export function BuildDocumentSelector({
     (onRecent && (recentSources.keys.has("draft") || Boolean(activeStatblock && activeStatblock.worldId === worldId)));
   const needAssociations = needStatblocks || needReviews;
   const needPdfs = all || category === "PDFs" || (onRecent && recentSources.pdfs.length > 0);
-  const needNative = all || category === "Recaps" || category === "Ingested text" ||
+  const needNative = all || category === "Ingested text" ||
     (onRecent && (Boolean(activeNativeId) || recentSources.keys.has("nativeDocument")));
   const pickerWorld = guest ? null : worldId ?? null;
   const currentCatalog = usePickerCatalog(pickerWorld, pickerOpen && needStatblocks, listWorldThreatDrafts, directDeleteRequest);
@@ -160,7 +170,7 @@ export function BuildDocumentSelector({
     for (const entry of documents ?? []) {
       const record = activeRecord && entry.document_id === activeRecord.document_id ? activeRecord : entry;
       if (record === activeRecord) activeListed = true;
-      const key = record.campaign_id ?? "";
+      const key = pageCampaign(record);
       const bucket = byCampaign.get(key);
       if (bucket) bucket.push(record);
       else byCampaign.set(key, [record]);
@@ -172,7 +182,7 @@ export function BuildDocumentSelector({
     if (activeRecord && !activeListed) {
       pages.push({
         id: activeRecord.document_id, page: activeRecord, category: "Pages",
-        detail: labelFor(activeRecord.campaign_id ?? ""),
+        detail: pageDetail(activeRecord, labelFor(pageCampaign(activeRecord))),
         label: `${activeRecord.title} (no longer listed as active)`,
       });
     }
@@ -223,7 +233,7 @@ export function BuildDocumentSelector({
         origin: source.navigation.status === "available" ? source.origin : null,
         id: nativeDocumentHref(worldId, source), label: source.navigation.label ?? "Unnamed document",
         withdrawal: { kind: "text" as const, revision_id: source.source_revision.source_revision_id },
-        category: source.navigation.kind === "recap" ? "Recaps" as const : "Ingested text" as const,
+        category: "Ingested text" as const,
         detail: [source.navigation.campaign_id, source.navigation.session_id && `Session ${source.navigation.session_id}`]
           .filter(Boolean).join(" · "),
       })) : []),
@@ -249,9 +259,10 @@ export function BuildDocumentSelector({
     ? entries.filter(entry => entry.category !== "Statblock drafts" && `${entry.label} ${entry.category} ${entry.detail ?? ""}`.toLowerCase().includes(filter))
     : category === "Recent"
       ? (activeId ? withActive(recent, activeId) : recent).flatMap(id => byId.get(id) ?? []).filter(entry => entry.category !== "Statblock drafts")
-      : entries.filter(entry => category === "All documents" ? entry.category !== "Statblock drafts" : entry.category === category);
+      : entries.filter(entry => category === "All documents" ? entry.category !== "Statblock drafts" :
+          category === "Recaps" ? entry.page?.document_class === "recap" : entry.category === category);
   const visible = groupPageHistory(matches, byId, worldId);
-  const pending = ((all || onRecent || category === "Pages") && listStatus === "loading") ||
+  const pending = ((all || onRecent || category === "Pages" || category === "Recaps") && listStatus === "loading") ||
     Boolean(!guest && worldId && ((needStatblocks && !currentCatalog) || (needAssociations && !associations) || (needReviews && !currentReviews) ||
       (needPdfs && (!currentPdfCatalog || currentPdfCatalog.pending)) || (needNative && !currentNativeCatalog)));
   const errors = [
@@ -413,7 +424,7 @@ export function BuildDocumentSelector({
                 aria-label={`Delete ${entry.label}`} title="Delete document" onClick={() => setDeleteTarget(entry)}>
                 <span aria-hidden="true">×</span>
               </button>}
-              {entry.history && <details className="build-source-history" open={entry.history.some(item => item.id === activeId) || (!filter && (category === "Ingested text" || category === "Recaps"))}>
+              {entry.history && <details className="build-source-history" open={entry.history.some(item => item.id === activeId) || (!filter && category === "Ingested text")}>
                 <summary>Processing history ({entry.history.length})</summary>
                 {entry.history.map(item => <div key={item.id}>
                   <button type="button" data-document-id={item.id} aria-current={item.id === activeId ? "page" : undefined}
@@ -425,8 +436,9 @@ export function BuildDocumentSelector({
               </details>}
             </li>;
             })}</ul> : <p role="status">{pending ? "Loading documents…" : filter ? (loadMorePages ? "No loaded documents match your search." : "No documents match your search.")
+              : category === "Recaps" && loadMorePages ? "No Recaps on the loaded pages."
               : category === "Recent" ? "Documents you open will appear here." : "No documents in this category."}</p>}
-            {loadMorePages && (filter || category === "Pages" || category === "All documents") &&
+            {loadMorePages && (filter || category === "Pages" || category === "Recaps" || category === "All documents") &&
               <button type="button" disabled={listStatus !== "ready" || switching} onClick={loadMorePages}>
                 Load more pages
               </button>}
