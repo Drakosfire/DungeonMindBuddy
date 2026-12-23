@@ -113,3 +113,21 @@ All 22 shared flags resolved with the combined passages. Across all 108, both re
 In the two category errors, the plan and scene note showed intent and who stayed in reserve. Neither displayed the prepared roster. The final writer request in each case included the Sluice roster naming Bell Keeper at `record1.0`, verified against the retained request digest (latest supplied group, Statblock and document profile, Adventure Run). This establishes availability only. It says nothing about model attention.
 
 For the next comparison, separate preparation from what happened in play. Link preparation to the roster and reserve status to the note. Check exact reopening, preserve advice and judge session selection separately. Never attach unrelated records merely to improve coverage. Keep both candidate holds and the original thresholds.
+
+### Does proximity identify the right supporting passages?
+
+**No.** The narrow view missed supporting material on 19 of 108 claims. This second offline diagnostic compares two ways of finding related citations. It does not measure whether a user understands the answer better.
+
+Two fresh readers assessed both views interleaved in opposite orders, with opaque identifiers. For each cited claim, the narrow view retained its passage and any session citations exactly one answer segment before or after it. The wider view retained all displayed passages cited in that answer for the same session. Both views required the same World, run and review revision from the saved ledger and used the opened context when present, otherwise the exact quote. We collapsed identical source and text within a view and identical packets across views. The 216 positions produced 175 distinct packets.
+
+| Same readers, same claims | Adjacent | Same session |
+|---|---:|---:|
+| Passage occurrences across 108 positions | 235 | 327 |
+| Supported | 80 | 99 |
+| Exceeded a source category | 21 | 2 |
+| Uncertain | 7 | 7 |
+| Answers with every audited claim supported | 11/30 | 24/30 |
+
+Both readers agreed on these labels. All 80 supported claims stayed supported. Of the 19 additional passes, the wider view added a previously absent source class consisting of scene notes in eight cases, plans in six, rosters in three and both plans and rosters in two. This describes what was added, without establishing which excerpt was necessary. The wider view used the same evidence as the earlier 93/108 assessment. Grades varied across panels. Keep both readings separate and use the within-panel comparison only.
+
+Do not infer related sources from adjacency, a matching title or a shared date. The current citation preview lacks the run and review revision needed for this check. A possible reader design keeps the exact clicked quote first, then offers other cited passages from that session on demand, labeled by source. Resolve membership against the authorized saved turn on the server. Recheck access and each original passage binding on open. Do not rewrite historical claims or present related records as proof of the clicked sentence. This would still leave the two missing roster citations unresolved.
