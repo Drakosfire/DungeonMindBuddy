@@ -33,6 +33,23 @@ Use the [existing campaign results](../../evals/families/campaign-2026-12-21.md)
 
 Keep existing questions, denominators and grading rules fixed. Separate historical fixture scores from evidence of performance in Elderwyld. Report uncovered behavior as unknown. Defer new cases, suites and Worlds.
 
+### Elderwyld evidence continuity
+
+The saved two-turn exchange shows a substantive published passage in the first writer input. On the follow-up, a direct read was unavailable and a separate section read returned only the heading. The second writer had no body for that session. The trace does not establish why the direct read failed. Nine citations for a different session reopened at their displayed ranges. Historical replay cannot establish the effect of a later document migration.
+
+Use [BUILD-CORPUS-RESEARCH-1](../../evals/plan-authoring-benchmark.md#build-corpus-research-1) for the existing Exchange lookup, independent wording, reuse and conditional recheck. Preserve the prompts, prerequisites and historical route judgments. Defer the proposed new holdout. Record these observations alongside the original criteria on the shared World host.
+
+| Boundary | Evidence to retain |
+|---|---|
+| Opening | Original Send, prior exchanges, raw requested work, source scope if offered, effective work and actual tool requests. An optional offer can end in prose without a read. |
+| Lookup or recheck | Bind the authorized query and selected source revision to the returned span, actual writer input, answer and reopened citation. A selected but unavailable read and a later heading-only success are separate outcomes. |
+| Reuse after successful lookup | Check the earlier supported answer, name and session, attribution and zero new search or source-open operations. Distinguish dialogue from a retained, authorized passage. A citation opened by the evaluator after delivery is a separate readback. |
+| Delivery | Preserve first attempt, visible and saved replies, reload, timing, usage, unwanted caveats, proposals and any page change. Follow the [test conversation rules](../Guides/GUIDE-development-verification.md#buddy-test-conversations). |
+
+Legacy Build records `source_lookup` or `anchored`. The [World opening](../../src/application_state/agent_conversation/surface_action_catalog.py) uses requested work and may offer [optional research](../Design/DESIGN-pi-execution-ownership.md#slice-7-optional-research-scope). Never assign a legacy route pass from a World vote. Report missing historical fields as unavailable and assess observable behavior separately. The 9/10 target concerns unused threats in R04, a different judgment.
+
+At 11a3c9de334, 14 retained Build checks and eight mounted World checks passed. The latter cover optional reads, exclusion, ties and reopening a saved recap on four surfaces. The 48 contextual checks also passed on d5d8978ea3d. These cover mechanisms with controlled inputs. Fresh signed-in Exchange results remain open.
+
 ### 1A. Recognize a GM-designated recap
 
 [Recap recognition](../../evals/think_with_me/recap-transfer-results.md) improved from 7/13 to 12/13. The separate [comparison study](../../evals/think_with_me/campaign-comparison-results.md) remains on hold. It gained implicit reuse, lost heading accuracy and split on ordinary page attribution. Campaign separation improved but a generic caveat obscured what was known. Retain both studies as historical diagnostics. Further tuning must address observed failures in Elderwyld or existing benchmarks. Signed-in verification remains open.
