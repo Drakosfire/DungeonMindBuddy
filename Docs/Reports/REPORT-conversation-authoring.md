@@ -274,3 +274,13 @@ Percentages are the returned probability for the chosen action, not measured suc
 The fresh diagnostic used raw SDK request bodies, three calls, no retries, no writer, no effects and no dollar cost data. Receipt `d803feb6db00e5579afff91b` completed with three verified requests. In separate offline replay on four Elderwyld restores, both menus executed each task using recorded Jev responses and the earlier Luna responses after checking the writer request objects for equality. The two paired journeys saved and corrected the same document within each restore. Both independent title edits reached the intended existing page. All six writes passed saved-state, history and repeated Undo checks.
 
 This covers the menu variants observed for these exact tasks. It does not give 72 live trials, fresh end-to-end reliability, active editor or session coverage, or signed-in production credit.
+
+## Editing after discussion
+
+[Main #8811](https://github.com/Drakosfire/DungeonMindBuddy/pull/8811) and [serving #8812](https://github.com/Drakosfire/DungeonMindBuddy/pull/8812) shipped in [activation 51425868537](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51425868537). The release passed 74 passage tests with four warnings. Public Home, Build and both health endpoints returned 200. The signed-out session endpoint returned 401.
+
+On d2dd8dfc7262 a saved Session 32 recap followed by a discussion lost its target. An unnamed heading correction prompted for the title. Quoting the heading reached the writer but the edit was refused. On 9985a6ccf410 both controlled sequences changed only the heading. Repeated Undo restored the original text and then discarded the new document. All 51 existing Elderwyld pages remained.
+
+Chromium also exercised create → discuss → unnamed edit at 390 px (Home → Adventure planning → Build) and 1440 px (Build → Home → Adventure planning). Each journey verified one document ID, recap metadata, exact text, both Undo results and three messages after reopening Home. The first mobile fixture emitted JSON for a streaming request and received a 503. Both journeys passed with the streaming fixture. Hosted static assets used simulated identity, local isolated services and controlled provider replies. No paid model traffic. These timings cannot establish live response latency.
+
+Open checks include longer conversations, model selection, conversational Undo, populated editors, active Play and signed-in hosted writes.
