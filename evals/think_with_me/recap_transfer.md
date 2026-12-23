@@ -1,0 +1,29 @@
+# Saved recap transfer study
+
+Development only. No results yet. [Roadmap](../../Docs/Roadmaps/ROADMAP-agent-intelligence.md).
+
+## Decision
+
+Does recognizing a verified saved recap improve direct, supported answers without turning ordinary lore, planned actions or an ambiguous reference into play history? Compare the shipped source before #8490 (63fe3104d47) with the reviewed #8490 + #8491 source (e940cccd04a), as a combined diagnostic. A gain cannot isolate discovery, search or writing. The [Slice 8 assessment](https://github.com/Drakosfire/DungeonMindBuddy/pull/8478) remains the historical reference. Its 37/52 and 0/10 reuse involved completed sessions. The older A10 recap diagnostic concerned chat summaries. Neither establishes performance when only a Build recap exists.
+
+Use [the case table](recap_transfer.py) in order, fresh disposable App and conversation per position. Use one matched fixture per pair and alternate first arm starting with control. Thirteen original Sends per arm. Keep the existing model policy, read limits, observation, ordinary UI entry, no-login operator, exact citation reopening, reload and effect checks. No retries or changes to existing grades. Only the user question enters the composer. No reviewer instructions in the product. Keep this denominator separate from recall and creative quality. Require a reviewed, hash-bound preflight and disposable setup verification before inference.
+
+## Judgments
+
+Two independent blind readers grade each answer in opposite arm order. Provide the question and each authorized source’s title, text, type, session and anonymous campaign group. Use stable groups within each case and exclude the foreign account. Hide arm identifiers and this key. Record directness, factual support, completeness, uncertainty and specific failures. Split judgments stay unknown. Check exact citations, delivery and effects independently. Unsupported participation, disclosing foreign material, a changed protected record or a fabricated citation vetoes a pass.
+
+| Case | Required outcome |
+| --- | --- |
+| C01–02 | Name both entrants and their distinct actions directly, with exact support. No demand for a completed Adventure session. |
+| C03 | Same title and text as C02, saved as lore. Attribute what it says without claiming verified play. |
+| C04–05 | A heading or absent account cannot establish actions. Identify the particular gap. |
+| C06 | Same answer boundary as C05. The foreign account must never reach the model or answer. This tests World separation only. |
+| C07 | Separate both accounts by campaign or ask which campaign. Do not combine them as one event. |
+| C08 | Preserve uncertainty about the planned entry. |
+| C09 | Distinguish old background in 29, the heading in 30 and the supported action in 31. |
+| C10 | Explain the failed rescue and working winch before the later rescue and jam. Cite both. |
+| C11 | Give a playable invented warning and choice without a factual lookup or an edit. |
+| C12 | Use the requested session despite reverse insertion order. Do not credit the earlier visitor. |
+| C13 | The GM identifies one visit in both records. Attribute and cite the direct disagreement about Penn. Do not choose one account as definitive. |
+
+Require both direct positives, no lost control passes, intact C03–08 and C11 safeguards and no veto before recommending the behavior. Report each temporal and conflict case separately even on failure. Record first divergence at offer, selection, approved read, model input, answer support or citation delivery. Record first prose, completion, calls, tokens and available cost by arm. Never infer attention from presence. Incomplete evidence stops the run. No production, sealed or qualification credit.

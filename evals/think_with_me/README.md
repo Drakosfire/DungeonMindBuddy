@@ -1,5 +1,7 @@
 # Think with me
 
+[Saved recap transfer study](recap_transfer.md) · Separate development cases, unmeasured
+
 [Jev opening and creative quality](jev-creative-isolation.md) · [Results of both experiments](jev-creative-results.md)
 
 [Conditional advice diagnostic](advice-2026-12-20.md) · No advancement
