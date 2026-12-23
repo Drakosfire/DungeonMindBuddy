@@ -98,7 +98,9 @@ def test_same_evidence_needs_original_writer_and_exact_payload():
 
     attempt = uuid4()
     prompt = dict(provider_attempt_id=str(attempt), payload_sha256=OLD.sha)
-    verify_writer(SimpleNamespace(provider_attempt_id=attempt, envelope_sha256=OLD.sha), prompt)
+    verify_writer(
+        SimpleNamespace(provider_attempt_id=attempt, envelope_sha256=OLD.sha), prompt
+    )
     for other in (
         None,
         SimpleNamespace(provider_attempt_id=uuid4(), envelope_sha256=OLD.sha),
@@ -106,3 +108,42 @@ def test_same_evidence_needs_original_writer_and_exact_payload():
     ):
         with pytest.raises(ValueError, match="writer authorization"):
             verify_writer(other, prompt)
+
+
+def test_source_label_only_on_exact_cited_pair():
+    from evals.think_with_me import cited_discussion as cd
+
+    p = cd.old.c.NativeRetrievalDecisionInputV2(
+        request_id=uuid4(),
+        parent_attempt_id=uuid4(),
+        scope_sha256="a" * 64,
+        question="Which was documented?",
+        candidates=(),
+        source_authority_status="unavailable",
+        source_revision=None,
+        graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v4",
+        source_scope="optional_v1",
+        history_format="completed_pairs",
+        dialogue=[
+            dict(role=role, content=word)
+            for role, word in (
+                ("user", "First"),
+                ("assistant", "Earlier"),
+                ("user", "Another"),
+                ("assistant", "Later"),
+            )
+        ],
+    )
+    before = cd.transfer._wire(cd.old.c.prepare_decision(p))
+    sha = cd.old.digest(before)
+    _, result, _ = cd.variant(p, sha, 0)
+    first, last = result.state["completed_exchanges"]
+    assert first["cited_source"] == cd.LABEL and "cited_source" not in last
+    assert cd.transfer._wire(cd.old.c.prepare_decision(p)) == before
+    for wrong in (-1, 2, True):
+        with pytest.raises(ValueError):
+            cd.variant(p, sha, wrong)
+    with pytest.raises(ValueError):
+        cd.variant(p, "b" * 64, 0)
