@@ -464,3 +464,53 @@ reuse checks. Avoid treating fewer citations alone as improvement.
 This is a retrospective audit of one repeated question across ten positions
 per study. It does not cover uncited prose or establish prevalence in
 Elderwyld. No new product requests, provider usage, effects or scores.
+
+### One fact per citation
+
+**Hold.** Both blind content readers agreed on all 16 answers. The writer
+passed 10/10 reuse and 6/6 factual checks. Each reuse answer cited the plan,
+roster and play note and recommended both eligible options. Against
+[resolution alone](#resolving-the-session-before-applying-the-original-rules),
+Adventure Prep, Adventure Run and Ingest gained reuse passes with no losses.
+Against the original grounded answers, Build, Combat Tracker and Statblock
+gained reuse passes with no losses. These are archived writer inputs only.
+The mounted assessment remains 45/52 and 7/10 for grounded advice.
+
+Two different blind readers examined 81 pooled R04 claims in opposite
+orders using the [individual citation audit](#what-each-citation-actually-supports).
+They agreed on all 81. A correct answer can still cite the wrong source.
+
+| Writer input | Supported | Exceeds category | Uncertain | All cited claims supported |
+| --- | ---: | ---: | ---: | ---: |
+| Resolution alone, retained | 22/37 | 14/37 | 1/37 | 0/10 answers |
+| Added support paragraph | 40/44 | 3/44 | 1/44 | 6/10 answers |
+
+All four remaining problems concerned preparation. Adventure Prep, Ingest
+and Statblock cited the roster for both preparation and remaining in
+reserve. The play note established reserve status. Only Statblock quoted
+that part of the note separately. Build cited part of a roster to claim
+absence. The separate note supported the cut, but the excerpt alone did
+not show the full roster. All quotes resolved to real source text. The
+individual support requirement failed.
+
+Keep recommendations separate from the support for each premise. For a
+claim that spans stages, preserve the links to the relevant passages or
+split the statement. An omission from a partial list cannot establish
+absence. Check both the claim and the coverage of the displayed excerpt.
+
+[Buddy #8648](https://github.com/Drakosfire/DungeonMindBuddy/pull/8648)
+at `dee17a71e0d81064cc845c649aa8fd9931701fa8` and
+[OverMind #299](https://github.com/Drakosfire/DungeonOverMind/pull/299)
+at `867cdb15e09d51a3a8059462480c7298c0b1deff` registered 16 distinct
+final writer inputs. Removing only the support paragraph reproduced
+every request hash from receipt `eeafefaabd911ceb9cf174cc`. The earlier
+arm was retained, not resampled. Single observations cannot demonstrate
+stability or isolate sampling variation.
+
+Receipt `92da25d9e37b1608cf44069a` completed once without retries. All 16
+outputs validated against the original schema and passage projector.
+GPT-6 Luna fast used 36,714 input and 6,898 output tokens. Total provider
+time was 38.616 seconds, median 2.574 and nearest-rank p95 3.927. First
+prose median was 1.611 seconds and p95 2.913. Billed cost was unavailable.
+No new source discovery, access, effects, browser delivery, citation
+reopening or signed-in performance was measured.

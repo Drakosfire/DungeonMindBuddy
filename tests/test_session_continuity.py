@@ -167,5 +167,10 @@ def test_resolution_preserves_original_comparison_verbatim():
     prefix, separator, original = study.RESOLVED.partition("\n\n")
     assert separator and prefix.startswith("Resolve the session")
     assert original == study.SESSION_COMPARISON.text
-    assert study.GUIDANCE == study.RESOLVED + "\n\n" + study.SUPPORT
+    assert study.INDIVIDUAL == study.RESOLVED + "\n\n" + study.SUPPORT
     assert study.GUIDANCE.count(study.SESSION_COMPARISON.text) == 1
+    assert study.GUIDANCE == study.INDIVIDUAL + "\n\n" + study.ROSTER
+    with pytest.raises(ValueError):
+        study.change({"model": study.MODEL, "tools": [], "store": False,
+                      "parallel_tool_calls": False, "stream": True, "service_tier": "fast",
+                      "reasoning": {"effort": "low"}, "instructions": study.GUIDANCE})

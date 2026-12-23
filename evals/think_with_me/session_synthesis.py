@@ -14,7 +14,7 @@ from evals import jev_creative as sdk
 from . import admission, session_continuity as continuity
 from .full_replay import require
 
-FAMILY = "buddy-campaign-claim-boundary"
+FAMILY = "buddy-campaign-roster-scope"
 REFERENCE = Path(__file__).with_name("campaign-ground-advice.md")
 RECEIPT = "cf0ea11d666b70ccc11837d3"
 SOURCE = "43a947964faa37c7a7dd48f16d188c981b56d65511d16263a37736f6853b0139"
@@ -27,7 +27,7 @@ ORDER = tuple((i, "R04") for i in (1, 3, 5, 7, 9, 11, 13, 15, 17, 18)) + (
     (20, "cold"),
 )
 MODEL = "gpt-6-luna"
-PROFILE = "individual_support"
+PROFILE = "roster_scope"
 RESOLVED = """Resolve the session before naming any entries. Use the GM's latest correction
 to identify both the session and the category requested. If a single session
 cannot be identified, ask only which one the GM means. Stop there. Otherwise
@@ -39,7 +39,11 @@ verify the whole statement. State one fact at a time. If explaining how a
 decision changed between planning, preparation and play, give each stage
 its own claim and quote. Quote enough to show the fact. Put your synthesis
 and recommendations in separate prose after the supporting facts."""
-GUIDANCE = RESOLVED + "\n\n" + SUPPORT
+INDIVIDUAL = RESOLVED + "\n\n" + SUPPORT
+ROSTER = """For a prepared_roster citation, say only who was listed for preparation.
+End that claim there. Describe what happened during play in a separate
+claim citing the account of play. A partial list cannot prove absence."""
+GUIDANCE = INDIVIDUAL + "\n\n" + ROSTER
 
 
 def change(body):
@@ -176,15 +180,15 @@ def main(mode, root, manifest=None, out=None):
         baseline="ground-advice-final-writers",
         mode="comparison",
         evidence_sha256=gate.digest(REFERENCE),
-        question="Can one fact per citation reduce cross-stage attribution errors without losing actionable reuse or factual precision?",
-        prior_work="Grounded advice passed 7/10 reuse but nine answers exceeded a citation. Resolution alone eeafefaabd911ceb9cf174cc passed 7/10 reuse and six factual checks. Keep that text and isolate a claim support paragraph.",
-        decision="Writer diagnostic only. No mounted or promotion credit. Any lost pass, unsupported assertion or unresolved support holds.",
-        success="Two independent readers. Require all six factual checks, at least 9/10 reuse, all historical grounded and resolution successes retained, all required sources, no cross-stage citation errors, split or uncertain support. Compare R04 claims blind with resolution alone. Report omissions separately.",
+        question="Does limiting the roster citation to positive preparation claims preserve complete advice while grounding outcomes separately?",
+        prior_work="Individual support receipt 92da25d9e37b1608cf44069a passed all 16 content checks. Three of 44 reuse claims used a roster for outcomes. Another used a partial list for absence. Six answers had complete individual support.",
+        decision="Writer diagnostic only. No mounted credit or promotion. Hold on any missing evidence, unsupported claim, unresolved support or lost content pass.",
+        success="Retain 10/10 reuse and all six factual passes with two blind readers and required source coverage. Pool all R04 claims with individual support for separate reverse-order blind assessment. Require every claim supported and no split or uncertain judgments. Report omissions separately.",
         inherit=["model", "scope"],
         changes=dict(
             comparison=dict(
                 to=PROFILE,
-                why="Append one claim support paragraph to the frozen session resolution variant.",
+                why="Add only a roster scope paragraph to the retained individual support variant.",
             )
         ),
         freeze=frozen,
