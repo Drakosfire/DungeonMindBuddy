@@ -284,7 +284,47 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/temporary)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/secondary)
+
+**Revision 25 · First target and additional recipients.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/312)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/secondary)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/168)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/32)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8679)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8681)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8682).
+
+Two audits retained 22 constructions and added Chain Lightning alone.
+23 constructed, Hideous Laughter partial, 315 held. Combat admits
+22 generated actions (6 attacks, 11 saves, 4 heals, 1 temporary grant).
+Sleep still uses its authored runtime. Complete simulation remains unmeasured.
+
+The DSU tag hides what scales. The existing selection owner links both
+the effect and the extra recipients. Levels 6–9 allow 4–7 creatures
+including the visible first target within 150 ft. All others are within
+30 ft of that first target. The GM confirms distances and clear paths.
+Object or mixed casts stay manual. One 10d8 pool at every tier.
+Tested a shared 30 against distinct defenses. Inspect final taken:
+15 resistant, 0 immune, 60 vulnerable. Adjusted precedes those defenses.
+
+Capture the first ID before sorting for simultaneous rolls. Bind it
+to every request. Removing the first clears all choices. Check Blinded
+even when only the first requires sight. Review caught this difference
+from a universal sight rule. Cover applies independently. Prior area
+and healing bounds remain. Rollback must retain the seven-image reader
+[333d905c](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51317092018).
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51318706561)
+2a2f622b passed readiness and signed-out checks. In the signed-in H59
+test, level 9 retained Buffer as first despite reverse roster picks.
+The eighth was disabled. Ten ones, DC 18, four passes and three
+failures gave 50 damage and one slot spent. Reload retained 31 or
+26 HP from 36 (142). Undo restored seven rows and the slot (143).
+Level 6 offered four. Chose one with half cover. A 16 + 2 saved for
+5 damage (144). Undo restored HP and both balances to 1/1 (145).
+Original actor restored in round 4 (146). Arc Test Wizard remains
+in the disposable encounter. A timed-out roster save and same-request
+retry produced one PC. Verify via refreshed roster before retrying.
 
 **Revision 24 · Choose temporary HP after the roll.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/308)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/temporary)
