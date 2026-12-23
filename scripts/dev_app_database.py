@@ -1,4 +1,4 @@
-"""Start, inspect, or remove the disposable App database for this checkout."""
+"""Manage the disposable App database and run focused local pytest cases."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
 import yaml
@@ -43,19 +45,20 @@ def checkout_revision() -> str:
     ).strip()
 
 
+def docker_environment(env: dict[str, str] | None = None) -> dict[str, str]:
+    return {
+        key: value for key, value in (os.environ | (env or {})).items()
+        if key not in ("DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_TLS")
+    }
+
+
 def docker(
     socket: Path, *args: str, env: dict[str, str] | None = None,
     accept_missing: bool = False, lock_fd: int | None = None,
 ) -> str | None:
-    environment = {
-        key: value for key, value in os.environ.items()
-        if key not in ("DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_TLS")
-    }
-    if env:
-        environment.update(env)
     result = subprocess.run(
         ["docker", "--host", f"unix://{socket}", *args],
-        cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60, check=False,
+        cwd=ROOT, env=docker_environment(env), capture_output=True, text=True, timeout=60, check=False,
         pass_fds=() if lock_fd is None else (lock_fd,),
     )
     if result.returncode:
@@ -155,7 +158,7 @@ print(report.schema_current)
     return run_owned_python("bootstrap", code, dsn, lock_fd)
 
 
-def seed_world_fixture(socket: Path, owner: dict, lock_fd: int) -> dict:
+def running_container(socket: Path, owner: dict) -> dict:
     container = inspect_owned(socket, owner)
     if (
         owner.get("removal_requested")
@@ -166,7 +169,12 @@ def seed_world_fixture(socket: Path, owner: dict, lock_fd: int) -> dict:
         or container["State"]["StartedAt"] != owner.get("started_at")
         or loopback_port(container) != owner.get("port")
     ):
-        raise ValueError("Start this checkout's disposable App database before seeding")
+        raise ValueError("Start this checkout's disposable App database first")
+    return container
+
+
+def seed_world_fixture(socket: Path, owner: dict, lock_fd: int) -> dict:
+    running_container(socket, owner)
     root = STATE / "fixture"
     validate_private_directory(root, create=True)
     code = """
@@ -261,11 +269,65 @@ def validate_private_directory(directory: Path, *, create: bool) -> None:
         raise ValueError(f"The disposable {directory.name} directory must be private and owned by this user")
 
 
-def operate(action: str, socket: Path) -> dict:
+def run_container_postgres_client(
+    socket: Path, port: int, argv: list[str], env: dict[str, str], stdout: int | BinaryIO,
+) -> subprocess.CompletedProcess[bytes]:
+    owner = read_owner(STATE / "owner.json", socket)
+    container = running_container(socket, owner)
+    if owner["port"] != port:
+        raise ValueError("Test database port differs from the active App lease")
+    # The fixture verifies the clone on the host endpoint. The server-matched
+    # clients use that same container's internal port, even on hosts without pg tools.
+    client_env = docker_environment(env | {"PGPORT": "5432"})
+    command = ["docker", "--host", f"unix://{socket}", "exec"]
+    for key in ("PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD"):
+        if key in client_env:
+            command += ["--env", key]
+    if argv[0] == "pg_restore":
+        with Path(argv[-1]).open("rb") as archive:
+            return subprocess.run(
+                [*command, "-i", container["Id"], *argv[:-1]], cwd=ROOT, env=client_env,
+                stdin=archive, stdout=stdout, stderr=subprocess.PIPE, check=False,
+            )
+    return subprocess.run(
+        [*command, container["Id"], *argv], cwd=ROOT, env=client_env, stdin=subprocess.DEVNULL,
+        stdout=stdout, stderr=subprocess.PIPE, check=False,
+    )
+
+
+def run_focused_tests(socket: Path, owner: dict, lock_fd: int, selectors: list[str]) -> int:
+    from scripts.ci_app_database import assignment_variables, owned_app_workstream, replace_database
+    from scripts.ci_contract import _run_worker
+
+    running_container(socket, owner)
+    work = Path(tempfile.mkdtemp(prefix="app-test-", dir=STATE))
+    dotenv_root = work / "environment"
+    dotenv_root.mkdir(mode=0o700)
+    admin = replace_database(app_dsn(owner), "postgres")
+    status = None
+    with owned_app_workstream(
+        admin, DATABASE, work, owner="Buddy local pytest",
+        accepted=lambda: status == 0, local_socket=socket,
+    ) as assignment:
+        environment = {
+            "PATH": os.environ.get("PATH", os.defpath),
+            "DMB_DOTENV_ROOT": str(dotenv_root),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            **assignment_variables(assignment),
+        }
+        status = _run_worker(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+             "--basetemp", str(work / "pytest"), *selectors],
+            ROOT, env=environment, pass_fds=(lock_fd,),
+        )
+    return status
+
+
+def operate(action: str, socket: Path, selectors: list[str] | None = None) -> dict | int:
     receipt = STATE / "owner.json"
     if not receipt.exists():
-        if action == "seed":
-            raise ValueError("Start this checkout's disposable App database before seeding")
+        if action in {"seed", "test"}:
+            raise ValueError("Start this checkout's disposable App database first")
         if action != "start":
             return {"status": "absent"}
     if STATE.resolve() != STATE:
@@ -284,6 +346,10 @@ def operate(action: str, socket: Path) -> dict:
             if owner is None:
                 raise ValueError("Start this checkout's disposable App database before seeding")
             return seed_world_fixture(socket, owner, lock.fileno())
+        if action == "test":
+            if owner is None or not selectors:
+                raise ValueError("Start the disposable App database and supply focused pytest node IDs")
+            return run_focused_tests(socket, owner, lock.fileno(), selectors)
         if owner is None:
             return {"status": "absent"}
         container = inspect_owned(socket, owner)
@@ -319,14 +385,23 @@ def operate(action: str, socket: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "seed", "status", "down"))
+    parser.add_argument("action", choices=("start", "seed", "status", "down", "test"))
     parser.add_argument("--socket", type=Path, default=Path("/var/run/docker.sock"))
+    parser.add_argument("selectors", nargs="*")
     args = parser.parse_args()
+    if args.action == "test":
+        if not args.selectors or not all("::" in node and node.startswith("tests/") for node in args.selectors):
+            parser.error("Supply focused pytest node IDs such as tests/path.py::test_case")
+    elif args.selectors:
+        parser.error("Only app-db test accepts pytest node IDs")
     try:
         socket = args.socket.resolve()
         if not socket.is_socket():
             raise ValueError("Use a local Docker Unix socket")
-        print(json.dumps(operate(args.action, socket), indent=2))
+        result = operate(args.action, socket, args.selectors)
+        if isinstance(result, int):
+            raise SystemExit(result)
+        print(json.dumps(result, indent=2))
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Disposable App database operation failed: {error}\n")
 

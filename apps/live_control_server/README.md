@@ -28,5 +28,12 @@ provides the real API and UI with an owned synthetic database.
 | Hosted World scope and request validation | [Hosted access tests](../../tests/test_hosted_native_graph_access.py), `test_query_selector_cannot_override_typed_body_scope` |
 | Public guest read and release pin | [Guest route tests](../../tests/test_guest_release_public_routes.py), `test_hosted_guest_read_boundary_and_pointer_pinning` |
 
-Run the case that exercises your change from the repository root with the
-[development verification guide](../../Docs/Guides/GUIDE-development-verification.md#find-the-owning-boundary).
+These three selectors are Python-only. Run the case that exercises your
+change from the repository root. For example:
+
+```sh
+uv run --locked pytest -q tests/test_live_control_server.py::test_openapi_contains_required_live_paths
+```
+
+For tests that request an App-state database, use the
+[focused PostgreSQL commands](../../Docs/Guides/GUIDE-development-verification.md#focused-postgresql-checks).

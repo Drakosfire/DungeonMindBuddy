@@ -113,8 +113,11 @@ def _group_live(group: int) -> bool:
     return False
 
 
-def _run_worker(argv: list[str], cwd: Path) -> int:
-    child = subprocess.Popen(argv, cwd=cwd, start_new_session=True)
+def _run_worker(
+    argv: list[str], cwd: Path, *, env: dict[str, str] | None = None,
+    pass_fds: tuple[int, ...] = (),
+) -> int:
+    child = subprocess.Popen(argv, cwd=cwd, start_new_session=True, env=env, pass_fds=pass_fds)
     interrupted = False
     while True:
         try:

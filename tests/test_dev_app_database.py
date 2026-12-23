@@ -82,3 +82,29 @@ def test_down_recovers_after_late_discovery_and_interrupted_removal(
     }
     assert dev_app_database.operate("down", Path("/fixture/docker.sock"))["status"] == "removed"
     assert not receipt.exists()
+
+
+def test_focused_tests_require_an_owned_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    state = tmp_path / "absent"
+    monkeypatch.setattr(dev_app_database, "STATE", state)
+    selectors = ["tests/application_state/test_application_state_authority.py::test_isolation_rejects_world_authority_dsn"]
+
+    with pytest.raises(ValueError, match="Start this checkout's disposable App database"):
+        dev_app_database.operate("test", Path("/fixture/docker.sock"), selectors)
+
+    assert not state.exists()
+
+
+def test_container_client_rejects_a_port_outside_the_lease(monkeypatch: pytest.MonkeyPatch) -> None:
+    owner = {"port": 55432}
+    monkeypatch.setattr(dev_app_database, "read_owner", lambda *_: owner)
+    monkeypatch.setattr(dev_app_database, "running_container", lambda *_: {"Id": "a" * 64})
+
+    def forbidden_exec(*args, **kwargs):
+        pytest.fail("Port mismatch reached Docker exec")
+
+    monkeypatch.setattr(dev_app_database.subprocess, "run", forbidden_exec)
+    with pytest.raises(ValueError, match="Test database port differs"):
+        dev_app_database.run_container_postgres_client(
+            Path("/fixture/docker.sock"), 5432, ["pg_dump"], {}, 1,
+        )

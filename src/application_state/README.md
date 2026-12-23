@@ -24,12 +24,19 @@ for recovery or replacement.
 
 ## Focused checks
 
-| Boundary | Example selector |
-| --- | --- |
-| App-state isolation from World authority | [Authority tests](../../tests/application_state/test_application_state_authority.py), `test_isolation_rejects_world_authority_dsn` |
-| Stale writes and transaction rollback | [Content PostgreSQL tests](../../tests/application_state/test_plan_work_object_postgres.py), `test_working_copy_cas_rejects_stale_autosave` and `test_transaction_failure_before_commit_leaves_no_partial_revision` |
-| Schema-head checks | [Content PostgreSQL tests](../../tests/application_state/test_plan_work_object_postgres.py), `test_behind_head_fails_closed_without_mutating_schema` |
-| Test database assignment | [Fixture tests](../../tests/test_application_state_database_fixture.py), `test_local_ci_never_allocates_or_falls_back_without_owner` |
+| Boundary | Prerequisite | Example selector |
+| --- | --- | --- |
+| Test database assignment | Python-only | [Fixture tests](../../tests/test_application_state_database_fixture.py), `test_local_ci_never_allocates_or_falls_back_without_owner` |
+| App-state isolation from World authority | Owned PostgreSQL fixture | [Authority tests](../../tests/application_state/test_application_state_authority.py), `test_isolation_rejects_world_authority_dsn` |
+| Stale writes and transaction rollback | Owned PostgreSQL fixture | [Content PostgreSQL tests](../../tests/application_state/test_plan_work_object_postgres.py), `test_working_copy_cas_rejects_stale_autosave` and `test_transaction_failure_before_commit_leaves_no_partial_revision` |
+| Schema-head checks | Owned PostgreSQL fixture | [Content PostgreSQL tests](../../tests/application_state/test_plan_work_object_postgres.py), `test_behind_head_fails_closed_without_mutating_schema` |
 
-Use the [verification guide](../../Docs/Guides/GUIDE-development-verification.md#find-the-owning-boundary)
-for focused runs and owned PostgreSQL fixtures.
+Run the Python-only check from the checkout root.
+
+```sh
+uv run --locked pytest -q tests/test_application_state_database_fixture.py::test_local_ci_never_allocates_or_falls_back_without_owner
+```
+
+For the PostgreSQL selectors, use the [focused PostgreSQL commands](../../Docs/Guides/GUIDE-development-verification.md#focused-postgresql-checks).
+The shared fixture requests an owned database for tests under
+`tests/application_state/`, including the DSN guard case.
