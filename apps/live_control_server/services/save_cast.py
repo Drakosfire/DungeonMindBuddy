@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "4193e35171a377f0084b915b63bd4ae964f19f51924af403d4cd42dd69337919"
+        != "cf6d8e91a595fce430eeba47ec185ca321aca317b220e9ba57ab59d3800685ea"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -49,6 +49,7 @@ def resolve(base, attempt, spec, grant, eligible):
                 "maximum_cubes",
                 "range_feet",
                 "area_effect",
+                "on_death",
                 "selection",
                 "direct",
                 "consequences",
@@ -79,6 +80,7 @@ def resolve(base, attempt, spec, grant, eligible):
                 **({"on_failure": condition} if condition else {}),
                 "area": True,
                 "count": limit,
+                **({"on_death": save["on_death"]} if "on_death" in save else {}),
                 **({"selection": selection} if selection else {}),
                 "range": save["range"],
                 "components": save["components"],
@@ -253,6 +255,13 @@ def resolve(base, attempt, spec, grant, eligible):
     if rest or not event["settled"] or event["holds"] or event["pending"]:
         raise Conflict("Resolve outstanding consequences manually.")
     allocation = event["allocation"]
+    markers = proposal.get("death_markers", {})
+    if "on_death" in save:
+        expected_markers = {k: save["on_death"] for k in ids if event["life"][k]["dead"]}
+        if proposal.get("death_markers") != expected_markers:
+            raise Conflict("Check the death outcome before applying damage.")
+    elif "death_markers" in proposal:
+        raise Conflict("Unexpected death outcome.")
     if allocation["save"]["artifact"] != quote["program"]:
         raise Conflict("Mismatched save program.")
     return {
@@ -268,6 +277,7 @@ def resolve(base, attempt, spec, grant, eligible):
                 "target": k,
                 "hit": allocation["targets"][k]["taken"] > 0,
                 "life": event["life"][k],
+                **({"death_marker": markers[k]} if k in markers else {}),
                 "allocation": allocation["targets"][k],
             }
             for k in ids

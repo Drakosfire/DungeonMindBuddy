@@ -1108,3 +1108,71 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     run(c.Undo(undo=a.cast, revision=3))
     assert current[0].draft.entities == saved.draft.entities
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+def test_saved_lethal_marker(monkeypatch):
+    saved, a, pair, sheet = wizard([])
+    cls, ability, name, page, levels = "Wizard", "INT", "Cone of Cold", 253, [5]
+    sheet.update(classes="Wizard 9", attacks="")
+    other = saved.draft.entities[1]
+    saved.draft.entities.append(
+        other.model_copy(update={"id": "living", "name": "Living", "order": 3})
+    )
+    spans = pair[1].evidence.spans
+    spans[:] = [v for v in spans if "SlotHeader" not in v.id]
+    for span in spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": cls,
+            "spellCastingAbility0": ability,
+            "spellSource1": cls,
+            "spellPage1": f"PHB-2024 {page}",
+        }.get(span.id, span.text)
+    for k, value in [
+        ("spellSaveDC0", "15"),
+        *((f"spellSlotHeader{n}", "1 Slot O") for n in levels),
+    ]:
+        spans.append(
+            NS(id=k, page=5, text=value, locator=Widget(field=k, occurrence=1))
+        )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run()["reason"] == "slots"
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.revision = 2
+    a.adjust = None
+    a.sequences = {str(n): 1 for n in levels}
+
+    a.slot = 5
+    assert run()["decision"]["on_death"] == {"kind": "frozen_statue", "until": "thawed"}
+    a.targets = ["b", "living"]
+    a.requirements_checked = True
+    a.rulings = {
+        k: c.Ruling(scope="monster" if k == "b" else "character", modifier=0)
+        for k in a.targets
+    }
+    linked, *_ = wizard([dict(active("summon", "a", ["b"]), summon_ids=["b"])])
+    with pytest.raises(c.Conflict, match="summoned creatures"):
+        c.evaluate(
+            linked,
+            a.model_copy(update={"targets": ["b"], "rulings": {"b": a.rulings["b"]}}),
+            c.bind(pair, sheet, a),
+        )
+    r = run()
+    a.answers.append({"request": r["request"], "value": {"faces": [5] * 8}})
+    for _ in a.targets:
+        r = run()
+        a.answers.append({"request": r["request"], "value": {"d20": [1], "dice": {}}})
+    result = run()
+    assert result["status"] == "saved" and run() == result
+    _, dead, living = current[0].draft.entities
+    assert dead.hp == living.hp == 0 and dead.defeated and not living.defeated
+    assert dead.conditions == ["Frozen statue until thawed"]
+    assert (
+        "Unconscious" in living.conditions
+        and "Frozen statue until thawed" not in living.conditions
+    )
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert current[0].draft.entities == saved.draft.entities
+    assert latest(None, None, None, None, "slot:5") == (3, 1)

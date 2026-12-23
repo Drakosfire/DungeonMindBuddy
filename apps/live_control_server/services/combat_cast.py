@@ -75,7 +75,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "4857ec80475963feae64e86d2fb738a0dc8fd7da175663ccc6291a3e1b0b0f87"
+        != "969e62209eba7bc375567bd3ac1a55d886110d13d83aa75db6b03067dd150802"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -296,6 +296,14 @@ def evaluate(saved, attempt, binding):
         k not in rows or rows[k].defeated for k in targets
     ):
         raise Conflict("Check targets")
+    if spec.get("save", {}).get("on_death") and (
+        any(rows[k].companion_card for k in targets)
+        or any(
+            targets.intersection(effect.summon_ids)
+            for effect in (saved.draft.effects.active if saved.draft.effects else [])
+        )
+    ):
+        raise Conflict("Resolve summoned creatures manually for this cast.")
     if not attempt.sequential_srd:
         raise Conflict("Choose the sequential SRD ruling.")
     if spec.get("temporary"):
