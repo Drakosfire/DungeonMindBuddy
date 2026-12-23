@@ -2,6 +2,8 @@
 from contextlib import contextmanager
 import asyncio
 import json
+from hashlib import sha256
+from uuid import uuid4
 
 import httpx
 
@@ -34,7 +36,7 @@ def hosted_discussion(monkeypatch):
         asyncio.run(dms.aclose())
 
 
-async def check_hosted_history(app, headers, saved, read_id, expected, monkeypatch, *, session=False):
+async def check_hosted_history(app, headers, saved, read_id, expected, monkeypatch, *, session=False, page_read=None):
     from apps.live_control_server.services import hosted_native_graph_access
 
     scope = "/api/live/agent/worlds/managed"
@@ -53,7 +55,6 @@ async def check_hosted_history(app, headers, saved, read_id, expected, monkeypat
         assert (await client.get(lookup)).json()["saved_turn"] == saved
         evidence = (await client.get(passage)).json()
         if session:
-            from uuid import uuid4
             segment, = saved["citation_preview"]["answer_segments"]
             assert evidence == dict(world_id="managed", turn_id=saved["turn_id"], read_id=str(read_id),
                 segment_index=0, source="scene_note", title=segment["title"], ended_at=segment["ended_at"],
@@ -62,7 +63,50 @@ async def check_hosted_history(app, headers, saved, read_id, expected, monkeypat
                 mismatch = await client.get(other)
                 assert mismatch.status_code == 409 and expected not in mismatch.text
         else:
-            assert evidence["excerpts"] == [expected]
+            segment = row["citation_preview"]["answer_segments"][0]
+            page = page_read.page
+            assert segment["kind"] == "related_page_claim"
+            assert segment["read_id"] == str(read_id) == str(page_read.read_id)
+            assert segment["page"] == page.model_dump(mode="json")
+            raw = page_read.markdown.encode()
+            assert sha256(raw).hexdigest() == page.content_sha256
+            excerpt = expected.encode()
+            start = raw.index(excerpt)
+            assert raw.count(excerpt) == 1
+            span = dict(start_byte=start, end_byte=start + len(excerpt), content_sha256=sha256(excerpt).hexdigest())
+            assert segment["passages"] == [span]
+            assert evidence == dict(
+                schema="dmb_agent_related_page_passage_read_v1", world_id="managed", turn_id=saved["turn_id"],
+                read_id=str(read_id), segment_index=0, title=f"{page.title} · saved revision {page.registry_revision}",
+                passages=[span], excerpts=[expected],
+            )
+            invalid = [passage.replace("segment_index=0", "segment_index=999"),
+                       passage.replace(str(read_id), str(uuid4()))]
+            from application_state.agent_conversation.native_execution import FocusedRecapRead
+            if isinstance(page_read, FocusedRecapRead):
+                invalid.append(passage.split("?")[0])
+            for path in invalid:
+                mismatch = await client.get(path)
+                assert mismatch.status_code == 409 and expected not in mismatch.text
+
+            # Transfer ownership after materialization but before the response leaves the route.
+            from apps.live_control_server.services import build_related_pages
+            original_open = build_related_pages.open_page
+            opened = []
+
+            with monkeypatch.context() as transfer:
+                def transfer_after_open(*args, **kwargs):
+                    result = original_open(*args, **kwargs)
+                    opened.append(result)
+                    transfer.setattr(hosted_native_graph_access.catalog, "get_world_owner", lambda _: "peer")
+                    return result
+
+                transfer.setattr(build_related_pages, "open_page", transfer_after_open)
+                denied = await client.get(passage)
+                assert opened == [evidence]
+                assert denied.status_code == 403
+                assert expected not in denied.text and page.content_sha256 not in denied.text
+                assert span["content_sha256"] not in denied.text and page.title not in denied.text
 
         async def no_access():
             for path in (history, selection, lookup, passage):

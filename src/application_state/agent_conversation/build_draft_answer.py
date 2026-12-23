@@ -278,10 +278,17 @@ def normalize_native_segment(row, *, draft_record, saved_sections, related_pages
         material = {str(read.read_id):read.markdown for read in related_pages}
         selected = segment.get("read_id")
         locate = None
-        if projected_pages and selected in material:
+        from .native_execution import FocusedRecapRead
+        focused = next((read for read in related_pages if isinstance(read, FocusedRecapRead)
+                        and str(read.read_id) == selected), None)
+        if focused is not None:
+            material[selected], locate = focused.visible_excerpt()[1], focused.locate
+        elif projected_pages and selected in material:
             from .model_markdown import retained_quote_locator
             material[selected], locate = retained_quote_locator(material[selected])
         validate_selected_quotes([selected], quotes, material, policy=CURRENT_POLICY, multiple=True)
+        if focused is not None and any(locate(quote) is None for quote in quotes):
+            raise ValueError("Focused recap quote must match visible saved bytes")
         return project_claim(segment, related_pages, passage_quotes=quotes, locate=locate), None
     if kind=='saved_source_claim':
         segment=dict(row)

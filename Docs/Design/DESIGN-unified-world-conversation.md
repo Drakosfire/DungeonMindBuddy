@@ -20,6 +20,8 @@ The evidence reviewer and writer receive the session number and a campaign group
 
 A recap’s saved campaign and session identify the record. They cannot move a flashback or a copied prior account into a later session. Date events using the passage in context. If conflicting labels leave the date unresolved, cite the discrepancy and preserve supported details. Repeated descriptions of one event do not establish multiple occurrences.
 
+When Build is focused on a saved recap, bind its original World, document, revision, content hash, class, campaign and session before writing. Recheck the authorization in the writer transaction. The model sees only the bounded excerpt and a local page reference. A matching discovery read shares that reference. Reject conflicting revisions. Keep the original text private for exact byte offsets and permit only cited visible passages on reopening. An edit or reclassification cannot rewrite a previous answer. Check ownership again before returning the passage. Keep a reader for this evidence after any new writes.
+
 When the writer receives a verified recap, apply its passage-level authority consistently across citation and session guidance. Cite the recap using its page selection and a session note using its session selection. Keep both citations when accounts disagree. A catalog offer alone never changes the writer instructions.
 
 ## Ownership and boundaries
