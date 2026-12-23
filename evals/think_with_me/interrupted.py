@@ -29,6 +29,23 @@ def delivery_code(campaign, *, step=None, request=None):
     return "workspace_jev_delivery_failure" if campaign else "plan_jev_delivery_failure"
 
 
+def _check_location(path, step, request, browser):
+    from .journey import Journey
+
+    record = load(path.parent, "fixture")["record"]
+    target = Journey(record, [step]).target(step["page"])
+    location = browser["location"]
+    if (
+        location != load(path, "arrival")["location"]
+        or location["name"] != target["name"]
+        or location["path"] != target["path"]
+        or request["owner_scope"]["world_id"] != record["world"]
+        or any(location["params"].get(k) != v for k, v in target["params"].items())
+        or (step["page"] == "Adventure Prep" and location["params"].get("mode") == "run")
+    ):
+        raise ValueError("Unrecognized supplemental location")
+
+
 def terminal(path, turn, *, campaign=False, step=None):
     request = load(path, "request")
     wire = load(path, "plan-wire-response")
@@ -58,6 +75,8 @@ def terminal(path, turn, *, campaign=False, step=None):
     elif wire["content_type"].split(";")[0].strip().lower() != "application/json":
         raise ValueError("Unknown interruption transport")
     browser = load(path, "browser")
+    if step is not None:
+        _check_location(path, step, request, browser)
     if (
         wire["complete"] is not True
         or wire["status"] not in (200, 503)
@@ -67,8 +86,6 @@ def terminal(path, turn, *, campaign=False, step=None):
         or (step is not None and (
             path.name != step["id"]
             or browser["submission"] != request
-            or browser["location"] != load(path, "arrival")["location"]
-            or browser["location"]["name"] != step["page"]
             or turn["lifecycle_status"] != "interrupted"
             or turn["assistant_text"] is not None
             or turn["user_text"] != request["message"]
