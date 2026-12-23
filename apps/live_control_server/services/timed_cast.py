@@ -28,6 +28,14 @@ def _terms(spec):
 
 def resolve(saved, attempt, spec, grant, rows):
     actor = rows[attempt.actor]
+    state = saved.draft.effects
+    if state and (state.pending or any(
+        actor.id in effect.target_ids
+        and not (effect.speed or effect.terrain or effect.prevention
+                 or effect.delayed or effect.next_attack)
+        for effect in state.active
+    )):
+        raise Conflict("Resolve active caster effects before casting.")
     if (
         actor.waiting_to_enter
         or actor.conditions

@@ -19,6 +19,8 @@ def resolve(saved, attempt, spec, grant, rows, policies, prohibited):
     timed = {}
     parents = {effect.owner_id for effect in active if effect.owner_id}
     for effect in active:
+        if effect.speed and effect.speed.kind == "increase_speed":
+            continue
         if effect.prevention or effect.terrain or effect.next_attack or effect.delayed:
             continue
         term = effect.condition
