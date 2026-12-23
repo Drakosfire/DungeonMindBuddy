@@ -73,7 +73,15 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         return _UNAVAILABLE, None
     context["document"] = dict(title=page.title, markdown=source.markdown)
     owner._authorize(adapter, turn.world_id)
-    patch = await create.resolve_arguments(action, context, instructions=_INSTRUCTIONS,
+    instructions = _INSTRUCTIONS
+    if kind == "previous":
+        instructions += (
+            " The service verified that document is the latest saved page in this conversation. "
+            "A reference such as ‘that same recap’ can identify it without repeating its title. "
+            "For a clear edit to that page use previous and copy document.title. "
+            "This match identifies the page only. The current request must still ask for the edit."
+        )
+    patch = await create.resolve_arguments(action, context, instructions=instructions,
         document_writer=adapter.budget["providerRoles"]["writer"],
         schema=Patch.model_json_schema(), name="edit_document", effort="low",
         validate=lambda raw: (Patch.model_validate(raw), {}))
