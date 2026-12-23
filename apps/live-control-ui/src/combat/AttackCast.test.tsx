@@ -7,11 +7,11 @@ import * as api from '../players/api';
 import type {CombatEncounterDraft} from './combatTypes';
 import type {Casting} from './AttackCast';
 afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
-it.each([['Eldritch Blast','267',2],['Fire Bolt','274',1]] as const)('resumes %s without spending a slot',async(name,page,count)=>{
+it.each([['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant)=>{
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const record:api.Snapshot={pc_id:'pc',revision:2,operation_id:crypto.randomUUID(),created_at:'',
-    digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Pilot','CLASS  LEVEL':'Warlock 6'}])};
+    digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Pilot','CLASS  LEVEL':cls+' 6'}])};
   const actor=playerActor(record,'w');
   const draft:CombatEncounterDraft={schema:'dmb_combat_encounter_draft_v1',title:'Session',round:2,
     active_turn_entity_id:actor.id,round_start_entity_id:actor.id,queue_model:'circular_barrel_v1',
@@ -21,7 +21,9 @@ it.each([['Eldritch Blast','267',2],['Fire Bolt','274',1]] as const)('resumes %s
   vi.spyOn(api,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'a'.repeat(64),review:'accepted'},evidence:{spans:[
     {page:1,id:'occ',text:name,locator:{field:'spellName1'}},
     {page:1,id:'ref',text:'PHB-2024 '+page,locator:{field:'spellPage1'}},
-    {page:1,id:'grant',text:'Class',locator:{field:'spellSource1'}}]}}} as api.SavedReading);
+    {page:1,id:'ability',text:cls==='Wizard'?'INT':'CHA',locator:{field:'spellCastingAbility0'}},
+    {page:1,id:'caster',text:cls,locator:{field:'spellCastingClass0'}},
+    {page:1,id:'grant',text:grant,locator:{field:'spellSource1'}}]}}} as api.SavedReading);
   const send=vi.fn(async (x:any)=>x.answers.length?{status:'saved'}:{status:'ask',request:'q',bonus:7,damage_type:'Fire',decision:x.targets.length?
     {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,eligible:['b']}});
   const casting={key:'world-revision',send} as Casting;

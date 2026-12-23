@@ -59,16 +59,23 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
   const bound=result&&'occurrence' in result&&reading?.interpretation.review==='accepted'&&
     reading.interpretation.version===result.version?result:null;
   const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
-  const attacks=reading?.interpretation.review==='accepted'?occurrences(reading.evidence.spans).filter(row=>
-    !!row.context&&!row.ambiguous&&catalogActions.rows.some(rule=>rule.name===row.name&&rule.reference===row.source&&
-      (!rule.slots||rule.source===row.context?.toLowerCase()))):[];
+  const attacks=new Map<string,{name:string;paid:boolean}>();
+  if(reading?.interpretation.review==='accepted'){
+    for(const row of occurrences(reading.evidence.spans)){
+      if(row.ambiguous||!row.source)continue;
+      const rule=catalogActions.rows.find(r=>r.name===row.name&&r.references.includes(row.source!)&&
+        r.grants.some(g=>g.caster===row.caster.toLowerCase()&&g.source===row.context&&
+          g.ability.slice(0,3).toLowerCase()===row.ability.toLowerCase()));
+      if(rule)attacks.set(row.id,{name:row.name,paid:!!rule.slots});
+    }
+  }
   return <>
     {live&&<div className="pc-line">{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></div>}
     {saved!==undefined&&<Spells reading={reading} raw={record.sheet.spellcasting}
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{
-        const row=attacks.find(a=>a.id===id);
-        if(row&&props.casting&&reading)return {trigger:inspecting=><AttackCast inspecting={inspecting} paid={!!catalogActions.rows.find(r=>r.name===row.name&&r.reference===row.source)?.slots} key={props.casting!.key} casting={props.casting!}
+        const row=attacks.get(id);
+        if(row&&props.casting&&reading)return {trigger:inspecting=><AttackCast inspecting={inspecting} paid={row.paid} key={props.casting!.key} casting={props.casting!}
           actor={props.actor} draft={props.draft} close={props.close} name={row.name}
           version={reading.interpretation.version} occurrence={id}/>};
         if(live&&live.occurrence===id&&props.spend)return {form:dismiss=>
