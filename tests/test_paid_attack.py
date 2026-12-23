@@ -1378,3 +1378,89 @@ def test_condition_removal_transaction(monkeypatch, heal, multiple, blocked):
     assert current[0].draft.entities == saved.draft.entities
     assert current[0].draft.effects == saved.draft.effects
     assert latest(None, None, None, None, f"slot:{slot}") == (3, 1)
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize(
+    "cls,ability,name,page,tier,count,kinds",
+    [
+        ("Cleric", "WIS", "Flame Strike", 275, 5, 5, ["Fire", "Radiant"]),
+        ("Wizard", "INT", "Meteor Swarm", 298, 9, 20, ["Bludgeoning", "Fire"]),
+    ],
+)
+def test_mixed_save(monkeypatch, cls, ability, name, page, tier, count, kinds):
+    saved, a, pair, sheet = wizard([active("focus", "b", ["b"])])
+    levels = [tier]
+    saved.draft.entities[1].hp = 60
+    saved.draft.entities[1].max_hp = 60
+    sheet.update(classes=cls + " 17", attacks="")
+    spans = pair[1].evidence.spans
+    spans[:] = [v for v in spans if "SlotHeader" not in v.id]
+    for span in spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": cls,
+            "spellCastingAbility0": ability,
+            "spellSource1": cls,
+            "spellPage1": f"PHB-2024 {page}",
+        }.get(span.id, span.text)
+    for k, value in [
+        ("spellSaveDC0", "15"),
+        *((f"spellSlotHeader{n}", "1 Slot O") for n in levels),
+    ]:
+        spans.append(
+            NS(id=k, page=5, text=value, locator=Widget(field=k, occurrence=1))
+        )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run()["reason"] == "slots"
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.revision = 2
+    a.adjust = None
+    a.sequences = {str(n): 1 for n in levels}
+    assert run()["decision"]["options"] == levels
+    a.slot = tier
+
+    assert run()["decision"]["mixed"]["types"] == kinds
+    a.targets = ["a", "b"]
+    a.reviewed = {"focus": "neutral"}
+    a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
+    with pytest.raises(c.Conflict, match="defenses"):
+        run()
+    a.rulings["a"].defenses = {kinds[0]: "immunity", kinds[1]: "resistance"}
+    a.rulings["b"].defenses = dict.fromkeys(kinds, "normal")
+    a.rulings["b"].save = 2
+    with pytest.raises(c.Conflict, match="components"):
+        run()
+    a.requirements_checked = True
+    q = run()
+    assert q["decision"]["mixed"]["types"] == kinds
+    pool = [1] * (count - 1) + [2 if count == 20 else 5]
+    a.answers.append({"request": q["request"], "value": {"faces": pool * 2}})
+    for _ in a.targets:
+        q = run()
+        assert q["decision"]["kind"] == "save"
+        a.answers.append(
+            {
+                "request": q["request"],
+                "value": {
+                    "d20": [20 if q["decision"]["target"] == "a" else 1],
+                    "dice": {},
+                },
+            }
+        )
+    q = run()
+    assert q["decision"]["kind"] == "concentration"
+    assert q["decision"]["bonus"] == 2
+    assert q["decision"]["dc"] == max(10, sum(pool))
+    a.answers.append({"request": q["request"], "value": {"d20": [1], "dice": {}}})
+    result = run()
+    assert result["status"] == "saved" and result == run()
+    after = current[0].draft
+    assert after.last_cast.payment.remaining == 0
+    assert [e.hp for e in after.entities] == [40 - sum(pool) // 4, 60 - 2 * sum(pool)]
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
+    assert current[0].draft.entities == saved.draft.entities
+    assert current[0].draft.effects == saved.draft.effects

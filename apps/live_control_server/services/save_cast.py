@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "d3f20136ae987399b7071f745e01d6f8c0698910a935be92adb15b3e2e7b44a0"
+        != "2fcea53c951f198ef3960ec19d581bb949e979b4cb798cb0ce5ecabe2894a9fe"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -41,6 +41,7 @@ def resolve(base, attempt, spec, grant, eligible):
         any(
             quote.get(field) != save.get(field)
             for field in (
+                "mixed",
                 "type_save",
                 "visible",
                 "alternative",
@@ -85,7 +86,13 @@ def resolve(base, attempt, spec, grant, eligible):
                 "area": True,
                 **{
                     k: save[k]
-                    for k in ("type_save", "visible", "alternative", "object_damage")
+                    for k in (
+                        "mixed",
+                        "type_save",
+                        "visible",
+                        "alternative",
+                        "object_damage",
+                    )
                     if k in save
                 },
                 "count": limit,
@@ -151,6 +158,7 @@ def resolve(base, attempt, spec, grant, eligible):
             "request": token,
             "decision": {
                 "kind": "damage",
+                **({"mixed": save["mixed"]} if "mixed" in save else {}),
                 "area": True,
                 "target": ids[0],
                 "shared": len(ids) > 1,
