@@ -45,15 +45,19 @@ def import_recaps(world_id: str, rows: list[RecapPage], *, campaigns: set[str]) 
         for row in rows:
             existing = conn.execute(
                 """SELECT w.work_object_id, r.revision_n, r.markdown, m.document_class,
-                          m.require_processing_intent, w.status
+                          m.require_processing_intent, w.status, w.campaign_id,
+                          m.recap_campaign_id, m.recap_session
                    FROM content.work_object w
                    JOIN content.page_metadata m USING (work_object_id)
                    JOIN content.work_revision r USING (work_object_id)
-                   WHERE w.world_id = %s AND r.content_sha256 = %s""",
-                (world_id, row.digest),
+                   WHERE w.world_id = %s AND r.content_sha256 = %s
+                     AND (w.work_object_id <> %s OR r.revision_n = 1)""",
+                (world_id, row.digest, row.document_id),
             ).fetchall()
             if existing:
-                if existing != [(row.document_id, 1, row.markdown, "recap", True, "active")]:
+                if (len(existing) != 1 or existing[0][:7] != (
+                    row.document_id, 1, row.markdown, "recap", True, "active", world_id
+                ) or existing[0][7] not in campaigns or not existing[0][8]):
                     raise ValueError("Existing Page requires reconciliation")
                 continue
             metadata = pages.PageMetadata(

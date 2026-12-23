@@ -43,3 +43,25 @@ def test_import_recaps():
     assert pages.get_page(doc, world_id=world).metadata.recap_campaign_id == "second"
     assert pages.read_revision(doc, world_id=world, revision_n=1,
                                expected_sha256=first.digest).markdown == first.markdown
+
+    def commit(document_id, text):
+        snapshot = pages.snapshot_page(document_id, world_id=world)
+        pages.commit_page(
+            document_id, text, world_id=world,
+            expected_revision=snapshot.page.object_revision,
+            expected_working_copy_revision=snapshot.working_copy_revision,
+        )
+
+    commit(doc, "Amended")
+    commit(doc, first.markdown)
+    assert transfer(first) == 0
+    pages.create_page(
+        document_id=str(other.document_id), world_id=world, title=other.title,
+        campaign_id="first", require_processing_intent=True,
+        metadata=pages.PageMetadata(
+            document_class="recap", recap_campaign_id="first", recap_session=1,
+        ),
+    )
+    commit(str(other.document_id), other.markdown)
+    with pytest.raises(ValueError, match="reconciliation"):
+        transfer(other)
