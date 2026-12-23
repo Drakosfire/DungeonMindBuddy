@@ -284,7 +284,37 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/lethal)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cleanse)
+
+**Revision 27 · Condition removal and optional healing.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/317)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cleanse)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/172)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/34)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8694)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8695).
+
+Two 339-root comparisons retained 24 programs, adding only Heal and
+Lesser Restoration. 26 constructed, Hideous Laughter partial, 312 held.
+Combat admits 25 generated actions (6 attacks, 12 saves, 6 recoveries,
+1 temporary HP grant). Sleep remains authored. Full simulation unmeasured.
+
+Gold distinguishes ending all matching conditions from choosing one.
+The worker verified 12 funded levels. Separate eligibility from missing HP.
+A full-health target can still benefit. Preserve the original start of a
+cured target in a closed history interval while other recipients continue.
+Reject changed selections before payment. Server tests cover shared Color
+Spray, last recipient, undo and replay. Hold ambiguous sources, unresolved
+effects and zero HP. Range, touch and visibility remain GM checks.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51327766948)
+0125bd3069f8 passed readiness and signed-out checks. Signed-in disposable
+Cleric, encounter revisions 159–170. At 36/36 level 2 removed just Blinded,
+leaving Poisoned and Prone. Level 7 quoted 80, restored 26 from 10/36,
+ended both matches and left Prone. Both persisted through reload. Undo
+restored HP, labels and slots (1/3 and 1/1). Reset target and original turn.
+Players showed Retry even after persistence. Check the fresh roster before
+retrying. Re-run the audit before choosing the next gap.
+
 
 **Revision 26 · Consequences of death from damage.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/315)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/lethal)
