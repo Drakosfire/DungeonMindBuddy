@@ -64,3 +64,31 @@ For each fresh final writer, the captured provider attempt identified the exact 
 Worker elapsed 313.34 seconds excluding grading. Median and p95 time to first prose were 2056 and 3425 ms. Visible answers took 2485 and 4212 ms, compared with 2400 and 4324 ms previously. The 162 Jev 1.14.0 and 66 GPT-6 Luna calls consumed 416,514 input and 62,697 output tokens. All 228 calls were unpriced.
 
 Product `7c83d6d8efe614aca2eea7a8b02395de98e2e0e7` vs retained `0ad455b1bd7b701b9e572f10f7dcc499656396e6`. [Buddy #8672](https://github.com/Drakosfire/DungeonMindBuddy/pull/8672) `adb6dd2b32896c6804fe69b9b40564f6d9273d61` and [OverMind #309](https://github.com/Drakosfire/DungeonOverMind/pull/309) `1f4f8fb70f5b57267d0a76d4294f41f347a91a9b`. Receipt `9bab0d921bafe0d1eedbd52a`. Private verified report SHA256 `b0559e72f24f988306bf5a5efaa062ee0405289ac299c2065ab4f4b61674bd7e`. One assessment, no control resend or promotion.
+
+## Mounted document and evidence profile
+
+**Hold.** Both Adventure planning questions passed after four prior misses apiece. Total recall stayed at 45/52 against the retained main reference. Reuse fell from 8/10 to 6/10. The other 42 positions rose from 37 to 39. The separate chronology candidate remains at 47/52 and 8/10. This run used the ordinary writer, without the chronology change.
+
+The [earlier isolated study](campaign-opening-selection.md#evidence-need) measured opening decisions only. Here the same local settings, `document_v1` and `need_v1`, ran through the mounted browser, authorized reads, saved answers, citation reopening and independent grading. We reconstructed all 59 original openings for each run against their own submitted history and request digests. Only the two saved-work descriptions where offered and the source-scope question and criteria changed when rebuilding the reference requests with this profile.
+
+| First planning question | Earlier World research vote | New vote | Delivered evidence | Grade |
+|---|---:|---:|---|---|
+| Adventure Prep | .27 | .65 | Both sessions, correct original plan reopened | Pass |
+| Adventure Run | .33 | .83 | Both sessions, correct original plan reopened | Pass |
+
+These two openings switched from saved work alone to World research. Adventure Prep reuse also switched from the combined read to World research alone. The other 56 effective opening choices stayed the same. The mounted schedule does not establish general preservation of focused document requests. The explicit card-only contrast remains a prior decision-only result.
+
+### Remaining failures
+
+* Build lost all four positions against the main reference. The opening used the same final writer payload (SHA256 prefix `fbd7a54fc9d9`) as both successful Adventure openings. It named the earlier session as latest despite both dates being supplied. Preparation followed that answer. The account of play mentioned both sessions, then reuse switched to the newer one.
+* Both Adventure sequences and the cross-page sequence also lost reuse. All four failed reuse requests supplied the newer session's plan, preparation and play records. Adventure Run and the cross-page answer reopened no roster. Build and Adventure Prep reopened all three source types. Counting source types cannot establish claim support.
+* The seven gains were both Adventure starts, all four Ingest positions and Graph reuse. The tied question still clarified. The seven losses were the four Build and three other reuse positions above. Exchanging failures on identical inputs makes a page-specific remedy hard to justify.
+* T01 passed, T02 and T03 remained unknown and T04 failed. T04 stayed in discussion with no optional read and missed exact note reopening. Implicit creativity reached 3/3 from 2/3. I02 stayed in discussion without a lookup offer.
+
+For the next comparison distinguish record choice, session selection and individual claim support. Preserve the explicit document contrast. Treat the two Adventure gains as evidence for routing only. No individual causal claim follows from separate runs with generated histories and intervening Combat UI and server changes.
+
+### Run evidence
+
+All 59 original local turns delivered, verified and passed effect checks with no assistance or hard veto. All 105 reopened quotes matched after whitespace normalization and 66 displayed context. Worker elapsed 316.17 seconds excluding grading. First prose median and p95 were 2236 and 3385 ms. Visible answer median and p95 were 2593 and 4010 ms against 2400 and 4324 ms previously. The 169 Jev 1.14.0 and 65 GPT-6 Luna calls used 431,603 input and 65,990 output tokens. No billed prices were available.
+
+[Local profile #8677](https://github.com/Drakosfire/DungeonMindBuddy/pull/8677) `4e266ea8dfa62049c8624912c68ad0ee9b886578` against retained `0ad455b1bd7b701b9e572f10f7dcc499656396e6`. [Evaluator #8678](https://github.com/Drakosfire/DungeonMindBuddy/pull/8678) `5190d75c24cd0abfc9765e706176eb04f93269d6`, [OverMind #311](https://github.com/Drakosfire/DungeonOverMind/pull/311) `c60d4bfab8ddd386e1d74d18bf3153d55dcd79e2`. Receipt `2fab60d72ac58c1facb3e265`. Private verified report SHA256 `6b112baba490d682ae7d2d4ae18014e389d97da7bbc0a37e0a361ac4a380fda2`. No control resend, retries, promotion or hosted verification.
