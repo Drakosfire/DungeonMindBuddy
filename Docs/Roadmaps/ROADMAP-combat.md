@@ -284,7 +284,50 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/type_save)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/mixed_save)
+
+**Revision 30 · Multiple damage types sharing one save.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/326)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/mixed_save)
+→ [compiler](https://github.com/Drakosfire/RulesIngestion/pull/178)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/38)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8717)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8718).
+
+Revisited the fixed-area and lethal holds. Both native owners already
+carried the pools. The joined glossary table gives supported types.
+The older damage_type node carries legacy PDF identifiers. Use its
+identity only. Changing Fire to Cold in the graph changed just the
+type and display label. Both audits retained 30 routes and added only
+Flame Strike and Meteor Swarm. 32 constructed, Hideous Laughter partial,
+306 held. 31 live generated (8 attacks, 16 saves, 6 recoveries, 1 temporary
+HP). Sleep remains authored in Combat. Full simulation unmeasured.
+
+The admitted scope is two equal dice pools, one save per recipient.
+On success halve and round down separately by type before defenses.
+This adjudication can differ by one from halving a sum of two odd
+values. Sum after defenses before touching temporary HP, HP, death
+or concentration. Keep this distinct from multiple hits. Require the
+GM to determine membership, sight to impact points and object effects.
+Current area limit is four distinct creatures. Review caught that
+identical pool totals can conceal swapped defense identities. Use
+unequal totals. The combined DC and single payment passed in isolated
+transactions. Both Buddy heads passed 141 server and 177 UI tests,
+type checking and independent review. Two PostgreSQL controls passed.
+Eight prior test C408 findings remain outside changed sections.
+
+[Production run](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51344880764)
+activated 8e6a626514be. Disposable Cleric, slot 5, rolled 5 Fire and
+9 Radiant. Failure took 14. Success with Fire immunity and Radiant
+resistance took 2. Disposable Wizard, slot 9, tested both quick rolls,
+then entered 21 Bludgeoning and 25 Fire. Success with Fire resistance
+took 10 + 6 = 16. Reload preserved both casts and one payment each.
+Undo restored HP and slots. Original actor restored at test rev 197.
+
+Serialize test roster writes. Two simultaneous creations started from
+one World revision. One failed verification and required a refreshed
+parent. Timeout, graph visibility and sheet attachment can be distinct
+states. Check the roster and existing PC options before another write.
+Repeat the 339 comparison before choosing the next shared mechanic.
 
 **Revision 29 · Creature type and the initial save.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/323)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/type_save)
