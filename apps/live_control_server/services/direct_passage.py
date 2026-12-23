@@ -84,10 +84,16 @@ async def compare(action, *, world_id, message, dialogue, authorize):
     check_access()
     snapshot = _snapshot(world_id, search)
     if snapshot == "discovery_limit" and len(search) > 1:
-        # A broad conversation can swamp discovery. The current request can
-        # still nominate candidates. Compare against the full discussion.
+        # Search title terms separately from general prose when the union
+        # overflows. Keep every exchange for selection and wording.
         check_access()
-        search = [message]
+        with pages.page_read_snapshot() as conn:
+            titles = pages.saved_prose_titles(conn, world_id)
+        terms = revision_discovery.terms
+        title_terms = {term for title in titles.values() for term in terms(title or "")}
+        mentioned = title_terms.intersection(terms(" ".join(search[1:])))
+        search = [message, *sorted(mentioned)]
+        check_access()
         snapshot = _snapshot(world_id, search)
     if isinstance(snapshot, str):
         return snapshot

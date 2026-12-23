@@ -965,10 +965,13 @@ def test_unavailable_numbered_campaign(known, unknown):
     assert _campaign_labels(f"Save the recap for {unknown}.", [known]) == {unknown}
 
 
-def test_explicit_passage_after_broad_discussion(chat):
+@pytest.mark.parametrize("followup", [True, False])
+def test_explicit_passage_after_broad_discussion(chat, followup):
     earlier = " ".join(f"topic{n}" for n in range(1050)) + " Keep dawn."
     prior = chat.discuss(None, earlier)
-    result = chat.post("build", MESSAGE, previous=prior)
+    if followup:
+        prior = chat.discuss(prior, "In Mirathorn, the courier arrived at dawn.")
+    result = chat.post("build", "Apply that correction." if followup else MESSAGE, previous=prior)
     assert result["saved_passage"]["document_id"] == chat.doc
     assert chat.read().markdown == NEW
     assert chat.input["completed_exchanges"][0]["earlier_request"] == earlier
