@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "12a2f6a2f65e80e2d7fc7da18fbeef7630a74fd6efe3d8ffd70d3f31a2f9c125"
+        != "60fb230b06bcecf1ffa800345abc56ed8820c3cb226a836aebdeda562676b748"
     ):
         raise Conflict("Changed save catalog")
     return json.loads(raw)["rows"]
@@ -24,6 +24,19 @@ def resolve(base, attempt, spec, grant, eligible):
     ability = save["ability"]
     ids = attempt.targets
     dc = grant["dc"]
+    quote = attack_worker.ask(
+        {"save_quote": {**grant, "caps": spec.get("caps", {}), "slot": attempt.slot}}
+    )
+    if quote.get("status") != "quoted":
+        if (
+            quote.get("status") in ("ask", "hold")
+            and attempt.slot is None
+            and not ids
+            and not attempt.answers
+        ):
+            return quote
+        raise Conflict("Check the current slot and turn.")
+    single = save["radius"] is None
     if not ids:
         if attempt.answers:
             raise Conflict("Choose targets again.")
@@ -35,13 +48,19 @@ def resolve(base, attempt, spec, grant, eligible):
             "decision": {
                 "kind": "targets",
                 "area": True,
-                "count": 4,
+                "count": 1 if single else 4,
+                "range": save["range"],
+                "components": save["components"],
                 "eligible": eligible,
                 "ability": ability,
                 "dc": dc,
                 "radius": save["radius"],
             },
         }
+    if single and len(ids) != 1:
+        raise Conflict("Choose exactly one recipient.")
+    if "caps" in spec and not attempt.requirements_checked:
+        raise Conflict("Confirm casting range and components.")
     if len(set(ids)) != len(ids) or not set(ids).issubset(eligible):
         raise Conflict("Select each affected creature once.")
     facts = {}
@@ -56,9 +75,6 @@ def resolve(base, attempt, spec, grant, eligible):
                 raise Conflict("Check Constitution modifiers.")
             bonuses["constitution"] = r.save
         facts[key] = {"scope": r.scope, "bonuses": bonuses}
-    count = next(
-        n for threshold, n in reversed(save["tiers"]) if grant["level"] >= threshold
-    )
     token = digest(
         [base, grant, attempt.model_dump(mode="json", exclude={"answers", "commit"})]
     )
@@ -70,8 +86,9 @@ def resolve(base, attempt, spec, grant, eligible):
                 "kind": "damage",
                 "area": True,
                 "target": attempt.actor,
-                "count": count,
-                "sides": save["sides"],
+                "count": quote["count"],
+                "single": single,
+                "sides": quote["sides"],
             },
         }
     first, *rest = attempt.answers
@@ -92,7 +109,7 @@ def resolve(base, attempt, spec, grant, eligible):
             "action": spec["action"],
             "ruleset": "srd-5.2.1",
             "id": str(attempt.cast),
-            "level": {"character": grant["level"]},
+            "level": quote["level"],
             "faces": first["value"].get("faces"),
         },
     }
@@ -135,11 +152,14 @@ def resolve(base, attempt, spec, grant, eligible):
     if rest or not event["settled"] or event["holds"] or event["pending"]:
         raise Conflict("Resolve outstanding consequences manually.")
     allocation = event["allocation"]
+    if allocation["save"]["artifact"] != quote["program"]:
+        raise Conflict("Mismatched save program.")
     return {
         "status": "proposal",
         "cast": allocation["save"]["cast"],
         "artifact": allocation["save"]["artifact"],
-        "receipt": digest(result),
+        "payment": quote["payment"],
+        "receipt": digest([quote, result]),
         "ended": proposal["ended"],
         "events": [
             {
