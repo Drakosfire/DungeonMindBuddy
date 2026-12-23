@@ -115,6 +115,17 @@ nonoverlapping phrases from the question. Leave both arrays empty for hypothetic
 and for gaps already explained in prose. Never fill a gap with unrelated evidence.""")
 
 
+RECORD_OUTPUT = ResponsePromptComponent("world_output", "2", """Use the supplied structured-output schema and only its offered selectors.
+Answer supported parts with cited claims. State any remaining uncertainty once in a
+discussion segment. If the records answer the question for different scopes, give
+the scoped answers and ask which one the GM means. If accounts of the same event
+disagree, cite each and say precisely what remains disputed. If a requested fact
+is absent, identify that fact and the limit of the available account.
+Use prose for these distinctions. Return limitations=[] and requested_detail_gaps=[].
+Those arrays append generic sentences to the reply. Never omit material uncertainty
+or fill a gap with unrelated evidence.""")
+
+
 TASKS = {
     'plan_contextual_discussion': ResponsePromptComponent('plan_contextual_discussion_task', '1',
         'Answer the requested discussion directly. If the user asks for hypothetical critique, '
@@ -255,7 +266,10 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
     components = (VOICE, EVIDENCE)
     if not world_reply or answer_schema is None or _needs_citation_guidance(answer_schema):
         components += (RECAP_CITATIONS if recap_pages else CITATIONS,)
-    components += (WORLD_OUTPUT if world_reply else OUTPUT,)
+    output = WORLD_OUTPUT if world_reply else OUTPUT
+    if world_reply and task == "answer" and (recap_pages or completed_sessions) and not rules_instructions:
+        output = RECORD_OUTPUT
+    components += (output,)
     if task not in TASKS:
         raise ValueError('Unknown conversation response task')
     if build_clarification_choices and task != "clarify":

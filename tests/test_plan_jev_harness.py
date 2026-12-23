@@ -1662,6 +1662,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 records = work["completed_sessions"]["records"]
                 assert {r["session_group"] for r in records} == {1}
                 assert "For each premise drawn from a session passage" in packet["instructions"]
+                assert "scoped answers" in packet["instructions"]
                 assert "identify the requested subset" in packet["instructions"]
                 assert "Cite each" in packet["instructions"]
                 assert "cut from the roster." not in req.content.decode()
@@ -1712,6 +1713,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 page = pages[-1]
                 assert page["title"].startswith("Canals")
                 if recap:
+                    assert "scoped answers" in packet["instructions"]
                     assert "A designated session recap can establish" in packet["instructions"]
                     assert "not played truth" not in packet["instructions"]
                     assert "Other pages support authored statements only" in packet["instructions"]

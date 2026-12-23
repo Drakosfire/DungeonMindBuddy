@@ -36,6 +36,8 @@ When the writer receives a verified recap, apply its passage-level authority con
 
 ### Campaign recall
 
+For World answers from recaps or completed sessions, distinguish missing evidence, conflicting accounts and an ambiguous scope in the prose. Ask for the intended scope when the answer differs by campaign. Avoid repeating a prose explanation through a generic limitation code. This changes writer guidance only. Host validation and required retrieval notices, prior answers, and mixed Rules handling stay intact.
+
 For completed sessions, record descriptions guide selection of complementary evidence for each requested comparison. The record handles and read permissions stay fixed. Replay accepts the original descriptions as a set, rejecting mixed versions within one ballot.
 
 When one session has passages from multiple record types, the writer receives comparison guidance. It should cite intent, preparation and play separately, answer the requested subset first and avoid inferring a reason from silence.
