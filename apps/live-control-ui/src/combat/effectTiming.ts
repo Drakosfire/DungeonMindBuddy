@@ -135,12 +135,15 @@ export function effectBoundary<D extends AnyCombatDraft>(
   if (movement === 'next' && before.schema === 'dmb_combat_encounter_draft_v1' && from && to) {
     const order = before.entities.map(entity => entity.id);
     active = active.map(item => {
-      if (item.speed?.expires !== 'elapsed') return item;
-      const clock = advanceCycle(item.speed, order, from, to, item.source_id, closeRound, before.round_start_entity_id ?? to);
+      const interval = item.sense ?? (item.speed?.expires === 'elapsed' ? item.speed : undefined);
+      if (!interval) return item;
+      const clock = advanceCycle(interval, order, from, to, item.source_id, closeRound, before.round_start_entity_id ?? to);
       if (!clock) {
         finished.add(item.id);
         return item;
       }
+      if (item.sense) return {...item, sense:{...item.sense,...clock}};
+      if (item.speed?.expires !== 'elapsed') return item;
       return {...item, speed:{...item.speed,...clock}};
     });
   }
