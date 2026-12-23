@@ -1,6 +1,6 @@
 {
   "ruleset": "srd-5.2.1",
-  "pin": "73c714e2a42c27df12eb5504a5597ddabfca61b5cb0c48e945ec6bb39514f73d",
+  "pin": "0c89aa120a42d26a9121ad688847570683646af0d9d26bf702f7943fcfc447a8",
   "rows": [
     {
       "action": "spell_eldritch_blast",
@@ -94,6 +94,41 @@
           "source": "Eldritch Invocations",
           "ability": "Charisma"
         },
+        {
+          "caster": "wizard",
+          "source": "Wizard",
+          "ability": "Intelligence"
+        }
+      ]
+    },
+    {
+      "action": "spell_ray_of_sickness",
+      "name": "Ray of Sickness",
+      "type": "Poison",
+      "references": [
+        "SRD 5.2.1 158"
+      ],
+      "on_hit": {
+        "kind": "condition",
+        "name": "Poisoned",
+        "until": "end_caster_next_turn",
+        "opposed_mode": "normal",
+        "prevents_condition": true,
+        "ability_check_modifiers": [
+          "disadvantage"
+        ],
+        "attack_roll_modifiers": [
+          "outgoing_disadvantage"
+        ]
+      },
+      "range": "60 feet",
+      "components": "V, S",
+      "slots": [
+        1,
+        2,
+        3
+      ],
+      "grants": [
         {
           "caster": "wizard",
           "source": "Wizard",

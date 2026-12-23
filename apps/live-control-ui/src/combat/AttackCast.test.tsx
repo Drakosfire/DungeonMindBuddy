@@ -303,3 +303,14 @@ it('offers a condition save with independent immunity and no damage choice',asyn
   fireEvent.click(roll);
   await waitFor(()=>expect(send.mock.calls.at(-1)![0].rulings.ally.defense).toBe('immunity'));
 });
+
+it('keeps condition immunity independent from damage defenses on a paid hit',async()=>{
+  const send=paidFixture([2],balances,false,{count:1,on_hit:{kind:'condition',name:'Poisoned'}});
+  fireEvent.click(screen.getByRole('button',{name:'Cast Scorching Ray'}));
+  fireEvent.click(await screen.findByLabelText('Target Wizard'));
+  fireEvent.click(screen.getByLabelText('Immune to Poisoned'));
+  fireEvent.click(screen.getByText('Modifiers & damage defenses'));
+  fireEvent.click(screen.getByLabelText('resistance'));
+  fireEvent.click(screen.getByText(/Roll attacks/));
+  await waitFor(()=>expect(Object.values(send.mock.lastCall?.[0].rulings)).toMatchObject([{condition_immune:true,defense:'resistance'}]));
+});

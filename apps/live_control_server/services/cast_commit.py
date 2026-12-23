@@ -11,9 +11,41 @@ from scripts.combat_actor_snapshot import digest
 from . import paid_slots
 
 
+def _apply_condition(data, cast, effect):
+    term = effect["condition"]
+    _timed(
+        data,
+        "save:" + str(cast),
+        effect["label"],
+        effect["source"],
+        effect["targets"],
+        notes=_condition_notes(term),
+        condition=dict(
+            action=effect["action"],
+            name=term["name"],
+            until=term["until"],
+            program=effect["artifact"],
+            source_turn_started=False,
+        ),
+    )
+
+
 def _activate(data, event, cast):
     effect = event["timed_effect"]
     caster = effect["source"]
+    if effect["change"]["kind"] == "condition":
+        return _apply_condition(
+            data,
+            cast,
+            dict(
+                condition=effect["change"],
+                source=caster,
+                targets=[effect["target"]],
+                label=effect["change"]["name"],
+                action=effect["action"],
+                artifact=effect["program"],
+            ),
+        )
     _timed(
         data,
         "hit:" + str(cast),
@@ -90,9 +122,11 @@ def _timed(data, key, name, caster, targets, notes="", **terms):
 
 def _condition_notes(term):
     phrases = []
-    if term["cannot_see"]:
+    if term.get("ability_check_modifiers") == ["disadvantage"]:
+        phrases.append("Ability checks have disadvantage.")
+    if term.get("cannot_see"):
         phrases.append("Cannot see.")
-    if term["automatic_failure"] == "ability_checks_requiring_sight":
+    if term.get("automatic_failure") == "ability_checks_requiring_sight":
         phrases.append("Ability checks requiring sight fail.")
     modes = {
         "outgoing_disadvantage": "Attacks have disadvantage.",
@@ -191,22 +225,7 @@ def change(saved, attempt, result, payment=None):
     if (effect := result.get("condition_effect")) and effect["targets"]:
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")
-        term = effect["condition"]
-        _timed(
-            data,
-            "save:" + str(attempt.cast),
-            effect["label"],
-            effect["source"],
-            effect["targets"],
-            notes=_condition_notes(term),
-            condition=dict(
-                action=effect["action"],
-                name=term["name"],
-                until=term["until"],
-                program=effect["artifact"],
-                source_turn_started=False,
-            ),
-        )
+        _apply_condition(data, attempt.cast, effect)
     data["last_cast"] = {
         "cast": str(attempt.cast),
         "revision": saved.revision + 1,
