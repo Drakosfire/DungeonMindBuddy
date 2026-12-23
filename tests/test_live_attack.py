@@ -422,6 +422,12 @@ def test_area_cantrip(focus):
         a.rulings["b"].save = 1
     r = run()
     assert r["decision"]["shared"] is True
+    a.targets.pop()
+    other = a.rulings.pop("a")
+    individual = run()["decision"]
+    assert not individual["shared"] and individual["target"] == "b"
+    a.targets.append("a")
+    a.rulings["a"] = other
     assert r["decision"]["count"] == 2
     a.answers.append({"request": r["request"], "value": {"faces": [5, 6]}})
     for _ in range(2):
