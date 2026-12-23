@@ -238,7 +238,6 @@ def preview_accepted_mechanics(
         raise HTTPException(status_code=503, detail="Exact accepted mechanics are unavailable") from exc
 
 
-from uuid import UUID
 from application_state.combat_encounters import adoption
 from application_state.combat_encounters.adoption_types import (
     AdoptConversationPortraitRequest, AdoptMechanicsRequest, AdoptionOutcome, AdoptionPreview,
