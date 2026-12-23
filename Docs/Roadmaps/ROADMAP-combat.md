@@ -284,7 +284,51 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/hit_duration)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/save_condition)
+
+**Revision 22 · Failed saves change later attacks.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/302)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/save_condition)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/162)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/29)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8655)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8659)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8660).
+
+Both 339-spell comparisons retained 19 programs and added only Color Spray.
+20 constructed, Hideous Laughter partial and 318 held. Combat admits
+19 generated actions (5 attacks, 10 saves, 4 heals). Sleep remains authored.
+Complete simulation is unmeasured.
+
+Follow failed_save_condition → condition_definition → the glossary owner.
+Gold already carried both attack modes and the cancellation link. Bind the
+save to its own end boundary, even under an Instantaneous spell header.
+Reuse the shared save session. No damage dice or HP allocation are needed.
+Carry the program digest per recipient into later attacks. Two opposing
+modes cancel, and two identical sources never add a third die. A source
+can clear its own condition separately from ending the shared cast.
+An all-success cast still pays once. Preserve earlier area receipts when
+the program addresses change. Compare actual decisions separately.
+
+Scope is an accepted Wizard grant, one to four GM-selected creatures,
+explicit save bonuses and GM adjudication of immunity, geometry and
+exceptional senses. Sight-based checks are described for the GM.
+The release worker and Buddy transaction tests cover immunity, altered
+recipients, depleted slots, advantage, disadvantage and cancellation.
+Do not generalize to repeated saves or combined damage without proof.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51303154733)
+d5871f43 passed readiness and signed-out checks. Signed-in disposable H59
+encounter, Prism Test Wizard, DC 15. At level 1, one failure, one success
+and one immune failure produced only one Blinded recipient (100). A later
+Poison Spray showed two dice with the correct keep direction in both
+directions. Undo restored 4/4 and cleared the effect (101). At level 2,
+two failures spent one slot (2/3), both blinded actors produced one die
+against each other (102), and removing one left the other (103). Reload
+retained the condition through the caster’s next start (117). It expired
+at that turn’s end (118). After reload the attack returned to one die.
+The later attacks were inspected and cancelled before rolling.
+Players timed out on sheet creation. Check the full roster after a timeout
+and preserve the original request identity. Only one test Wizard appeared.
 
 **Revision 21 · Timed consequences on hit.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/297)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/hit_duration)
