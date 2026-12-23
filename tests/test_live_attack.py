@@ -512,3 +512,16 @@ def test_direct_save(cover, roll, expected):
     a.rulings["b"].cover = "none" if cover != "none" else "half"
     with pytest.raises(c.Conflict):
         run()
+
+
+def test_reader_holds_instead_of_ignoring_an_armed_attack():
+    effect = active("armed", "a", ["b"])
+    effect.update(concentration=False, next_attack={
+        "kind":"next_attack", "action":"opaque", "program":"c"*64, "turn_started":False,
+        "role":"defender", "mode":"advantage", "until":"end_of_casters_next_turn",
+    })
+    saved, a, pair, sheet = fixture(False, [effect])
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    with pytest.raises(ApplicationStateConflictError, match="next attack"):
+        c.evaluate(saved, a, c.bind(pair, sheet, a))

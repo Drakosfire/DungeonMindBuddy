@@ -82,7 +82,29 @@ class GroundEffect(_State):
     source_turn_started: bool
 
 
+class NextAttack(_State):
+    action: Identity
+    program: str = Field(pattern=r"^[0-9a-f]{64}$")
+    kind: Literal["next_attack"]
+    role: Literal["attacker", "defender"]
+    mode: Literal["advantage", "disadvantage"]
+    until: Literal["end_of_casters_next_turn", "end_of_recipients_next_turn"]
+    turn_started: bool
+
+    @model_validator(mode="after")
+    def check_direction(self):
+        incoming = self.role == "defender"
+        if incoming != (self.mode == "advantage") or incoming != (
+            self.until == "end_of_casters_next_turn"
+        ):
+            raise ValueError("Incompatible next attack modifier")
+        return self
+
+
 class OngoingEffect(_State):
+    next_attack: NextAttack | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     terrain: GroundEffect | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -116,6 +138,13 @@ class OngoingEffect(_State):
 
     @model_validator(mode="after")
     def check_timed(self):
+        if self.next_attack and (
+            self.terrain or self.condition or self.speed or self.prevention
+            or self.concentration or self.stages or self.owner_id or self.instructions
+            or self.summon_ids or self.rounds_left is not None or len(self.target_ids) != 1
+            or self.round_queued or self.end_queued_for
+        ):
+            raise ValueError("A next attack needs one recipient and its own clock")
         if self.terrain and (
             self.condition or self.speed or self.prevention or self.concentration
             or self.stages or self.owner_id or self.instructions or self.summon_ids
