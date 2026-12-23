@@ -77,7 +77,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     if kind == "previous":
         instructions += (
             " The service verified that document is the latest saved page in this conversation. "
-            "A reference such as ‘that same recap’ can identify it without repeating its title. "
+            "A reference such as ‘that same page’ can identify it without repeating its title. "
             "For a clear edit to that page use previous and copy document.title. "
             "This match identifies the page only. The current request must still ask for the edit."
         )
