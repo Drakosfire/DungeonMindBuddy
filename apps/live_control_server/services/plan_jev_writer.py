@@ -778,6 +778,7 @@ class PlanJevWriter:
                 world_discussion=receipt.work_context.surface_id == "world",
                 direct_dialogue=direct_dialogue,
                 completed_sessions=bool(self.provider_work.get("completed_sessions")),
+                session_records=(self.provider_work.get("completed_sessions") or {}).get("records", ()),
                 world_sheets=receipt.work_context.surface_id == "world" and bool(self.provider_work.get("saved_statblocks")),
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",
                 plan_discussion=ordered_plan_discussion, revision_offers=format_version in (12, 13),
