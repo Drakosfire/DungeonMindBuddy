@@ -209,3 +209,24 @@ def test_next_roll_recovery():
                    {"next_attack":{**term,"until":"end_of_casters_next_turn"}}):
         with pytest.raises(ValueError):
             OngoingEffect.model_validate({**data, **change})
+
+
+def test_delayed_recipient_clock():
+    import pytest
+    from application_state.combat_encounters.effects import OngoingEffect
+
+    due = {"id":"a"*64, "action":"opaque", "cast":"x", "program":"b"*64,
+           "slot":4, "source":"caster", "target":"a", "critical":False,
+           "count":5, "sides":4, "damage_type":"Acid", "when":"end_target_next_turn",
+           "turn_started":False}
+    step = {"action":"reminder","timing":"end","whose":"target","ends_on_success":False,
+            "dc":None,"instruction":"Later roll","amount":"5d4"}
+    data = {"id":"later:"+due["id"],"name":"Test","source_id":"caster","target_ids":["a"],
+            "owner_id":None,"concentration":False,"notes":"","rounds_left":None,
+            "summon_ids":[],"instructions":[step],"delayed":due}
+    assert OngoingEffect.model_validate(data).model_dump() == data
+    for change in ({"target_ids":["a","b"]},{"source_id":"a"},{"concentration":True},
+                   {"end_queued_for":"a"},{"instructions":[{**step,"action":"damage"}]},
+                   {"delayed":{**due,"count":0}},{"delayed":{**due,"when":"start"}}):
+        with pytest.raises(ValueError):
+            OngoingEffect.model_validate({**data, **change})

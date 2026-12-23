@@ -377,6 +377,7 @@ def undo(saved, cast, refund=None):
             (item.get("speed") or item.get("prevention") or item.get("next_attack"))
             and item["id"] == "hit:" + str(cast)
         )
+        or (item.get("delayed") and item["delayed"]["cast"] == str(cast))
         or (item.get("terrain") and item["id"] == "ground:" + str(cast))
         or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])
