@@ -397,3 +397,20 @@ def test_area_consequence_after_all_success(
     assert latest(None, None, None, None, "slot:3") == (2, 0)
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert latest(None, None, None, None, "slot:3") == (3, 1)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"width": None}, {"width": 10}, {"extent": 50}, {"shape": "cone"}, {"radius": 5}],
+)
+def test_reject_mismatched_line_before_targeting(monkeypatch, change):
+    from apps.live_control_server.services import save_cast
+
+    save = dict(ability="dexterity", shape="line", extent=100, width=5)
+    quote = dict(save, status="quoted", program="same")
+    quote.update(change)
+    monkeypatch.setattr(save_cast.attack_worker, "ask", lambda _: quote)
+    with pytest.raises(save_cast.Conflict, match="Mismatched"):
+        save_cast.resolve(
+            {}, NS(targets=[], slot=3), dict(save=save, program="same"), {"dc": 15}, []
+        )
