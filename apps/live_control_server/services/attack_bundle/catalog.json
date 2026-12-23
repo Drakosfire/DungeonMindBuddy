@@ -1,6 +1,6 @@
 {
   "ruleset": "srd-5.2.1",
-  "pin": "908c4290c8af21797cd8b6544dc19c1ea9d9f28075267f6562168cfa3d6d238f",
+  "pin": "2f855515401bee35580058a5b93c9178cab3a2663ae2ab8d35aeb6f56c24d558",
   "rows": [
     {
       "action": "spell_chill_touch",
