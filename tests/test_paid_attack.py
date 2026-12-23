@@ -742,6 +742,12 @@ def test_linked_union_fixed_pool(monkeypatch, level):
     a.targets = ["b", "a"]
     a.rulings = {key: c.Ruling(scope="character", modifier=2) for key in a.targets}
     a.requirements_checked = True
+    a.targets = ["b", "b"]
+    with pytest.raises(c.Conflict):
+        run()
+    assert current[0].revision == 2
+    assert latest(None, None, None, None, "slot:" + slot) == (1, 1)
+    a.targets = ["b", "a"]
     r = run()
     assert r["decision"]["count"] == 7 and r["decision"]["sides"] == 10
     a.answers.append({"request": r["request"], "value": {"faces": [3] * 7}})
