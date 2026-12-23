@@ -212,3 +212,20 @@ def test_document_creation_has_no_output_cutoff(monkeypatch):
         name="create_document", effort="low", validate=lambda value: (value, {})))
     assert result == answer
     assert len(action.calls) == 1 and action.calls[0]["usage"]["output_tokens"] == 3600
+
+
+def test_complete_passage_correction_survives_clarification(pending):
+    from apps.live_control_server.services.direct_passage import _context
+
+    dialogue = [{"role": "assistant", "content": "Unpaired."}]
+    for i in range(6):
+        dialogue.extend([{"role": "user", "content": "x" * 1300 + f" correction {i}"},
+                         {"role": "assistant", "content": "y" * 1300 + f" reply {i}"}])
+    dialogue.append({"role": "user", "content": "Incomplete."})
+    state = _context(dialogue, "Make that change.")
+    correction = Correction.model_validate(state)
+    saved = pending.model_copy(update={"correction": correction})
+    restored = PendingPassage.model_validate_json(saved.model_dump_json())
+    assert proposal(restored).correction == correction
+    assert [(p.earlier_request, p.earlier_reply) for p in restored.correction.completed_exchanges] == [
+        (dialogue[i]["content"], dialogue[i + 1]["content"]) for i in range(1, 13, 2)]

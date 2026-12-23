@@ -963,3 +963,20 @@ def test_unavailable_numbered_campaign(known, unknown):
     from apps.live_control_server.services.conversation_document import _campaign_labels
 
     assert _campaign_labels(f"Save the recap for {unknown}.", [known]) == {unknown}
+
+
+@pytest.mark.parametrize("followup", [True, False])
+def test_explicit_passage_after_broad_discussion(chat, followup):
+    earlier = " ".join(f"topic{n}" for n in range(1050)) + " Keep dawn."
+    if followup:
+        names = [f"Archive{i}" for i in range(13)]
+        for name in names:
+            chat.add(name, "Retain the old record.")
+        earlier = "Compare " + " ".join(names)
+    prior = chat.discuss(None, earlier)
+    if followup:
+        prior = chat.discuss(prior, "In Mirathorn, the courier arrived at dawn.")
+    result = chat.post("build", "Apply that correction." if followup else MESSAGE, previous=prior)
+    assert result["saved_passage"]["document_id"] == chat.doc
+    assert chat.read().markdown == NEW
+    assert chat.input["completed_exchanges"][0]["earlier_request"] == earlier
