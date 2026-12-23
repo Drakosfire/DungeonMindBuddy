@@ -15,15 +15,21 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_attacks import attack_snapshot, digest, interaction_snapshot
 
-from . import attack_worker, paid_slots
+from . import attack_worker, paid_slots, recovery_cast, save_cast, temporary_cast
 from . import character_storage as storage
 from .character_binding import Gap, _Fields
 
 
 class Ruling(BaseModel):
+    remove: str | None = Field(None, min_length=1, max_length=80, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid", strict=True)
+    cover: Literal["none", "half", "three_quarters", "total"] | None = Field(
+        None, exclude_if=lambda v: v is None
+    )
+    modifier: int | None = Field(None, ge=-100, le=100, exclude_if=lambda v: v is None)
     advantage: bool = False
     disadvantage: bool = False
+    condition_immune: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     defense: Literal["normal", "resistance", "immunity", "vulnerability"] = "normal"
     save: int | None = Field(None, ge=-100, le=100)
     scope: Literal["monster", "character"]
@@ -52,14 +58,28 @@ class Attempt(BaseModel):
     version: str = Field(pattern=r"^[a-f0-9]{64}$")
     occurrence: str = Field(min_length=1, max_length=256)
     cast: UUID
-    targets: list[str] = Field(default_factory=list, max_length=4)
-    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=4)
+    roll_mode: Literal["shared", "individual"] | None = Field(
+        None, exclude_if=lambda v: v is None
+    )
+    targets: list[str] = Field(default_factory=list, max_length=7)
+    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=7)
+    requirements_checked: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     selected: bool = False
     sequential_srd: bool = False
     reviewed: dict[str, Literal["neutral", "spell_bless", "spell_bane"]] = Field(
         default_factory=dict, max_length=100
     )
     answers: list[dict] = Field(default_factory=list, max_length=24)
+
+
+def _attack_catalog():
+    raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
+    if (
+        sha256(raw).hexdigest()
+        != "9d71d03c25c0ab3129b834b819e76e8d8ecbc791d046438278248fc5e5181977"
+    ):
+        raise Conflict("Changed rules catalog")
+    return json.loads(raw)
 
 
 def bind(pair, sheet, attempt):
@@ -70,13 +90,7 @@ def bind(pair, sheet, attempt):
     ):
         raise Conflict("Reopen the accepted character sheet.")
     fields = _Fields(*pair)
-    raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
-    if (
-        sha256(raw).hexdigest()
-        != "50c4e345c0bee94835d294836297309e2f47ad2d35abd923cea5475967751308"
-    ):
-        raise Conflict("Changed rules catalog")
-    catalog = json.loads(raw)
+    catalog = _attack_catalog()
     try:
         span = next(s for s in fields.spans if s.id == attempt.occurrence)
         index = re.fullmatch(r"spellName(\d+)", span.locator.field)
@@ -89,12 +103,18 @@ def bind(pair, sheet, attempt):
         name = read("Name" + index[1])
         source = read("Source" + index[1])
         reference = read("Page" + index[1])
-        spec = next(
+        (spec,) = (
             r
-            for r in catalog["rows"]
-            if r["name"] == name and r["reference"] == reference
+            for r in catalog["rows"] + save_cast.catalog()
+            if r["name"] == name and reference in r["references"]
         )
         cls = read("CastingClass0")
+        (profile,) = (
+            item
+            for item in spec["grants"]
+            if item["caster"] == cls.lower() and item["source"] == source
+        )
+        spec = {**spec, **profile}
         classes = sheet["classes"].strip()
         match = re.fullmatch(re.escape(cls) + r"\s+(\d+)", classes, re.IGNORECASE)
         if not match:
@@ -103,7 +123,7 @@ def bind(pair, sheet, attempt):
         if sheet.get("level") not in (None, level):
             raise Gap
         if "slots" in spec:
-            if cls.lower() != spec["source"] or source != cls or attempt.selected:
+            if attempt.selected:
                 raise Gap("Review this grant")
             spec = {
                 **spec,
@@ -114,6 +134,59 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         ability = read("CastingAbility0").lower()
+        if spec.get("temporary") or spec.get("removal"):
+            if ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
+                raise Gap
+            return (
+                spec,
+                source,
+                {
+                    "action": spec["action"],
+                    "occurrence": attempt.occurrence,
+                    "version": attempt.version,
+                },
+            )
+        if spec.get("recovery"):
+            score = sheet["abilities"][ability]
+            if (
+                ability != spec["ability"][:3].lower()
+                or type(score) is not int
+                or not 1 <= score <= 30
+                or not 1 <= level <= 20
+            ):
+                raise Gap
+            return (
+                spec,
+                source,
+                {
+                    "action": spec["action"],
+                    "score": score,
+                    "occurrence": attempt.occurrence,
+                    "version": attempt.version,
+                },
+            )
+        if "save" in spec:
+            dc = int(read("SaveDC0"))
+            if (
+                attempt.selected
+                or not 1 <= level <= 20
+                or ability != spec["ability"][:3].lower()
+                or not 1 <= dc <= 100
+            ):
+                raise Gap
+            return (
+                spec,
+                source,
+                {
+                    "level": level,
+                    "dc": dc,
+                    "selections": [],
+                    "printed_damage_bonus": 0,
+                    "action": spec["action"],
+                    "occurrence": attempt.occurrence,
+                    "version": attempt.version,
+                },
+            )
         prof = int(fields.field("ProfBonus").text)
         bonus = int(read("AtkBonus0"))
         if (
@@ -139,13 +212,17 @@ def bind(pair, sheet, attempt):
         if not attack or int(attack[1]) != bonus:
             raise Gap
         program = json.loads((attack_worker.BUNDLE / "attacks.json").read_bytes())
+        if program["canonical_sha256"] != catalog["pin"]:
+            raise Gap("Mismatched release")
         step = next(
             r["steps"][0]
             for r in program["decision"]["routes"]
             if r["id"] == spec["action"]
         )
+        if step.get("on_hit") != spec.get("on_hit"):
+            raise Gap("Mismatched hit effect")
         dice = step["dice"]
-        if step["scale"] == "dice":
+        if step["scale"] == "dice" and step["growth"]["basis"] == "character":
             dice = next(
                 n
                 for minimum, n in reversed(step["growth"]["tiers"])
@@ -154,13 +231,15 @@ def bind(pair, sheet, attempt):
         if (int(attack[2]), int(attack[3])) != (dice, step["sides"]):
             raise Gap
         fixed = int(attack[4] or 0)
-        if fixed and "slots" in spec:
+        if fixed and (
+            "feature" not in spec or fixed != bonus - prof or level < step["minimum"]
+        ):
             raise Gap("Unexpected attack modifier")
     except (KeyError, TypeError, ValueError, StopIteration) as exc:
         raise Conflict(
             "Check the attack, class, grant and source on the accepted sheet."
         ) from exc
-    if attempt.selected and (source != cls or not fixed):
+    if attempt.selected and ("feature" not in spec or not fixed):
         raise Conflict("Check selected feature.")
     return (
         spec,
@@ -168,7 +247,9 @@ def bind(pair, sheet, attempt):
         {
             "occurrence": digest([attempt.occurrence, attempt.version, source]),
             "action": spec["action"],
-            "source": cls.lower() if source == cls else source,
+            "source": profile["caster"]
+            if source.lower() == profile["caster"]
+            else source,
             "level": level,
             "class_level": level,
             "ability": spec["ability"],
@@ -185,19 +266,73 @@ def bind(pair, sheet, attempt):
     )
 
 
+def _timed_policies():
+    policies = {
+        (r["program"], r["action"]): r.get("save", {}).get("on_failure")
+        for r in save_cast.catalog()
+    }
+    for row in _attack_catalog()["rows"]:
+        rider = row.get("on_hit", {})
+        if rider.get("kind") == "condition":
+            policies[digest(rider), row["action"]] = rider
+    return policies
+
+
 def evaluate(saved, attempt, binding):
     spec, source, grant = binding
     actor = attempt.actor
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
+    if not spec.get("removal") and any(
+        r.remove is not None for r in attempt.rulings.values()
+    ):
+        raise Conflict("Unexpected condition choice.")
+    if spec.get("recovery") and len(attempt.targets) > 6:
+        raise Conflict("Check healing recipients")
+    if not spec.get("recovery") and (
+        (len(attempt.targets) > 4 and not spec.get("save", {}).get("selection"))
+        or attempt.roll_mode is not None
+    ):
+        raise Conflict("Check targets")
+    if not spec.get("save", {}).get("direct") and any(
+        r.cover is not None for r in attempt.rulings.values()
+    ):
+        raise Conflict("Unexpected cover ruling.")
+    hit_condition = spec.get("on_hit", {}).get("kind") == "condition"
+    if not hit_condition and any(r.condition_immune for r in attempt.rulings.values()):
+        raise Conflict("Unexpected condition immunity.")
+    condition = spec.get("save", {}).get("on_failure")
+    if condition and any(
+        r.defense not in ("normal", "immunity") or r.save is not None
+        for r in attempt.rulings.values()
+    ):
+        raise Conflict("Check condition immunity.")
     targets = set(attempt.targets)
     if targets != set(attempt.rulings) or any(
         k not in rows or rows[k].defeated for k in targets
     ):
         raise Conflict("Check targets")
+    if spec.get("save", {}).get("on_death") and (
+        any(rows[k].companion_card for k in targets)
+        or any(
+            targets.intersection(effect.summon_ids)
+            for effect in (saved.draft.effects.active if saved.draft.effects else [])
+        )
+    ):
+        raise Conflict("Resolve summoned creatures manually for this cast.")
     if not attempt.sequential_srd:
         raise Conflict("Choose the sequential SRD ruling.")
+    if spec.get("temporary"):
+        return temporary_cast.resolve(saved, attempt, spec, grant, rows[actor])
+    if spec.get("removal"):
+        from . import condition_recovery
+
+        return condition_recovery.resolve(
+            saved, attempt, spec, grant, rows, _timed_policies()
+        )
+    if spec.get("recovery"):
+        return recovery_cast.resolve(saved, attempt, spec, grant, rows)
     if grant["printed_damage_bonus"] and not attempt.selected:
         return {
             "status": "feature",
@@ -220,9 +355,11 @@ def evaluate(saved, attempt, binding):
             item["features"] = list(grant["selections"])
         if rule:
             flags[k] = rule.model_dump(include={"advantage", "disadvantage", "scope"})
+            if hit_condition:
+                flags[k]["condition_immune"] = rule.condition_immune
             if rule.save is not None:
                 saves[k] = {"constitution": rule.save}
-            if rule.defense != "normal":
+            if not condition and rule.defense != "normal":
                 item["adjustments"] = [
                     {
                         "key": "adjudicated",
@@ -232,14 +369,33 @@ def evaluate(saved, attempt, binding):
                 ]
         facts["actors"][k] = item
     state = saved.draft.effects
+    sources = {}
+    sight_blocked = set()
+    policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if term := effect.condition:
+            if policies is None:
+                policies = _timed_policies()
+            policy = policies.get((term.program, term.action))
+            if (
+                not policy
+                or policy["name"] != term.name
+                or policy["until"] != term.until
+            ):
+                raise Conflict("Check the active condition program.")
+            if policy.get("cannot_see"):
+                sight_blocked.update(effect.target_ids)
+            for recipient in effect.target_ids:
+                sources.setdefault(recipient, []).append(term.program)
+            continue
         if effect.source_id not in targets and not (
             set(effect.target_ids) & (targets | {actor})
         ):
             continue
         if (
-            targets.intersection(effect.target_ids)
+            not condition
+            and targets.intersection(effect.target_ids)
             and effect.stages
             and effect.stages.ends_on_damage
         ):
@@ -259,6 +415,20 @@ def evaluate(saved, attempt, binding):
         raise Conflict(
             "Resolve relevant conditions or check active effects before casting."
         )
+    save = spec.get("save", {})
+    if actor in sight_blocked and (
+        save.get("direct", {}).get("visible")
+        or save.get("selection", {}).get("first_visible_required")
+    ):
+        raise Conflict("The caster cannot see. Check sight before targeting.")
+    if "save" in spec and state:
+        # The simultaneous resolver requires a rule identity for every active
+        # effect. Only explicitly reviewed neutral or unrelated effects can be
+        # represented without a roll contribution.
+        for effect in state.active:
+            facts["effects"].setdefault(
+                effect.id, {"rule": "reviewed:maintenance-only"}
+            )
     context = {
         "record_digest": digest(record),
         "review_digest": digest(facts),
@@ -266,6 +436,29 @@ def evaluate(saved, attempt, binding):
         "conditions": {k: ["unknown"] * len(r.conditions) for k, r in rows.items()},
     }
     base = interaction_snapshot(record, facts, context)
+    if "save" in spec:
+        if rows[actor].waiting_to_enter or (state and state.pending):
+            raise Conflict("Resolve pending turns first.")
+        # Preserve concentration ownership and the pinned original record.
+        # Neutral effects supply no roll modifiers to their recipients.
+        for effect in base["base"]["effects"].values():
+            if effect["rule"] == "reviewed:maintenance-only":
+                effect["targets"] = []
+        return save_cast.resolve(
+            base,
+            attempt,
+            spec,
+            grant,
+            [
+                k
+                for k, r in rows.items()
+                if not r.defeated
+                and not r.waiting_to_enter
+                and not r.conditions
+                and base["base"]["actors"][k]["hp"]
+                and base["base"]["actors"][k]["maximum"]
+            ],
+        )
     reviewed = {
         "snapshot": digest(base),
         "actor": actor,
@@ -283,6 +476,8 @@ def evaluate(saved, attempt, binding):
             effect["targets"] = []
     x["spans"] = {k: v for k, v in x["spans"].items() if k in facts["effects"]}
     snap["review"]["snapshot"] = digest(x)
+    if sources:
+        snap["review"]["condition_sources"] = sources
     data = {
         "snapshot": snap,
         "expected": digest(snap),
@@ -307,6 +502,15 @@ def evaluate(saved, attempt, binding):
         first = attack_worker.ask(data)
     if first.get("decision", {}).get("kind") != "targets":
         return first
+    rider = spec.get("on_hit")
+    if rider:
+        if state and (state.pending or state.cursor < state.processed):
+            raise Conflict("Resolve pending decisions or return to the current turn.")
+        if targets and not attempt.requirements_checked:
+            raise Conflict("Confirm casting range and components.")
+        first["decision"].update(
+            on_hit=rider, range=spec["range"], components=spec["components"]
+        )
     if not targets:
         if attempt.answers:
             raise Conflict("Choose targets again")
@@ -317,7 +521,29 @@ def evaluate(saved, attempt, binding):
         {"request": first["request"], "value": attempt.targets},
         *attempt.answers,
     ]
-    return attack_worker.ask(data)
+    result = attack_worker.ask(data)
+    if result.get("status") == "proposal":
+        for event in result["events"]:
+            expected = None
+            if (
+                rider
+                and event["hit"]
+                and not attempt.rulings[event["target"]].condition_immune
+            ):
+                expected = {
+                    "action": spec["action"],
+                    "source": actor,
+                    "target": event["target"],
+                    "change": rider,
+                    **({"program": digest(rider)} if hit_condition else {}),
+                }
+            if ("timed_effect" in event) != (expected is not None) or event.get(
+                "timed_effect"
+            ) != expected:
+                raise Conflict("Mismatched hit effect")
+            if expected:
+                event["effect_label"] = spec["name"]
+    return result
 
 
 def handle(scope, owner, encounter_id, attempt, authorize):

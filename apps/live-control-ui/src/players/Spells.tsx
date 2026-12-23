@@ -2,7 +2,7 @@ import type {Reading} from './Reading';
 import {SpellRow,type SpellAction} from '../spells/SpellRow';
 import type {Spell} from '../spells/reference';
 
-type Row=Spell&{id:string};
+type Row=Spell&{id:string;caster:string;ability:string};
 export function occurrences(spans:Reading['evidence']['spans']):Row[]{
   const fields=new Map<string,string[]>();
   for(const {page,locator,text} of spans){
@@ -23,9 +23,10 @@ export function occurrences(spans:Reading['evidence']['spans']):Row[]{
     const context=field('Source');
     const source=field('Page');
     const caster=field('CastingClass','0');
-    const facts=['Sheet p. '+page,caster!==context?caster:'',field('CastingAbility','0'),field('CastingTime'),field('Range'),field('Components'),field('Duration'),
+    const ability=field('CastingAbility','0');
+    const facts=['Sheet p. '+page,caster!==context?caster:'',ability,field('CastingTime'),field('Range'),field('Components'),field('Duration'),
       field('SaveHit'),field('Notes')].filter(Boolean).join(' · ');
-    return [{id,name:text.trim(),context,source,facts,ambiguous}];
+    return [{id,name:text.trim(),context,source,facts,ambiguous,caster,ability}];
   });
 }
 

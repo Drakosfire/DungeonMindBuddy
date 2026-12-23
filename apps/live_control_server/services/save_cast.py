@@ -1,0 +1,285 @@
+"""Translate reviewed area membership and requested faces to one atomic cast."""
+
+import json
+from hashlib import sha256
+
+from application_state.errors import ApplicationStateConflictError as Conflict
+from scripts.combat_attacks import digest
+
+from . import attack_worker
+
+
+def catalog():
+    raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
+    if (
+        sha256(raw).hexdigest()
+        != "2fb83f09b8ff6f4cb639e9221c54859d9e3be022239c7dbcdef548fccd088f18"
+    ):
+        raise Conflict("Changed save catalog")
+    data = json.loads(raw)
+    return data["rows"] + data["recovery"] + data["temporary"]
+
+
+def resolve(base, attempt, spec, grant, eligible):
+    save = spec["save"]
+    ability = save["ability"]
+    ids = attempt.targets
+    dc = grant["dc"]
+    quote = attack_worker.ask(
+        {"save_quote": {**grant, "caps": spec.get("caps", {}), "slot": attempt.slot}}
+    )
+    if quote.get("status") != "quoted":
+        if (
+            quote.get("status") in ("ask", "hold")
+            and attempt.slot is None
+            and not ids
+            and not attempt.answers
+        ):
+            return quote
+        raise Conflict("Check the current slot and turn.")
+    if (
+        any(
+            quote.get(field) != save.get(field)
+            for field in (
+                "on_failure",
+                "shape",
+                "radius",
+                "extent",
+                "width",
+                "maximum_cubes",
+                "range_feet",
+                "area_effect",
+                "on_death",
+                "selection",
+                "direct",
+                "consequences",
+            )
+        )
+        or quote["program"] != spec["program"]
+    ):
+        raise Conflict("Mismatched area consequence.")
+    condition = save.get("on_failure")
+    if condition and quote.get("ability") != ability:
+        raise Conflict("Check the save ability.")
+    direct = quote.get("direct")
+    selection = quote.get("selection")
+    single = not selection and save.get("radius") is None and "shape" not in save
+    limit = quote["target_limit"] if selection else 1 if single else 4
+    if selection and (not 1 <= limit <= 7 or len(ids) > limit):
+        raise Conflict("Check recipient count for this slot.")
+    if not ids:
+        if attempt.answers:
+            raise Conflict("Choose targets again.")
+        return {
+            "status": "ask",
+            "damage_type": condition["name"] if condition else spec["type"],
+            "bonus": 0,
+            "request": "area",
+            "decision": {
+                "kind": "targets",
+                **({"on_failure": condition} if condition else {}),
+                "area": True,
+                "count": limit,
+                **({"on_death": save["on_death"]} if "on_death" in save else {}),
+                **({"selection": selection} if selection else {}),
+                "range": save["range"],
+                "components": save["components"],
+                "eligible": eligible,
+                "ability": ability,
+                "dc": dc,
+                "radius": save.get("radius"),
+                "shape": save.get("shape"),
+                "extent": save.get("extent"),
+                "width": save.get("width"),
+                "maximum_cubes": save.get("maximum_cubes"),
+                "range_feet": save.get("range_feet"),
+                "direct": direct,
+                "consequences": quote.get("consequences"),
+                "area_effect": quote.get("area_effect"),
+            },
+        }
+    if single and len(ids) != 1:
+        raise Conflict("Choose exactly one recipient.")
+    if ("caps" in spec or direct) and not attempt.requirements_checked:
+        raise Conflict("Confirm casting range and components.")
+    if len(set(ids)) != len(ids) or not set(ids).issubset(eligible):
+        raise Conflict("Select each affected creature once.")
+    facts = {}
+    for key, r in attempt.rulings.items():
+        if r.modifier is None or r.advantage or r.disadvantage:
+            raise Conflict(
+                "Enter save modifiers. Resolve external advantage or disadvantage manually."
+            )
+        bonuses = {ability: r.modifier}
+        if r.save is not None:
+            if ability == "constitution" and r.save != r.modifier:
+                raise Conflict("Check Constitution modifiers.")
+            bonuses["constitution"] = r.save
+        facts[key] = {"scope": r.scope, "bonuses": bonuses}
+        if direct:
+            if r.cover in direct["blocked"] or r.cover not in direct["save_bonus"]:
+                raise Conflict("Choose a target with a clear path.")
+            facts[key]["observation"] = {
+                "visible": attempt.requirements_checked and (not selection or key == ids[0]),
+                "cover": r.cover,
+            }
+    token = digest(
+        [base, grant, attempt.model_dump(mode="json", exclude={"answers", "commit"})]
+    )
+    if not condition and not attempt.answers:
+        return {
+            "status": "ask",
+            "request": token,
+            "decision": {
+                "kind": "damage",
+                "area": True,
+                "target": ids[0],
+                "shared": len(ids) > 1,
+                "count": quote["count"],
+                "single": single,
+                "sides": quote["sides"],
+            },
+        }
+    rest = list(attempt.answers)
+    first = {} if condition else rest.pop(0)
+    if not condition and (
+        first.get("request") != token or not isinstance(first.get("value"), dict)
+    ):
+        raise Conflict("Restart this cast.")
+    trial = {
+        "snapshot": base,
+        "expected": digest(base),
+        "caster": attempt.actor,
+        "dc": dc,
+        "targets": ids,
+        "facts": facts,
+        "ledger": [],
+        "histories": {},
+        "repeat_dc": {},
+        "answers": {},
+        "cast": {
+            "action": spec["action"],
+            "ruleset": "srd-5.2.1",
+            "id": str(attempt.cast),
+            "level": quote["level"],
+            "faces": first.get("value", {}).get("faces"),
+        },
+    }
+    if condition:
+        trial["cast"] = {
+            "id": str(attempt.cast),
+            "grant": {
+                **grant,
+                "actor": attempt.actor,
+                "caps": spec["caps"],
+                "slot": attempt.slot,
+            },
+            "immune": {k: r.defense == "immunity" for k, r in attempt.rulings.items()},
+        }
+    while True:
+        result = attack_worker.ask(
+            {"save_condition" if condition else "save_damage": trial}
+        )
+        if result.get("missing") or "rolls" not in result:
+            raise Conflict(
+                "Check the rolls, defenses and active effects or resolve manually."
+            )
+        if result["settled"]:
+            break
+        pending = next(
+            ((k, v) for k, v in result["rolls"].items() if "success" not in v), None
+        )
+        if not pending:
+            raise Conflict("Unresolved consequences. Track manually.")
+        key, roll = pending
+        stage, *_, target = json.loads(key)
+        if not rest:
+            return {
+                "status": "ask",
+                "request": roll["request"],
+                "decision": {
+                    **roll,
+                    "kind": "save" if stage == "initial" else "concentration",
+                    "target": target,
+                },
+            }
+        answer = rest.pop(0)
+        value = answer.get("value")
+        if answer.get("request") != roll["request"] or not isinstance(value, dict):
+            raise Conflict("Review the requested save.")
+        trial["answers"][key] = {
+            "request": roll["request"],
+            "d20": value.get("d20"),
+            "dice": value.get("dice"),
+        }
+    proposal = result["proposal"]
+    if condition:
+        failed = []
+        for k in sorted(ids):
+            outcome = (
+                result["rolls"]
+                .get(
+                    json.dumps(
+                        ["initial", k], separators=(",", ":"), ensure_ascii=False
+                    ),
+                    {},
+                )
+                .get("success")
+            )
+            if type(outcome) is not bool:
+                raise Conflict("Check each target’s save.")
+            if not outcome and not trial["cast"]["immune"][k]:
+                failed.append(k)
+        expected = {
+            "action": spec["action"],
+            "source": attempt.actor,
+            "cast": str(attempt.cast),
+            "targets": failed,
+            "payment": quote["payment"],
+            "condition": condition,
+            "artifact": quote["program"],
+        }
+        if rest or any(proposal.get(k) != v for k, v in expected.items()):
+            raise Conflict("Check the condition outcome.")
+        return {
+            "status": "proposal",
+            "cast": proposal["cast"],
+            "artifact": proposal["artifact"],
+            "payment": proposal["payment"],
+            "receipt": digest([quote, result]),
+            "ended": [],
+            "events": [{"target": k, "hit": False} for k in ids],
+            "condition_effect": {**expected, "label": spec["name"]},
+        }
+    event = proposal["event"]
+    if rest or not event["settled"] or event["holds"] or event["pending"]:
+        raise Conflict("Resolve outstanding consequences manually.")
+    allocation = event["allocation"]
+    markers = proposal.get("death_markers", {})
+    if "on_death" in save:
+        expected_markers = {k: save["on_death"] for k in ids if event["life"][k]["dead"]}
+        if proposal.get("death_markers") != expected_markers:
+            raise Conflict("Check the death outcome before applying damage.")
+    elif "death_markers" in proposal:
+        raise Conflict("Unexpected death outcome.")
+    if allocation["save"]["artifact"] != quote["program"]:
+        raise Conflict("Mismatched save program.")
+    return {
+        "status": "proposal",
+        "cast": allocation["save"]["cast"],
+        "artifact": allocation["save"]["artifact"],
+        "payment": quote["payment"],
+        "receipt": digest([quote, result]),
+        "ended": proposal["ended"],
+        "consequences": proposal.get("consequences", []),
+        "events": [
+            {
+                "target": k,
+                "hit": allocation["targets"][k]["taken"] > 0,
+                "life": event["life"][k],
+                **({"death_marker": markers[k]} if k in markers else {}),
+                "allocation": allocation["targets"][k],
+            }
+            for k in ids
+        ],
+    }

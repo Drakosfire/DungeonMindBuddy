@@ -1582,11 +1582,30 @@ def test_saved_recap_binding_follows_committed_revision_only(world, tmp_path, mo
         ident(page), body, world_id=world, expected_revision=page.page.object_revision,
         expected_working_copy_revision=None,
     )
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.models.agent_turn import AgentTurnRequest
+
+    monkeypatch.setattr(agent, "_managed_world_root", lambda: tmp_path)
+
+    def focus(pointer, digest, owner_world=world):
+        turn = AgentTurnRequest.model_validate(dict(
+            schema="dmb_agent_turn_request_v1", client_thread_id="focus", turn_id="focus",
+            surface=dict(surface_id="build", instance_id=str(pointer.document_id)),
+            owner_scope=dict(kind="world", world_id=world), primary_work=None,
+            origin_work=dict(work=dict(kind="build", object_id=str(pointer.document_id),
+                expected_revision=pointer.registry_revision, expected_content_sha256=digest)),
+            client_work_state="none", graph_request=dict(mode="world", world_id=world,
+                campaign_id=None, revision_pin=None, focus=dict(kind="none", campaign_id=None, session_id=None)),
+            graph_selection=None, message="What happened here?",
+        ))
+        return agent._build_work_resolver(turn, {"kind":"world","id":owner_world}).build_source
+
     old, = owner.discover_world_pages(request)
     assert old.recap is None and "recap" not in old.model_dump()
     assert PagePointer.model_validate_json(old.model_dump_json()) == old
     original = owner.materialize(old)
     assert PageReference.from_snapshot(old, original).recap is None
+    assert focus(old, original["content_sha256"]).recap_reference is None
     with pytest.raises(ValueError, match="exact public"):
         PageReference.from_snapshot(old, dict(original, recap=None))
 
@@ -1606,6 +1625,13 @@ def test_saved_recap_binding_follows_committed_revision_only(world, tmp_path, mo
         assert hits == ({pointer.document_id: ["scouts"]} if binding == ("east", 31) else {})
     actual = owner.materialize(pointer)
     assert PageReference.from_snapshot(pointer, actual).recap == pointer.recap
+    resolved = focus(pointer, actual["content_sha256"])
+    assert resolved.recap_reference == PageReference.from_snapshot(pointer, actual)
+    assert "recap_reference" not in resolved.invocation_message("What happened here?")
+    for args in ((old, original["content_sha256"]), (pointer, "f"*64),
+                 (pointer, actual["content_sha256"], "different")):
+        with pytest.raises(agent.AgentTurnServiceError, match="changed or is not available"):
+            focus(*args)
     with pytest.raises(ValueError, match="exact public"):
         PageReference.from_snapshot(pointer, original)
     with pytest.raises(ValueError, match="changed the selected"):
@@ -1653,3 +1679,61 @@ def test_recap_transfer_contrasts(world):
                 verify_document(scope, doc, dict(pin, revision=pin["revision"] + 1))
             with pytest.raises(ApplicationStateNotFoundError):
                 verify_document(local if doc.foreign else world, doc, pin)
+
+
+def test_focused_recap_writer_requires_current_designation(world):
+    from application_state.agent_conversation.native_execution import SavedDiscussionExcerpt
+    from application_state.agent_conversation.rules_authority_store import _verify_focused_recap
+    from application_state.errors import ApplicationStateValidationError
+
+    page = pages.create_page(
+        world_id=world, title="Log", require_processing_intent=True,
+        metadata=pages.PageMetadata(document_class="lore"),
+    )
+    key = ident(page)
+    body = "Névé hid the bell."
+    committed, _ = pages.commit_page(
+        key, body, world_id=world, expected_revision=page.page.object_revision,
+        expected_working_copy_revision=None,
+    )
+
+    def excerpt(revision, *, campaign="east", session=31, document=key, text=body, **changes):
+        digest = sha256_utf8(text)
+        reference = dict(world_id=world, document_id=document, registry_revision=revision,
+                         title="Log", visibility="internal", content_sha256=digest,
+                         recap=dict(document_class="recap", campaign_id=campaign, session=session))
+        reference.update(changes)
+        return SavedDiscussionExcerpt(
+            world_id=world, title=reference["title"], text=text, truncated=False,
+            target=dict(work=dict(kind="build", object_id=str(document),
+                                  expected_revision=revision, expected_content_sha256=digest)),
+            focused_recap=dict(page=reference, markdown=text, read_id=uuid4()),
+        )
+
+    conflict = "no longer matches"
+    with pages.world_read_transaction() as conn, pytest.raises(ApplicationStateConflictError, match=conflict):
+        _verify_focused_recap(conn, world, excerpt(committed.page.object_revision))
+
+    updated = pages.update_page(key, world_id=world, expected_revision=committed.page.object_revision,
+                                recap_campaign_id="east", recap_session=31)
+    revision = updated.page.object_revision
+    exact = excerpt(revision)
+    with pages.world_read_transaction() as conn:
+        _verify_focused_recap(conn, world, exact)
+        for change in (dict(campaign="west"), dict(session=30), dict(title="Session 31"),
+                       dict(visibility="player_safe"), dict(text="Invented"), dict(document=uuid4())):
+            with pytest.raises(ApplicationStateConflictError, match=conflict):
+                _verify_focused_recap(conn, world, excerpt(revision, **change))
+        with pytest.raises(ApplicationStateValidationError, match="another World"):
+            _verify_focused_recap(conn, "other", exact)
+        with pytest.raises(ApplicationStateValidationError, match="projection"):
+            _verify_focused_recap(conn, world, exact.model_copy(update={"text": "Invented"}))
+
+    pages.update_page(key, world_id=world, expected_revision=revision,
+                      recap_campaign_id="east", recap_session=32)
+    with pages.world_read_transaction() as conn, pytest.raises(ApplicationStateConflictError, match=conflict):
+        _verify_focused_recap(conn, world, exact)
+    with pytest.raises(ApplicationStateValidationError, match="parsed"):
+        _verify_focused_recap(None, world, exact.model_dump())
+    _verify_focused_recap(None, world, exact.model_copy(update={"focused_recap": None}))
+    _verify_focused_recap(None, world, "unavailable")

@@ -212,3 +212,50 @@ reading if the timeout interrupted acceptance. Sheet actions were
 unavailable once in the second encounter and recovered on reopening.
 These delays remain unexplained. The disposable PC and two test
 encounters remain saved. The live check used sequential actions only.
+
+## H5.7–H5.9 · Release a graph cohort
+
+[Goal](https://github.com/Drakosfire/DungeonOverMind/pull/270) ·
+[Generator](https://github.com/Drakosfire/RulesIngestion/pull/135) ·
+[Worker](https://github.com/Drakosfire/RulesEngine/pull/18)
+
+Gold revision 13 supplies the attack and character-level upgrade. The
+release builder walks the whole graph, verifies the discovered attacks
+against the owned roles and emits one reviewed program. All three earlier
+routes and their evidence match. The fourth route, Poison Spray, requires
+one attack and scales the number of d12s. No spell-specific handler or
+list of eligible IDs is involved. The Rust worker accepts the old and
+new releases and rejected a rehashed copy missing a route.
+
+In RulesIngestion use the [revision 13 inputs](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray).
+With Q pointing to DungeonOverMind Docs/Plans/RulesGraph and U pointing
+to Buddy apps/live-control-ui/src, reproduce into a fresh directory.
+
+```sh
+python -m mechanical_definitions.combat_export "$A" "$Q/srd-poison-spray.json" "$REF" "$U/spells/index.json" "$OUT"
+```
+
+Two exports under different hash seeds matched byte for byte. Copy the
+bundle to the server and its identical catalog into the UI. Pin the
+catalog digest, worker source and checksum together. Check that the
+worker and generated program agree before serving. A future revision
+still requires graph and release review. Confirm coverage of mandatory
+riders and source anchors before promoting any new attack.
+
+A spell's optional damage feature identifies who can apply a modifier.
+It cannot establish the caster's ability. For a direct class grant use the
+intersection of Gold class membership and qualified sheet profiles. A
+printed Eldritch Invocations source remains a separate Warlock grant.
+Require an accepted, unambiguous occurrence, matching printed bonus and
+damage line. Wizard uses Intelligence, Warlock uses Charisma. Only the
+eligible direct class grant offers the selected feature. A zero printed
+bonus skips the question. Both SRD 5.2.1 153 and PHB-2024 306 identify
+Poison Spray. The GM retains range and other spatial decisions.
+
+For worker regression set BUDDY_ATTACK_WORKER to the locked release
+attacks binary built with controls. Run tests/test_graph_cast.py,
+tests/test_live_attack.py and tests/test_paid_attack.py. Both level 5
+profiles were checked at +7 against AC 15 and 40 HP. Two 11s left 18 HP,
+resistance left 29, immunity and misses left 40, and four critical dice
+reduced HP to zero. Failed concentration ended the effect. Undo restored
+the actor and the effect. Browser component tests cover Cast and Resume.

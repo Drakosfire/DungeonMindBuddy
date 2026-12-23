@@ -54,3 +54,104 @@ def test_legacy_and_paid_cast_receipts():
     schema = build_schema()["$defs"]
     assert "payment" not in schema["CastReceipt"]["required"]
     assert "spent_turn" not in schema["PoolReceipt"]["required"]
+
+
+def test_seven_actor_receipt_reader_and_undo():
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    import pytest
+    from pydantic import ValidationError
+
+    from application_state.combat_encounters.types import CombatEncounterDraft, CastReceipt
+    from apps.live_control_server.services.cast_commit import undo
+
+    pin = 'a' * 64
+    cast = uuid4()
+    before = {str(i): dict(hp=i, temp_hp=2, defeated=False, conditions=[]) for i in range(1, 8)}
+    receipt = CastReceipt(cast=cast, revision=2, request=pin, receipt=pin, artifact=pin,
+                          before=before, effects=None, undone=False, hits=0, damage=0)
+    draft = CombatEncounterDraft(title="Recovery", last_cast=receipt, entities=[
+        dict(id=k, name=k, hp=12, max_hp=12, order=int(k)) for k in before])
+    saved = SimpleNamespace(revision=2, draft=CombatEncounterDraft.model_validate_json(
+        draft.model_dump_json(by_alias=True)))
+    restored = undo(saved, cast)
+    assert [(r.hp, r.temp_hp) for r in restored.entities] == [(i, 2) for i in range(1, 8)]
+    assert restored.last_cast.undone and not restored.last_cast.before
+    with pytest.raises(ValidationError):
+        CastReceipt.model_validate({**receipt.model_dump(), 'before': {**before, '8': before['1']}})
+
+
+def test_consequence_recovery_and_undo_without_hp_change():
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    import pytest
+    from pydantic import ValidationError
+
+    from application_state.combat_encounters.types import CombatEncounterDraft, CastReceipt
+    from apps.live_control_server.services.cast_commit import undo
+
+    pin = 'a' * 64
+    cast = uuid4()
+    data = {"cast":cast,"revision":2,"request":pin,"receipt":pin,"artifact":pin,
+            "before":{},"effects":None,"undone":False,"hits":0,"damage":0}
+    assert "consequences" not in CastReceipt(**data).model_dump()
+    move = {"kind":"push_away","feet":10,"target":"a"}
+    receipt = CastReceipt(**data, consequences=[move, {"kind":"audible","feet":300}])
+    draft = CombatEncounterDraft(title="Recovery",last_cast=receipt,entities=[{"id":"a","name":"A","order":1}])
+    copy = CombatEncounterDraft.model_validate_json(draft.model_dump_json(by_alias=True))
+    assert copy.last_cast.consequences == receipt.consequences
+    assert not undo(SimpleNamespace(revision=2,draft=copy),cast).last_cast.consequences
+    for bad in [[move]*9,[{"kind":"push_away","feet":1}],[{**move,"feet":0}],[{**move,"kind":"audible"}]]:
+        with pytest.raises(ValidationError):
+            CastReceipt(**data,consequences=bad)
+
+
+def test_timed_speed_roundtrip():
+    import pytest
+    from application_state.combat_encounters.effects import OngoingEffect
+
+    data = dict(
+        id="slow",
+        name="Test",
+        source_id="caster",
+        target_ids=["target"],
+        owner_id=None,
+        concentration=False,
+        notes="",
+        rounds_left=None,
+        summon_ids=[],
+        instructions=[],
+        speed=dict(
+            action="opaque",
+            kind="reduce_speed",
+            feet=10,
+            include_special=True,
+            expires="source_next_start",
+        ),
+    )
+    assert OngoingEffect.model_validate(data).model_dump() == data
+    for change in (
+        {"target_ids": []},
+        {"rounds_left": 1},
+        {"speed": dict(data["speed"], feet=0)},
+    ):
+        with pytest.raises(ValueError):
+            OngoingEffect.model_validate({**data, **change})
+
+
+def test_condition_save_recovery():
+    import pytest
+    from application_state.combat_encounters.effects import OngoingEffect
+
+    term = dict(action="opaque", program="a"*64, name="Veil",
+                until="end_caster_next_turn", source_turn_started=False)
+    data = dict(id="cast", name="Spell", source_id="caster", target_ids=["a","b"],
+                owner_id=None, concentration=False, notes="", rounds_left=None,
+                summon_ids=[], instructions=[], condition=term)
+    assert OngoingEffect.model_validate(data).model_dump() == data
+    for change in ({"target_ids":[]}, {"rounds_left":1}, {"concentration":True},
+                   {"condition":dict(term,program="bad")}, {"condition":dict(term,until="round")}):
+        with pytest.raises(ValueError):
+            OngoingEffect.model_validate({**data, **change})

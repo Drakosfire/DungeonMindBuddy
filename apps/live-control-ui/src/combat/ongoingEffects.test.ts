@@ -1,4 +1,4 @@
-import {checkpoint,endFromRow,endEffect} from './effectResolution';
+import {checkpoint,releaseRecipient,endFromRow,endEffect} from './effectResolution';
 import {expect, it} from 'vitest';
 import {planEffectEnd, validateEffectLinks, type EffectLinks} from './ongoingEffects';
 
@@ -420,4 +420,66 @@ it('keeps later checks for other recipients during backdated saves',()=>{
   expect(next.effects!.history!.intervals[1].stop_after).toBe(first.at);
   expect(next.effects!.history!.decisions.filter(d=>d.actor==='wolf')).toHaveLength(1);
   expect(resolvePrompt(next,next.effects!.pending[0].id,{result:'success'}).effects!.active).toEqual([]);
+});
+
+import {rowEffects} from './ongoingEffects';
+import {endEffect as endTimed} from './effectResolution';
+const slow:OngoingEffect={...focus,id:'slow',target_ids:['target'],summon_ids:[],concentration:false,
+  speed:{kind:'reduce_speed',action:'opaque',feet:10,expires:'source_next_start',include_special:true}};
+
+it('expires a restored speed change on a new source start only',()=>{
+  const draft=beginEffect(encounter(),slow);
+  const target=step(step(draft));
+  expect(target.active_turn_entity_id).toBe('target');
+  const restored=JSON.parse(JSON.stringify(target));
+  const replay=step(step(restored,'previous'));
+  expect(replay.effects!.active).toEqual([slow]);
+  const next=step(replay);
+  expect(next.active_turn_entity_id).toBe('caster');
+  expect(next.effects!.active).toEqual([]);
+  expect(next.effects!.history!.ticks.slice(-2).map(t=>t.kind)).toEqual(['turn.start','effect.ended']);
+  expect(endTimed(target,slow.id).effects!.active).toEqual([]);
+});
+
+it('shows one same-action reduction with independent caster clocks',()=>{
+  const second={...slow,id:'other',source_id:'wolf',speed:{...slow.speed!,feet:15}};
+  const both=beginEffect(beginEffect(encounter(),slow),second);
+  expect(rowEffects(both.effects!.active,'caster')).toEqual([]);
+  expect(rowEffects(both.effects!.active,'target')).toEqual([second]);
+  expect(rowEffects(step(both).effects!.active,'target')).toEqual([slow]);
+});
+
+const veil:OngoingEffect={...focus,id:'veil',name:'Spell',target_ids:['wolf','target'],summon_ids:[],concentration:false,
+  condition:{name:'Veil',action:'opaque',program:'a'.repeat(64),until:'end_caster_next_turn',source_turn_started:false}};
+
+it('retains a failed save through the next source turn and ends before the following start',()=>{
+  const cast=beginEffect(encounter(),veil);
+  const target=step(step(cast));
+  expect(target.effects!.active).toEqual([veil]);
+  const caster=step(target);
+  expect(caster.effects!.active[0].condition!.source_turn_started).toBe(true);
+  const restored=JSON.parse(JSON.stringify(caster));
+  const replay=step(step(restored,'previous'));
+  const next=step(replay);
+  expect(next.effects!.active).toEqual([]);
+  expect(next.effects!.history!.ticks.slice(-3).map(t=>t.kind)).toEqual(['turn.end','effect.ended','turn.start']);
+  expect(next.effects!.recent[0].result).toBe('ended');
+});
+
+it('keeps separate save recipients and independent sources',()=>{
+  const cast=beginEffect(encounter(),veil);
+  const one=endFromRow(cast,veil.id,'wolf');
+  expect(one.effects!.active[0].target_ids).toEqual(['target']);
+  expect(endFromRow(cast,veil.id,'caster').effects!.active).toEqual([]);
+  const other={...veil,id:'second',source_id:'wolf',target_ids:['target']};
+  const both=beginEffect(one,other);
+  expect(step(step(both)).effects!.active.map(e=>e.id)).toEqual(['veil']);
+});
+
+it('retains the original deadline when a caster releases only themselves',()=>{
+  const cast=beginEffect(encounter(),{...veil,target_ids:['caster','target']});
+  const restored=JSON.parse(JSON.stringify(releaseRecipient(cast,veil.id,'caster')));
+  const next=step(step(step(restored)));
+  expect(next.effects!.active[0].target_ids).toEqual(['target']);
+  expect(step(next).effects!.active).toEqual([]);
 });

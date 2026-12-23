@@ -270,6 +270,601 @@ submitted transcript. Undo needs the exact resulting revision and restores
 the affected fields and prior lifetime history together. Later edits close
 the undo window. A pre-receipt reader cannot open a changed draft. Deploy
 a compatible reader before enabling writes and keep it for recovery.
+### H4 · Dynamic spell construction
+
+[Whole-graph audit](https://github.com/Drakosfire/RulesIngestion/pull/133) · [Goal](https://github.com/Drakosfire/DungeonOverMind/pull/267)
+
+Seven of 339 Spell nodes produced reviewed interactions without a supplied spell list. Three attacks, three damage saves and one staged save replayed offline. Two more stopped after partial compilation. Of 330 holds, 18 failed root evidence checks and 312 lacked a usable entry. No new spell qualified.
+
+Only the three attack routes use the live attack catalog. Sleep and Summon Fey still have separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
+
+**[H4 · Poison Spray](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)** — Revision 13 constructed 8/339 offline. One new attack came from typed Gold relationships with the other 338 outcomes unchanged. Runtime admission remains separate.
+
+### Standing H4/H5 goal · Deterministic projection of all SRD spells
+
+[Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
+· [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/lethal)
+
+**Revision 26 · Consequences of death from damage.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/315)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/lethal)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/170)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/33)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8688)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8689).
+
+Both 339-root comparisons retained 23 programs and gained only Cone of Cold.
+24 constructed, Hideous Laughter partial, 314 held. Combat admits
+23 generated actions (6 attacks, 12 saves, 4 heals, 1 temporary grant).
+Sleep still uses its authored path. Complete simulation remains unmeasured.
+
+Follow the damage owner to the dead state. Use the reviewed half-save
+policy for rounding and check the native reference as shared context.
+Reading fraction_round_down as an independent proof failed because its
+evidence mixes joined IDs and PDF locators. Keep evidence checks strict.
+Slot growth uses an existing operation under another native spelling.
+
+A successful save can still kill. Zero HP alone can leave a character
+alive. Require a living recipient, damage from this cast, a drop and
+a settled death. The worker verified both cases, massive damage,
+resistance, a prior-zero hold and five funded tiers. Disintegrate
+needs its own trigger analysis. No automatic geometry or revival.
+
+The existing row condition and before-image suffice. Keep the frozen
+statue until the GM removes it on thaw. Reopening after removal must
+preserve defeat and zero HP. Summoned bodies need manual resolution.
+Check both companion cards and active summon IDs before rolling.
+Review caught the second ownership path. Supported live grants are
+Wizard, with the existing limit of four area recipients.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51323058040)
+c4090f24 passed readiness and signed-out checks. Signed-in H59,
+Rime Test Wizard, DC 18. At level 5 both 36 HP recipients failed
+against 40 Cold. Buffer under monster rules was defeated with a
+removable frozen statue marker. Arc under character rules was
+unconscious and prone. Reload preserved both (150). Undo restored
+both to 36 (151). Level 7 gave 10d8. Arc failed against 80 and died
+by massive damage with the marker (152). Undo restored 36 HP and both
+slot levels to 1/1 (153). Restored H59 Wizard in round 4 (154).
+The disposable sheet remains. Thaw was tested in the remount suite.
+Roster saves can time out and still commit. Check the refreshed party
+before retrying and reuse the same request.
+
+**Revision 25 · First target and additional recipients.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/312)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/secondary)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/168)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/32)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8679)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8681)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8682).
+
+Two audits retained 22 constructions and added Chain Lightning alone.
+23 constructed, Hideous Laughter partial, 315 held. Combat admits
+22 generated actions (6 attacks, 11 saves, 4 heals, 1 temporary grant).
+Sleep still uses its authored runtime. Complete simulation remains unmeasured.
+
+The DSU tag hides what scales. The existing selection owner links both
+the effect and the extra recipients. Levels 6–9 allow 4–7 creatures
+including the visible first target within 150 ft. All others are within
+30 ft of that first target. The GM confirms distances and clear paths.
+Object or mixed casts stay manual. One 10d8 pool at every tier.
+Tested a shared 30 against distinct defenses. Inspect final taken:
+15 resistant, 0 immune, 60 vulnerable. Adjusted precedes those defenses.
+
+Capture the first ID before sorting for simultaneous rolls. Bind it
+to every request. Removing the first clears all choices. Check Blinded
+even when only the first requires sight. Review caught this difference
+from a universal sight rule. Cover applies independently. Prior area
+and healing bounds remain. Rollback must retain the seven-image reader
+[333d905c](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51317092018).
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51318706561)
+2a2f622b passed readiness and signed-out checks. In the signed-in H59
+test, level 9 retained Buffer as first despite reverse roster picks.
+The eighth was disabled. Ten ones, DC 18, four passes and three
+failures gave 50 damage and one slot spent. Reload retained 31 or
+26 HP from 36 (142). Undo restored seven rows and the slot (143).
+Level 6 offered four. Chose one with half cover. A 16 + 2 saved for
+5 damage (144). Undo restored HP and both balances to 1/1 (145).
+Original actor restored in round 4 (146). Arc Test Wizard remains
+in the disposable encounter. A timed-out roster save and same-request
+retry produced one PC. Verify via refreshed roster before retrying.
+
+**Revision 24 · Choose temporary HP after the roll.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/308)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/temporary)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/166)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/31)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8673)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8674).
+
+Both 339-root comparisons preserved 21 proofs and gained only False Life.
+22 constructed, Hideous Laughter partial, 316 held. Combat admits
+21 generated actions (6 attacks, 10 saves, 4 heals, 1 temporary HP grant).
+Sleep still uses its authored runtime. Complete simulation remains unmeasured.
+
+PU is an audit category. Aid changes current and maximum HP. Heroism
+refreshes on a trigger. Neither qualifies for an instantaneous buffer.
+Use the existing replacement context, link the pool once to absorption
+and follow its expiration link from the death graph. Damage consumes
+the pool first. Healing cannot replenish it. Finishing a long rest
+clears it in the engine. In Combat the GM clears it manually because
+filling slots does not signal that a rest occurred.
+
+The caster is the sole recipient. The slot adds a flat increment.
+Existing temporary HP makes a post-roll decision necessary even when
+the offer is lower or equal. Bind the choice to the exact roll,
+revision, pool balance, cast and actor. Either decision pays once.
+Limit admission to verified Wizard sheets with supported self grants,
+living casters and no unresolved caster effects.
+
+196 ingestion tests, 34 Rust tests, 21 release grant outcomes, prior
+attack and save controls, 104 server and 144 UI tests, two database
+controls. A follow-up attack consumed the saved buffer before HP.
+Independent review added redirected and stacked proposal tests.
+Both fail without changing the encounter or slots.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51313760220)
+b7e1d644 passed readiness and signed-out checks. Signed-in H59,
+Buffer Test Wizard at 36/36 HP. Level 1 granted 7 with no target
+selection (130). Reload and undo restored 0 (131). Set an existing
+18. Level 2 offered 12 and kept 18 (133). Undo (134), then take
+12 (135). Both spent one slot. Reload and undo restored 18 and
+balances 4/4 and 3/3 (136). Cleared the fixture amount and restored
+the original current actor, round 4 (138). The saved test PC remains.
+Roster writes can time out before the result is visible. Check the
+full roster before retrying the same operation. A World conversation
+test failed once in CI, passed alone and passed on unchanged rerun.
+
+**Revision 23 · A paid hit can change later attacks.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/305)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/condition_hit)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/164)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/30)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8666)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8667).
+
+Both 339-root comparisons preserved 20 proofs and added only Ray of
+Sickness. 21 constructed, Hideous Laughter partial, 317 held. Combat
+admits 20 generated actions (6 attacks, 10 saves, 4 heals). Sleep still
+uses its authored runtime. Complete simulation remains unmeasured.
+
+Gold already had the hit → condition edge. Follow the condition definition
+to get roll semantics, exactly as for a failed save. A hit, losing HP
+and gaining a condition are three distinct events. Apply a timed
+condition on a qualifying hit even when mitigation absorbs all damage.
+Use independent GM rulings for damage defense and condition immunity.
+Keep the spell name on the caster and the condition name on the recipient.
+An outgoing attack gets disadvantage. An incoming attack gains nothing.
+The GM handles ability checks, range, components and exceptional facts.
+
+Wizard, accepted SRD attack line, slots 1–3 when printed and funded.
+Grow dice with slot level, preserve a single attack and spend once on
+miss. 36 worker cases cover all immunity pairs, hit, crit and miss at
+each tier. Independent review caught a misleading caster label and a
+missing outgoing attack assertion in Buddy. Both were corrected and
+the two heads passed repeat review. 100 transaction and server tests,
+101 UI tests, 42 clock tests, two database controls and 32 Rust tests.
+Strict production Clippy passed. Strict all-target Clippy flagged
+pre-existing test placement in multitarget.rs.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51308412236)
+d8636bb2 passed readiness and signed-out checks. In signed-in H59,
+Venom Test Wizard cast at H59 Wizard. At level 2 a hit for 9 raw
+(3d8) against damage immunity left 36 HP and applied Poisoned (122).
+After reload the recipient's Poison Spray prompted two d20s, keep
+lower. Cancelled the follow-up. Undo cleared the effect and restored
+3/3 (123). Level 1 against condition immunity dealt 4 (2d8), left 32 HP
+and applied no condition (124). Undo restored HP and 4/4 (125).
+Restored original actor in round 4 (126). Early removal and end of
+next turn covered by existing clock tests, not exercised live here.
+The character save timed out twice. Refreshing the roster confirmed
+one record after retrying the original request. Check before resubmitting.
+
+**Revision 22 · Failed saves change later attacks.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/302)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/save_condition)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/162)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/29)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8655)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8659)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8660).
+
+Both 339-spell comparisons retained 19 programs and added only Color Spray.
+20 constructed, Hideous Laughter partial and 318 held. Combat admits
+19 generated actions (5 attacks, 10 saves, 4 heals). Sleep remains authored.
+Complete simulation is unmeasured.
+
+Follow failed_save_condition → condition_definition → the glossary owner.
+Gold already carried both attack modes and the cancellation link. Bind the
+save to its own end boundary, even under an Instantaneous spell header.
+Reuse the shared save session. No damage dice or HP allocation are needed.
+Carry the program digest per recipient into later attacks. Two opposing
+modes cancel, and two identical sources never add a third die. A source
+can clear its own condition separately from ending the shared cast.
+An all-success cast still pays once. Preserve earlier area receipts when
+the program addresses change. Compare actual decisions separately.
+
+Scope is an accepted Wizard grant, one to four GM-selected creatures,
+explicit save bonuses and GM adjudication of immunity, geometry and
+exceptional senses. Sight-based checks are described for the GM.
+The release worker and Buddy transaction tests cover immunity, altered
+recipients, depleted slots, advantage, disadvantage and cancellation.
+Do not generalize to repeated saves or combined damage without proof.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51303154733)
+d5871f43 passed readiness and signed-out checks. Signed-in disposable H59
+encounter, Prism Test Wizard, DC 15. At level 1, one failure, one success
+and one immune failure produced only one Blinded recipient (100). A later
+Poison Spray showed two dice with the correct keep direction in both
+directions. Undo restored 4/4 and cleared the effect (101). At level 2,
+two failures spent one slot (2/3), both blinded actors produced one die
+against each other (102), and removing one left the other (103). Reload
+retained the condition through the caster’s next start (117). It expired
+at that turn’s end (118). After reload the attack returned to one die.
+The later attacks were inspected and cancelled before rolling.
+Players timed out on sheet creation. Check the full roster after a timeout
+and preserve the original request identity. Only one test Wizard appeared.
+
+**Revision 21 · Timed consequences on hit.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/297)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/hit_duration)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/159)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/28)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8645)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8646).
+
+Both 339-spell runs retained all 18 previous proofs. Only Ray of Frost gained.
+19 constructed, Hideous Laughter partial, 319 held. Combat admits 18 generated
+actions (5 attacks, 9 saves and 4 heals). Sleep still uses its authored path.
+Full simulation remains unmeasured.
+
+Reuse the effect’s inline level table. Require the hit trigger, Speed change
+and source turn boundary together. A synthetic 15-foot reduction transferred.
+Poison Spray stayed damage only. Compile attacks and saves from the same
+final graph and refresh both release pins together. Roll out the encounter
+reader before the writer. Roll back to that reader if needed.
+
+A hit triggers the reduction even with zero HP loss. Critical hits double
+only damage dice. Overlapping copies retain independent expiries while the
+target displays the strongest once. The GM handles base speeds and movement.
+An accepted sheet grant is required. Class membership alone is insufficient.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51295439856)
+af7188cf passed live, ready and signed-out checks. In the disposable H59
+encounter a miss left 36 HP and no effect (79). A hit for 7 left 29 HP
+and a target-only −10 ft chip after reload (81). Undo restored both (82).
+The same hit against immunity left 36 HP with the reduction (83). It survived
+the new round and target turn (84–85), expired at the caster’s next start
+and stayed expired after reload (96).
+
+**Revision 20 · Linked areas and fixed damage.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/293)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/fixed_area)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/157)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/27)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8633)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8634).
+
+Fire Storm combined the existing linked cube relationship with shared
+damage and object ignition. Mixed damage, reactions and creature traits
+remain separate gaps. [Compiler](https://github.com/Drakosfire/RulesIngestion/pull/156)
+replays preserved all 17 programs, with 339 opaque identities, 38 omissions
+and 22 negatives. 18 construct, Hideous Laughter remains partial and 320
+are held. 17 live generated paths comprise four attacks, nine saves and
+four heals. Sleep remains authored in Combat. Full coverage is unmeasured.
+
+A higher slot affects the casting level independently of the damage.
+Require explicit fixed terms. Do not assume fixed when scaling data is
+missing. The release worker returned 7d10 at levels 7–9 versus Fireball's
+12d6, 13d6 and 14d6. Each quote spent one selected slot. Transactions
+at all three levels resolved mixed saves and undo. Keep the ruling keys
+identical when testing duplicate membership or a different check masks
+the defect. The GM places the cubes, selects the union of one to four
+living creatures once and handles ignition of eligible objects. Live
+grant coverage is Cleric only.
+
+[Publish](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51288153799)
+completed the image but timed out connecting to the host. Confirmed
+the candidate, registry digest and predecessor before retrying
+[activation only](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51288840569).
+Live 9cf7d18a1d7 matched the candidate. Signed-in disposable encounter
+revisions 72–76 used a level 17 Cleric with DC 18. At level 7, a shared
+21 dealt 21 and 10. At level 9, the same 7d10 total dealt 10 each on two
+successes. One ignition notice persisted on each reload. Undo cleared
+the notice and restored both targets to 36 HP and both slots to 1/1.
+
+**Revision 19 · Area consequences on a shared roll.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/289)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/wave)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/154)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/26)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8625)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8626).
+
+Thunderwave already had an initial save and an area shape. Reusing both
+removed a partial result without introducing a new spell registration.
+Two independent runs over all 339 preserved the prior 16 programs.
+17 now construct, Hideous Laughter remains partial and 321 are held.
+16 generated paths in Combat comprise four attacks, eight saves and four
+heals. Sleep still uses authored controls. Full simulation remains unmeasured.
+
+A failed save drives the push even if immunity absorbs every point.
+Unsecured objects entirely inside the cube move and the boom carries
+300 feet once per cast even if everyone saves. The worker checked levels
+1–9 (2d8–10d8). Combat supports rolled saves for one to four living
+targets with a Wizard. The GM handles voluntary failures, cube membership
+and actual positioning. Notices describe the latest unchanged cast only.
+Deploy the compatible reader first (Buddy #8621 and #8622, run 51281384399)
+and keep that reader as the rollback target for persisted consequences.
+
+[Release 51283371309](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51283371309)
+activated 3dac0fcf46b. Signed-in disposable encounter revisions 65–69
+confirmed DC 15. Level one rolled 11. The immune Wizard failed at 14,
+stayed at 36 HP and received the push. The Warlock saved at 15 and lost
+5 HP. Level three rolled 15. Both saved and lost 7 each without a push.
+Both receipts survived reload with one object and sound notice and one
+slot spent. Undo restored 36 HP each and 4/4 and 2/2 slots, clearing notices.
+The sheet save timed out in Players but persisted. Check the roster before retrying.
+
+**Revision 18 · Direct saves, visibility and cover.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/285)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cover)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/151)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/25)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8609)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8610).
+
+Of the four remaining instantaneous DSU entries, Sacred Flame reused
+existing cover policies. Hellish Rebuke needs a reaction trigger, Flame
+Strike mixed damage and Chain Lightning secondary targeting. Two runs
+retained 15 previous proofs and added one. 16 constructed, 2 partial,
+321 held. The release worker quoted all 20 levels at the expected tiers.
+
+The existing effect owner carried visibility and the cover exceptions.
+It lacked typed damage and upgrade terms. Connecting the same owner
+to both roles preserves its exceptions. Removing exception facts and
+links together restored ordinary +2/+5 bonuses in a synthetic contrast.
+Removing one required relationship blocked construction. Total cover
+still prevents targeting. Ask for the base bonus before cover. Keep this
+contribution local to the initial save. Range, sight and the applicable
+cover degree are GM inputs. Do not generalize to cover from an area
+origin or to reactions without checking their own rules.
+
+[First activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51276820505)
+applied damage to the right target but named the caster on the damage
+prompt. [Corrected](https://github.com/Drakosfire/DungeonMindBuddy/pull/8614)
+the prompt to use the selected recipient or actual group size.
+[Final activation 2d197c9a5e05](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51278911377)
+passed readiness and signed-out authentication. Signed-in Elderwyld
+disposable encounter revisions 55–62 used a level-6 Cleric and a Wizard
+with a +2 Dexterity save. Both final casts used 5 and 6 on 2d8 with
+no slot. Half cover, 13 + 2 met DC 15 and dealt zero. Three-quarters
+cover, 12 + 2 failed and took the Wizard from 36 to 25 HP. The prompt
+named the Wizard. Both results persisted across reload and undid to 36.
+Test records remain. 15 generated paths live (4 attacks, 7 saves, 4 heals).
+Sleep still uses an authored interaction. Full coverage remains unmeasured.
+
+**Revision 17 · Chosen healing recipients.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/282)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/group)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/148)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/24)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8599)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8603)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8604).
+
+Two identical comparisons retained 13 prior proofs and added the last
+two instantaneous HU entries. 15 constructed, 2 partial, 322 held.
+Full simulation remains unmeasured. Mass Healing Word requires visible
+creatures. Mass Cure Wounds requires a visible point. The GM checks
+geometry, action availability, components and external modifiers.
+The SRD shared damage rule does not establish healing roll distribution.
+Ask once when multiple recipients are chosen. Each gets one modifier
+and its own HP cap. Retain revision 16 eligibility constraints.
+
+132 release-worker casts cover every supported slot level (3–9 and 5–9),
+one to six recipients and both multi-recipient choices. Deploy the
+[reader first](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51270740193)
+so rollback understands six before-images. Keep damage bounded to four.
+The optional PHB anchor for Mass Healing Word conflicts with SRD level 3.
+Exclude that alias pending separate source review. The SRD reference
+still works. Avoid repeating a roster write after a browser timeout.
+
+[Production 59627ac478db](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51273251945)
+passed public readiness and signed-out authentication. Signed-in Elderwyld
+test encounter revisions 46–54 used a disposable level-9 Cleric with
+Wisdom 18. Mass Healing Word at level 3 rolled 2 + 3 + 4 once for six,
+healing 2 + 5 × 9 = 47. The same-turn slot guard held after reload.
+Mass Cure Wounds at level 5 used separate rolls of 5 and 12 plus 4 each.
+The first answer left the saved revision unchanged. The second committed
+2 + 16 HP. Each cast spent one slot, persisted across reload and undid
+cleanly. Verified pools 2/2 and 1/1 and restored all test HP. Test records
+remain. 14 live generated paths (4 attack, 6 save, 4 healing). The other
+constructed spell, Sleep, still uses its authored interaction in Combat.
+
+**Revision 16 · Single-creature healing.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/280)
+→ [comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/restore)
+→ [factory export](https://github.com/Drakosfire/RulesIngestion/pull/145)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/23)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8595)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8596).
+
+The four instantaneous healing/scaling entries split into a pair with
+one recipient and a pair with group selection. Two paired runs with the
+frozen 339-root probe retained all 11 earlier proofs and added two recovery
+actions. That gives 13 constructed, two partial and 324 held. The worker
+verified both spells at all nine levels, including stale target rejection.
+Use the accepted grant's casting score once. Reuse the timeline cap.
+Do not restore temporary HP or treat healing as a hit. Verify both class
+and source. Current qualification covers single-class Cleric grants and
+one injured creature above zero with a known maximum and no conflicting
+conditions or active effects. The GM checks reach, visibility, action
+availability and additional modifiers. Zero HP needs a reliable account
+of death, stabilization and the origin of unconsciousness before admission.
+For the mass variants verify roll distribution and the six-target limit
+against the source and the current four-recipient undo contract.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51269024833)
+brings the total to 12 live generated paths (4 attacks, 6 saves, 2 heals).
+The 13th constructed action, Sleep, still uses an authored interaction.
+Full simulation remains unmeasured. On a disposable level-5 Cleric with
+Wisdom 18, Cure Wounds at level 1 rolled 6 + 5 + 4, restored 4 of 15 and
+preserved 5 temporary HP. Healing Word at level 3 rolled 13 on 6d4 and
+restored 17. Both spent one correct slot, survived reload and refunded
+on undo.
+
+Elderwyld test encounter revisions 37–45. Restored the original HP
+and temporary HP after undo and confirmed both pools at 4/4 and 2/2.
+The test records remain. The roster write completed after a failed fetch.
+Check the roster before retrying. [Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51268334520)
+timed out connecting to the host. Verified the predecessor and activated
+the same published image via standalone deploy at c45e40fe59f7. Public
+live and ready returned 200, signed-out current user 401.
+
+**Revision 15 · Line dimensions.** [Paired comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/line)
+confirmed 11 constructed, 2 partial and 326 held across 339. All ten
+previous programs retained their route proofs. Full simulation remains
+unmeasured. Keep the historical matrix frozen, but correct the planning
+counts to eight instantaneous damage/save/scaling spells and four with
+an additional world consequence. SRD 5.2.1 page 144 gives Lightning Bolt
+no ignition. Verify each consequence against its owner before extending
+a family. A single effect can own both damage and scaling.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51264633108)
+brings generated casting to 10 qualified live paths (four attacks and
+six saves). Sleep remains an authored interaction. The GM selects
+direction and recipients. The Wizard’s level-three cast in the disposable
+encounter used a single 8d6 roll, applied 29 and 14 independently and
+spent one slot. Reload retained the result and undo restored both pools
+of HP and the slot.
+
+[Gold](https://github.com/Drakosfire/DungeonOverMind/pull/278)
+→ [factory](https://github.com/Drakosfire/RulesIngestion/pull/141)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/142)
+→ [quote](https://github.com/Drakosfire/RulesEngine/pull/22)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8590)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8591).
+The worker quotes both dimensions and Buddy checks them before targeting.
+Changing the graph changes program IDs even with unchanged damage.
+Preserve displaced object notices as display-only history. The old factory
+failed admission. The new release quoted 8d6 at level 3 and 14d6 at 9.
+
+Revision 1569f699d0c4 used the immutable image from
+[publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51263834164).
+Initial SSH timeout occurred before staging. Checked prior receipt, catalog
+and readiness before image-only activation. Elderwyld test revisions 33–36
+showed Self, 100 ft long × 5 ft wide, no ignition prompt or saved notice,
+both targets restored to 36 and level 3 restored to 2/2. A pinned sheet
+read needed one reopen. The test roster write outlasted a fetch error and
+appeared after several minutes. Check the roster before resubmitting.
+Test records remain. Larger groups than four require manual resolution.
+
+**Third delivery · area consequences.** [Gold revision 14](https://github.com/Drakosfire/DungeonOverMind/pull/276)
+→ [paired audit](https://github.com/Drakosfire/RulesIngestion/pull/139)
+→ [release](https://github.com/Drakosfire/RulesIngestion/pull/140)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/21)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8585)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8586).
+
+Five instantaneous spells were tagged with the audit's damage, save, scaling and world
+requirements. Burning Hands and Fireball share an ignition rule even though
+one has a sibling clause and the other shares the damage owner. Check both.
+The same revised reader measured 8 → 10 constructed, 2 partial, 327 held
+across 339. All previous proofs survived. The worker accepted both base
+levels and ninth-level slots and rejected swapped damage programs.
+One creature save cannot decide an area consequence. Show it once during
+targeting and on the current saved receipt, including after successful saves.
+The GM selects recipients and tracks objects, including reversing external
+changes after Undo. More than four recipients still require manual resolution.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51260358506)
+activated acd8a38c3bec. Elderwyld test revisions 26–31 used a disposable
+single-class level-5 Wizard. At DC 15 both targets saved against 15 damage
+in the 15 ft cone and took 7 each. In the 20 ft radius sphere they took
+16 and 33 from one roll of 33. Both notices survived reload alongside
+HP and one slot spent (3/4 at level one, 1/2 at level three respectively).
+Undo cleared each notice and restored HP and balances. The test records
+remain. Nine generated live paths under qualified grants, one additional
+constructed root (Sleep with authored UI), full simulation unmeasured.
+
+**Second delivery · paid saves.** [Graph release](https://github.com/Drakosfire/RulesIngestion/pull/138)
+→ [Resource quotes](https://github.com/Drakosfire/RulesEngine/pull/20)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8577)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8578).
+The audit has seven spells requiring exactly damage, saves and scaling.
+All three projected members now use one factory. The other four still
+need source relationships or additional rules. No new graph revision.
+All 339 current route hashes matched the projection and its one-row delta.
+
+For the historical regression, use the **whole** pinned Buddy adapter
+(scripts, src, tests and apps/live_control_server from 158c92a, plus
+the UI attack catalog) and build RulesEngine 0e3d8c7 in a separate target.
+Current attack pins differ. The three catalog files alone pass hash checks
+but lack the generated statblock models used by replay. The frozen probe
+receipt f910198d433a381c02a1a8f8 reproduced matrix 960356577fc7,
+339 opaque identities, 20 entry and four role removals, 48 factory replies
+and 33 attack outcomes. That replay checks historical construction.
+Current behavior was checked separately with 22 Rust tests, all 13 paid
+level quotes and a cantrip, 41 Buddy backend tests and 92 UI tests.
+
+The accepted single-class sheet supplies DC and printed capacity. Ignore
+blank higher slot fields, reject malformed capacities and initialize
+remaining counts explicitly. The GM confirms range and components.
+A Constitution save can trigger a separate concentration roll using the
+same bonus. Only a settled batch can spend one slot. A group over four
+requires manual resolution of the entire cast.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51256397787)
+activated 7b6f33544a65. Elderwyld disposable encounter revisions 17–24
+verified a level-11 Wizard at slot 6 and a level-5 Cleric at slot 1.
+Circle of Death dealt 35 and 17 from one roll, spending one slot.
+Inflict Wounds replaced the selected target, dealt 8 from 17 on a save
+and spent one slot. Both survived reload. Undo restored all HP and the
+respective balances to 1/1 and 4/4. Roster writes again outlasted the
+browser timeout. Check the saved roster before retrying.
+At revision 13 seven generated spells had live paths under qualified grants. The eighth
+constructed root is Sleep. Its existing authored form does not count as
+a generated lifecycle. Check the audit before selecting again.
+
+**First delivery · area saves.** [Graph release](https://github.com/Drakosfire/RulesIngestion/pull/137)
+→ [Rust transport](https://github.com/Drakosfire/RulesEngine/pull/19)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8573)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8574).
+Revision 13 already contained the required semantics. Re-running discovery
+and comparing every route digest against projection.csv plus gain.csv
+gave 339 matches, eight constructed, two partial and 329 held.
+The attack bundle stayed byte-identical. No new Gold edits or spell dispatch.
+
+The admitted worker gave 0 and 11 from one 11, and 17 and 35 from one
+35 with Circle of Death. Inflict Wounds rejected a second recipient.
+Paid saves were offline at this point. Use the accepted printed DC. Ask for individual
+save modifiers including zero. A neutral effect can still need a
+concentration check. Preserve ownership while excluding its roll contribution.
+The regression covers failed maintenance and serialized undo. Both Buddy
+branches passed 30 backend and 91 UI tests plus TypeScript.
+
+Keep the GM responsible for membership. The existing undo format holds
+four recipients. Larger groups, unresolved conditions, unsupported
+histories and external advantage or disadvantage require manual resolution.
+Expand readers before writing larger receipts. Recheck the audit before
+choosing another grant. Full spell coverage remains unmeasured.
+
+[Activation and public checks](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51253624603)
+passed at 9596e688ce12. Signed-in Elderwyld test encounter revisions 12–14
+used a disposable level-five Wizard casting Acid Splash from the sheet.
+Two tracker rows, shared 5 + 6, DC 15. The Warlock saved at 12 + 3
+and stayed at 36 HP. The Wizard failed at 11 + 3 and fell to 25.
+Reload retained the result and undo restored all three actors to 36.
+The roster import returned 504 before the original save appeared. Check
+both World identity and roster before retrying. The revision conflict
+prevented a duplicate. Five generated spells now have live paths under
+qualified grants, including four attacks. This is a delivery gain of one.
+
+### Statblock casting · Target on the tracker
+
+Goal — after a statblock attack requests targets, show the tracker in
+selection mode. Pick eligible participant rows with pointer or keyboard.
+Distinguish selected, unavailable and unselected rows, preserve repeated
+and split attack order, permit correction and cancellation, and return to
+the existing roll and undo flow. Keep slot and feature selection ahead of
+targeting and GM rulings available before rolling. Verify live on a saved
+disposable encounter. Sleep and summons retain their separate forms.
+
+**H5.7–H5.9 · Graph-derived attack release.** Generate the complete revision 13 attack cohort and matching catalog from Gold. Admit the reviewed bundle, then bind Wizard and Warlock Poison Spray using the accepted casting class separately from optional damage features. Keep paid attacks and manual inspection intact.
+
 ### H5.4–H5.6 · Levelled attacks from the statblock
 
 Deployed and [verified signed in at both levels](../Reports/REPORT-H5-casting.md#deployment-and-signed-in-verification).

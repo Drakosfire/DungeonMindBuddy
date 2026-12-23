@@ -334,7 +334,7 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
         await fetch(
           "/api/live/agent/worlds/test/conversation/turns/" +
             encodeURIComponent(s.turn_id) +
-            "/session-records/0/read",
+            "/session-records/0/read?include_context=true",
         )
       ).json();
       list
@@ -394,8 +394,46 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
     window.fetch = (url) => original(url.replace("/0/read", "/1/read"));
   });
   e.opened[0].data.segment_index = 1;
-  assert.equal((await reopen(page, saved, 1)).visibleQuote, quote);
+  const fallback = await reopen(page, saved, 1);
+  assert.equal(fallback.visibleQuote, quote);
+  assert.equal(fallback.contextRequested, true);
   assert.equal((await visible(page, 1)).text, quote);
+
+  // Retain the exact highlighted span separately from its containing note.
+  const context = "First. " + quote + " Last.";
+  e.opened[0].data.passage_context = context;
+  await page.evaluate(() => {
+    document.querySelector("section section").remove();
+    document.querySelectorAll("button")[1].onclick = async () => {
+      const data = await (await fetch("/api/live/agent/worlds/test/conversation/turns/" +
+        encodeURIComponent(document.body.dataset.turn) + "/session-records/1/read?include_context=true")).json();
+      const panel = document.createElement("section");
+      panel.ariaLabel = "Opened source passage";
+      const p = document.createElement("p");
+      const mark = document.createElement("mark");
+      mark.textContent = data.quote;
+      p.style.whiteSpace = "pre-wrap";
+      p.append("First. ",mark," Last.");
+      panel.append(p);
+      document.querySelector("[data-conversation-reply]").append(panel);
+    };
+  });
+  await page.evaluate(turn => document.body.dataset.turn = turn, saved.turn_id);
+  const contextual = await reopen(page, saved, 1);
+  assert.equal(contextual.contextRequested,true);
+  assert.equal(contextual.visibleContext,context);
+  assert.equal(contextual.visibleQuote,quote);
+  await page.locator("section section").evaluate(n => n.remove());
+  e.opened[0].data.passage_context = "Substituted context.";
+  await assert.rejects(reopen(page,saved,1),{code:"ERR_ASSERTION"});
+  await page.locator("section section").evaluate(n => n.remove());
+
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = url => fetch(url.split("?")[0]);
+  });
+  await assert.rejects(reopen(page, saved, 1, 500), /waitForResponse: Timeout/i);
+  await page.locator("section section").evaluate(n => n.remove());
 
   const md = "| Name | State |\n| --- | --- |\n| Warden | Played |";
   await page

@@ -1,0 +1,20 @@
+import catalog from './saveCatalog.json';
+import type {CombatEncounterDraft} from './combatTypes';
+
+// Compare the same revision as Undo. Old receipts survive catalog rotation.
+export function castSummary(draft:CombatEncounterDraft){
+  const last=draft.last_cast!;
+  if(catalog.temporary.some(row=>row.program===last.artifact)){
+    const caster=draft.entities.find(row=>last.before?.[row.id]);
+    return caster?caster.temp_hp+' temporary HP':'Temporary HP';
+  }
+  const saved=catalog.rows.find(row=>row.program===last.artifact&&row.save.on_failure);
+  if(saved)return saved.name;
+  const restored=draft.entities.reduce((sum,row)=>{
+    const prior=last.before?.[row.id]?.hp;
+    return sum+(typeof prior==='number'&&typeof row.hp==='number'?Math.max(0,row.hp-prior):0);
+  },0);
+  const cleared=catalog.recovery.find(row=>row.program===last.artifact&&row.removal);
+  if(cleared)return cleared.name+(restored?' · '+restored+' HP restored':'');
+  return restored>0||catalog.recovery.some(row=>row.program===last.artifact)?restored+' HP restored':last.damage+' damage';
+}

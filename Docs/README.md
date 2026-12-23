@@ -15,6 +15,7 @@ describes is implemented or deployed.
 | Write and run a one-shot on desktop | [Desktop one-shot guide](Guides/GUIDE-desktop-one-shot.md) |
 | Plan first-World onboarding and teaching | [Onboarding roadmap](Roadmaps/ROADMAP-first-world-onboarding.md) and [first World design](Design/DESIGN-first-world-onboarding.md) |
 | Understand World knowledge and product boundaries | [Campaign and World architecture](Design/ARCHITECTURE-campaign-supergraph.md) |
+| Trace Buddy's Graph domain and native API | [Graph domain contributor guide](../src/graph_memory/vnext/README.md) |
 | Trace a Buddy API request | [API contributor guide](../apps/live_control_server/README.md) |
 | Change Buddy persistence or migrations | [Application-state contributor guide](../src/application_state/README.md) |
 | Understand local World storage and recovery | [Local managed-World storage](Guides/GUIDE-local-world-storage.md) |

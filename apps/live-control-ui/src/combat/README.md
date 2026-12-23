@@ -23,3 +23,48 @@ and [hosted access tests](../../../../tests/test_hosted_native_graph_access.py)
 for focused checks. Follow the [local Play runbook](../../../../Docs/Runbooks/RUNBOOK-local-play-dogfood.md)
 for a disposable encounter. The [H4 attack replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/attacks/README.md)
 owns the offline rules proof.
+
+### Simultaneous saves
+
+The generated saveCatalog mirrors the pinned server saves.json. A Wizard
+cantrip with a matching accepted grant and verified DC uses the same Cast
+dialog. Choose all area members on the tracker once, enter each save bonus
+(including explicit zero), then one damage roll and the requested saves.
+RulesEngine evaluates one batch. Only the completed proposal enters the
+existing revision-checked cast and undo transaction. The receipt holds four
+recipients. Track larger groups, external advantage/disadvantage, unreviewed
+conditions and unsupported consequences manually. Unqualified grants remain
+inspection only. Keep geometry with the GM.
+
+### Paid saves
+
+The reviewed Rust factory quotes the damage dice, eligible slots and
+proposed payment from a bound grant. Combat confirms range and components
+with the GM and uses the same locked pool sequences as paid attacks.
+An accepted class source and printed capacities are required. Blank higher
+slot headers contribute no capacity. Balances stay unknown until set.
+A single recipient uses the same save flow as a group but rejects a second
+target. Verify with tests/test_paid_attack.py and AttackCast.test.tsx.
+
+### Area consequences
+
+A factory quote binds the shape and the separate object consequence to
+the same damage program as the catalog. Show the GM's object instruction
+before the shared roll and beside the current saved cast, even if every
+creature saved. Use the receipt artifact to recover the instruction after
+reload. Undo only changes tracked participants and resources. The GM
+determines membership, tracks objects and reverses external changes.
+
+For save catalog refreshes compare the shape fields with the worker quote
+before targeting. Lines require length (extent) and width, in feet. The
+GM picks direction and affected rows. Never infer an object consequence.
+When program IDs rotate, append displaced object notices from the previous
+catalog to priorAreaReceipts.json for display only. Keep that history out
+of grant matching, worker admission and current cast requests.
+
+For recovery casts, ask the GM for one injured, living recipient, confirmation
+of range, action availability, components and no extra healing modifiers,
+then the faces. Never submit a total or edit a shared pool outside the
+existing transaction. Use the receipt before-image to display the actual HP
+regained after capping. Leave zero HP, uncertain HP, competing conditions,
+affected actors and multiple recipients manual. Healing does not cause a hit.

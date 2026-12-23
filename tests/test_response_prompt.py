@@ -297,6 +297,50 @@ def test_comparison_requires_multiple_usable_kinds_in_one_session():
         compose_response_prompt(world_discussion=True, session_records=[plan, roster])
 
 
+def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
+    claim = {"properties": {"kind": {"const": "session_record_claim"}}}
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": [claim]}}}}
+    first = dict(session_group=1, kind="plan", passages=[dict(text="private")],
+                 ended_at="2026-01-01T18:00:00Z")
+    second = dict(first, session_group=2, ended_at="2026-01-01T20:00:00+02:00")
+    roster = dict(first, kind="preparation")
+
+    def instructions(*rows):
+        return compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                       session_records=rows, answer_schema=schema).instructions
+
+    ordinary = instructions(first)
+    for other in (first, dict(second, ended_at=None), dict(second, ended_at="invalid"),
+                  dict(second, ended_at="2026-01-01T18:00:00"), dict(second, session_group=None)):
+        assert instructions(first, other) == ordinary
+    later = dict(first, session_group=3, ended_at="2026-01-01T17:00:00-02:00")
+    assert instructions(first, second, later) == ordinary
+    assert instructions(first, second, dict(later, session_group=1)) == ordinary
+    tied = instructions(first, second)
+    assert tied == instructions(second, first, first)
+    assert tied == instructions(first, dict(second, passages=[], status="unavailable"))
+    assert tied.count("share the latest end time") == 1
+    assert "session name or correction" in tied and "For a comparison" in tied
+    assert "ask only which session the GM means and stop" in tied
+    assert "Wait for the answer before listing participants" in tied
+    prompt = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                     session_records=[first, second], answer_schema=schema)
+    component, = [c for c in prompt.manifest()["components"] if c["name"] == "session_time_tie"]
+    assert component["version"] == "2"
+    assert tied == ordinary + "\n\n" + component["text"]
+    assert "private" not in tied.replace(ordinary, "")
+    combined = instructions(first, roster, second)
+    assert "identify the requested subset" in combined
+    assert "share the latest end time" in combined
+
+    unavailable = [dict(row, passages=[], status="unavailable") for row in (first, second)]
+    gap = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                  session_records=unavailable, answer_schema={"properties": {}})
+    assert "No usable session passage" in gap.instructions
+    assert "share the latest end time" in gap.instructions
+    assert "session_record_claim" not in gap.instructions
+
+
 @pytest.mark.parametrize("source", [{"completed_sessions": True}, {"recap_pages": True},
                                     {"recap_pages": True, "completed_sessions": True}])
 def test_world_record_answer_explains_uncertainty_once(source):

@@ -1,5 +1,6 @@
 """Read the original saved work only after the shared opening selects it."""
 from hashlib import sha256
+from uuid import uuid4
 
 from application_state.agent_conversation.model_markdown import project_retained_source_markdown
 from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES, SavedDiscussionExcerpt
@@ -37,6 +38,16 @@ def _excerpt(world, origin, work):
                     or page.revision != pin.expected_revision or page.content_sha256 != pin.expected_content_sha256):
                 raise ValueError("Build page changed")
             title, text = page.title, page.markdown
+            if page.recap_reference is not None:
+                from application_state.agent_conversation.native_execution import FocusedRecapRead
+
+                read = FocusedRecapRead(read_id=uuid4(), page=page.recap_reference, markdown=text)
+                if page.title != read.page.title:
+                    raise ValueError("Saved recap title changed")
+                if "dmb-playable-element:" not in text:
+                    heading, prose, truncated = read.visible_excerpt()
+                    return SavedDiscussionExcerpt(world_id=world, target=origin, title=heading,
+                        text=prose, truncated=truncated, focused_recap=read)
         else:
             basis = work.content_basis
             if (basis.document_id != pin.object_id or basis.world_id != world

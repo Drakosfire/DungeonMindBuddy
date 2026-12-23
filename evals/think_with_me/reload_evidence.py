@@ -165,15 +165,20 @@ def check_binding(path, saved, turn, *, max_reviews=1):
         raise ValueError("Changed provider evidence")
 
 
-def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1, creative_partner=False, campaign=False):
+def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1, creative_partner=False, campaign=False, supplemental_steps=None):
     """Run after final reload counters are closed, before acknowledging the peer."""
     rows = delivery_rows(directory, cases, arm, world_host=world_host, max_reviews=max_reviews,
-                         creative_partner=creative_partner, campaign=campaign)
+                         creative_partner=creative_partner, campaign=campaign, supplemental_steps=supplemental_steps)
     immutable_save(directory, "delivery", rows)
 
 
-def delivery_rows(directory, cases, arm, *, world_host=False, max_reviews=1, creative_partner=False, campaign=False):
+def delivery_rows(directory, cases, arm, *, world_host=False, max_reviews=1, creative_partner=False, campaign=False, supplemental_steps=None):
     """Rebuild the same evidence in a read-only replay."""
+    from .interrupted import scheduled_steps
+    steps = scheduled_steps(directory, cases, supplemental_steps, world_host=world_host,
+                            creative_partner=creative_partner, campaign=campaign)
+    if steps and load(directory, "final-browser").get("priorEffects") != {"complete": True, "events": []}:
+        raise ValueError("Unverified pre-reload effects")
     if load(directory, "final-effects") != {"complete": True, "events": []}:
         raise ValueError("Unexpected final editor state")
     final = load(directory / "final-reload", "db-effects")
@@ -203,6 +208,8 @@ def delivery_rows(directory, cases, arm, *, world_host=False, max_reviews=1, cre
             raise ValueError("Incomplete restored record")
         if turn["lifecycle_status"] == "interrupted":
             from . import interrupted
+            if steps:
+                interrupted.verify_displays(path, turn, event)
             original = load(path, "history-after")
             if (
                 original["world_id"] != saved["world_id"]
@@ -210,7 +217,8 @@ def delivery_rows(directory, cases, arm, *, world_host=False, max_reviews=1, cre
                 or event["hard"] != ["delivery_failure"]
                 or event["interruption"] != binding(load(path, "delivery-failure"))
                 or interrupted.verify(path, event["saved"], max_reviews=max_reviews,
-                                      creative_partner=creative_partner, campaign=campaign) != load(path, "provider-calls")
+                                      creative_partner=creative_partner, campaign=campaign,
+                                      step=steps.get(case)) != load(path, "provider-calls")
             ):
                 raise ValueError("Unbound interrupted reload")
         else:

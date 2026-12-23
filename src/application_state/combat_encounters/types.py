@@ -337,7 +337,21 @@ class BeforeHit(BaseModel):
     defeated: bool
 
 
+class AreaNotice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: Literal["audible", "push_unsecured_inside_away"]
+    feet: int = Field(ge=1, le=99999)
+
+
+class ForcedMove(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: Literal["push_away"]
+    target: str = Field(min_length=1, max_length=128)
+    feet: int = Field(ge=1, le=99999)
+
+
 class CastReceipt(BaseModel):
+    consequences: list[AreaNotice | ForcedMove] = Field(default_factory=list, max_length=8, exclude_if=lambda v: not v)
     payment: PoolReceipt | None = Field(default=None, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid")
     cast: UUID
@@ -345,7 +359,7 @@ class CastReceipt(BaseModel):
     request: str = Field(pattern=r"^[a-f0-9]{64}$")
     receipt: str = Field(pattern=r"^[a-f0-9]{64}$")
     artifact: str = Field(pattern=r"^[a-f0-9]{64}$")
-    before: dict[str, BeforeHit] = Field(max_length=4)
+    before: dict[str, BeforeHit] = Field(max_length=7)
     effects: EncounterEffects | None
     undone: bool
     hits: int

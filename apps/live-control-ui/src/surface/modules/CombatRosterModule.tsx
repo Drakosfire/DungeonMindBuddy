@@ -1,3 +1,5 @@
+import {castSummary} from '../../combat/castSummary';
+import {SavedAreaConsequence} from '../../combat/AreaConsequence';
 import {castDecision} from '../../combat/combatApi';
 import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
@@ -930,7 +932,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {effects.rail}
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
-                      .catch(e=>setError(e.message))}>Undo cast · {visibleDraft.last_cast.hits} hit{visibleDraft.last_cast.hits===1?'':'s'} · {visibleDraft.last_cast.damage} damage{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
+                      .catch(e=>setError(e.message))}>Undo cast · {castSummary(visibleDraft)}{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
@@ -1014,6 +1016,8 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             setManualBlocked(false);
             setError(message);
           } : undefined} toolbar={manualActions} key={JSON.stringify([manualRecord.world_id,manualRecord.encounter_id,scope?.runScope])} record={manualRecord} externallyDisabled={busy==='open'||busy==='create'||busy==='reload'} scope={scope?.runScope} onBlocked={setManualBlocked} onSaved={saved=>{setManualRecord(saved);setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));}}/>}
+          {casting&&visibleRecord&&visibleDraft&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
+            <SavedAreaConsequence artifact={visibleDraft.last_cast.artifact} consequences={visibleDraft.last_cast.consequences} entities={visibleDraft.entities}/>}
           {availableRecovery && <section aria-label="Combat draft recovery">
             <p>Local Combat draft available from revision {availableRecovery.base.revision}. Current committed revision: {visibleRecord?.revision}. Recover explicitly; newer server state is never overwritten automatically.</p>
             <button type="button" disabled={busy !== null} onClick={recoverDraft}>Recover local Combat draft</button>

@@ -11,18 +11,153 @@ from scripts.combat_actor_snapshot import digest
 from . import paid_slots
 
 
+def _apply_condition(data, cast, effect):
+    term = effect["condition"]
+    _timed(
+        data,
+        "save:" + str(cast),
+        effect["label"],
+        effect["source"],
+        effect["targets"],
+        notes=_condition_notes(term),
+        condition=dict(
+            action=effect["action"],
+            name=term["name"],
+            until=term["until"],
+            program=effect["artifact"],
+            source_turn_started=False,
+        ),
+    )
+
+
+def _activate(data, event, cast):
+    effect = event["timed_effect"]
+    caster = effect["source"]
+    if effect["change"]["kind"] == "condition":
+        return _apply_condition(
+            data,
+            cast,
+            dict(
+                condition=effect["change"],
+                source=caster,
+                targets=[effect["target"]],
+                label=event["effect_label"],
+                action=effect["action"],
+                artifact=effect["program"],
+            ),
+        )
+    _timed(
+        data,
+        "hit:" + str(cast),
+        event["effect_label"],
+        caster,
+        [effect["target"]],
+        speed=dict(action=effect["action"], **effect["change"]),
+    )
+
+
+def _timed(data, key, name, caster, targets, notes="", **terms):
+    state = data.setdefault(
+        "effects",
+        {
+            "cursor": 0,
+            "processed": 0,
+            "pending": [],
+            "active": [],
+            "recent": [],
+            "review_summons": [],
+        },
+    )
+    history = state.setdefault(
+        "history",
+        {
+            "version": 1,
+            "stream": str(uuid4()),
+            "ticks": [],
+            "intervals": [],
+            "decisions": [],
+        },
+    )
+    if (
+        len(state["active"]) >= 100
+        or len(history["intervals"]) >= 1000
+        or len(history["ticks"]) >= 4096
+    ):
+        raise Conflict("Check effect limits and checkpoint history before casting.")
+    if any(item["id"] == key for item in state["active"]) or any(
+        i["effect"] == key for i in history["intervals"]
+    ):
+        raise Conflict("Duplicate effect.")
+    state["active"].append(
+        dict(
+            id=key,
+            name=name,
+            source_id=caster,
+            target_ids=targets,
+            summon_ids=[],
+            owner_id=None,
+            concentration=False,
+            notes=notes,
+            instructions=[],
+            rounds_left=None,
+            **terms,
+        )
+    )
+    at = len(history["ticks"])
+    history["ticks"].append(
+        dict(id=str(uuid4()), kind="effect.applied", actor=caster, number=data["round"])
+    )
+    history["intervals"].append(
+        dict(
+            effect=key,
+            name=name,
+            source=caster,
+            targets=targets,
+            applied=at,
+            began=at,
+            ended=None,
+        )
+    )
+
+
+def _condition_notes(term):
+    phrases = []
+    if term.get("ability_check_modifiers") == ["disadvantage"]:
+        phrases.append("Ability checks have disadvantage.")
+    if term.get("cannot_see"):
+        phrases.append("Cannot see.")
+    if term.get("automatic_failure") == "ability_checks_requiring_sight":
+        phrases.append("Ability checks requiring sight fail.")
+    modes = {
+        "outgoing_disadvantage": "Attacks have disadvantage.",
+        "incoming_advantage": "Attacks against the creature have advantage.",
+    }
+    phrases.extend(modes[mode] for mode in term["attack_roll_modifiers"])
+    return " ".join(phrases)
+
+
 def change(saved, attempt, result, payment=None):
+    targets = attempt.targets
+    if any("temporary" in event for event in result["events"]):
+        if targets or len(result["events"]) != 1 or payment is None:
+            raise Conflict("Unexpected temporary HP recipient.")
+        targets = [attempt.actor]
     if (
         (result.get("payment") is not None) != (payment is not None)
         or result["cast"] != str(attempt.cast)
-        or [e["target"] for e in result["events"]] != attempt.targets
+        or [e["target"] for e in result["events"]] != targets
     ):
         raise Conflict("Unsupported result")
     data = saved.draft.model_dump(mode="json", by_alias=True)
+    if any(
+        item["id"] in {"hit:" + str(attempt.cast), "save:" + str(attempt.cast)}
+        for item in data.get("effects", {}).get("active", [])
+    ):
+        raise Conflict("A previous hit or save still owns this cast identity.")
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
-        if not event["hit"]:
+        if not event["hit"] and "restored" not in event and "temporary" not in event:
             continue
         k = event["target"]
         row = actors[k]
@@ -33,14 +168,69 @@ def change(saved, attempt, result, payment=None):
                 for field in ("hp", "temp_hp", "conditions", "defeated")
             },
         )
+        if "temporary" in event:
+            row["temp_hp"] = event["temporary"]
+            continue
+        if "restored" in event:
+            row["hp"] = event["hp"]
+            if labels := event.get("remove_labels"):
+                row["conditions"] = [v for v in row["conditions"] if v not in labels]
+            continue
         life = event["life"]
         row.update(hp=life["hp"], temp_hp=life["temporary"], defeated=life["dead"])
+        if "death_marker" in event:
+            if not life["dead"] or event["death_marker"] != {
+                "kind": "frozen_statue",
+                "until": "thawed",
+            }:
+                raise Conflict("Unknown death consequence.")
+            row["conditions"] = [*row["conditions"], "Frozen statue until thawed"]
         if life["incapacitated"]:
             row["conditions"] = [*row["conditions"], "Unconscious"]
         if life["prone"]:
             row["conditions"] = [*row["conditions"], "Prone"]
     ending = set(result["ended"])
     old = None
+    for event in result["events"]:
+        for link in event.get("remove_links", []):
+            old = saved.draft.effects.model_dump(mode="json")
+            state = data["effects"]
+            effect = next(e for e in state["active"] if e["id"] == link)
+            if len(effect["target_ids"]) == 1:
+                ending.add(link)
+                continue
+            effect["target_ids"].remove(event["target"])
+            if history := state.get("history"):
+                for span in history["intervals"]:
+                    if span["effect"] == link:
+                        span["targets"] = list(effect["target_ids"])
+                        archived = str(uuid4())
+                        at = len(history["ticks"])
+                        for kind in ("effect.applied", "effect.ended"):
+                            history["ticks"].append(
+                                dict(
+                                    id=str(uuid4()),
+                                    kind=kind,
+                                    actor=effect["source_id"],
+                                    number=data["round"],
+                                )
+                            )
+                        history["intervals"].append(
+                            dict(
+                                span,
+                                effect=archived,
+                                targets=[event["target"]],
+                                applied=at,
+                                ended=at + 1,
+                            )
+                        )
+                        for decision in history["decisions"]:
+                            if (
+                                decision["effect"] == link
+                                and decision["actor"] == event["target"]
+                            ):
+                                decision["effect"] = archived
+                        break
     # Mirror finishSummons inside the same operation, before recording undo.
     for key in prior:
         row = actors[key]
@@ -84,12 +274,22 @@ def change(saved, attempt, result, payment=None):
                         "number": data["round"],
                     }
                 )
+    for event in result["events"]:
+        if "timed_effect" in event:
+            if saved.draft.effects is not None:
+                old = saved.draft.effects.model_dump(mode="json")
+            _activate(data, event, attempt.cast)
+    if (effect := result.get("condition_effect")) and effect["targets"]:
+        if saved.draft.effects is not None:
+            old = saved.draft.effects.model_dump(mode="json")
+        _apply_condition(data, attempt.cast, effect)
     data["last_cast"] = {
         "cast": str(attempt.cast),
         "revision": saved.revision + 1,
         "request": digest(attempt.model_dump(mode="json")),
         "receipt": result["receipt"],
         "artifact": result["artifact"],
+        "consequences": result.get("consequences", []),
         "before": prior,
         "effects": old,
         "undone": False,
@@ -122,6 +322,14 @@ def undo(saved, cast, refund=None):
             row.update(last["before"][row["id"]])
     if last["effects"] is not None:
         data["effects"] = last["effects"]
+    elif any(
+        (item.get("speed") and item["id"] == "hit:" + str(cast))
+        or (item.get("condition") and item["id"] == "save:" + str(cast))
+        for item in data.get("effects", {}).get("active", [])
+    ):
+        # A generated hit always snapshots an existing clock. Null means it created the first one.
+        data.pop("effects")
+    last.pop("consequences", None)
     last.update(undone=True, revision=saved.revision + 1, before={}, effects=None)
     draft = CombatEncounterDraft.model_validate(data)
     if refund:

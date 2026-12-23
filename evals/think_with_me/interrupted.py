@@ -10,11 +10,48 @@ from .reload_evidence import load
 from .score import binding, messages
 
 
-def delivery_code(campaign):
+def delivery_code(campaign, *, step=None, request=None):
+    """The caller supplies the frozen schedule step, never a response label."""
+    if step is not None:
+        from .journey import PAGES
+
+        expected = PAGES[step["page"]][1]
+        if (
+            campaign
+            or expected not in {"workspace", "build", "plan", "play"}
+            or request["surface"]["surface_id"] != expected
+            or request["message"] != step["message"]
+            or not request["turn_id"]
+            or request["turn_id"] != request["client_thread_id"]
+        ):
+            raise ValueError("Unbound supplemental interruption")
+        return f"{expected}_jev_delivery_failure"
     return "workspace_jev_delivery_failure" if campaign else "plan_jev_delivery_failure"
 
 
-def terminal(path, turn, *, campaign=False):
+def _check_location(path, step, request, browser):
+    from .journey import Journey
+
+    fixture = load(path.parent, "fixture")
+    record, steps = fixture["record"], fixture["steps"]
+    (index,) = [n for n, item in enumerate(steps) if item["id"] == step["id"]]
+    if steps[index] != step:
+        raise ValueError("Unrecognized supplemental step")
+    direct = all(item["page"] == step["page"] for item in steps[:index])
+    target = Journey(record, steps).target(step["page"], direct=direct)
+    location = browser["location"]
+    if (
+        location != load(path, "arrival")["location"]
+        or location["name"] != target["name"]
+        or location["path"] != target["path"]
+        or request["owner_scope"]["world_id"] != record["world"]
+        or any(location["params"].get(k) != v for k, v in target["params"].items())
+        or (step["page"] == "Adventure Prep" and location["params"].get("mode") == "run")
+    ):
+        raise ValueError("Unrecognized supplemental location")
+
+
+def terminal(path, turn, *, campaign=False, step=None):
     request = load(path, "request")
     wire = load(path, "plan-wire-response")
     raw = bytes.fromhex(wire["raw_body_hex"])
@@ -43,12 +80,21 @@ def terminal(path, turn, *, campaign=False):
     elif wire["content_type"].split(";")[0].strip().lower() != "application/json":
         raise ValueError("Unknown interruption transport")
     browser = load(path, "browser")
+    if step is not None:
+        _check_location(path, step, request, browser)
     if (
         wire["complete"] is not True
         or wire["status"] not in (200, 503)
         or browser["status"] != wire["status"]
         or status != 503
-        or body["detail"]["code"] != delivery_code(campaign)
+        or body["detail"]["code"] != delivery_code(campaign, step=step, request=request)
+        or (step is not None and (
+            path.name != step["id"]
+            or browser["submission"] != request
+            or turn["lifecycle_status"] != "interrupted"
+            or turn["assistant_text"] is not None
+            or turn["user_text"] != request["message"]
+        ))
         or load(path, "answer-http") != dict(status=status, body=body)
         or load(path, "delivery-failure")
         != dict(status=status, turn_id=turn["turn_id"])
@@ -59,11 +105,15 @@ def terminal(path, turn, *, campaign=False):
         raise ValueError("Unrecognized interrupted delivery")
 
 
-def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False):
+def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False, step=None):
     from .c3_capture import calls
     from .turns import pin
 
-    if creative_partner or campaign:
+    if step is not None:
+        if creative_partner or campaign:
+            raise ValueError("Ambiguous interruption schedule")
+        prompts = {step["id"]: step["message"]}
+    elif creative_partner or campaign:
         if creative_partner and campaign:
             raise ValueError("Ambiguous interruption schedule")
         from evals.creative_partner.home import schedule
@@ -71,7 +121,7 @@ def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False)
         prompts = dict(item for group in schedule(campaign=campaign) for item in group)
     else:
         prompts = messages()
-    terminal(path, turn, campaign=campaign)
+    terminal(path, turn, campaign=campaign, step=step)
     request = load(path, "request")
     before, after = (load(path, "history-" + name) for name in ("before", "after"))
     world, thread = after["world_id"], after["active_conversation_id"]
@@ -170,3 +220,31 @@ def world_history(active, history, turn):
         or "retry_lineage" in row
     ):
         raise ValueError("Unbound World interruption")
+
+def scheduled_steps(directory, cases, steps, *, world_host, creative_partner, campaign):
+    """Only a separately supplied, ordered supplemental schedule can opt in."""
+    if steps is None:
+        return {}
+    indexed = {step["id"]: step for step in steps}
+    if (
+        not world_host or creative_partner or campaign
+        or not indexed or len(indexed) != len(steps)
+        or [(s["id"], s["message"]) for s in steps] != list(cases)
+        or load(directory, "fixture")["steps"] != steps
+    ):
+        raise ValueError("Different supplemental interruption schedule")
+    return indexed
+
+
+def verify_displays(path, turn, event):
+    """Replay both views, including the saved active-history witnesses."""
+    history = load(path, "history-after")
+    for name in ("interrupted-world", "interrupted-world-reloaded"):
+        world_history(load(path, name), history, turn)
+    for key, root, name in (
+        ("before", path, "browser"),
+        ("after", path.parent, "final-browser"),
+    ):
+        view = projection(load(root, name), turn, event["arm"], world_host=True)
+        if view != event[key]:
+            raise ValueError("Changed interruption display")

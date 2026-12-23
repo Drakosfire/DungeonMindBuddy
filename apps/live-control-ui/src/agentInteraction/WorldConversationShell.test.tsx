@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import {webcrypto} from "node:crypto";
 import {Editor} from "@tiptap/core";
 import {createBuildComposeBridge,type BuildComposeBridge} from "../buildSurface/buildComposeBridge";
@@ -1953,7 +1954,7 @@ it("retires a stale answer without resubmitting it or losing the next Send",asyn
   expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
 });
 
-it.each(["original","changed quote","wrong record","wrong turn"])("opens only the exact session citation after reload (%s)",async mode=>{
+it.each(["original","context","unrelated","too long","ambiguous","changed quote","wrong record","wrong turn"])("opens only the exact session citation after reload (%s)",async mode=>{
   const fixture=await savedCitationPreviewFixture("workspace");
   const answer="The ferryman joined the fight.", quote="The ferryman fought beside Névé.";
   const record={world_id:"world",read_id:crypto.randomUUID(),record_sha256:"b".repeat(64),
@@ -1970,17 +1971,26 @@ it.each(["original","changed quote","wrong record","wrong turn"])("opens only th
   render(shell("build"));
   const open=await button(),turn=saved[0].turn_id;
   const evidence={...record,turn_id:turn,segment_index:0,quote};
+  const before="The boat arrived. ", after="\nThe scout stayed.";
   vi.mocked(apiFetch).mockResolvedValueOnce({...evidence,
+    ...(mode==="context"?{passage_context:before+quote+after}:
+        mode==="unrelated"?{passage_context:before}:mode==="too long"?{passage_context:quote+"a".repeat(256)}:
+        mode==="ambiguous"?{passage_context:quote+quote}:{}),
     ...(mode==="changed quote"?{quote:"Other text."}:mode==="wrong record"?{record_sha256:"c".repeat(64)}:
         mode==="wrong turn"?{turn_id:crypto.randomUUID()}:{})});
   fireEvent.click(open);
   if(mode==="original")expect(await screen.findByText(quote)).toBeVisible();
+  else if(mode==="context"){
+    const mark=await screen.findByText(quote,{selector:"mark"});
+    expect(mark).toBeVisible();
+    expect(mark.parentElement?.textContent).toBe(before+quote+after);
+  }
   else {
     expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();
     expect(screen.queryByText(quote)).toBeNull();
     expect(screen.queryByText("Other text.")).toBeNull();
   }
-  expect(apiFetch).toHaveBeenLastCalledWith(`/api/live/agent/worlds/world/conversation/turns/${turn}/session-records/0/${record.read_id}`);
+  expect(apiFetch).toHaveBeenLastCalledWith(`/api/live/agent/worlds/world/conversation/turns/${turn}/session-records/0/${record.read_id}?include_context=true`);
   expect(screen.getAllByText(answer)).toHaveLength(1);
   cited=undefined;
   send("Which threats could return?",true);
@@ -3738,4 +3748,52 @@ it("keeps the original Send and correction through Home, Build, both Adventure c
   await screen.findByText("Reply 7");
   expect(screen.getByText("Correction. It marks the safe route away.")).toBeVisible();
   expect(requests).toHaveLength(7);
+});
+
+it.each(["open","denied","stale","self","prose","duplicate"])("checks same-session links after reload (%s)",async mode=>{
+  const fixture=await savedCitationPreviewFixture("workspace");
+  const segments=[
+    {kind:"session_record_claim",text:"Scout stayed behind.",source:"scene_note",quote:"Scout stayed behind."},
+    {kind:"discussion",text:"You can reuse the scout."},
+    {kind:"session_record_claim",text:"Scout was prepared.",source:"prepared_roster",quote:"Docks: Scout"},
+  ];
+  const records=segments.map(({source})=>({world_id:"world",read_id:crypto.randomUUID(),record_sha256:"b".repeat(64),
+    title:"River crossing",source,ended_at:"2026-10-16T12:45:00+00:00"}));
+  const answer=segments.map(s=>s.text).join("\n");
+  const answer_segments=await Promise.all(segments.map(async({kind,text,quote},i)=>quote?
+    {...records[i],kind,text,quote_sha256:await nativeTextDigest(quote)}:{kind,text}));
+  cited={...fixture,answer,preview:{...fixture.preview,native_body_citations:[],answer_segments}};
+  const view=render(placed("fourth"));
+  send("Who fought?");
+  await screen.findByText("Reply saved.");
+  view.unmount();
+  render(shell("build"));
+  const open=await screen.findByRole("button",{name:/^Read Session note/});
+  const turn=saved[0].turn_id;
+  const response=(i:number,related_indices:number[])=>({...records[i],turn_id:turn,segment_index:i,
+    quote:segments[i].quote,related_indices});
+  const fetch=vi.mocked(apiFetch);
+  fetch.mockResolvedValueOnce(response(0,mode==="self"?[0]:mode==="prose"?[1]:mode==="duplicate"?[2,2]:[2]));
+  fireEvent.click(open);
+  if(["self","prose","duplicate"].includes(mode)){
+    expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();
+    expect(screen.queryByRole("group",{name:/Also cited/})).toBeNull();
+    return;
+  }
+  const link=await screen.findByRole("button",{name:"Open citation 2, Prepared combat roster"});
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("/session-records/0/"+records[0].read_id+"?include_context=true&include_related=true"));
+  let resolve!:(value:unknown)=>void;
+  fetch.mockReturnValueOnce(new Promise(r=>{resolve=r;}));
+  link.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByRole("button",{name:"Close passage"})).toHaveFocus();
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("/session-records/2/"+records[2].read_id+"?include_context=true&include_related=true"));
+  if(mode==="stale")fireEvent.click(screen.getByRole("button",{name:"Close passage"}));
+  await act(async()=>resolve(mode==="denied"?null:response(2,[0])));
+  if(mode!=="stale")expect(screen.getByRole("button",{name:"Close passage"})).toHaveFocus();
+  if(mode==="open")expect(await screen.findByText("Docks: Scout")).toBeVisible();
+  else {
+    if(mode==="denied")expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();
+    expect(screen.queryByText("Docks: Scout")).toBeNull();
+  }
 });

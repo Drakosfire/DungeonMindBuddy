@@ -215,9 +215,15 @@ def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None
             "Image movement requires the current internal composed Page.",
             code="build_image_move_context_changed", status_code=409, provider_dispatched=False,
         )
+    recap_reference = None
+    if body.origin_work and body.world_question and record.document_class == "recap":
+        from apps.live_control_server.services.build_related_pages import focused_recap_reference
+
+        recap_reference = focused_recap_reference(record, digest)
     basis = BuildSavedSourceBasis(record.document_id, str(owner["id"]), record.revision, digest,
         record.title, record.source_domain, record.document_class, record.authority_state,
-        record.visibility_state, snapshot.markdown, page_presentation=snapshot.page_presentation)
+        record.visibility_state, snapshot.markdown, page_presentation=snapshot.page_presentation,
+        recap_reference=recap_reference)
     return AgentTurnResolvedWork(kind="build", object_id=record.document_id, revision=record.revision,
         changed_since_expected=False, owner_kind="world", owner_id=str(owner["id"]),
         world_id=str(owner["id"]), build_source=basis,
@@ -1961,7 +1967,8 @@ def get_world_turn_connected_page_origin(world_id: str, turn_id: UUID, request: 
 
 
 @router.get("/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}")
-def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, read_id: UUID, request: Request):
+def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, read_id: UUID,
+                            request: Request, include_context: bool = False, include_related: bool = False):
     """Only reopen the saved, cited passage under current World access."""
     from application_state.agent_conversation.world_session_answers import open_quote
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
@@ -1970,7 +1977,8 @@ def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, re
     verified = _verified_world_id(world_id)
     try:
         turn = _conversation_service(request).inspect_turn(world_id=verified, turn_id=turn_id)
-        result = open_quote(turn, verified, turn_id, segment_index, read_id)
+        result = open_quote(turn, verified, turn_id, segment_index, read_id, include_context=include_context,
+                            include_related=include_related)
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": "session_record_unavailable"}) from exc
     except (ValueError, KeyError) as exc:

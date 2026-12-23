@@ -42,6 +42,18 @@ def _recap(record):
     )
 
 
+def focused_recap_reference(record, content_sha256):
+    """Use the same verified designation as discovery on an already checked snapshot."""
+    recap = _recap(record)
+    if recap is None:
+        return None
+    return PageReference(
+        world_id=record.world_id, document_id=record.document_id,
+        registry_revision=record.revision, title=record.title,
+        visibility=record.visibility_state, content_sha256=content_sha256, recap=recap,
+    )
+
+
 def discover(request):
     """Use the admitted World and exclude a primary document only where one is required."""
     world_id = request.owner_scope.world_id
@@ -274,11 +286,14 @@ def open_page(service, world_id, turn_id, read_id, *, segment_index=None):
         for s in turn.completion.answer_segments
         if isinstance(s, RelatedPageClaim) and s.read_id == read_id
     ]
-    rows = [
-        e
-        for e in turn.graph_context_execution.events
-        if isinstance(e, RelatedPageRead) and e.read_id == read_id
-    ]
+    from application_state.agent_conversation.build_related_pages import citation_pages, validate_claims
+    from application_state.agent_conversation.native_execution import FocusedRecapRead
+
+    rows = [e for e in citation_pages(turn.graph_context_execution) if e.read_id == read_id]
+    if any(isinstance(row, FocusedRecapRead) for row in rows):
+        if segment_index is None:
+            raise ValueError("Focused recap permits only a cited passage")
+        validate_claims(turn.completion, turn.graph_context_execution)
     if isinstance(turn.completion, BuildAuthoringCompletionV1):
         from application_state.agent_conversation.build_authoring import proposal_result_digest
         from application_state.build_proposal.service import BuildProposalService

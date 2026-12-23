@@ -1,0 +1,431 @@
+[
+  {
+    "program": "1e67eeea0b7c9b08d8d07eb395c47d6b9597563a4bb21101dd891d25db50e327",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "1a5c540b3a2044a01d3f6c69a4df36b8a9517560fa3b2eb97ef20748ffa556be",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "38a074b1cbd0d6cf548a6a43c3d82c4f6242a9f0a7a5c5034c52067fab814f08",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "257d69e10d1351ffd0dc0a491f8135e138ea37075e48e3eda92b7d5daf5fa17c",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "5c6e4e04f83e5052ab47bd9284de4771cc1912add74ed3e145c7d56d74ca7303",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "41d3fb124c57827494428f339d5b17b73a30c510337b3eb5a2af0a95d8e2d897",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "fc17e2a3baffaea84be90148e3c30c60b412222723d51aa2b7fa886a6c2ab502",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "7bd08bf4d10695e921bc89e66e339a126008d129d6835b5cb0632930501fbf51",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "7fcd80f5f1e039ad87bd04259d24fdcc595153a502bdbded7d5f6545c4f79c51",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "32a0dd8bb1c4a50eeb0c5236e637ebf5f04ffcc267ad7f7f63c9b3810bdeee12",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "d77888c338815195bab6a82b09a71d150b91cb6dd8e53afbac5f68842b05eb5f",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "ad3d1ba046d2702db38472f4d1c252adc632687502944d6565256b4c713fbc92",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "73bc3c47bac8b215b2e3d8fb84656ed07ee179c21e62308ad930aed2cd83b671",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "1d79391bdc058d1b40a96acba3df02bf35cd3a67caecd5e0bc82c6c1e6b48050",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "669bf7c5603b9558021dba8c8f8bcca337166f9f747d005924dfdda2e26d7789",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "c6dfe9db3c79f73843752dc3fcb4055f18b550d96a63a9b86101d7f7af2b8a77",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "a3271e9a75163402af73d827f065a0bfb65ce8621527a291152848b119560672",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "ac8e953afe2cddac2acc718cf5ef14360c8f6d52f111790ca95988b463da1e85",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "488ffb17191330f7e9f7d05e11780e1e046653c9fe0c0689420f9e8236e0904d",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "7e707bf7abd139582d28f514b28d44f8bd0e93c2820acaa6bf9f0aafc9306398",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "b3573ed4e8aa78c0d696f559e43de9a01acdea23d100ba5513b0bd5dd6a75366",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "32da20c1f3ce0e3d7727460bcbdbf341ee80608df3125f8918e436dc453b7592",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "8aa9bec57c26e4cb1b920f194450ffc7e74858c25e9e193804e887adfca18009",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "6ad8212420c2037ff4605ff72aef4f576e020f01d63679c6e85c50d5113b7372",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "2d43d7c539c93fbf5760fb3374b1a091e7a09c52549ba4399cc8a6c7bfc3c7bf",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "5fc519ef4f2b33cbc1a19fd251a2f5266d26ec6210c109cab2c65dc7a0e5ac58",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "adea059672e886201ba870808adbe4e68e49b4ae4d6084afad41486cb6cc5035",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "04a9ac8ef4d7765baebd93926bf611e27b7869855a474d8c3ff8fa5a3846de99",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "d2582b6be5e23e0b1162ea2ac46d78c771377683ab601d4879d0119a2368a29e",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "86bcdc07729acc1c0cf57e0ba3377244a8074030dbbbfd127bdbe565a230e30c",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "6774be0d09a9adccfa54ed3f9d9cbde950026cba86790d3702d2ed3c9e100eee",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "2e124140159fd5f2069de3539dddde31aa0da4d2a8bdf8f0abda41df317a6f63",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "d4ea9fa909c2d57b5addf6e0807bdb412d8dbdf5da7cd95071ec571bf1e0f704",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  }
+]

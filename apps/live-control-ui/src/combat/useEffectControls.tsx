@@ -1,10 +1,10 @@
-import {checkpoint,beginEffect,canEndDirectly,endFromRow,endsOnlyTarget,endEffect,expiredIds} from './effectResolution';
+import {checkpoint,beginEffect,canEndDirectly,endFromRow,releaseRecipient,endsOnlyTarget,endEffect,expiredIds} from './effectResolution';
 import {useRef,useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
 import {actorLabel,consequence,trigger} from './EffectAuthor';
 import {effectBoundary,prepareTurn,roundNumber} from './effectTiming';
-import {validEffectState} from './ongoingEffects';
+import {rowEffects,validEffectState} from './ongoingEffects';
 
 export function guardLinks(next:AnyCombatDraft) {
   if(!validEffectState(next)) throw new Error('End linked effects and review summons before removing a creature.');
@@ -48,7 +48,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
     if(!draft)return null;
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
-    const related=active.filter(a=>(!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
+    const related=rowEffects(active,id);
     const standard=draft.schema==='dmb_combat_encounter_draft_v1';
     const simple=standard?related.filter(item=>canEndDirectly(draft,item)):[];
     const items=related.filter(item=>!simple.includes(item));
@@ -58,22 +58,27 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const label=(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
     const count=items.length;
     return <>
-      {standard&&[...items,...simple].map(item=>{
+      {standard&&[...items,...simple].flatMap(item=>{
+        const both=item.condition&&item.source_id===id&&item.target_ids.includes(id)&&item.target_ids.length>1;
+        return (both?[true,false]:[false]).map(whole=>{
         const cast=active.some(child=>child.owner_id===item.id&&child.stages);
-        const all=cast||(item.source_id===id&&item.target_ids.length>1);
-        const local=endsOnlyTarget(item,id)||item.stages;
-        return <span key={item.id} className="combat-roster-condition">
+        const selfOnly=both&&!whole;
+        const all=!selfOnly&&(cast||(item.source_id===id&&item.target_ids.length>1));
+        const origin=item.condition&&!all?' · '+actorLabel(draft,item.source_id):'';
+        const local=selfOnly||endsOnlyTarget(item,id)||item.stages;
+        const display=!whole&&item.condition&&item.target_ids.includes(id)?item.condition.name:item.name;
+        return <span key={JSON.stringify([item.id,whole])} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
-          title={[item.name,...item.instructions.map(trigger)].join(' · ')}
-          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.name}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
-        <button type="button" disabled={disabled} aria-label={'End '+item.name+(all?' for all targets from ':' for ')+actor}
-          title={local?'End only for '+actor:(all?'End for all targets. ':'')+consequence(draft,item.id)}
+          title={item.condition?item.name+origin:item.speed?item.name+' · Until '+actorLabel(draft,item.source_id)+'’s next turn':[item.name,...item.instructions.map(trigger)].join(' · ')}
+          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.speed?'Speed −'+item.speed.feet+' ft':display}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
+        <button type="button" disabled={disabled} aria-label={'End '+display+(all?' for all targets from ':' for ')+actor+origin}
+          title={(local?'End only for '+actor:(all?'End for all targets. ':'')+consequence(draft,item.id))+origin}
           onClick={()=>{
             try {
-              if(write(draft,endFromRow(draft,item.id,id)))warn('');
+              if(write(draft,selfOnly?releaseRecipient(draft,item.id,id):endFromRow(draft,item.id,id)))warn('');
             } catch(e){warn(String(e));}
           }}>×</button>
-      </span>})}
+      </span>})})}
       <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
         aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={standard?'Add condition':title||'Add ongoing effect'}
         onClick={e=>open({source:id,anchor:e.currentTarget,editor:standard?{}:undefined})}>

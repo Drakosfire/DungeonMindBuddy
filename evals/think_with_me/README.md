@@ -154,3 +154,25 @@ again for the entire A01–A10 conversation. Keep both sets of six
 missing peer or incomplete receipt leaves the comparison incomplete. Keep
 the evidence and stop without restarting. Single-arm diagnostic runs retain
 their original invocation and cannot claim counterbalanced execution.
+
+### Supplemental interruption verification
+
+For offline verification, pass the original frozen schedule step to
+`interrupted.verify`. Resolve the delivery code from the scheduled page and
+check it against the actual Send surface, message, client identity, browser
+submission and terminal error. The presented error cannot select a route.
+The Plan and campaign schedules keep their original defaults. Missing proof,
+including a delivery marker never recorded, stops verification.
+
+This verifier alone does not enable continuation in the supplemental runner.
+That requires capture, reload, effect, replay and grading support for null
+answers. An interruption earns no credit. Never backfill old receipts or
+resend a failed question.
+
+For a synthetic capture test, supply the same frozen `supplemental_steps`
+list to `turns.record_group` and `reload_evidence.delivery_rows`. It must
+match the mounted journey, fixture and ordered group. A recognized interruption
+retains both displayed states, history, provider attempts, delivery veto and
+effect journal. The next independent Send sees the interrupted prefix with a
+null answer. This opt-in is deliberately absent from the live launcher until
+reporting and full replay can handle the same evidence.

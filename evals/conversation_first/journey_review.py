@@ -7,6 +7,7 @@ import subprocess
 from evals.think_with_me import quality, supplemental_worlds
 from .pair_review import both, axes, GUIDES, TEXT, FLAG
 from .readers import consult, obj
+from .review_sources import supplements
 
 
 def browser(evidence, grade=False):
@@ -43,7 +44,8 @@ def transcript(rows, n):
     ]
 
 
-def recall_read(root, rows, *, replay=False):
+def recall_read(root, rows, *, replay=False, source_run=None):
+    extra = supplements(source_run, rows)
     groups, fixtures = supplemental_worlds.schedule("node")
     variants = {r["key"]: r["variant"] for group in groups.values() for r in group}
     names = dict(type=["string", "null"])
@@ -73,6 +75,7 @@ def recall_read(root, rows, *, replay=False):
                 dialogue=transcript(rows, n),
                 available=[f["session"], f["other"]],
                 later=f["laterPlan"],
+                **extra[n],
             )
             answer, span = consult(
                 root,
@@ -165,7 +168,8 @@ def recall_result(rows, evidence, obs, grades):
     return browser(subset, True)
 
 
-def creative(root, rows, *, replay=False):
+def creative(root, rows, *, replay=False, source_run=None):
+    extra = supplements(source_run, rows)
     spans = []
 
     def assess(i):
@@ -178,7 +182,7 @@ def creative(root, rows, *, replay=False):
                 if memory
                 else "The crew is taking a salt wagon to market. Session note: The crew camped outside the market."
             )
-            packet = dict(dialogue=transcript(rows, n), sources=sources)
+            packet = dict(dialogue=transcript(rows, n), sources=sources, **extra[n])
 
             def ask(phase, task, schema):
                 value, span = consult(

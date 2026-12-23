@@ -304,6 +304,9 @@ Use [SavedAction](../../apps/live-control-ui/src/agentInteraction/SavedAction.ts
 - Use the shared numbered citation marker in answers and Graph records.
   Show attribution on hover or keyboard focus inside the active dialog.
   Dismiss the tooltip when the passage opens so its header stays visible.
+  In an opened session passage, place other citations from the same verified
+  session and review below the quote. Use the original numbers with clickable
+  source labels that wrap on narrow screens. Load each passage only on request.
 - Show the latest linked attempt at its own place in the conversation.
   Keep earlier attempts under **Previous attempts**. Identical wording
   alone never joins messages. Opening history cannot retry a request.

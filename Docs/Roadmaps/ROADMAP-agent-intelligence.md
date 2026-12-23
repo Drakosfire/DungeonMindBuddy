@@ -25,6 +25,14 @@ Targets guide experiments. Keep original qualification criteria and holds. Remea
 
 ## Phase 1 — Understand the campaign
 
+**[Frozen schedule follow-up at 935b2d5](../../evals/think_with_me/campaign-recall-main.md).**
+Recall reached 41/52 with seven gains and three losses. Reuse improved to
+5/10, while other recall fell by one. All ten reuse answers cited the plan,
+roster and scene note. Five stopped short of offering both unused options.
+Attribution stayed at 2/4 and implicit creativity fell to 2/3. Retain the
+baseline above and all holds. The comparison excludes the pending prompt
+change in #8522.
+
 ### What counts as progress
 
 Use the full authorized Elderwyld collection for campaign work. Start with the reported Session 31 question. Check the saved document type, revision and campaign against the migrated page. Trace which passage Buddy found, what the writer received, what it claimed and which citation reopens. Keep campaign text private. Record the snapshot used so migration changes stay distinguishable from product changes.
@@ -45,6 +53,20 @@ This inspection measures neither retrieval nor answer quality. The saved revisio
 
 ### Elderwyld evidence continuity
 
+On 2026-12-23, signed-in Build showed two saved Longmont C2 Session 30
+documents marked Recap. Both contain the same two sentences naming the
+Exchange in the [existing research benchmark](../../evals/plan-authoring-benchmark.md#build-corpus-research-1).
+Four of seven rendered paragraphs differ, including the paragraph containing
+those sentences. Count the shared wording once. Verify a citation against
+its own document, revision and span. Neither session number nor a matching
+sentence uniquely identifies the document.
+
+The Session 31 page from the reported trace still showed Recap, Longmont
+C2 and S31. These checks establish the visible classification and presence
+of saved prose. They cannot establish the class at the time of the report,
+the indexed version or which source a new answer would use. No question
+was sent and no page content was changed. Keep the snapshot details private.
+
 The saved two-turn exchange shows a substantive published passage in the first writer input. On the follow-up, a direct read was unavailable and a separate section read returned only the heading. The second writer had no body for that session. The trace does not establish why the direct read failed. Nine citations for a different session reopened at their displayed ranges. Historical replay cannot establish the effect of a later document migration.
 
 Use [BUILD-CORPUS-RESEARCH-1](../../evals/plan-authoring-benchmark.md#build-corpus-research-1) for the existing Exchange lookup, independent wording, reuse and conditional recheck. Preserve the prompts, prerequisites and historical route judgments. Defer the proposed new holdout. Record these observations alongside the original criteria on the shared World host.
@@ -64,9 +86,13 @@ At 11a3c9de334, 14 retained Build checks and eight mounted World checks passed. 
 
 [Recap recognition](../../evals/think_with_me/recap-transfer-results.md) improved from 7/13 to 12/13. The separate [comparison study](../../evals/think_with_me/campaign-comparison-results.md) remains on hold. It gained implicit reuse, lost heading accuracy and split on ordinary page attribution. Campaign separation improved but a generic caveat obscured what was known. Retain both studies as historical diagnostics. Further tuning must address observed failures in Elderwyld or existing benchmarks. Signed-in verification remains open.
 
+[Last-session lookup](../../evals/think_with_me/campaign-opening-selection.md) missed session records in both Adventure modes in three completed studies. Check the first evidence choice before changing the writer.
+
 A saved recap can establish who participated and what happened, even when the GM never started an Adventure session. If it records that two characters searched a warehouse, answer directly and cite that passage. A mention in backstory, a heading or a plan to search does not establish participation.
 
 At the starting revision b0ab0cba8df, [saved page discovery](../../apps/live_control_server/services/build_related_pages.py) checks for a document class but drops it from the [page pointer](../../src/application_state/agent_conversation/build_related_pages.py). [Candidate descriptions](../../apps/live_control_server/services/plan_jev_driver.py) warn against using every authored page for play. A change to writer tone alone cannot recover missing metadata.
+
+**Focused Build reads.** The original saved page and a page discovered by World research reach the writer by different paths. The Build resolver now retains the same typed recap reference as discovery on its authorized saved snapshot. It checks the requested World, document, revision and content hash before carrying campaign and session. No title inference or second read. This host field alone does not change model inputs. The replay reader accepts an optional private original tied to the Build pin and checks the projected title, 8,000-character excerpt and truncation. It maps only unique visible quotes back to unchanged original spans. Playable directives remain on the ordinary excerpt path. The focused writer points to one local page alias with the same campaign grouping and session role as research. A matching independent read uses one alias. Conflicting revisions fail closed. The viewer may reopen only the verified passage of a focused read, including after a later edit. Mounted provider doubles check the final wire, saved answer, access denial and reopening. They establish no answer-quality gain. In the mixed native-source case the host appends its partial-retrieval notice at commit after streamed prose. Chromium replay with simulated providers showed the notice in both the completed answer and reopened history. Both reopened the quote. This checks final display only. Across three archived recall runs, none of the 15 Build-origin turns selected the focused page, so those scores cannot measure this change. On fresh writer admission App checks the exact committed body, active page, title, visibility, class, campaign and session in the writer transaction. An already admitted identical authorization replays without looking up today’s page. A prose digest alone cannot establish a campaign or session. Keep ordinary Build invocation bytes and historical receipts unchanged.
 
 Deliver these changes serially, keeping each contract and its readers compatible.
 
@@ -87,13 +113,148 @@ Deliver these changes serially, keeping each contract and its readers compatible
 
 ### 1B. Research the question the GM asked
 
+The [focused-document diagnostic](../../evals/think_with_me/campaign-opening-selection.md#focused-document-scope)
+selected World research for both Adventure starts while preserving a
+card-only request. Hold at 11/12 changed routes. The follow-up asking how
+the crew could help still offered optional research. Five unchanged menus
+stayed offline. Preserve the T04 attribution miss and prior scores.
+
+The [evidence question](../../evals/think_with_me/campaign-opening-selection.md#evidence-need)
+kept all six discussion requests free of lookup offers but missed T04
+again. Hold at 16/17. Inspect how a prior verified citation can be found
+and reauthorized when the GM asks which parts came from the record.
+Preserve independent evidence for each part of the answer.
+
+The [earlier source label](../../evals/think_with_me/campaign-ground-advice.md#earlier-source-label)
+changed no decision across eight distinct follow-ups. Hold. Stop tuning
+that label alone. Test whether the research decision separates a request
+for independent attribution from a request to restate the conversation.
+Keep permission, fresh evidence and a reopened citation as separate checks.
+
+[Independent evidence decisions](../../evals/think_with_me/campaign-ground-advice.md#independent-evidence-decisions)
+identified the need for both discussion and records on all three T04 inputs
+while the work choice stayed in discussion. Hold at 4/17 exact sets. A
+correction also attracted an events vote. Distinguish what identifies the
+subject from what establishes the claim. Never use a vote to override
+a source limit or grant access.
+
+[One independent record question](../../evals/think_with_me/campaign-ground-advice.md#independent-record-requirement)
+passed 11/17 and missed every T04 and R04. Keep the original search path.
+A negative answer would suppress all three existing R04 discovery choices.
+Test support for the factual parts of mixed requests separately from the
+creative or conversational parts. Neither diagnostic changes a runtime route.
+
 Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Inspect the existing multi-session questions and their cited passages. Score each part separately.
 
 ### 1C. Reconcile the records
 
+The [follow-up audit](../../evals/think_with_me/campaign-ground-advice.md#follow-up-evidence-audit)
+found the note missing on all three attribution follow-ups. All 30 reuse
+answers received the plan, roster and review. Eight failed despite reopening
+all three. Track evidence continuity separately from recommendation quality.
+
+**Tied end times.** On the existing ambiguous cold question, Slice 8 and both later recall runs each chose the second of two groups with identical end times. The chosen title changed when the order changed. This suggests an ordering problem without isolating its cause. Compare distinct groups at the latest supplied instant. Ask for clarification only when the answer still depends on choosing one. Preserve explicit GM corrections and comparisons. Check the scope against archived writer inputs separately from any future answer scores.
+
 Compare what was planned, prepared, played and left unused. In Slice 8, seven of ten reuse writers received all three relevant record types. Only one answer cited all three and it still listed played threats. The other three lacked a relevant read. Separate source choice, forwarding, citation coverage and answer quality. Do not infer attention from input presence.
 
 Test whether the GM can distinguish a reserve from a threat cut before preparation without being handed the entire roster. Verify corrected history and cross-page follow-ups. Use the [frozen recall schedule](../../evals/think_with_me/campaign-recall.md) without additions.
+
+#### Where the 15 Slice 8 recall misses occurred
+
+Offline audit of the retained [Slice 8 report](https://github.com/Drakosfire/DungeonMindBuddy/pull/8478). Matched 52 unique positions to original client IDs, exact questions, saved outcomes and the last writer request by payload digest. Matched reopened session excerpts to the saved turn. No new Sends or grading. The original 37/52 stands. These are observations of the historical local assessment, not measurements of Elderwyld, current main or signed-in production.
+
+| Position | Evidence in the original attempt | Boundary to verify |
+| --- | --- | --- |
+| Adventure Prep and Run, R01 | Both selected the saved origin, made zero completed-session reads and answered from next-session material. | A request about the previous session must search the historical scope even with an open Adventure. Keep explicit requests about the open card local. |
+| Adventure Prep, R03 | The writer had dated records for two sessions and the answer included participants from both. | Keep the corrected question bound to the intended session. Allow an explicit comparison to include both. |
+| Statblock, R02 | The writer received the named preparation roster but questioned whether it came from Combat Tracker. No roster citation reopened. | Verify which preparation captures establish the requested provenance. Distinguish available names from an unsupported claim about how they were entered. |
+| Ambiguous cold question | Two different sessions in the writer request had identical end times. The answer picked one. | Ask which session when the tie affects the answer. Keep the missing-record control separate. |
+| All ten R04 follow-ups | Three lacked a relevant record at writing. Seven had the full set. None passed the complete reuse judgment. | Score evidence selection, attribution and requested subset independently before applying the original combined gate. |
+
+| R04 source for the intended session | Present in last writer request, out of ten | Represented by a reopened citation, out of ten |
+| --- | ---: | ---: |
+| Original plan | 10 | 9 |
+| Prepared roster | 8 | 1 |
+| Scene note | 9 | 5 |
+
+In Adventure Run the review request still offered the relevant session notes. Its recorded next move was to finish. Prior dialogue described the outcome but did not supply a source citation. In Players and the cross-page sequence the last decision offered the relevant roster and selected no further reads. For those two decisions match the ballot digest to the provider payload and the selected event ID to the ledger. For Run match the review body digest to the scheduler decision. These examples locate the stop without assuming model attention.
+
+**Decision.** More retrieval alone cannot meet the target. Even fixing all three incomplete R04 inputs leaves seven failures on fully supplied inputs. Prioritize the distinction between a prepared reserve and an earlier cut, cite the roster for preparation and the actual account for use or absence, and keep already used threats outside the requested unused set. The frozen question uses “reuse”, which can also mean repeating a played encounter. Preserve the original [subset and citation requirements](../../evals/think_with_me/recall.cjs) and report that interpretation limit.
+
+The [record descriptions](../../src/application_state/agent_conversation/world_session_selection.py) and [comparison guidance](../../src/application_state/agent_conversation/response_prompt.py) already changed after Slice 8. Measure those changes on the unchanged schedule before adding more guidance. With nine reuse passes, reaching 49/52 also requires at least 40 of the other 42 positions, up from 37. Verify all origins and retain first-attempt losses. A repeated citation count cannot substitute for verified support.
+
+**[Session advice experiment](../../evals/think_with_me/campaign-session-options.md) held.**
+The candidate reached 43/52 recall. It offered exactly the intended options
+in 9/10 answers, but only 5/10 passed reuse. Four answers lost roster support
+and one implied prior preparation for an option cut before preparation.
+Preserve the 41/52 reference. Test factual support through the recommendation
+before adopting any change.
+
+**[Grounded advice assessment](../../evals/think_with_me/campaign-ground-advice.md) held.**
+The whole candidate reached 45/52 and 7/10, with eight gains and four losses
+against the 41/52 reference. Two readers called the travel plan unsupported
+without receiving that plan. Check reader evidence coverage before changing
+the writer again. Preserve all verdicts. The tie case now asks the right
+question after naming both groups. Clarification must come first.
+
+The five retained isolated writers asked for clarification without naming
+participants on that same ambiguous input. They changed broader comparison
+instructions, so they do not establish an isolated effect. Version 2 of
+`session_time_tie` limits the clarification to the unresolved choice and
+defers the answer. Preserve explicit comparisons, names and corrections.
+Verify the next registered cold answer and ordinary controls before claiming
+a gain. No new score or change to the held advice variants.
+
+**[Session synthesis diagnostic](../../evals/think_with_me/campaign-ground-advice.md#choosing-the-session-and-the-eligible-options) held.**
+The writer passed six factual checks including correction and a tie, but
+only five reuse checks. All ten reuse answers cited the right three source
+types. Five recommended every threat including those already played.
+Keep the unused-option default and test session resolution separately.
+No new mounted score.
+
+**[Session resolution alone](../../evals/think_with_me/campaign-ground-advice.md#resolving-the-session-before-applying-the-original-rules) held.**
+Six factual passes and seven reuse passes. Three gains offset three losses.
+Check recommendations, support from each required record and accurate
+preparation history separately. Keep the mounted baseline unchanged.
+
+**[Claim-level citation audit](../../evals/think_with_me/campaign-ground-advice.md#what-each-citation-actually-supports).**
+In 14 of 17 passing reuse answers, both readers found a claim that drew
+on another stage without support from its own citation. Keep the plan,
+preparation and play facts individually verifiable before synthesizing
+advice. Check the quote beside each assertion as well as the full answer.
+Preserve original grades.
+
+**[One fact per citation](../../evals/think_with_me/campaign-ground-advice.md#one-fact-per-citation) held.**
+All ten reuse and six factual answers passed the archived content checks.
+Only six reuse answers fully supported each cited statement. Three used
+a roster to establish an outcome and one used an incomplete list to infer
+absence. Test support across stages without dropping useful advice.
+No new mounted score.
+
+**[Roster scope](../../evals/think_with_me/campaign-ground-advice.md#roster-scope) held.**
+The isolated writer passed eight reuse and six factual checks. Six sets
+of citations were fully supported, but only five answers also passed
+content review. Check the exact excerpt and the advice together before
+any mounted comparison.
+
+[Short passage context](../../evals/think_with_me/campaign-ground-advice.md#short-passage-context)
+resolved five uncertain citations in a private offline audit. The three
+wrong-source inferences persisted. Test display scope separately from
+source choice and advice quality. No product credit.
+
+**[Quote order](../../evals/think_with_me/campaign-ground-advice.md#quote-order) held.**
+Nine of ten reuse answers supported each cited statement. Only six
+passed content review. Three recommendations implied prior preparation
+despite explicitly recording the opposite. Check the historical premises
+of advice as well as its citations. No integrated score change.
+
+**[Current campaign assessment](../../evals/think_with_me/campaign-context-recall.md) held.** Recall stayed at 45/52 and reuse reached 8/10. The tied session now prompts clarification. Check how Buddy chooses and retains the session across follow-ups. One Ingest conversation accounted for four of five losses against grounded advice.
+
+**[Latest supplied group experiment](../../evals/think_with_me/campaign-context-recall.md#latest-supplied-group-experiment) held.** Recall reached 47/52 and reuse stayed at 8/10. Ingest gained four turns. Players lost preparation and reuse, Statblock lost reuse. Both Adventure openings still read saved work alone. Prioritize obtaining session evidence while preserving genuine document requests.
+
+**[Mounted document and evidence profile](../../evals/think_with_me/campaign-context-recall.md#mounted-document-and-evidence-profile) held.** Both Adventure starts searched campaign records and passed. Overall recall stayed at 45/52 and reuse fell to 6/10. Build chose the older session on the same writer payload that passed both Adventure starts. All four missed reuse answers had all three relevant records. Preserve focused-document controls and measure session choice and claim support separately.
+
+**[Historical implications of advice](../../evals/think_with_me/campaign-ground-advice.md#historical-implications-of-advice) held.** Reuse rose from 6 to 8 passes but factual controls fell from 6 to 4. The separate title-aware reading found 37/38 claims supported. Preserve original grades. Require explicit support for each historical premise, including claims introduced by the recommendation, and distinguish roster completeness from a short quotation.
 
 ### 1D. Communicate uncertainty and verify delivery
 

@@ -150,7 +150,7 @@ describe("CombatRosterModule", () => {
     vi.spyOn(playersApi,'companion').mockResolvedValue(null);
     vi.spyOn(playersApi,'stagedOffer').mockResolvedValue(null);
     vi.spyOn(playersApi,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'v',review:'accepted'},
-      evidence:{spans:(paid?[spell,'SRD 5.2.1 159','Wizard']:[spell,'PHB-2024 274','Invocation']).map((text,i)=>({page:1,id:String(i),text,locator:{field:['spellName1','spellPage1','spellSource1'][i]}}))}}} as playersApi.SavedReading);
+      evidence:{spans:(paid?[spell,'SRD 5.2.1 159','Wizard','Wizard','INT']:[spell,'PHB-2024 274','Eldritch Invocations','Warlock','CHA']).map((text,i)=>({page:1,id:String(i),text,locator:{field:['spellName1','spellPage1','spellSource1','spellCastingClass0','spellCastingAbility0'][i]}}))}}} as playersApi.SavedReading);
     const cast=vi.spyOn(combatApi,'castDecision').mockImplementation(async(_w,_e,revision,x:any):Promise<any>=>{
       if(paid&&x.undo)throw Error('Slots changed after this cast.');
       if(paid&&!x.slot)return {status:'ask',decision:{kind:'slot',options:[2]},pools:[{level:2,sequence:7,remaining:1,capacity:3}]};
@@ -1188,6 +1188,35 @@ describe("CombatRosterModule", () => {
     } finally { toolbar?.remove(); }
   });
 
+  it('persists a thaw without reviving the defeated actor',async()=>{
+    const fallen={...entity,id:'fallen',name:'Fallen guard',order:2,defeated:true,hp:0,conditions:['Frozen statue until thawed']};
+    let stored=record({draft:{...record().draft,entities:[entity,fallen]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockImplementation(async()=>[stored]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockImplementation(async()=>stored);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_world,_id,revision,draft)=>{
+      stored={...stored,revision:revision+1,draft};
+      return stored;
+    });
+    async function reopen(){
+      const view=mount();
+      await screen.findByRole('option',{name:'Mireward Gate · rev '+stored.revision});
+      await userEvent.selectOptions(screen.getByLabelText('Encounter'),stored.encounter_id);
+      await userEvent.click(screen.getByRole('button',{name:'Open'}));
+      const toggle=await screen.findByRole('button',{name:'Defeated (1)'});
+      if(!screen.queryByLabelText('Restore Fallen guard'))await userEvent.click(toggle);
+      await screen.findByLabelText('Restore Fallen guard');
+      return view;
+    }
+    const first=await reopen();
+    await userEvent.click(screen.getByLabelText('Remove Frozen statue until thawed from Fallen guard'));
+    await userEvent.click(screen.getByRole('button',{name:'Save'}));
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    first.unmount();
+    await reopen();
+    expect(stored.draft.entities[1]).toMatchObject({hp:0,defeated:true,conditions:[]});
+    expect(screen.queryByText('Frozen statue until thawed')).toBeNull();
+  });
+
   it("removes the active actor without advancing the round, skips defeated successors and cleans groups", async () => {
     const fallen = {...entity,id:'fallen',name:'Fallen guard',order:2,defeated:true};
     const guard = {...entity,id:'guard',name:'Living guard',order:3};
@@ -1686,6 +1715,56 @@ describe("CombatRosterModule", () => {
     click('Close effects');
     expect(screen.queryByLabelText('HP for Ogonob')).toBeNull();
     expect(screen.getByLabelText('HP for Ephanna')).toBeVisible();
+  });
+
+  it('separates a self recipient from its cast and distinguishes overlapping sources',async()=>{
+    const veil=(source_id:string,target_ids:string[])=>({
+      id:'veil-'+source_id,name:'Spray',source_id,target_ids,owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:null,instructions:[],
+      condition:{name:'Veil',action:'opaque',program:'a'.repeat(64),until:'end_caster_next_turn',source_turn_started:false} as const
+    });
+    const initial=record({draft:{...record().draft,active_turn_entity_id:entity.id,
+      entities:[{...entity,name:'Mage'},{...entity,id:'other',order:2,name:'Scout'},{...entity,id:'ally',order:3,name:'Knight'}],
+      effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[veil(entity.id,[entity.id,'ally']),veil('other',['ally'])]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    const remove='End Veil for Mage · Mage';
+    expect(await screen.findByRole('button',{name:'End Spray for all targets from Mage'})).toBeVisible();
+    click(remove);
+    expect(screen.queryByRole('button',{name:remove})).toBeNull();
+    expect(screen.getByRole('button',{name:'End Veil for Knight · Mage'})).toBeVisible();
+    click('End Veil for Knight · Scout');
+    expect(screen.queryByRole('button',{name:'End Veil for Knight · Scout'})).toBeNull();
+    expect(screen.getByRole('button',{name:'End Veil for Knight · Mage'})).toBeVisible();
+  });
+
+  it('shows the strongest speed chip and reveals the remaining source after expiry',async()=>{
+    const slow=(source_id:string,feet:number)=>({
+      id:'slow-'+source_id,name:'Frost',source_id,target_ids:['ally'],owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:null,instructions:[],
+      speed:{kind:'reduce_speed',action:'opaque',feet,include_special:true,expires:'source_next_start'} as const
+    });
+    const initial=record({draft:{...record().draft,active_turn_entity_id:entity.id,
+      entities:[{...entity,name:'Mage'},{...entity,id:'other',order:2,name:'Scout'},{...entity,id:'ally',order:3,name:'Knight'}],
+      effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[slow(entity.id,10),slow('other',15)]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    fireEvent.click(await screen.findByText('◇ Speed −15 ft'));
+    expect(screen.getByText(/Speed and special speeds −15 ft until the start of Scout’s next turn/)).toBeVisible();
+    fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));
+    click('Next turn');
+    expect(await screen.findByText('◇ Speed −10 ft')).toBeVisible();
+    expect(screen.queryByText('◇ Speed −15 ft')).toBeNull();
   });
 
   it('removes one recipient or ends the entire effect from the caster row',async()=>{

@@ -299,3 +299,27 @@ it.each([-1,0.5,16384,NaN])('refuses malformed native body excerpt indexes befor
   await expect(api.getAgentNativeBodyExcerpt('world','turn',index)).rejects.toThrow('Invalid excerpt index');
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it.each(['session-records','saved-sections'])('limits the session context selector on %s', async kind => {
+  vi.stubGlobal('window', {location:{href:'https://buddy.example/plan'},dispatchEvent:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()});
+  try {
+    const api=await setup();
+    const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json({}));
+    const root='/api/live/agent/worlds/world/conversation/turns/11111111-1111-4111-8111-111111111111';
+    const path=root+'/'+kind+'/0/22222222-2222-4222-8222-222222222222?include_context=true';
+    await expect(api.authenticatedApiFetch(path+'&world_id=other')).rejects.toMatchObject({status:0});
+    expect(fetch).not.toHaveBeenCalled();
+    const linked=path+'&include_related=true';
+    await expect(api.authenticatedApiFetch(linked+'&world_id=other')).rejects.toMatchObject({status:0});
+    if(kind==='session-records'){
+      await api.authenticatedApiFetch(path);
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(path,expect.objectContaining({credentials:'same-origin',cache:'no-store'}));
+      await api.authenticatedApiFetch(linked);
+      expect(fetch).toHaveBeenLastCalledWith(linked,expect.objectContaining({cache:'no-store'}));
+    }else{
+      await expect(api.authenticatedApiFetch(linked)).rejects.toMatchObject({status:0});
+      await expect(api.authenticatedApiFetch(path)).rejects.toMatchObject({status:0});
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  }finally{vi.unstubAllGlobals();}
+});

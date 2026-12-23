@@ -14,3 +14,26 @@
 .attack-wizard .cast-capacity input[type=checkbox]{accent-color:#e2b451;width:1.2rem;height:1.2rem;margin:0;cursor:pointer}
 .attack-wizard .cast-capacity output{margin-left:auto;font-variant-numeric:tabular-nums}
 .attack-wizard small button{margin-left:.5rem}
+
+.combat-effects.tracker-cast{width:100%;max-height:42dvh;margin:0 0 .4rem;padding:0 .75rem .4rem;border-color:#98723e}
+.tracker-cast header{padding:.35rem 0}
+.tracker-cast fieldset{margin:0;border:0;padding:0}
+.tracker-cast legend{float:left;color:#ffda8a}
+.tracker-cast .attack-target{width:auto;display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap}
+.tracker-cast .attack-target>div:first-child,.tracker-cast .attack-target details{width:auto;margin:0}
+.is-targeting>.combat-statblock-projection,.is-targeting .combat-roster-table thead{display:none}
+.combat-roster-workspace .is-targeting .combat-roster-table{min-width:0;width:100%;table-layout:auto}
+.combat-roster-workspace .is-targeting .tracker-pick td{padding:0;display:table-cell;width:100%}
+.tracker-pick td>div{display:flex;align-items:center}
+.combat-roster-workspace .tracker-pick button:first-child{display:flex;flex:1;gap:.7rem;align-items:center;text-align:left;color:#bcdafa;background:#19283a;border:1px solid #48688c;padding:.5rem;min-width:0}
+.tracker-pick strong{flex:1;overflow-wrap:anywhere}
+.tracker-pick span{white-space:nowrap}
+.combat-roster-workspace .tracker-pick[data-selected=true] button:first-child{background:#42351e;color:#ffe0a3;border-color:#e4b458}
+.tracker-pick[data-eligible=false]{opacity:.5}
+.tracker-pick button:enabled:hover,.tracker-pick button:focus-visible{outline:2px solid #8bc5ff;outline-offset:-2px;cursor:pointer}
+@media(max-width:550px){.tracker-pick small{display:none}.combat-roster-workspace .tracker-pick button:first-child{gap:.3rem;font-size:.8rem}}
+.combat-roster-workspace .is-targeting .combat-roster-table tbody tr.tracker-pick:not([hidden]){display:table-row}
+.tracker-pick td{grid-column:1/-1}
+.tracker-pick strong{text-overflow:ellipsis;white-space:normal}
+
+.area-consequence{margin:.3rem 0;padding:.3rem .6rem;border-left:2px solid #e1ac55;font-size:.88rem;line-height:1.35;color:#f5dfb7;background:#32291f}
