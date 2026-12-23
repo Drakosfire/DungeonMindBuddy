@@ -678,3 +678,27 @@ def test_independent_consequences(monkeypatch, fail, immune):
     assert latest(None, None, None, None, "slot:3") == (3, 1)
     assert not current[0].draft.last_cast.consequences
     assert all(e.hp == 40 for e in current[0].draft.entities)
+
+
+@pytest.mark.parametrize(
+    "returned", [None, [{"kind": "audible", "when": "cast", "feet": 30}]]
+)
+def test_hold_missing_or_changed_consequence_before_targeting(monkeypatch, returned):
+    from apps.live_control_server.services import save_cast
+
+    save = {
+        "ability": "constitution",
+        "shape": "cube",
+        "extent": 15,
+        "consequences": [{"kind": "audible", "when": "cast", "feet": 300}],
+    }
+    quote = {**save, "status": "quoted", "program": "same", "consequences": returned}
+    monkeypatch.setattr(save_cast.attack_worker, "ask", lambda _: quote)
+    with pytest.raises(save_cast.Conflict, match="Mismatched"):
+        save_cast.resolve(
+            {},
+            NS(targets=[], slot=1),
+            {"save": save, "program": "same"},
+            {"dc": 15},
+            [],
+        )
