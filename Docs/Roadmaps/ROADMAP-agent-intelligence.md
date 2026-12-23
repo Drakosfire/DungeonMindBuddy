@@ -250,6 +250,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Current campaign assessment](../../evals/think_with_me/campaign-context-recall.md) held.** Recall stayed at 45/52 and reuse reached 8/10. The tied session now prompts clarification. Check how Buddy chooses and retains the session across follow-ups. One Ingest conversation accounted for four of five losses against grounded advice.
 
+**[Latest supplied group experiment](../../evals/think_with_me/campaign-context-recall.md#latest-supplied-group-experiment) held.** Recall reached 47/52 and reuse stayed at 8/10. Ingest gained four turns. Players lost preparation and reuse, Statblock lost reuse. Both Adventure openings still read saved work alone. Prioritize obtaining session evidence while preserving genuine document requests.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.

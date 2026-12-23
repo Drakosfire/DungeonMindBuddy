@@ -45,3 +45,22 @@ Offline follow-up across the three retained assessments above. We matched the fi
 1. Compare the Adventure session question against genuine saved-document requests. Check the actual selected read and records reaching the writer before judging prose. Preserve discussion without a read where appropriate.
 2. Separately test a computed latest group among the supplied dated records. Use it only for relative time, preserve explicit names and GM corrections, and keep the existing tie behavior. A previous assistant answer cannot establish the GM's intended session. Verify ordering under permuted records and equivalent timezone offsets. With incomplete evidence do not claim the latest in the entire campaign.
 3. Score the sequence through reuse. Check the target session, each cited premise and the distinction between planned, prepared and actually played independently. A correct date alone cannot earn a pass.
+
+## Latest supplied group experiment
+
+**Hold [#8671](https://github.com/Drakosfire/DungeonMindBuddy/pull/8671).** A fresh local run on the frozen schedule improved recall from 45 to 47 of 52. Reuse remained 8/10 and the other 42 positions rose from 37 to 39. Both 49/52 and 9/10 remain unmet. Five gains and three losses against the retained run above do not isolate a causal effect. Combat changes intervened and model outputs can vary.
+
+* All four Ingest turns gained. The answers kept the newer session through planning, preparation, play and reuse. Graph gained reuse. The tied cold question still asked for clarification without answering first.
+* Players lost preparation and reuse. The answer named the five prepared threats but questioned whether the roster came from Combat Tracker. Later it offered all six planned threats, including those already used. Statblock lost reuse despite naming both desired options. The claim that one was prepared cited a play note about being held in reserve. The reopened sources contained no prepared roster.
+* Adventure Prep and Adventure Run still chose saved work and received no session records on the opening question. Each failed for the fourth consecutive measured run. Address access to session history separately from ranking it.
+* Attribution rose from 1/4 to 2/4. T03 moved from unknown to pass, T02 stayed unknown and T04 failed. I02 gained, bringing implicit creativity to 3/3. Neither gain establishes a timing effect.
+
+### Exposure and replay
+
+The candidate derives a group number from distinct timezone-aware end instants among the supplied groups. It preserves the existing latest-tie clarification. Explicit GM names, comparisons and corrections take priority. In the three earlier assessments the component calculation was invariant across 73,694 record permutations including ties. Historical replay checked 120 sequence positions with the applicable original citation readers.
+
+For each fresh final writer, the captured provider attempt identified the exact request. All 48 eligible requests carried the computed instruction. Those positions scored 45/48, versus 43/48 in the earlier eligible set. The tie passed. Of ten remaining requests, one recall passed, two missed and seven were attribution or creative cases. All 59 delivered and verified with effect checks passing, no assistance and no hard veto. All 90 reopened quotes matched after normalizing whitespace, 58 with surrounding context. No grade changes to the reference.
+
+Worker elapsed 313.34 seconds excluding grading. Median and p95 time to first prose were 2056 and 3425 ms. Visible answers took 2485 and 4212 ms, compared with 2400 and 4324 ms previously. The 162 Jev 1.14.0 and 66 GPT-6 Luna calls consumed 416,514 input and 62,697 output tokens. All 228 calls were unpriced.
+
+Product `7c83d6d8efe614aca2eea7a8b02395de98e2e0e7` vs retained `0ad455b1bd7b701b9e572f10f7dcc499656396e6`. [Buddy #8672](https://github.com/Drakosfire/DungeonMindBuddy/pull/8672) `adb6dd2b32896c6804fe69b9b40564f6d9273d61` and [OverMind #309](https://github.com/Drakosfire/DungeonOverMind/pull/309) `1f4f8fb70f5b57267d0a76d4294f41f347a91a9b`. Receipt `9bab0d921bafe0d1eedbd52a`. Private verified report SHA256 `b0559e72f24f988306bf5a5efaa062ee0405289ac299c2065ab4f4b61674bd7e`. One assessment, no control resend or promotion.
