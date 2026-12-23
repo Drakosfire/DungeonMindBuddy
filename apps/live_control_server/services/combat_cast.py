@@ -81,7 +81,7 @@ def bind(pair, sheet, attempt):
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "c969e575131a2b169b52b8f15d229c87b2a90bc61e80f7988b602a686f302ef4"
+        != "c20ff2304ceefa64e661576aa876b451825d1fdab3b89e3d0e2847f0ed1e2601"
     ):
         raise Conflict("Changed rules catalog")
     catalog = json.loads(raw)
@@ -201,6 +201,8 @@ def bind(pair, sheet, attempt):
             for r in program["decision"]["routes"]
             if r["id"] == spec["action"]
         )
+        if step.get("on_hit") != spec.get("on_hit"):
+            raise Gap("Mismatched hit effect")
         dice = step["dice"]
         if step["scale"] == "dice":
             dice = next(
@@ -409,6 +411,15 @@ def evaluate(saved, attempt, binding):
         first = attack_worker.ask(data)
     if first.get("decision", {}).get("kind") != "targets":
         return first
+    rider = spec.get("on_hit")
+    if rider:
+        if state and (state.pending or state.cursor < state.processed):
+            raise Conflict("Resolve pending decisions or return to the current turn.")
+        if targets and not attempt.requirements_checked:
+            raise Conflict("Confirm casting range and components.")
+        first["decision"].update(
+            on_hit=rider, range=spec["range"], components=spec["components"]
+        )
     if not targets:
         if attempt.answers:
             raise Conflict("Choose targets again")
@@ -419,7 +430,22 @@ def evaluate(saved, attempt, binding):
         {"request": first["request"], "value": attempt.targets},
         *attempt.answers,
     ]
-    return attack_worker.ask(data)
+    result = attack_worker.ask(data)
+    if result.get("status") == "proposal":
+        for event in result["events"]:
+            expected = None
+            if rider and event["hit"]:
+                expected = {
+                    "action": spec["action"],
+                    "source": actor,
+                    "target": event["target"],
+                    "change": rider,
+                }
+            if event.get("timed_effect") != expected:
+                raise Conflict("Mismatched hit effect")
+            if expected:
+                event["effect_label"] = spec["name"]
+    return result
 
 
 def handle(scope, owner, encounter_id, attempt, authorize):
