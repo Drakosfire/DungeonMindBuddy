@@ -151,3 +151,123 @@ def test_changed_state():
     assert run()["decision"]["dice"] == {}
     pair[1].interpretation.version = a.version = "b" * 64
     assert run()["status"] == "invalid"
+
+
+def test_atomic_undo():
+    from apps.live_control_server.services import cast_commit
+    from tests.test_combat_interactions import with_history
+
+    effects = [
+        active("root", "b", ["a"]),
+        dict(active("child", "b", ["a"]), owner_id="root", concentration=False),
+    ]
+    saved, a, _, _ = fixture(True, effects)
+    raw = saved.model_dump(mode="json", by_alias=True)
+    with_history(raw, {})
+    saved = CombatEncounterRecord.model_validate(raw)
+    a.targets = ["b", "b"]
+    result = {
+        "cast": str(a.cast),
+        "ended": ["root"],
+        "receipt": "d" * 64,
+        "artifact": "b" * 64,
+        "events": [
+            {
+                "target": "b",
+                "hit": True,
+                "life": {
+                    "hp": hp,
+                    "temporary": 0,
+                    "dead": False,
+                    "incapacitated": False,
+                    "prone": False,
+                },
+            }
+            for hp in (33, 26)
+        ],
+    }
+    draft = cast_commit.change(saved, a, result)
+    assert draft.entities[1].hp == 26 and not draft.effects.active
+    after = saved.model_copy(update={"revision": 2, "draft": draft})
+    original = cast_commit.undo(after, a.cast)
+    assert (
+        original.entities == saved.draft.entities
+        and original.effects == saved.draft.effects
+    )
+    with pytest.raises(ApplicationStateConflictError):
+        cast_commit.undo(after.model_copy(update={"revision": 3}), a.cast)
+
+
+def test_handler(monkeypatch):
+    from contextlib import nullcontext
+
+    saved, a, pair, sheet = fixture(False)
+    pin = {
+        "pc_id": "hero",
+        "native_world_id": "native",
+        "revision": 1,
+        "operation_id": UID,
+        "initiative_bonus": None,
+    }
+    raw = saved.model_dump(mode="json", by_alias=True)
+    raw["draft"]["entities"][0]["player_sheet"] = pin
+    saved = CombatEncounterRecord.model_validate(raw)
+    a.commit = True
+    a.targets = ["b"]
+    current = [saved]
+
+    def write(conn, **kw):
+        assert kw["expected_revision"] == current[0].revision
+        current[0] = CombatEncounterRecord.model_validate(
+            {**raw, "draft": kw["draft"], "revision": current[0].revision + 1}
+        )
+        return current[0]
+
+    def query(sql, params):
+        return NS(fetchone=lambda: (sheet,) if "SELECT sheet" in sql else None)
+
+    scope = NS(
+        world_id=saved.world_id,
+        native_world_id="native",
+        model_dump=lambda: {"world_id": saved.world_id, "native_world_id": "native"},
+    )
+    monkeypatch.setattr(
+        c, "checked_unit_of_work", lambda: nullcontext(NS(execute=query))
+    )
+    monkeypatch.setattr(c.access, "guard", lambda *a, **k: None)
+    monkeypatch.setattr(c.repo, "get_encounter", lambda *a, **k: current[0])
+    monkeypatch.setattr(c.repo, "cas_replace_draft", write)
+    monkeypatch.setattr(c.storage, "_history", lambda *a: pair)
+    monkeypatch.setattr(
+        c,
+        "evaluate",
+        lambda *args: {
+            "status": "proposal",
+            "cast": UID,
+            "ended": [],
+            "receipt": "c" * 64,
+            "artifact": "d" * 64,
+            "events": [{"target": "b", "hit": False}],
+        },
+    )
+
+    def run(body, auth=lambda: None):
+        return c.handle(scope, "owner", saved.encounter_id, body, auth)
+
+    def deny():
+        raise PermissionError
+
+    with pytest.raises(PermissionError):
+        run(a, deny)
+    assert current[0].revision == 1
+    with pytest.raises(ApplicationStateConflictError):
+        run(a.model_copy(update={"revision": 2}))
+    scope.native_world_id = "foreign"
+    with pytest.raises(ApplicationStateConflictError):
+        run(a)
+    scope.native_world_id = "native"
+    assert run(a) == run(a) and current[0].revision == 2
+    undo = c.Undo(undo=a.cast, revision=2)
+    assert run(undo) == run(undo) and current[0].revision == 3
+    with pytest.raises(ApplicationStateConflictError):
+        run(a)

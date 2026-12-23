@@ -22,7 +22,7 @@ def build_schema():
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
             if key == 'CombatEncounterDraft':
-                optional.add('pools')
+                optional.update({'pools', 'last_cast'})
             if key == 'OngoingEffect':
                 optional.add('stages')
             if key == 'Lifetime':

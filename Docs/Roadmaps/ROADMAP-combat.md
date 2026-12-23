@@ -252,3 +252,13 @@ The tracker records actual turn boundaries, resolves due instructions before adv
 - **Production verification.** [Corrected image](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50711877215) and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50712246855) served 569174ac1399. Public readiness and signed-out authentication passed. After reopening the disposable encounter, Effects showed zero active and Next was enabled. World history read saved revision 26 and showed one interval without matching World links, encounter only. Linked projections were verified with fixtures. No live campaign was edited.
 
 [Historical Combat research notes](https://github.com/Drakosfire/DungeonMindBuddy/blob/6aeb59764dad0d129cce887344fe36071584f237/Docs/Roadmaps/ROADMAP-combat.md) preserve the original experiments. Use the [RulesIngestion research record](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md#semantic-lifting-research-record) for results and limitations.
+
+### H5 · Cast recovery
+
+An accepted cantrip resolves privately until the last required answer.
+The server records a single last_cast receipt in the same encounter CAS
+as HP, temporary HP, condition and effect changes. Retry only the same
+submitted transcript. Undo needs the exact resulting revision and restores
+the affected fields and prior lifetime history together. Later edits close
+the undo window. A pre-receipt reader cannot open a changed draft. Deploy
+a compatible reader before enabling writes and keep it for recovery.
