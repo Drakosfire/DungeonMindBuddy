@@ -787,3 +787,43 @@ def test_resume_restored_document(chat, mode):
     else:
         assert not result.get("saved_document")
         assert chat.read().markdown == (OTHER if mode == "concurrent" else OLD)
+
+
+@pytest.mark.parametrize("mode", ["created", "edited", "discussion", "other", "named", "stale",
+                                  "wrong_actor", "later_save", "reversed"])
+def test_chat_undo_target(chat, mode):
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from application_state.agent_conversation.document_destination import resolve_undo
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import unit_of_work
+
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+    first = chat.post("workspace", "Create Sundial. " + OLD)
+    latest = first
+    if mode != "created":
+        chat.vote = "edit_document"
+        chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+        latest = chat.post("plan", "Replace dusk with dawn in Mirathorn.", previous=first)
+    saved = latest
+    if mode in ("discussion", "other", "stale"):
+        latest = chat.discuss(saved, "Why Maelthor?" if mode == "other" else "How would the mood change?")
+    if mode == "reversed":
+        chat.undo(saved)
+    if mode == "later_save":
+        chat.save(OTHER)
+        chat.save(NEW)
+    observed = UUID((saved if mode == "stale" else latest)["turn_id"])
+    actor = actor_key("hosted_dms:peer" if mode == "wrong_actor" else "hosted_dms:owner")
+    with unit_of_work() as conn:
+        sequence, = conn.execute("SELECT sequence FROM agent.turn WHERE turn_id=%s",
+                                 (UUID(latest["turn_id"]),)).fetchone()
+        turn = SimpleNamespace(world_id=WORLD, conversation_id=UUID(first["conversation_id"]),
+                               sequence=sequence + 1, user_text="Undo Sundial." if mode == "named" else "Undo that.")
+        if mode in ("created", "edited", "discussion"):
+            change = resolve_undo(conn, turn, actor, observed)
+            assert change.turn_id == UUID(saved["turn_id"])
+            assert str(change.after.document_id) == saved["saved_document"]["document_id"]
+        else:
+            with pytest.raises(ApplicationStateConflictError):
+                resolve_undo(conn, turn, actor, observed)

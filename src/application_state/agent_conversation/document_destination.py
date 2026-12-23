@@ -62,6 +62,15 @@ def locate(conn, turn, actor, observed: UUID | None, *, selector=None):
 
 def resolve_edit(conn, turn, actor, observed, *, selector=None):
     """Return the destination and the contiguous save-to-present exchange proof."""
+    return _resolve(conn, turn, actor, observed, selector=selector, undo=False)
+
+
+def resolve_undo(conn, turn, actor, observed):
+    """Lock the exact active result for reversal within the caller's transaction."""
+    return _resolve(conn, turn, actor, observed, selector="previous", undo=True)
+
+
+def _resolve(conn, turn, actor, observed, *, selector, undo):
     from .document_journal import _intervening, _inverse, _records
     from .document_receipt import Version, prove_restored
 
@@ -78,12 +87,20 @@ def resolve_edit(conn, turn, actor, observed, *, selector=None):
             named_original(turn.user_text, {key: title}) for key, title in titles.items())):
         raise Conflict("No unique document")
     saved, history = _recent_save(conn, turn, observed)
+    if undo:
+        # Match button Undo lock order. Never skip a reversed result to find an older save.
+        if not conn.execute("""SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s
+                AND turn_id=%s AND status='completed' FOR UPDATE""",
+                (turn.world_id, turn.conversation_id, saved)).fetchone():
+            raise Conflict("Document turn changed")
     choices = list(_records(conn, turn.world_id, turn.conversation_id, turns=[saved]))
     if len(choices) != 1 or choices[0][0].actor_key != actor:
         raise Conflict("No active document receipt")
     original, reversal, _ = choices[0]
     previous = original.after
     if reversal is not None:
+        if undo:
+            raise Conflict("Document change already undone")
         from . import repository
         from .dialogue_projection import completed_pair
 
@@ -108,6 +125,8 @@ def resolve_edit(conn, turn, actor, observed, *, selector=None):
         raise Conflict("Named document differs from previous answer")
     if Version.locked(conn, turn.world_id, previous.document_id) != previous:
         raise Conflict("Previous document changed")
+    if undo:
+        return original
     return "previous", previous, history
 
 
