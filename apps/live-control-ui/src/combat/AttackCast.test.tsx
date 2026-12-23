@@ -275,3 +275,12 @@ it('shows the chosen cube origin and independent outcomes before rolling',async(
   expect(screen.getByText(/unsecured objects entirely inside/)).toBeTruthy();
   expect(screen.getByText('Audible within 300 ft.')).toBeTruthy();
 });
+
+it('uses the linked area limits and counts each creature once',async()=>{
+  const save=saveCatalog.rows.find(row=>row.save.shape==='adjacent_cubes')!.save;
+  paidFixture([3],balances,true,save,'Union');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Union'}));
+  await screen.findByText(/Up to 10 × 10 ft cubes/);
+  expect(screen.getByText(/Select each creature once/)).toBeTruthy();
+  expect(screen.queryByText(/origin on a face/)).toBeNull();
+});
