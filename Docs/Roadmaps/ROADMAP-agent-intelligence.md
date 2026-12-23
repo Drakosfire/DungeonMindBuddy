@@ -33,6 +33,16 @@ Use the [existing campaign results](../../evals/families/campaign-2026-12-21.md)
 
 Keep existing questions, denominators and grading rules fixed. Separate historical fixture scores from evidence of performance in Elderwyld. Report uncovered behavior as unknown. Defer new cases, suites and Worlds.
 
+### Session 29 source check
+
+On 2026-12-23, signed-in Build showed saved Longmont C2 Recap pages for Sessions 22, 23, 25, 27 and 29 whose narratives matched the five corresponding sources in the [frozen manifest](../../evals/graph_memory_layer/examples/session_29_connected_gold_v1/SOURCE_MANIFEST.json). Verify each local file against its manifest SHA-256 first. Compare the rendered narrative after the heading with the corresponding source body, collapsing whitespace and retaining punctuation, case and order. This checks text correspondence only. Keep document IDs, observations and hashes private.
+
+- The matched bodies contain **163 of 167** [evidence spans](../../evals/graph_memory_layer/examples/session_29_connected_gold_v1/gold.json). All 167 quotes were checked against the original offsets and quote digests. Four spans belong to other references.
+- Both Session 23 entries render the same narrative. One Session 29 entry matches all 15 original paragraphs. Another repeats Session 28 prose under a later heading. Count duplicate accounts once and check the passage before dating an event.
+- For q01 and q13 the original evidence also includes dossier material. For q02 the original fact path includes a GM clarification. A recap match alone cannot certify those sources. Preserve the existing questions and their uncertainty requirements.
+
+This inspection measures neither retrieval nor answer quality. The saved revision, authorized read, writer input and reopened passage still need independent verification on an actual answer. No historical score changes.
+
 ### Elderwyld evidence continuity
 
 The saved two-turn exchange shows a substantive published passage in the first writer input. On the follow-up, a direct read was unavailable and a separate section read returned only the heading. The second writer had no body for that session. The trace does not establish why the direct read failed. Nine citations for a different session reopened at their displayed ranges. Historical replay cannot establish the effect of a later document migration.
