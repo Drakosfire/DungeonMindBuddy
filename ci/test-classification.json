@@ -57,6 +57,7 @@
       "tests/test_creative_baseline.py",
       "tests/test_benchmark_families.py",
       "tests/test_twm_loop_ballot.py",
+      "tests/test_twm_opening_transfer.py",
       "tests/test_twm_veto.py",
       "tests/test_twm_reload.py",
       "tests/test_twm_interruption.py",

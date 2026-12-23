@@ -24,3 +24,9 @@ The Adventure gap is visible before final composition. Test the supported [openi
 Use existing R01–R04 for continuity and the [screen contrasts](../twm-screen.md) for World research versus an explicit card-only request. Retain B03/B04 for invention versus lookup and B09/B10 for discussion versus action. Recheck the menus on the assessed product. Track actual reads, writer evidence, citation reopening, answer quality and unintended effects separately. Keep 49/52 recall and 9/10 reuse as targets with attribution and permission checks intact.
 
 No new cases, dispatch, rescoring or promotion. Interrupted studies are excluded.
+
+## Offline verification boundary
+
+Use opening_transfer.construct with a validated, unmodified V4 World parent, the independently retained SHA256 of the original Jev request body and the proposed evidence guidance. The verifier rebuilds the baseline, applies the product presentation and returns the candidate parent, decision and expected SDK bytes. Before allowing transport, the owning gate must validate the prepared identity and call verify_body with the actual prepared body and those expected bytes. Bind the original Send, principal, permission checks, history, receipt and experiment plan separately. This helper cannot authorize a call.
+
+Offline reconstruction matched the archived SDK bytes for 52/52 positions in each of the three studies above. Assuming that every saved origin has a draft reader and vice versa matched only 45/52 in each. The differences were Play and cross-page turns. Reconstructing the visible menu does not recover the private parent or establish that a header was sent. Preserve the original authorization digest. Never substitute a reconstructed parent for that evidence.
