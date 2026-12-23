@@ -1404,3 +1404,55 @@ def test_focused_and_discovered_recaps_share_one_alias_per_revision():
             page=focus.page.model_copy(update=dict(registry_revision=3))))))
     with pytest.raises(ValueError, match="identity"):
         writer_pages(execution, SimpleNamespace(focused_recap=focus.model_copy(update=dict(read_id=other.read_id))))
+
+
+def test_overlapping_recap_quotes_reopen_only_the_selected_read_and_revision():
+    from types import SimpleNamespace
+    from application_state.agent_conversation import build_related_pages as owner
+    from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
+    from apps.live_control_server.services.build_related_pages import open_page
+
+    quote = "Névé hid the silver bell."
+    reads = []
+    for i, suffix in enumerate(("After dusk.", "At noon.")):
+        text = f"{quote} {suffix}"
+        reads.append(RelatedPageRead(
+            event_id=uuid4(), sequence=i, read_id=uuid4(), selection_event_id=uuid4(),
+            role=owner.RECAP_ROLE, markdown=text,
+            page=dict(world_id="world", document_id=uuid4(), registry_revision=3,
+                      title="Canals", visibility="internal",
+                      content_sha256=sha256(text.encode()).hexdigest(),
+                      recap=dict(document_class="recap", campaign_id="east", session=31)),
+        ))
+    execution = SimpleNamespace(events=reads)
+    claims = [
+        owner.project_claim(
+            dict(kind="related_page_claim", text=quote, read_id=str(row.read_id)),
+            reads, passage_quotes=[quote],
+        )
+        for row in reversed(reads)
+    ]
+    claims = [RelatedPageClaim.model_validate_json(c.model_dump_json()) for c in claims]
+    assert claims[0].passages == claims[1].passages
+    assert claims[0].page.document_id != claims[1].page.document_id
+    # Isolate the saved-answer reader from transport and SQL.
+    completion = SurfaceNativeCompletionV1.model_construct(answer_segments=claims)
+    turn = t.Turn.model_construct(world_id="world", turn_id=uuid4(), status="completed",
+                                  completion=completion, graph_context_execution=execution)
+    service = SimpleNamespace(inspect_turn=lambda **kwargs: turn)
+    owner.validate_claims(completion, execution)
+    for index, row in enumerate(reversed(reads)):
+        result = open_page(service, "world", turn.turn_id, row.read_id, segment_index=index)
+        assert result["read_id"] == str(row.read_id)
+        assert result["excerpts"] == [quote]
+        with pytest.raises(ValueError, match="exact recorded passage"):
+            open_page(service, "world", turn.turn_id, row.read_id, segment_index=1 - index)
+
+    original = claims[0]
+    for field, value in (("document_id", claims[1].page.document_id), ("registry_revision", 4)):
+        page = original.page.model_copy(update={field: value})
+        claims[0] = original.model_copy(update={"page": page})
+        with pytest.raises(ValueError, match="unincluded exact page"):
+            owner.validate_claims(completion, execution)
+        with pytest.raises(ValueError, match="exact read"):
+            open_page(service, "world", turn.turn_id, original.read_id, segment_index=0)
