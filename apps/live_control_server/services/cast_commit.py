@@ -84,18 +84,13 @@ def _activate(data, event, cast):
     )
 
 
+def _empty_effects():
+    return {"cursor": 0, "processed": 0, "pending": [], "active": [],
+            "recent": [], "review_summons": []}
+
+
 def _timed(data, key, name, caster, targets, notes="", **terms):
-    state = data.setdefault(
-        "effects",
-        {
-            "cursor": 0,
-            "processed": 0,
-            "pending": [],
-            "active": [],
-            "recent": [],
-            "review_summons": [],
-        },
-    )
+    state = data.setdefault("effects", _empty_effects())
     history = state.setdefault(
         "history",
         {
@@ -238,6 +233,10 @@ def change(saved, attempt, result, payment=None):
             raise Conflict("Check timed targets and payment.")
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")
+        elif "sense" in timed:
+            # Earlier readers restore an explicit prior state even for an
+            # unfamiliar writer. Never refund while leaving a grant active.
+            old = _empty_effects()
         _timed(data, "timed:" + str(attempt.cast), timed["name"], attempt.actor,
                targets, **({"sense": timed["sense"]} if "sense" in timed else {"speed": timed["speed"]}))
     for event in result["events"]:
@@ -432,7 +431,7 @@ def undo(saved, cast, refund=None):
             and item["id"] == "hit:" + str(cast)
         )
         or (item.get("delayed") and item["delayed"]["cast"] == str(cast))
-        or ((item.get("speed") or item.get("sense")) and item["id"] == "timed:" + str(cast))
+        or (item.get("speed") and item["id"] == "timed:" + str(cast))
         or (item.get("terrain") and item["id"] == "ground:" + str(cast))
         or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])

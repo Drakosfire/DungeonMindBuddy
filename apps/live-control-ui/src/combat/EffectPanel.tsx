@@ -123,8 +123,6 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
         ? 'Cannot regain HP until the end of '+name(item.source_id)+'’s '+(item.prevention.source_turn_started?'current':'next')+' turn.'
         : 'No Opportunity Attacks until the start of '+name(item.target_ids[0])+'’s next turn. Other reactions are unaffected.'}</div>}
       {item.sense&&<div>Sight · {item.sense.feet} ft · {remainingRounds(item.sense.remaining_cycles)} at {name(item.source_id)}’s initiative.</div>}
-      {item.sense&&settle&&<SightCheck key={JSON.stringify([item.id,item.sense.remaining_cycles,item.target_ids])}
-        recipient={item.target_ids[0]} name={name(item.target_ids[0])} settle={settle}/>}
       {item.speed?.expires==='elapsed'&&<div>Speed and special speeds +{item.speed.feet} ft · {remainingRounds(item.speed.remaining_cycles)} at {name(item.source_id)}’s initiative. Copies of this spell don’t stack.</div>}
       {item.speed?.expires==='source_next_start'&&<div>Speed and special speeds −{item.speed.feet} ft until the start of {name(item.source_id)}’s next turn. Apply only the strongest instance of this spell.</div>}
       {item.notes&&<div>{item.notes}</div>}
@@ -139,6 +137,8 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
       {(item.summon_ids.length>0||active.some(child=>child.owner_id===item.id))&&<div><small>{consequence(draft,item.id)}</small></div>}
       <button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>End {item.name}{item.speed?.expires==='elapsed'&&item.target_ids.length>1?' for everyone':''}</button>
     </article>)}
+    {settle&&[...new Set(shown.filter(e=>e.sense).map(e=>e.target_ids[0]))].map(id=>
+      <SightCheck key={id} active={active} recipient={id} name={name(id)} settle={settle}/>)}
     {!source&&savedHistory}
     {!!state?.recent.length&&<details><summary>Recent decisions</summary>{state.recent.map(row=>
       <div key={row.id}>{row.actor_name} · {row.effect_name} · {row.instruction} · {row.result} {row.value}</div>)}</details>}

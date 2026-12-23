@@ -25,7 +25,12 @@ function rules(c:Capability){
   ].filter(Boolean).join(' ');
 }
 
-export function SightCheck({settle,recipient,name}:{settle:Settle;recipient:string;name:string}){
+type Props={settle:Settle;recipient:string;name:string};
+export function SightCheck({active,...props}:Props&{active:import('./ongoingEffects').OngoingEffect[]}){
+  const grants=active.filter(e=>e.sense&&e.target_ids.includes(props.recipient));
+  return <Query key={JSON.stringify([props.recipient,grants.map(e=>[e.id,e.sense])])} {...props}/>;
+}
+function Query({settle,recipient,name}:Props){
   const [feet,setFeet]=useState('');
   const [busy,setBusy]=useState(false);
   const [answer,show]=useState<string[]>([]);

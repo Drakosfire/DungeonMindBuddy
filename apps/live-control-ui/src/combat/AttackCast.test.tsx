@@ -503,7 +503,9 @@ import {SightCheck} from './SightCheck';
 it('checks all saved grants for the recipient and clears the previous distance',async()=>{
   const settle=vi.fn().mockResolvedValueOnce({senses:[{visual_illusion_save:'automatic_success'}]})
     .mockResolvedValueOnce({senses:[]});
-  render(<SightCheck recipient="scout" name="Scout" settle={settle}/>);
+  const active=['one','two'].map(id=>({id,target_ids:['scout'],sense:{feet:120}})) as import('./ongoingEffects').OngoingEffect[];
+  const sight=(n:number)=><SightCheck active={active.slice(0,n)} recipient="scout" name="Scout" settle={settle}/>;
+  const {rerender}=render(sight(2));
   fireEvent.click(screen.getByText('Check sight · Scout'));
   const input=screen.getByRole('spinbutton',{name:'Distance (ft)'});
   const query=screen.getByRole('button',{name:'Check range'});
@@ -516,4 +518,6 @@ it('checks all saved grants for the recipient and clears the previous distance',
   expect(screen.queryByText(/Automatically succeed on saves/)).toBeNull();
   fireEvent.click(query);
   await screen.findByText(/Outside all active/);
+  rerender(sight(1));
+  expect(screen.queryByText(/Outside all active/)).toBeNull();
 });
