@@ -1620,6 +1620,40 @@ describe("saved passage refresh", () => {
       expect(result.current.dirty).toBe(["already dirty","edited during read"].includes(scenario));
     });
 
+  it.each(["active","discarded"] as const)("keeps the draft when autosave recovery finds an archive after %s", async status => {
+    localStorage.clear();
+    const original = committed(1);
+    const first = committed(2);
+    first.record.require_processing_intent = true;
+    first.record.status = status;
+    const archived = committed(3);
+    original.record.require_processing_intent = true;
+    archived.record.require_processing_intent = true;
+    archived.record.status = "discarded";
+    const readSnapshot = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(first);
+    if (status==="active") readSnapshot.mockResolvedValueOnce(archived);
+    readSnapshot.mockRejectedValue(new Error("offline"));
+    const prepareWrite = vi.fn().mockRejectedValue(new Error("stale"));
+    const {result}=renderHook(()=>useWorkspaceDocumentAuthoring({
+      documentId:BUILD_DOC_ID,surface:"build",kind:"worldbuilding_source",readSnapshot,prepareWrite,
+    }));
+    await waitFor(()=>expect(result.current.phase).toBe("ready_clean"));
+    const editor = createEditor("Unsaved text");
+    act(()=>result.current.setEditor(editor));
+    act(()=>result.current.handleEditorUpdate(editor.getJSON(),editor,{programmatic:false}));
+    const key = result.current.documentKey;
+    await act(async()=>{await result.current.saveMarkdown();});
+    expect(result.current.phase).toBe("save_error");
+    expect(result.current.error).toMatch(/archived/);
+    expect(result.current.documentKey).toBe(key);
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.saveDisabled).toBe(true);
+    expect(localStorage.getItem(workspaceDocumentStorageKey(BUILD_DOC_ID))).toContain("Unsaved text");
+    await act(async()=>{await result.current.saveMarkdown();});
+    expect(prepareWrite).toHaveBeenCalledTimes(1);
+    expect(readSnapshot).toHaveBeenCalledTimes(status==="active"?3:2);
+  });
+
   it.each(["clean", "dirty", "switched", "wrong world", "wrong page", "stale", "inconsistent"] as const)(
     "retires only the clean editor on verified archive (%s)", async scenario => {
       localStorage.clear();
