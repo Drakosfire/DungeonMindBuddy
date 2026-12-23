@@ -272,7 +272,7 @@ the undo window. A pre-receipt reader cannot open a changed draft. Deploy
 a compatible reader before enabling writes and keep it for recovery.
 ### H5.4–H5.6 · Levelled attacks from the statblock
 
-Deployed. [Both levels passed isolated tests](../Reports/REPORT-H5-casting.md). Signed-in casting verification remains open.
+Deployed and [verified signed in at both levels](../Reports/REPORT-H5-casting.md#deployment-and-signed-in-verification).
 
 Goal — A GM opens an accepted Wizard sheet in saved standard Combat and
 casts the reviewed SRD Scorching Ray occurrence with level 2 or 3. Share
