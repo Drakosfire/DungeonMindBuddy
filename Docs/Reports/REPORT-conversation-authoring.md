@@ -85,3 +85,37 @@ on both trees. Live and ready returned 200. Anonymous identity returned 401.
 All eight private turn, trace, history and reversal files passed digest checks.
 These checks establish the controlled write and recovery path. Real model selection,
 signed-in writes and end-to-end timings remain open.
+
+## Elderwyld real-model acceptance
+
+**Pass for one supplied-text journey through the mounted API.** The serving
+tree at `f09cee8af8ed` executed both changes without a confirmation. The
+[registered check](https://github.com/Drakosfire/DungeonOverMind/pull/353)
+at `d73db1ea8ceb` produced completed receipt `72d55617188d05bf6abae5ce`.
+All 26 private capture files passed digest checks. No replay of model calls.
+
+This applies B04 standalone creation and page editing, B05 continuity and ACT
+reversal checks to a disposable copy of 51 Elderwyld pages with two campaign
+bindings. The initial request reconstructed the GM's intent and supplied the
+retained Session 32 prose with explicit title and campaign. This measures
+preservation, not independent recap composition. Historical scores stand.
+
+| Mounted request | Observed result | Elapsed | Jev input / output | Luna input / output |
+| --- | --- | ---: | ---: | ---: |
+| Workspace create | Jev selected `write_document`. One new Recap with exact title, campaign, session and Markdown. | 3.646 s | 1007 / 132 | 422 / 206 |
+| Adventure planning correction | Jev selected `edit_document`. Same conversation and document, new committed revision, only the requested heading changed. | 2.397 s | 1344 / 184 | 530 / 155 |
+| Undo edit | Original body, properties and title restored. | 20 ms | — | — |
+| Undo creation | Only the new page archived. Original 51 active page records, metadata and content hashes matched. | 12 ms | — | — |
+
+Both saved receipts matched their committed revisions and reloaded history.
+A second POST for each inverse returned the identical receipt, also present
+in reloaded history. Four successful requests across Jev 1.14.0 and GPT-6
+Luna fast, low reasoning, consumed 3,303 input and 677 output tokens. No
+billed amount was available. Times measure mounted HTTP completion, excluding
+setup and subsequent validation. One observation per task cannot characterize
+tail latency. First visible prose and browser time remain unmeasured.
+
+The run used simulated owner authentication and real providers. It did not
+exercise live sign-in, browser navigation, the full native graph, independent
+editing of another named page or any other route. The original campaign was
+untouched. Verify the link through Build and the signed-in journey separately.
