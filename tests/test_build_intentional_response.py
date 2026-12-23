@@ -1013,7 +1013,7 @@ def test_world_opening_keeps_factual_source_scope_and_verifies_earlier_discussio
         assert c.known_semantics(create, "993fbd843758eccacca8408730f7c2ab68bbc095b5a1c0e088a7e809fd14b6f1")
         assert c.opening_work_question(create, contextual=contextual)["criteria"] == {**prior_actions, "write_document": None}
         assert c.opening_work_question(c.WORLD_MENU, contextual=contextual)["criteria"] == {
-            **prior_actions, "write_document": None, "edit_document": None,
+            **prior_actions, "write_document": None, "edit_document": None, "undo_document": None,
         }
     current = c.opening_discussion_source_question(menu_digest=c.WORLD_MENU)
     assert c._PRIOR_SCOPED_MENU == "7d7ae328158fef4e7483da3c64f34c0440fab377dd44119ab6478ba5dc2cfa59"
@@ -1025,3 +1025,13 @@ def test_world_opening_keeps_factual_source_scope_and_verifies_earlier_discussio
     assert current["criteria"] == c.source_need_question()["criteria"]
     assert c.opening_discussion_source_question(saved_page_scope=True, menu_digest=prior) == (
         c.opening_discussion_source_question(saved_page_scope=True, menu_digest=c.WORLD_MENU))
+
+
+def test_full_world_menu_before_conversational_undo():
+    from application_state.agent_conversation import build_intentional_response as contract
+
+    menu = "deccc551c113e815c521b3b7abc09eb87cfc5a1445b1307eb54c86c886d3f5dc"
+    resolver = "d0bba1bb678cabfa75b5d9a03fd078b7e34a64d14dba82e334e6661a09cff97d"
+    assert contract.known_semantics(menu, resolver)
+    assert contract.menu_offered(menu, "edit_document")
+    assert not contract.menu_offered(menu, "undo_document")

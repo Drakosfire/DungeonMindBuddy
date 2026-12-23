@@ -27,13 +27,13 @@ class Passage(Closed):
 
 
 class Exchange(Closed):
-    earlier_request: str = Field(max_length=1200)
-    earlier_reply: str = Field(max_length=1200)
+    earlier_request: str
+    earlier_reply: str
 
 
 class Correction(Closed):
     user_utterance: str = Field(min_length=1)
-    completed_exchanges: tuple[Exchange, ...] = Field(max_length=3)
+    completed_exchanges: tuple[Exchange, ...]
     amendments: tuple[str, ...] = ()
 
     def amend(self, message):

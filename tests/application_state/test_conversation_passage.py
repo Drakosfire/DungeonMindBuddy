@@ -82,6 +82,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         action.renew()
         calls.append(("writer",))
         scenario.input = state
+        if kwargs.get("name") == "undo_document":
+            return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
             return validate(scenario.edit() if callable(scenario.edit) else scenario.edit)[0]
         if kwargs.get("name") == "create_document":
@@ -142,7 +144,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                     writer.adapter = adapter
                     return super().execute(adapter, **kwargs)
 
-            answer = "A bell rings beneath the river whenever a stranger lies."
+            answer = getattr(scenario, "discussion_reply", "A bell rings beneath the river whenever a stranger lies.")
             writer = WriterWire(None, json.dumps(dict(schema="dmb_surface_evidence_answer_v8",
                 answer_segments=[dict(kind="discussion", text=answer)],
                 limitations=[], requested_detail_gaps=[])))
@@ -371,7 +373,7 @@ def test_document_no_effect(chat, mode):
 
 @pytest.mark.parametrize(("model", "mismatch"), [
     ("gpt-6-luna", None), ("gpt-6.1-sol", None),
-    ("gpt-6.1-sol", "create_document"), ("gpt-6.1-sol", "edit_document"),
+    ("gpt-6.1-sol", "undo_document"), ("gpt-6.1-sol", "create_document"), ("gpt-6.1-sol", "edit_document"),
 ])
 def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, mismatch):
     monkeypatch.setenv("DUNGEONMIND_HERMES_GRAPH_MODEL", model)
@@ -391,6 +393,8 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
         wire = json.loads(request.content)
         wires.append(wire)
         output = dict(mode="copy_reply", title="River", kind="document", session=None, campaign=None, markdown="")
+        if wire["text"]["format"]["name"] == "undo_document":
+            output = dict(target="previous", title=None)
         if wire["text"]["format"]["name"] == "edit_document":
             output = dict(target="previous", title="River", operation="replace", original="Dawn.", replacement="Sunrise.")
         return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1, status="completed",
@@ -445,22 +449,22 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert json.loads(wires[1]["input"][0]["content"])["document"] == dict(title="River", markdown=page.markdown)
     updated = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert updated.markdown == page.markdown.replace("Dawn.", "Sunrise.")
+    chat.vote = "undo_document"
+    undone = chat.post("play", "Undo that.", previous=changed)
+    assert len(wires) == 3 and wires[-1]["text"]["format"]["name"] == "undo_document"
+    check_attempt()
+    if mismatch == "undo_document":
+        assert "document_reversal" not in undone
+        assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == updated.markdown
+    else:
+        assert undone["assistant_text"].startswith("Restored “River”")
+        assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == page.markdown
 
 
 @pytest.mark.parametrize("case", ["save", "edit", "rebind", "wrong_named", "unknown_campaign", "wrong_previous", "processing", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"])
 def test_recap_argument_binding(chat, monkeypatch, case):
+    _bind_campaigns(monkeypatch, unavailable=case == "unavailable")
     from application_state.unit_of_work import unit_of_work
-    from apps.live_control_server.services import conversation_document, recap_ingest_context as context
-
-    with unit_of_work() as conn:
-        native, version = conn.execute("""INSERT INTO workspace.world_native_binding
-            (world_id, native_world_id, status, binding_version, validated_at, validated_head_revision_id)
-            VALUES (%s,'native','active',1,'2026-12-23','head') RETURNING native_world_id,binding_version""",
-            (WORLD,)).fetchone()
-    binding = SimpleNamespace(native_world_id=native, binding_version=version, managed_world_id=WORLD)
-    monkeypatch.setattr(conversation_document, "list_recap_campaigns",
-                        lambda scope: (context.recap_binding_token(binding), ["C2"] if case == "unavailable" else ["C2", "C20", "cancel"]))
-    monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
     message = "Save a new Session 32 recap for C20. " + OLD
@@ -708,7 +712,10 @@ def test_followup_through_discussion(chat, mode):
 
 
 @pytest.mark.parametrize("competing", [False, True])
-def test_prior_correction_across_discussion(chat, competing):
+def test_prior_correction_across_discussion(chat, competing, monkeypatch):
+    from application_state.agent_conversation import document_destination
+
+    monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 2)
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
     saved = chat.post(message="Save a new page called Crossing. " + OLD)
@@ -787,3 +794,189 @@ def test_resume_restored_document(chat, mode):
     else:
         assert not result.get("saved_document")
         assert chat.read().markdown == (OTHER if mode == "concurrent" else OLD)
+
+
+@pytest.mark.parametrize("mode", ["created", "edited", "discussion", "other", "named", "stale",
+                                  "wrong_actor", "later_save", "reversed", "known", "unknown", "archived"])
+def test_chat_undo_target(chat, mode, monkeypatch):
+    from application_state.agent_conversation import document_destination
+    monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 1)
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from application_state.agent_conversation.document_destination import resolve_undo
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import unit_of_work
+
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+    first = chat.post("workspace", "Create Sundial. " + OLD)
+    latest = first
+    if mode != "created":
+        chat.vote = "edit_document"
+        chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+        latest = chat.post("plan", "Replace dusk with dawn in Mirathorn.", previous=first)
+    saved = latest
+    if mode in ("discussion", "other", "stale"):
+        latest = chat.discuss(saved, "Why Maelthor?" if mode == "other" else "How would the mood change?")
+    if mode == "archived":
+        chat.undo(first)
+    if mode == "reversed":
+        chat.undo(saved)
+    if mode == "later_save":
+        chat.save(OTHER)
+        chat.save(NEW)
+    observed = UUID((saved if mode == "stale" else latest)["turn_id"])
+    actor = actor_key("hosted_dms:peer" if mode == "wrong_actor" else "hosted_dms:owner")
+    with unit_of_work() as conn:
+        sequence, = conn.execute("SELECT sequence FROM agent.turn WHERE turn_id=%s",
+                                 (UUID(latest["turn_id"]),)).fetchone()
+        title = {"named": "Sundial", "known": "Mirathorn", "unknown": "Missing Page",
+                 "archived": "Sundial"}.get(mode)
+        target = "named" if title else "previous"
+        turn = SimpleNamespace(world_id=WORLD, conversation_id=UUID(first["conversation_id"]),
+                               sequence=sequence + 1, user_text=f"Undo {title}." if title else "Undo that.")
+        if mode in ("created", "edited", "discussion", "known"):
+            change = resolve_undo(conn, turn, actor, observed, target=target, title=title)
+            assert change.turn_id == UUID(saved["turn_id"])
+            assert str(change.after.document_id) == saved["saved_document"]["document_id"]
+        else:
+            with pytest.raises(ApplicationStateConflictError):
+                resolve_undo(conn, turn, actor, observed, target=target, title=title)
+
+
+@pytest.mark.parametrize("mode", ["direct", "discussion", "unknown", "decline", "creation", "continue"])
+def test_chat_undo_execution(chat, mode):
+    if mode == "creation":
+        chat.vote = "write_document"
+        chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+        saved = chat.post("workspace", "Create Sundial. " + OLD)
+    else:
+        chat.vote = "edit_document"
+        chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+        saved = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    latest = chat.discuss(saved) if mode == "discussion" else saved
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="previous", title=None)
+    if mode == "unknown":
+        chat.reversal = dict(target="named", title="Bog")
+    if mode == "decline":
+        chat.reversal = dict(target="decline", title=None)
+    result = chat.post("play", {"unknown": "Undo Bog.", "decline": "Can I undo that?"}.get(mode, "Undo that."),
+                       previous=latest)
+    assert chat.post(repeat=True)["turn_id"] == result["turn_id"]
+    original = library.read_active_messages(WORLD)["messages"][0]["saved_document"]["change"]
+    if mode in ("unknown", "decline"):
+        assert not original.get("undo") and chat.read().markdown == NEW
+        return
+    assert original.get("undo"), result["assistant_text"]
+    notice = dict(turn_id=result["turn_id"], original=saved["turn_id"],
+                  document_id=saved["saved_document"]["document_id"], inverse=original["undo"])
+    assert result["document_reversal"] == chat.post(repeat=True)["document_reversal"] == notice
+    assert chat.read().markdown == OLD
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+    if mode == "continue":
+        chat.vote = "edit_document"
+        chat.edit = dict(target="previous", title="Mirathorn", operation="replace", original="dusk", replacement="noon")
+        changed = chat.post("build", "Now change that to noon.", previous=result)
+        assert changed["saved_document"]["document_id"] == saved["saved_document"]["document_id"]
+        assert chat.input["document"]["markdown"] == OLD
+        assert chat.read().markdown == OLD.replace("dusk", "noon")
+        return
+    again = chat.post("build", "Undo that.", previous=result)
+    assert "unchanged" in again["assistant_text"]
+
+
+def _bind_campaigns(monkeypatch, *, unavailable=False):
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import conversation_document, recap_ingest_context as context
+
+    with unit_of_work() as conn:
+        native, version = conn.execute("""INSERT INTO workspace.world_native_binding
+            (world_id, native_world_id, status, binding_version, validated_at, validated_head_revision_id)
+            VALUES (%s,'native','active',1,'2026-12-23','head') RETURNING native_world_id,binding_version""",
+            (WORLD,)).fetchone()
+    binding = SimpleNamespace(native_world_id=native, binding_version=version, managed_world_id=WORLD)
+    monkeypatch.setattr(conversation_document, "list_recap_campaigns",
+                        lambda scope: (context.recap_binding_token(binding), ["C2"] if unavailable else ["C2", "C20", "cancel"]))
+    monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
+
+
+@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown"])
+def test_develop_then_create(chat, monkeypatch, case):
+    _bind_campaigns(monkeypatch)
+    topics = ["Session 32 for C20. The courier reached the crossing at dusk.",
+              "Correction for later. It was dawn. Keep the crossing.",
+              "What if the courier had a magical compass?",
+              "Leave the compass out. No changes yet."]
+    if case == "recap":
+        topics.extend(["How would that sound at the table?", "Keep the prose spare.",
+                       "Could the river have a voice?", "No, leave out the voice.",
+                       "What would a player notice?", "Just keep the established details."])
+        topics.extend(f"Review detail {n} without changing it." for n in range(42))
+    if case == "multiple":
+        topics.append("Compare with Session 31.")
+    if case == "missing":
+        topics[0] = "For C20. The courier reached the crossing at dusk."
+        chat.discussion_reply = "Perhaps this could be Session 32."
+    if case == "campaign":
+        topics.append("Also compare C2.")
+    if case == "prior_unknown":
+        topics.append("Actually, campaign C99.")
+    latest = None
+    for topic in topics:
+        earlier, latest = latest, chat.discuss(latest, topic)
+    message = "Create a new document page, of type recap and populate it with these details"
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=NEW)
+    if case == "lore":
+        message = "Create a new lore document with these details."
+        chat.creation.update(kind="lore", session=None, campaign=None)
+    if case == "bare_unknown":
+        message += " for C99"
+    if case == "unknown":
+        message += " for campaign C99"
+    if case == "override":
+        message = "Create the recap from those details for Session 33 in C20."
+        chat.creation.update(session=33)
+    result = chat.post("build", message, previous=earlier if case == "stale" else latest)
+    if case in ("multiple", "missing", "campaign", "stale", "unknown", "bare_unknown", "prior_unknown"):
+        assert not result.get("saved_document")
+        assert len(pages.list_pages(world_id=WORLD)) == 2
+        if case in ("multiple", "missing"):
+            assert "which session" in result["assistant_text"].lower()
+        if case in ("campaign", "unknown", "bare_unknown", "prior_unknown"):
+            assert result["user_question"]["mode"] == "choose"
+        return
+    assert [x["earlier_request"] for x in chat.input["completed_exchanges"]] == topics
+    assert chat.input["user_utterance"] == message
+    doc = result["saved_document"]["document_id"]
+    page = pages.snapshot_page(doc, world_id=WORLD)
+    assert page.markdown == NEW
+    if case != "lore":
+        assert page.metadata.recap_session == chat.creation["session"]
+        assert page.metadata.recap_campaign_id == "C20"
+    assert chat.post(repeat=True)["saved_document"] == result["saved_document"]
+    assert chat.undo(result) == chat.undo(result)
+
+
+@pytest.mark.parametrize(("known", "unknown"), [("north-c2", "north-c99"), ("C20", "c99")])
+def test_unavailable_numbered_campaign(known, unknown):
+    from apps.live_control_server.services.conversation_document import _campaign_labels
+
+    assert _campaign_labels(f"Save the recap for {unknown}.", [known]) == {unknown}
+
+
+@pytest.mark.parametrize("followup", [True, False])
+def test_explicit_passage_after_broad_discussion(chat, followup):
+    earlier = " ".join(f"topic{n}" for n in range(1050)) + " Keep dawn."
+    if followup:
+        names = [f"Archive{i}" for i in range(13)]
+        for name in names:
+            chat.add(name, "Retain the old record.")
+        earlier = "Compare " + " ".join(names)
+    prior = chat.discuss(None, earlier)
+    if followup:
+        prior = chat.discuss(prior, "In Mirathorn, the courier arrived at dawn.")
+    result = chat.post("build", "Apply that correction." if followup else MESSAGE, previous=prior)
+    assert result["saved_passage"]["document_id"] == chat.doc
+    assert chat.read().markdown == NEW
+    assert chat.input["completed_exchanges"][0]["earlier_request"] == earlier

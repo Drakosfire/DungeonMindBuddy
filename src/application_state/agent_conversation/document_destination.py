@@ -31,20 +31,46 @@ def _plain_discussion(conn, world, key):
             and [item["kind"] for item in outcome["attachments"]] == ["completion"])
 
 
-def _recent_save(conn, turn, observed):
-    rows = conn.execute("""SELECT t.turn_id, t.status, t.user_text, t.assistant_text,
+def _prior_rows(conn, turn):
+    before = turn.sequence
+    while True:
+        rows = conn.execute("""SELECT t.sequence, t.turn_id, t.status, t.user_text, t.assistant_text,
             t.completion->>'answer_context_status', t.completion->'answer_segments',
-            EXISTS (SELECT 1 FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
+            (SELECT c.capability FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
         FROM agent.turn t WHERE t.world_id=%s AND t.conversation_id=%s AND t.sequence < %s
         ORDER BY t.sequence DESC LIMIT %s""",
-        (turn.world_id, turn.conversation_id, turn.sequence, WORLD_HISTORY_LIMIT)).fetchall()
-    if not rows or rows[0][0] != observed:
+            (turn.world_id, turn.conversation_id, before, WORLD_HISTORY_LIMIT)).fetchall()
+        for row in rows:
+            yield row[1:]
+        if len(rows) < WORLD_HISTORY_LIMIT:
+            return
+        before = rows[-1][0]
+
+
+def _recent_save(conn, turn, observed):
+    from itertools import chain
+
+    remaining = _prior_rows(conn, turn)
+    first = next(remaining, None)
+    if not first or first[0] != observed:
         raise Conflict("Previous answer changed")
     discussion = []
-    for key, status, user, reply, context, segments, claimed in rows:
+    reversed_turn = None
+    for key, status, user, reply, context, segments, claimed in chain((first,), remaining):
         if status != "completed":
             break
+        if claimed == "undo_document":
+            from .document_undo import read_receipts
+
+            if reversed_turn is not None or not conn.execute("""SELECT 1 FROM agent.objective_transition
+                    WHERE turn_id=%s AND capability=%s AND outcome='committed'""", (key, claimed)).fetchone():
+                break
+            reversed_turn = read_receipts(conn, turn.world_id, turn.conversation_id, {key: reply})[key].original
+            discussion.append((user, reply))
+            continue
         if claimed:
+            if reversed_turn is not None and key != reversed_turn:
+                break
             # The caller must prove this exact claim has a live document receipt.
             return key, [(user, reply), *reversed(discussion)]
         if (context != "discussion" or not segments
@@ -62,6 +88,19 @@ def locate(conn, turn, actor, observed: UUID | None, *, selector=None):
 
 def resolve_edit(conn, turn, actor, observed, *, selector=None):
     """Return the destination and the contiguous save-to-present exchange proof."""
+    return _resolve(conn, turn, actor, observed, selector=selector, undo=False)
+
+
+def resolve_undo(conn, turn, actor, observed, *, target, title):
+    """Lock the exact active result for reversal within the caller's transaction."""
+    if target == "previous" and title is None:
+        return _resolve(conn, turn, actor, observed, selector="previous", undo=True)
+    if target != "named" or not isinstance(title, str) or not title.strip():
+        raise Conflict("Missing Undo destination")
+    return _resolve(conn, turn, actor, observed, selector="previous", undo=True, title_hint=title)
+
+
+def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None):
     from .document_journal import _intervening, _inverse, _records
     from .document_receipt import Version, prove_restored
 
@@ -69,6 +108,8 @@ def resolve_edit(conn, turn, actor, observed, *, selector=None):
         WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
         (turn.world_id,)).fetchall())
     named = named_original(turn.user_text, titles)
+    if title_hint is not None and (named is None or titles[named].casefold() != title_hint.strip().casefold()):
+        raise Conflict("Unknown Undo destination")
     # A quoted title in the requested change can also identify the last
     # result. If the writer used that reference, prove the original receipt
     # even when the title independently identified this Page.
@@ -78,12 +119,20 @@ def resolve_edit(conn, turn, actor, observed, *, selector=None):
             named_original(turn.user_text, {key: title}) for key, title in titles.items())):
         raise Conflict("No unique document")
     saved, history = _recent_save(conn, turn, observed)
+    if undo:
+        # Match button Undo lock order. Never skip a reversed result to find an older save.
+        if not conn.execute("""SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s
+                AND turn_id=%s AND status='completed' FOR UPDATE""",
+                (turn.world_id, turn.conversation_id, saved)).fetchone():
+            raise Conflict("Document turn changed")
     choices = list(_records(conn, turn.world_id, turn.conversation_id, turns=[saved]))
     if len(choices) != 1 or choices[0][0].actor_key != actor:
         raise Conflict("No active document receipt")
     original, reversal, _ = choices[0]
     previous = original.after
     if reversal is not None:
+        if undo:
+            raise Conflict("Document change already undone")
         from . import repository
         from .dialogue_projection import completed_pair
 
@@ -108,6 +157,8 @@ def resolve_edit(conn, turn, actor, observed, *, selector=None):
         raise Conflict("Named document differs from previous answer")
     if Version.locked(conn, turn.world_id, previous.document_id) != previous:
         raise Conflict("Previous document changed")
+    if undo:
+        return original
     return "previous", previous, history
 
 

@@ -1,10 +1,11 @@
 """Find the author’s source after an admitted passage action. No editor or Page mutation."""
 from dataclasses import dataclass
+import re
 
 from psycopg.errors import LockNotAvailable, QueryCanceled
 
 from application_state.agent_conversation import revision_discovery, revision_selection
-from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue, _recent_pairs
+from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue
 from application_state.agent_conversation.model_markdown import project_retained_source_markdown
 from application_state.agent_conversation.revision_destination import CitedParagraph, RevisionLeads
 from application_state.content import pages
@@ -22,10 +23,10 @@ class Comparison:
 def _context(dialogue, message):
     # Use only the completed dialogue already available at the World opening.
     turns = tuple(RetrievalDialogue(role=row["role"], content=row["content"]) for row in dialogue)
-    pairs = _recent_pairs(turns)
     return dict(completed_exchanges=[
-        dict(earlier_request=user["content"], earlier_reply=reply["content"])
-        for user, reply in zip(pairs[::2], pairs[1::2], strict=True)
+        dict(earlier_request=user.content, earlier_reply=reply.content)
+        for user, reply in zip(turns, turns[1:])
+        if user.role == "user" and reply.role == "assistant"
     ], user_utterance=message)
 
 
@@ -83,6 +84,23 @@ async def compare(action, *, world_id, message, dialogue, authorize):
     search = [message, *(value for pair in context["completed_exchanges"] for value in pair.values())]
     check_access()
     snapshot = _snapshot(world_id, search)
+    if snapshot == "discovery_limit" and len(search) > 1:
+        # Search title terms separately from general prose when the union
+        # overflows. Keep every exchange for selection and wording.
+        check_access()
+        with pages.page_read_snapshot() as conn:
+            titles = pages.saved_prose_titles(conn, world_id)
+        # A title nominates candidates only. Keep co-mentioned titles together.
+        names = [title for title in titles.values() if title and title.strip()]
+        search = [message]
+        for text in (message, *(row["earlier_request"] for row in reversed(context["completed_exchanges"]))):
+            named = [title for title in names
+                     if re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", text, re.I)]
+            if named:
+                search.extend(named)
+                break
+        check_access()
+        snapshot = _snapshot(world_id, search)
     if isinstance(snapshot, str):
         return snapshot
     leads, passages = snapshot
