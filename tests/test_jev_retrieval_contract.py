@@ -933,7 +933,12 @@ def test_world_followup_separates_current_work_from_prior_requests(origin, versi
     for patch in (dict(dialogue=()), dict(world_opening_version=None), dict(history_format="unknown")):
         with pytest.raises(ValidationError):
             c.NativeRetrievalDecisionInputV2(**(args | dict(history_format="completed_pairs") | patch))
-    old, new = map(prepare_decision, (prior, current))
+    full = c.NativeRetrievalDecisionInputV2(**args, history_format="complete_v2")
+    old, new, complete = map(prepare_decision, (prior, current, full))
+    assert full.digest != current.digest
+    assert complete.state == {"surface": "world", "user_utterance": full.question, "completed_exchanges": [
+        {"earlier_request": user["content"], "earlier_reply": reply["content"]}
+        for user, reply in zip(history[::2], history[1::2], strict=True)]}
     assert old.state["prior_dialogue"] == [dict(row, content=row["content"][:1200]) for row in history[-6:]]
     assert new.state == {"surface":"world", "user_utterance":current.question, "completed_exchanges":[
         {"earlier_request":history[i]["content"][:1200], "earlier_reply":history[i+1]["content"][:1200]}
@@ -943,7 +948,7 @@ def test_world_followup_separates_current_work_from_prior_requests(origin, versi
     assert first.name == second.name == "requested_work" and first.options == second.options
     assert first.option_descriptions == second.option_descriptions
     assert first.question != second.question and "user_utterance" in second.question
-    for parent, request, other in ((prior, old, current), (current, new, prior)):
+    for parent, request, other in ((prior, old, current), (current, new, prior), (full, complete, current), (current, new, full)):
         assert c.parse_native_retrieval_input(parent.model_dump(mode="json", by_alias=True),
                                               surface_id="world") == parent
         choice, = request.questions
