@@ -301,6 +301,21 @@ outside this receipt. It cannot establish visibility, range or an open
 reaction window. Track gains from untouched Gold separately from examples
 edited with the compiler. Shared execution alone cannot prove discovery.
 
+**H4 · Target counts on unchanged Gold.** [Registration](https://github.com/Drakosfire/DungeonOverMind/pull/346)
+and [reproduction](https://github.com/Drakosfire/RulesIngestion/tree/615b0d1/evals/semantic_lifting/srd_effects/target_scaling).
+One compiler change projected seven previously held target ceilings from
+revision 34 across 60 legal slot choices. Bane and Bless start at three.
+Jump, Longstrider, Blindness/Deafness, Invisibility and Spider Climb start
+at one. Count and increment can live on different owned nodes. Reject
+ambiguous ownership. Eight other increments lack an explicit base count
+in the audit. Two also hit evidence gaps. Never assume a missing one.
+
+Two gated runs matched with 174 rejection checks. All 339 routes and
+both reaction windows stayed unchanged. Seven known examples gained
+one operation, zero new complete spells. No rollout or slot spending.
+Before using Longstrider in Combat establish who owns base speed, how
+modifiers stack and how expiry removes only the applicable contribution.
+
 **Revision 34 · Reaction eligibility only.** [Gold and registration](https://github.com/Drakosfire/DungeonOverMind/pull/343)
 → [compiler and comparison](https://github.com/Drakosfire/RulesIngestion/pull/191)
 → [action factory controls](https://github.com/Drakosfire/RulesEngine/pull/43).
