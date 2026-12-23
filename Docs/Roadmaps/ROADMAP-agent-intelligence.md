@@ -111,6 +111,12 @@ again. Hold at 16/17. Inspect how a prior verified citation can be found
 and reauthorized when the GM asks which parts came from the record.
 Preserve independent evidence for each part of the answer.
 
+The [earlier source label](../../evals/think_with_me/campaign-ground-advice.md#earlier-source-label)
+changed no decision across eight distinct follow-ups. Hold. Stop tuning
+that label alone. Test whether the research decision separates a request
+for independent attribution from a request to restate the conversation.
+Keep permission, fresh evidence and a reopened citation as separate checks.
+
 Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Inspect the existing multi-session questions and their cited passages. Score each part separately.
 
 ### 1C. Reconcile the records

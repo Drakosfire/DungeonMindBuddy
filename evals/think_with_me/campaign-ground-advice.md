@@ -195,3 +195,37 @@ respective R04 sequences reached the new writer. Of those, 77 reopened
 under a new citation and six were supplied without a new citation. All three
 T04 sequences lacked their earlier cited record. Absence by itself is not
 a failure on turns that call for discussion.
+
+### Earlier source label
+
+**Hold.** Identifying the earlier reply as citing a session note, with
+no separately attached note, changed neither the selected work nor
+the source scope on any of eight distinct requests. Only the three
+correction turns met the declared behavior, as in the original captures.
+
+| Existing follow-up | Distinct requests | Expected | Observed |
+| --- | ---: | --- | --- |
+| T02 creative development | 2 | Discussion without a lookup offer | Both allowed optional lookup |
+| T03 correction | 3 | Discussion without a lookup offer | All three passed |
+| T04 attribution | 3 | Discover records | All three stayed in discussion without an offer |
+
+T04 discovery votes were .15, .16 and .12 in reference, options and grounded
+order. The permission to look up a source on T02 says nothing about whether
+the writer would use it. No writer ran. Keep the original grades. Avoid
+further changes to the label alone. The unresolved question is how to
+identify each requested fact and obtain fresh evidence for the part that
+depends on a record without researching every conversation.
+
+[Buddy #8624](https://github.com/Drakosfire/DungeonMindBuddy/pull/8624)
+at `1ed3e0085766902cc2d4a700e0e8735af874d88f` used the
+[verified continuity check](session_continuity.py) before adding just
+the source label to the earlier exchange. Each request retained the
+original wording, menu, history and permissions. The reference and options
+T02 were byte-identical and counted once. Other historical variants stayed
+out of the comparison. [OverMind #290](https://github.com/Drakosfire/DungeonOverMind/pull/290)
+at `11df2b2374fdc68510a7716b8ab95e847c4f5c86` registered the eight
+candidate wires. Jev 1.14.0 receipt `971759fc537b2cdac3ccce24` completed.
+All eight hashes, single HTTP 200 event pairs, raw votes and routes verified.
+HTTP time totaled 2.507 seconds, median 0.254 and nearest-rank p95 0.676.
+Usage was 7,383 input and 865 output tokens. No billed price was available.
+No new campaign reads, effects, mounted answers or promotion.
