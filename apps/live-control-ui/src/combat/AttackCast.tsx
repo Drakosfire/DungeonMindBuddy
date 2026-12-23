@@ -9,12 +9,12 @@ import './AttackCast.css';
 
 type Ruling={modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
 type Attempt={
-  slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
+  requirements_checked?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={area?:boolean;radius?:number;ability?:string;options?:number[];kind:'slot'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -89,6 +89,8 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   }
   useLayoutEffect(()=>{void run(start)},[]);
   const q=reply?.status==='ask'?reply.decision:null;
+  const singleSave=q?.area&&q.count===1;
+  const sameSave=q?.area&&q.ability==='constitution';
   const counts=new Set(input.targets);
   const effects=draft.effects?.active.filter(e=>counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k)))??[];
   function choose(id:string,add:boolean){
@@ -129,11 +131,12 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       choose={slot=>void run({...input,slot,sequences:sequences(reply.pools!)})}
       save={adjust=>void run({...input,adjust,sequences:sequences(reply.pools!)})}/>}
     {input.slot&&<small>Level {input.slot} · 1 slot on completion
-      {q?.kind==='targets'&&<button type="button" onClick={()=>void run({...input,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
+      {q?.kind==='targets'&&<button type="button" onClick={()=>void run({...input,requirements_checked:undefined,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
-      {q.area?<legend>{q.radius} ft radius · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
+      {q.area?<legend>{singleSave?'One target':q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
+      {q.area&&<small>{q.range} · {q.components}</small>}
       {input.selected&&<button type="button" onClick={()=>{
         try{sessionStorage.removeItem(choiceKey)}catch{/* no local storage */}
         void run({...input,selected:false,targets:[],rulings:{},reviewed:{}})
@@ -150,7 +153,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
           <button disabled={input.targets.length>=q.count||!!(q.area&&n)} aria-label={'Target '+row.name} onClick={()=>choose(id,true)}>+</button></>}</div>
           {r&&<>
             {q.area&&<label>{q.ability} save bonus <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
-            {focus&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
+            {focus&&!sameSave&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
             <details><summary>Modifiers & defenses</summary>
               {!q.area&&<><label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
               <label><input type="checkbox" checked={!!r.disadvantage} onChange={e=>rule(id,{disadvantage:e.target.checked})}/> Disadvantage</label></>}
@@ -164,9 +167,10 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
         {(e.concentration?['neutral','spell_bless','spell_bane']:['neutral']).map(k=><label key={k}><input type="radio" name={'effect'+e.id} checked={input.reviewed[e.id]===k}
           onChange={()=>setInput({...input,reviewed:{...input.reviewed,[e.id]:k}})}/>{k==='neutral'?'No roll modifier':k==='spell_bless'?'Bless':'Bane'}</label>)}</div>)}
       {input.targets.length>0&&<small>{input.targets.map(id=>byId(id).name).join(' → ')}</small>}
-      {q.area?<small>Select everyone in the area. For more than four, missing facts or external advantage or disadvantage, resolve manually.</small>:<small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>}
-      <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>!Number.isInteger(input.rulings[k]?.modifier)):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&input.rulings[e.source_id].save===undefined))}
-        onClick={()=>void run(input)}>{q.area?'Roll shared damage':'Roll attacks'} →</button>
+      {q.area?<small>{!singleSave&&'Select everyone in the area (up to four). '}Resolve unsupported modifiers or missing facts manually.</small>:<small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>}
+      <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>!Number.isInteger(input.rulings[k]?.modifier)):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&!sameSave&&input.rulings[e.source_id].save===undefined))}
+        onClick={()=>void run(q.area&&input.slot?{...input,requirements_checked:true}:input)}>
+          {q.area&&input.slot?'Confirm range & components · ':''}{q.area?singleSave?'Roll damage':'Roll shared damage':'Roll attacks'} →</button>
     </>}
     {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&<Roll key={reply.request} q={q} name={byId(q.target).name}
         next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
@@ -188,7 +192,7 @@ function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
     const faces=form.getAll('face').map(Number);
     next(damage?{faces,apply:form.has('apply')}:{d20:faces,dice:Object.fromEntries(Object.keys(q.dice).map(k=>[k,Number(form.get('die'+k))]))});
   }}>
-    <b>{damage?q.area?'Shared damage':'Hit · Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
+    <b>{damage?q.area?q.single?'Damage':'Shared damage':'Hit · Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
     {!damage&&<span>{q.bonus>=0?'+':''}{q.bonus} vs {q.kind==='attack'?'AC':'DC'} {q.dc}</span>}
     <div>{Array.from({length:q.count},(_,i)=><label key={i}>d{sides} <input type="number" required name="face" autoFocus={!i} min={1} max={sides}/></label>)}</div>
     {Object.entries(q.dice??{}).map(([k,n])=><label key={k}>{n<0?'−':'+'}d{Math.abs(n)} <input type="number" required name={'die'+k} min={1} max={Math.abs(n)}/></label>)}

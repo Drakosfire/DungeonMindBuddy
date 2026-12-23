@@ -14,7 +14,10 @@ def capacities(fields, page, spec):
     pools = {}
     for tier in spec["slots"]:
         key = f"spellSlotHeader{tier}"
-        if not any(s.locator.field == key and s.page == page for s in fields.spans):
+        if not any(
+            s.locator.field == key and s.page == page and s.text.strip()
+            for s in fields.spans
+        ):
             continue
         text = fields.field(key, page).text.strip()
         match = re.fullmatch(r"([1-9])(?: Slots?)?(?: ([O○]+))?", text, re.IGNORECASE)

@@ -55,10 +55,7 @@ def test_grant():
         c.bind(pair, sheet, a)
 
 
-@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
-@pytest.mark.parametrize("tier,miss", [(2, False), (3, False), (3, True)])
-def test_paid_worker_transaction(monkeypatch, tier, miss):
-    saved, a, pair, sheet = wizard()
+def transaction(monkeypatch, saved, a, pair, sheet):
     current = [saved]
     scope = NS(
         world_id="test",
@@ -102,6 +99,14 @@ def test_paid_worker_transaction(monkeypatch, tier, miss):
     def run(body=a):
         return c.handle(scope, "owner", saved.encounter_id, body, lambda: None)
 
+    return current, run, latest
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize("tier,miss", [(2, False), (3, False), (3, True)])
+def test_paid_worker_transaction(monkeypatch, tier, miss):
+    saved, a, pair, sheet = wizard()
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     assert run()["status"] == "hold"
     a.sequences = {"2": 0, "3": 0}
     a.adjust = {"2": 2, "3": 1}
@@ -220,3 +225,94 @@ def test_two_encounters_same_count_after_other_spend_and_refund(monkeypatch):
     paid_slots.apply(saved, scope, a, read(), fresh)
     assert fresh["remaining"] == grant["remaining"]
     assert fresh["occurrence"] != grant["occurrence"]
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize("single,tier", [(True, 1), (True, 2), (False, 6), (False, 7)])
+def test_paid_save(monkeypatch, single, tier):
+    saved, a, pair, sheet = wizard()
+    cls, ability, name, page, levels = (
+        ("Cleric", "WIS", "Inflict Wounds", 288, [1, 2])
+        if single
+        else ("Wizard", "INT", "Circle of Death", 250, [6, 7])
+    )
+    sheet.update(classes=cls + " 13", attacks="")
+    spans = pair[1].evidence.spans
+    spans[:] = [v for v in spans if "SlotHeader" not in v.id]
+    for span in spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": cls,
+            "spellCastingAbility0": ability,
+            "spellSource1": cls,
+            "spellPage1": f"PHB-2024 {page}",
+        }.get(span.id, span.text)
+    for k, value in [
+        ("spellSaveDC0", "15"),
+        *((f"spellSlotHeader{n}", "1 Slot O") for n in levels),
+    ]:
+        spans.append(
+            NS(id=k, page=5, text=value, locator=Widget(field=k, occurrence=1))
+        )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run()["reason"] == "slots"
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.revision = 2
+    a.adjust = None
+    a.sequences = {str(n): 1 for n in levels}
+    assert run()["decision"]["options"] == levels
+    a.slot = tier
+    assert run()["decision"]["count"] == (1 if single else 4)
+    a.targets = ["a", "b"]
+    a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
+    with pytest.raises(
+        c.Conflict, match="components" if not single else "one recipient"
+    ):
+        run()
+    a.requirements_checked = True
+    if single:
+        with pytest.raises(c.Conflict, match="one recipient"):
+            run()
+        a.targets = ["b"]
+        del a.rulings["a"]
+    r = run()
+    count = tier + 1 if single else 8 + 2 * (tier - 6)
+    assert r["decision"]["count"] == count
+    a.answers.append(
+        {"request": r["request"], "value": {"faces": [2] + [1] * (count - 1)}}
+    )
+    for _ in a.targets:
+        r = run()
+        assert current[0].revision == 2 and r["decision"]["kind"] == "save"
+        a.answers.append(
+            {
+                "request": r["request"],
+                "value": {
+                    "d20": [20 if r["decision"]["target"] == "b" else 1],
+                    "dice": {},
+                },
+            }
+        )
+    result = run()
+    assert result["status"] == "saved" and result == run()
+    after = current[0].draft
+    assert after.last_cast.payment.remaining == 0
+    assert [e.hp for e in after.entities] == [
+        40 if single else 39 - count,
+        40 - (count + 1) // 2,
+    ]
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
+    assert current[0].draft.entities == saved.draft.entities
+
+
+def test_unused_higher_slot_header():
+    _, a, pair, sheet = wizard()
+    higher = next(s for s in pair[1].evidence.spans if s.id == "spellSlotHeader3")
+    higher.text = " "
+    assert c.bind(pair, sheet, a)[0]["caps"] == {2: 3}
+    higher.text = "2 Slots O"
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
