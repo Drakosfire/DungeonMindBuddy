@@ -140,6 +140,19 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
 
 
 def _execute(adapter, turn, decision, state, dialogue, calls, transport):
+    return execute_page(adapter, turn, decision, state, dialogue, calls, transport,
+                        capability=PASSAGE, prepare=_prepare, command_for=_correction, unavailable=_UNAVAILABLE)
+
+
+def _correction(dispatch, adapter, result):
+    target, text, digest, selected = result
+    return passage_action.Correct(dispatch, adapter.request._admission.pointer_revision, target, text,
+                                  adapter.native_principal, digest, selected)
+
+
+def execute_page(adapter, turn, decision, state, dialogue, calls, transport, *,
+                 capability, prepare, command_for, unavailable):
+    """Share the Page owner's admission, lease and terminal transaction."""
     from .agent_turn_service import AgentTurnServiceError
 
     principal = adapter.native_principal
@@ -147,42 +160,40 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
     try:
         try:
             _authorize(adapter, turn.world_id)
-            answer, result = asyncio.run(_prepare(adapter, turn, decision, state, dialogue,
+            answer, result = asyncio.run(prepare(adapter, turn, decision, state, dialogue,
                                                   _action(adapter, calls, transport)))
         except HTTPException:
             raise
         except Exception as exc:
             # No command exists outside this step and no effect has been attempted.
-            _LOG.warning("Passage resolution unavailable (%s)", type(exc).__name__)
-            answer, result = _UNAVAILABLE, None
+            _LOG.warning("Page resolution unavailable (%s)", type(exc).__name__)
+            answer, result = unavailable, None
         finally:
             current, error = adapter.fence.stop()
             if error:
-                raise ApplicationStateConflictError("Passage claim lost") from error
+                raise ApplicationStateConflictError("Page claim lost") from error
 
         def complete(text, *, question=None, command=None):
             _authorize(adapter, current.world_id)
             completed = adapter.service.complete_objective_turn(
                 TurnResult(world_id=current.world_id, conversation_id=current.conversation_id,
                     turn_id=current.turn_id, expected_revision=current.revision, assistant_text=text),
-                Transition(capability=PASSAGE.key, actor_key=actor, previous_question=state[1],
+                Transition(capability=capability.key, actor_key=actor, previous_question=state[1],
                     outcome="committed" if command else "question" if question else "rejected", pending=question),
                 command=command, subject=principal.subject)
             return Resolution(completed, "committed" if command else "question" if question else "declined")
 
         if not isinstance(result, tuple):
             return complete(answer, question=result)
-        target, text, digest, selected = result
-        command = passage_action.Correct(
-            Dispatch(capability=PASSAGE.key, turn_id=current.turn_id, attempt=current.attempt),
-            adapter.request._admission.pointer_revision, target, text, principal, digest, selected)
+        dispatch = Dispatch(capability=capability.key, turn_id=current.turn_id, attempt=current.attempt)
+        command = command_for(dispatch, adapter, result)
         try:
             return complete(answer, command=command)
         except (ApplicationStateConflictError, ApplicationStateNotFoundError, ApplicationStateValidationError,
                 LockNotAvailable, QueryCanceled) as exc:
             # Only a known rejected transaction can report no change. Unknown results use exact recovery.
             _LOG.warning("Page revision rejected (%s)", type(exc).__name__)
-            return complete(_UNAVAILABLE)
+            return complete(unavailable)
     except HTTPException as exc:
         adapter.service.fail_turn(TurnFailure(world_id=current.world_id, conversation_id=current.conversation_id,
             turn_id=current.turn_id, expected_revision=current.revision,

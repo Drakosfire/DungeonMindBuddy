@@ -190,6 +190,20 @@ PASSAGE = Capability(
                         passage_action.SavedPassageLink, "saved_passage"),
 )
 
+from . import document_journal
+
+
+DOCUMENT = Capability(
+    document_journal.WRITE,
+    "Save a new standalone Build document or recap now, including saving supplied or earlier writing "
+    "as a new page. A discussion, chat draft, hypothetical, quotation, preview, correction to an existing "
+    "page or request for a Graph object does not request creation.",
+    None, "Save one new standalone document in this World.", None, None, document_journal.verified_change,
+    ("workspace", "build", "plan", "play"),
+    atomic=AtomicEffect(document_journal.Write, document_journal.commit, document_journal.read_receipts,
+                        document_journal.SavedDocument, "saved_document"),
+)
+
 # These existing operations have receipt links but no proposal, question or inverse.
 ADD = Capability(
     "graph_add",
@@ -205,7 +219,8 @@ CREATE_CONNECTED = Capability(
     None, "Create a new object and connect it to one existing object in one Graph commit.",
     None, None, None, ("build", "plan"), trace_links=frozenset({"node_id", "assertion_id"}),
 )
-CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)})
+PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)
+CAPABILITIES = MappingProxyType({item.key: item for item in (*PRE_DOCUMENT, DOCUMENT)})
 SAVED_BUILD_OFFER = (CONNECT.key, ADD.key, CREATE_CONNECTED.key)
 PRIOR_BUILD_OFFER = (CONNECT.key, PREPARE.key, PASSAGE.key)
 
