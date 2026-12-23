@@ -1437,7 +1437,9 @@ def test_mixed_save(monkeypatch, cls, ability, name, page, tier, count, kinds):
     q = run()
     assert q["decision"]["mixed"]["types"] == kinds
     pool = [1] * (count - 1) + [2 if count == 20 else 5]
-    a.answers.append({"request": q["request"], "value": {"faces": pool * 2}})
+    second = [5, *pool[1:]]
+    total = sum(pool + second)
+    a.answers.append({"request": q["request"], "value": {"faces": pool + second}})
     for _ in a.targets:
         q = run()
         assert q["decision"]["kind"] == "save"
@@ -1453,13 +1455,13 @@ def test_mixed_save(monkeypatch, cls, ability, name, page, tier, count, kinds):
     q = run()
     assert q["decision"]["kind"] == "concentration"
     assert q["decision"]["bonus"] == 2
-    assert q["decision"]["dc"] == max(10, sum(pool))
+    assert q["decision"]["dc"] == max(10, total // 2)
     a.answers.append({"request": q["request"], "value": {"d20": [1], "dice": {}}})
     result = run()
     assert result["status"] == "saved" and result == run()
     after = current[0].draft
     assert after.last_cast.payment.remaining == 0
-    assert [e.hp for e in after.entities] == [40 - sum(pool) // 4, 60 - 2 * sum(pool)]
+    assert [e.hp for e in after.entities] == [40 - sum(second) // 4, 60 - total]
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
     assert current[0].draft.entities == saved.draft.entities
