@@ -531,3 +531,20 @@ it('times ground by source turns without attaching it to occupants',()=>{
   expect(replay.effects!.active).toHaveLength(1);
   expect(step(replay).effects!.active).toEqual([]);
 });
+
+it('tracks next attack deadlines on the source or recipient through replay',()=>{
+  const shared={...focus,summon_ids:[],target_ids:['target'],concentration:false};
+  const term={kind:'next_attack',action:'opaque',program:'b'.repeat(64),turn_started:false} as const;
+  const marked:OngoingEffect={...shared,id:'marked',next_attack:{...term,role:'defender',mode:'advantage',until:'end_of_casters_next_turn'}};
+  const impaired:OngoingEffect={...shared,id:'impaired',next_attack:{...term,role:'attacker',mode:'disadvantage',until:'end_of_recipients_next_turn'}};
+  const draft=beginEffect(beginEffect(encounter(),marked),impaired);
+  expect(rowEffects(draft.effects!.active,'caster')).toEqual([]);
+  expect(rowEffects(draft.effects!.active,'target')).toHaveLength(2);
+  const target=step(step(draft));
+  expect(target.effects!.active.map(e=>e.next_attack?.turn_started)).toEqual([false,true]);
+  const replay=step(step(JSON.parse(JSON.stringify(target)),'previous'));
+  expect(replay.effects!.active).toHaveLength(2);
+  const caster=step(replay);
+  expect(caster.effects!.active.map(e=>e.id)).toEqual(['marked']);
+  expect(step(caster).effects!.active).toEqual([]);
+});

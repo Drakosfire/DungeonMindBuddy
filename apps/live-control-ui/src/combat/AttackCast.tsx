@@ -100,7 +100,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   const forced=(id:string)=>q?.type_save?.op==='fail'&&input.rulings[id]?.type_answer?.matches;
   const needsBonus=(id:string)=>!!q?.type_save&&!input.rulings[id]?.type_answer||!forced(id)&&!Number.isInteger(input.rulings[id]?.modifier);
   const counts=new Set(input.targets);
-  const effects=draft.effects?.active.filter(e=>!e.terrain&&!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
+  const effects=draft.effects?.active.filter(e=>!e.next_attack&&!e.terrain&&!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
   function choose(id:string,add:boolean){
     if(!add&&q?.selection&&id===input.targets[0]){
       setInput({...input,targets:[],rulings:{},reviewed:{},requirements_checked:undefined});

@@ -432,6 +432,15 @@ def evaluate(saved, attempt, binding):
     policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if effect.next_attack:
+            # Rollback reader cannot consume a qualifying roll safely.
+            recipients = effect.target_ids
+            if not spec.get("save") and (
+                actor in recipients if effect.next_attack.role == "attacker"
+                else targets.intersection(recipients)
+            ):
+                raise Conflict("Resolve this next attack manually and clear its modifier.")
+            continue
         if effect.prevention or effect.terrain:
             continue
         if term := effect.condition:

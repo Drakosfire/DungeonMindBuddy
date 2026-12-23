@@ -1768,6 +1768,27 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByText('Difficult Terrain')).toBeNull();
   });
 
+  it('shows the next attack on the recipient and lets the GM clear a manual roll',async()=>{
+    const armed={id:'armed',name:'Signal',source_id:entity.id,target_ids:['ally'],owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:null,instructions:[],
+      next_attack:{kind:'next_attack',action:'opaque',program:'a'.repeat(64),role:'defender',mode:'advantage',until:'end_of_casters_next_turn',turn_started:false} as const};
+    const initial=record({draft:{...record().draft,active_turn_entity_id:entity.id,
+      entities:[{...entity,name:'Mage'},{...entity,id:'other',order:2,name:'Scout'},{...entity,id:'ally',order:3,name:'Knight'}],
+      effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[armed]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    fireEvent.click(await screen.findByText(/Adv\. against/));
+    expect(screen.getByText(/The next attack against Knight has advantage/)).toHaveTextContent(/end of Mage’s next turn/);
+    fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));
+    click('End Adv. against for Knight · Mage');
+    expect(screen.queryByText(/Adv\. against/)).toBeNull();
+  });
+
   it('shows exact hit restrictions only on the recipient and explains each clock',async()=>{
     const ban=(id:string,operation:'regain_hp'|'opportunity_attack',expires:'source_next_end'|'target_next_start')=>({
       id,name:'Spell '+id,source_id:entity.id,target_ids:['ally'],owner_id:null,summon_ids:[],

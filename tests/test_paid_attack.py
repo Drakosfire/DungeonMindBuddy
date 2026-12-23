@@ -8,7 +8,7 @@ import pytest
 from apps.live_control_server.services import combat_cast as c
 from apps.live_control_server.services import paid_slots
 from contracts.character_interpretation import Widget
-from tests.test_live_attack import UID, active, fixture
+from tests.test_live_attack import UID, active, armed, fixture
 
 
 def apply_restriction(draft, op, source="a", target="b"):
@@ -515,7 +515,7 @@ def test_reject_mismatched_line_before_targeting(monkeypatch, change):
     [("Cure Wounds", 121, 8, False, 35), ("Healing Word", 139, 4, True, 8)],
 )
 def test_recovery_replay(monkeypatch, name, page, sides, visible, hp):
-    saved, a, pair, sheet = wizard()
+    saved, a, pair, sheet = wizard([armed()])
     sheet.update(classes="Cleric 5", abilities={"wis": 18}, attacks="")
     for span in pair[1].evidence.spans:
         span.text = {
@@ -578,6 +578,7 @@ def test_recovery_replay(monkeypatch, name, page, sides, visible, hp):
     assert run()["status"] == run()["status"] == "saved"
     draft = current[0].draft
     assert draft.entities[1].hp == min(40, hp + 12) and draft.entities[1].temp_hp == 6
+    assert draft.effects.active[0].next_attack
     assert draft.last_cast.hits == draft.last_cast.damage == 0
     assert latest(None, None, None, None, "slot:2") == (2, 1)
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
