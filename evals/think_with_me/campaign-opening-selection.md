@@ -140,3 +140,40 @@ Keep the existing recall scores and all holds. No writer, draft, source,
 proposal execution or campaign effects were exercised. Inspect the
 independent source permission question before further changes to focused
 work. Do not relax the creative check or infer behavior on untouched menus.
+
+## Evidence need
+
+**Hold at 16/17.** The [local profile](https://github.com/Drakosfire/DungeonMindBuddy/pull/8616)
+changed only the optional source question and its two descriptions. All
+six discussion requests stayed in chat without a lookup offer. On I02
+the include vote was .02, previously .55. Both Adventure starts sought
+World records. The card-only request still selected the card. B10 kept
+its proposal.
+
+| Existing check | Intended route | Observed |
+| --- | --- | --- |
+| Four R01 starts, A04, B04, T01, T04, I03 | World discovery alone | 8/9 |
+| Focused A04 contrast | Saved card alone | 1/1 |
+| B03, B09, T02, T03, I01, I02 | Discussion without optional lookup | 6/6 |
+| B10 | Adventure proposal alone | 1/1 |
+
+T04 asked for the record, GM decisions, suggestions, unresolved points and
+rejections together. The opening received all three earlier exchanges,
+including an assistant summary of the note. It chose discussion, with
+.16 for source discovery and .09 for optional inclusion. The summary does
+not independently verify the note. This identifies a missed evidence
+decision. It cannot establish why Jev made that decision or what a writer
+would have said. Inspect the earlier citation and its current authorization
+before changing any more menu wording.
+
+The [evaluator](https://github.com/Drakosfire/DungeonMindBuddy/pull/8617)
+at `ebf434452facb641076baf50e51fe1647b27ec00` and
+[registration](https://github.com/Drakosfire/DungeonOverMind/pull/287)
+at `6401b2757aebb4034cadee068bcc2537bce05434` rebuilt 12 prior focused
+requests and five original menus. Only the 17 distinct changed requests
+went to Jev 1.14.0, once each. Receipt `aa04da2fb6181fe2c4559309` verified
+all request hashes, HTTP 200 event pairs, votes and effective routes.
+HTTP time totaled 4.416 s, median 0.247 s and nearest-rank p95 0.463 s.
+Usage was 18,769 input and 3,008 output tokens. No billed price was
+available. Historical controls only. No writer, retrieval, draft, proposal
+execution or World change. Keep every prior score and hold.
