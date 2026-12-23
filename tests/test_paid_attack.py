@@ -1588,6 +1588,9 @@ def test_next_roll_transaction(monkeypatch, paid, face):
             "spellPage1": f"SRD 5.2.1 {page}",
             "spellSaveDC0": "15",
         }.get(span.locator.field, span.text)
+    if paid:
+        spans = pair[1].evidence.spans
+        spans[:] = [r for r in spans if r.id != "spellSlotHeader3"]
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     if paid:
         levels = [str(r["level"]) for r in run()["pools"]]
@@ -1597,6 +1600,9 @@ def test_next_roll_transaction(monkeypatch, paid, face):
         a.adjust = None
         a.revision = 2
         a.sequences = dict.fromkeys(levels, 1)
+        a.sequences = None
+        assert run()["decision"] == {"kind": "slot", "options": [2]}
+        a.sequences = {"2": 1}
         a.slot = 2
     assert (
         run()["decision"]["on_hit" if paid else "next_attack"]["kind"] == "next_attack"
@@ -1659,3 +1665,25 @@ def test_next_roll_cannot_impersonate_a_removable_condition():
             c._timed_policies(),
             set(),
         )
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+def test_only_funded_attack_level_requires_current_balance(monkeypatch):
+    saved, a, pair, sheet = wizard()
+    _, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {"2": 0, "3": 0}
+    a.adjust = {"2": 0, "3": 1}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = None
+    assert run()["decision"] == {"kind": "slot", "options": [3]}
+    a.slot = 3
+    with pytest.raises(c.Conflict, match="current slot"):
+        run()
+    a.sequences = {"2": 1, "3": 1}
+    a.slot = 2
+    with pytest.raises(c.Conflict, match="unavailable"):
+        run()
+    a.slot = 3
+    assert run()["decision"]["count"] == 4
