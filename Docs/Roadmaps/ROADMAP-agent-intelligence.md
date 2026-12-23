@@ -6,7 +6,7 @@
 
 [Overnight experiment results, latency and citation findings](../Reports/REPORT-agent-intelligence-campaign-evidence.md#overnight-results--december-23-2026) · [Current delivery gates](#what-counts-as-delivered)
 
-**Next delivery · 4A–4B.** Reproduce that failure on a protected copy of Elderwyld using the existing authoring cases. Then make a saved change reversible from its conversation receipt. The first release ends at 4E. Later tools and historical campaign targets do not expand that release.
+**Next delivery · [4A baseline](../Reports/REPORT-conversation-authoring.md) and 4B.** Reproduce that failure on a protected copy of Elderwyld using the existing authoring cases. Then make a saved change reversible from its conversation receipt. The first release ends at 4E. Later tools and historical campaign targets do not expand that release.
 
 ## Phase 4 — Turn conversation into work
 
