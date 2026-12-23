@@ -1736,6 +1736,20 @@ def test_delayed_transaction(monkeypatch, attack, face):
     answer(d20=[face], dice={})
     if attack:
         answer(faces=[1] * (8 if face == 20 else 4), apply=False)
+        if face == 15:
+            ask = c.attack_worker.ask
+
+            def altered(data):
+                result = ask(data)
+                if result.get("status") == "proposal":
+                    result["events"][0]["delayed"]["count"] += 1
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(c.attack_worker, "ask", altered)
+                with pytest.raises(c.Conflict, match="later damage identity"):
+                    run()
+            assert latest(None, None, None, None, "slot:2") == (1, 1)
     assert run()["status"] == "saved"
     draft = current[0].draft
     assert latest(None, None, None, None, f"slot:{level}") == (2, 0)
