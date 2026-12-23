@@ -94,7 +94,7 @@ def main(mode, recall, paired, temporal, prior, manifest=None, out=None):
         old.require(prepare(*inputs)[0] == frozen)
         for job in jobs.values():
             asyncio.run(old.decide(job))
-        return dict(wires=len(jobs), unchanged=len(UNCHANGED), original=len(old.ORDER))
+        return dict(wires=len(jobs), unchanged=len(UNCHANGED), reconstructed=len(old.ORDER))
 
     with gate.experiment(FAMILY, manifest, old.REFERENCE, actual, frozen,
                          check=not live, construct=construct) as receipt:

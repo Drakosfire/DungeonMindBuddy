@@ -138,3 +138,14 @@ def test_focus_only_dispatches_different_menus(origin):
             focus.focused(job[0], digest)
     else:
         assert job is None
+
+
+def test_focus_schedule_separates_derived_card_and_identical_wires():
+    from evals.think_with_me import focused_opening as focus
+
+    assert len(focus.LIVE) == 12 and len(focus.UNCHANGED) == 5
+    assert set(focus.LIVE).isdisjoint(focus.UNCHANGED)
+    assert len(set(focus.old.ORDER)) == 17
+    assert set(focus.old.ORDER) == set(focus.LIVE + focus.UNCHANGED)
+    assert focus.LIVE.count("card") == 1 and "A04" in focus.LIVE
+    assert len(set(focus.old.ORDER) - {"card"}) == 16
