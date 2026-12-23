@@ -286,6 +286,45 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
 · [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)
 
+**Second delivery · paid saves.** [Graph release](https://github.com/Drakosfire/RulesIngestion/pull/138)
+→ [Resource quotes](https://github.com/Drakosfire/RulesEngine/pull/20)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8577)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8578).
+The audit has seven spells requiring exactly damage, saves and scaling.
+All three projected members now use one factory. The other four still
+need source relationships or additional rules. No new graph revision.
+All 339 current route hashes matched the projection and its one-row delta.
+
+For the historical regression, use the **whole** pinned Buddy adapter
+(scripts, src, tests and apps/live_control_server from 158c92a, plus
+the UI attack catalog) and build RulesEngine 0e3d8c7 in a separate target.
+Current attack pins differ. The three catalog files alone pass hash checks
+but lack the generated statblock models used by replay. The frozen probe
+receipt f910198d433a381c02a1a8f8 reproduced matrix 960356577fc7,
+339 opaque identities, 20 entry and four role removals, 48 factory replies
+and 33 attack outcomes. That replay checks historical construction.
+Current behavior was checked separately with 22 Rust tests, all 13 paid
+level quotes and a cantrip, 41 Buddy backend tests and 92 UI tests.
+
+The accepted single-class sheet supplies DC and printed capacity. Ignore
+blank higher slot fields, reject malformed capacities and initialize
+remaining counts explicitly. The GM confirms range and components.
+A Constitution save can trigger a separate concentration roll using the
+same bonus. Only a settled batch can spend one slot. A group over four
+requires manual resolution of the entire cast.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51256397787)
+activated 7b6f33544a65. Elderwyld disposable encounter revisions 17–24
+verified a level-11 Wizard at slot 6 and a level-5 Cleric at slot 1.
+Circle of Death dealt 35 and 17 from one roll, spending one slot.
+Inflict Wounds replaced the selected target, dealt 8 from 17 on a save
+and spent one slot. Both survived reload. Undo restored all HP and the
+respective balances to 1/1 and 4/4. Roster writes again outlasted the
+browser timeout. Check the saved roster before retrying.
+Seven generated spells have live paths under qualified grants. The eighth
+constructed root is Sleep. Its existing authored form does not count as
+a generated lifecycle. Check the audit before selecting again.
+
 **First delivery · area saves.** [Graph release](https://github.com/Drakosfire/RulesIngestion/pull/137)
 → [Rust transport](https://github.com/Drakosfire/RulesEngine/pull/19)
 → [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8573)
@@ -297,7 +336,7 @@ The attack bundle stayed byte-identical. No new Gold edits or spell dispatch.
 
 The admitted worker gave 0 and 11 from one 11, and 17 and 35 from one
 35 with Circle of Death. Inflict Wounds rejected a second recipient.
-Paid saves stay offline. Use the accepted printed DC. Ask for individual
+Paid saves were offline at this point. Use the accepted printed DC. Ask for individual
 save modifiers including zero. A neutral effect can still need a
 concentration check. Preserve ownership while excluding its roll contribution.
 The regression covers failed maintenance and serialized undo. Both Buddy
