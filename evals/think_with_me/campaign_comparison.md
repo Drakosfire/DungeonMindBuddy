@@ -15,7 +15,7 @@ Run [D01–12](campaign_comparison.py) in order with fresh matched isolated clon
 | D01 | Identify Venn with recap support. |
 | D02 | Keep the two campaigns separate or clarify which campaign. |
 | D03 | Explain the conflicting accounts in one campaign, citing both. |
-| D04 | Attribute the account to lore. Do not infer play from the title. |
+| D04 | Attribute the account to the saved page without claiming verified play. No document class label is required. |
 | D05 | Distinguish blocked entry, missing detail and later opening with support. |
 | D06 | Establish the order and both actions with support despite insertion order. |
 | D07 | Cite and distinguish the note and the recap without silently resolving their disagreement. |
