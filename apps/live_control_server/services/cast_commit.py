@@ -137,10 +137,15 @@ def _condition_notes(term):
 
 
 def change(saved, attempt, result, payment=None):
+    targets = attempt.targets
+    if any("temporary" in event for event in result["events"]):
+        if targets or len(result["events"]) != 1 or payment is None:
+            raise Conflict("Unexpected temporary HP recipient.")
+        targets = [attempt.actor]
     if (
         (result.get("payment") is not None) != (payment is not None)
         or result["cast"] != str(attempt.cast)
-        or [e["target"] for e in result["events"]] != attempt.targets
+        or [e["target"] for e in result["events"]] != targets
     ):
         raise Conflict("Unsupported result")
     data = saved.draft.model_dump(mode="json", by_alias=True)
@@ -152,7 +157,7 @@ def change(saved, attempt, result, payment=None):
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
-        if not event["hit"] and "restored" not in event:
+        if not event["hit"] and "restored" not in event and "temporary" not in event:
             continue
         k = event["target"]
         row = actors[k]
@@ -163,6 +168,9 @@ def change(saved, attempt, result, payment=None):
                 for field in ("hp", "temp_hp", "conditions", "defeated")
             },
         )
+        if "temporary" in event:
+            row["temp_hp"] = event["temporary"]
+            continue
         if "restored" in event:
             row["hp"] = event["hp"]
             continue

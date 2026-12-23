@@ -991,3 +991,84 @@ def test_timed_hit_transaction(monkeypatch, tier, face, immune, defense):
     assert current[0].draft.effects == saved.draft.effects
     assert current[0].draft.entities[1].hp == 40
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="release binary")
+@pytest.mark.parametrize(
+    "tier,old,choice,expected",
+    [
+        (1, 0, None, 7),
+        (2, 18, "keep_old", 18),
+        (2, 18, "take_new", 12),
+        (3, 1, "keep_old", 1),
+    ],
+)
+def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
+    saved, a, pair, sheet = wizard()
+    sheet["attacks"] = ""
+    saved.draft.entities[0].temp_hp = old
+    spans = pair[1].evidence.spans
+    for item in spans:
+        item.text = {"spellName1": "False Life", "spellPage1": "SRD 5.2.1 129"}.get(
+            item.id, item.text
+        )
+    k = "spellSlotHeader1"
+    spans.append(
+        NS(id=k, page=5, text="4 Slots OOOO", locator=Widget(field=k, occurrence=1))
+    )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    levels = [r["level"] for r in run()["pools"]]
+    assert levels == [1, 2, 3]
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {str(n): 1 for n in levels}
+    a.slot = tier
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    with pytest.raises(c.Conflict):
+        run()
+    a.targets = []
+    a.rulings = {}
+    d = run()
+    assert d["decision"]["kind"] == "temporary"
+    a.answers = [{"request": d["request"], "value": {"faces": [1, 2]}}]
+    with pytest.raises(c.Conflict):
+        run()
+    a.requirements_checked = True
+    if old:
+        q = run()
+        assert q["decision"]["offer"] == 7 + (tier - 1) * 5
+        assert latest(None, None, None, None, f"slot:{tier}") == (1, 1)
+        a.answers.append({"request": q["request"], "value": choice})
+        a.answers[0]["value"]["faces"] = [2, 2]
+        with pytest.raises(c.Conflict):
+            run()
+        a.answers[0]["value"]["faces"] = [1, 2]
+    result = run()
+    assert result["status"] == "saved" and result == run()
+    assert latest(None, None, None, None, f"slot:{tier}") == (2, 0)
+    assert current[0].draft.entities[0].temp_hp == expected
+    assert current[0].draft.entities[0] == saved.draft.entities[0].model_copy(
+        update={"temp_hp": expected}
+    )
+    assert current[0].draft.entities[1:] == saved.draft.entities[1:]
+    from tests.test_graph_cast import cast_commit, caster
+
+    _, attack, spells, pc = caster("Wizard")
+    attack.actor = "b"
+    attack.targets = ["a"]
+    attack.rulings = {"a": c.Ruling(scope="character")}
+    binding = c.bind(spells, pc, attack)
+    for value in [{"d20": [17], "dice": {}}, {"faces": [4, 4], "apply": False}]:
+        req = c.evaluate(current[0], attack, binding)
+        attack.answers.append({"request": req["request"], "value": value})
+    proposal = c.evaluate(current[0], attack, binding)
+    victim = cast_commit.change(current[0], attack, proposal).entities[0]
+    assert victim.temp_hp == max(0, expected - 8)
+    assert victim.hp == saved.draft.entities[0].hp - max(0, 8 - expected)
+    run(c.Undo(undo=a.cast, revision=3))
+    assert current[0].draft.entities == saved.draft.entities
+    assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)

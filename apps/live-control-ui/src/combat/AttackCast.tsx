@@ -16,7 +16,7 @@ type Attempt={
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -133,7 +133,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       choose={slot=>void run({...input,slot,sequences:sequences(reply.pools!)})}
       save={adjust=>void run({...input,adjust,sequences:sequences(reply.pools!)})}/>}
     {input.slot&&<small>Level {input.slot} · 1 slot on completion
-      {q?.kind==='targets'&&<button type="button" onClick={()=>void run({...input,roll_mode:undefined,requirements_checked:undefined,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
+      {(q?.kind==='targets'||q?.kind==='temporary')&&<button type="button" onClick={()=>void run({...input,roll_mode:undefined,requirements_checked:undefined,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
@@ -202,7 +202,26 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
         onClick={()=>void run(q.on_hit||q.area&&(input.slot||q.direct)?{...input,requirements_checked:true}:input)}>
           {q.direct?'Confirm sight, range & components · ':q.on_hit||q.area&&input.slot?'Confirm range & components · ':''}{q.on_failure?'Roll saves':q.area?input.targets.length>1?'Roll shared damage':'Roll damage':'Roll attacks'} →</button></>}
     </>}
-    {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&<Roll key={reply.request} q={q} name={q.shared?input.targets.length+' creatures':byId(q.target).name}
+    {reply?.status==='ask'&&q?.kind==='temporary'&&<form key={reply.request} onSubmit={e=>{
+      e.preventDefault();
+      const faces=new FormData(e.currentTarget).getAll('face').map(Number);
+      void run({...input,requirements_checked:true,answers:[{request:reply.request,value:{faces}}]});
+    }}>
+      <b>{actor.name} · {q.count}d{q.sides} + {q.modifier} temporary HP</b>
+      <small>{q.casting_time} · Self · {q.components}</small>
+      {!!q.current&&<small>You have {q.current} temporary HP. Choose which amount to keep after rolling.</small>}
+      <div>{Array.from({length:q.count},(_,i)=><label key={i}>d{q.sides} <input type="number" name="face" required min={1} max={q.sides} autoFocus={!i}/></label>)}</div>
+      <small>Clear any remaining temporary HP when you finish a long rest.</small>
+      <button className="primary" type="submit">Confirm action & components · {q.current?'Compare':'Apply'} →</button>
+    </form>}
+    {reply?.status==='ask'&&q?.kind==='replacement'&&<>
+      <b>{actor.name} · Choose temporary HP</b>
+      <small>These amounts don’t stack. Either choice spends one slot.</small>
+      <div>{(['keep_old','take_new'] as const).map(value=><button key={value} type="button" onClick={()=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}>
+        {value==='keep_old'?'Keep '+q.current:'Take '+q.offer}
+      </button>)}</div>
+    </>}
+    {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&q.kind!=='temporary'&&q.kind!=='replacement'&&<Roll key={reply.request} q={q} name={q.shared?input.targets.length+' creatures':byId(q.target).name}
         next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
     </fieldset>}
     {busy&&<small role="status">Resolving…</small>}

@@ -15,7 +15,7 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_attacks import attack_snapshot, digest, interaction_snapshot
 
-from . import attack_worker, paid_slots, recovery_cast, save_cast
+from . import attack_worker, paid_slots, recovery_cast, save_cast, temporary_cast
 from . import character_storage as storage
 from .character_binding import Gap, _Fields
 
@@ -75,7 +75,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "e6a3430b3c03c0b0968b7fe706d0e066be54c77d200300ff3e935de7b61ff3f4"
+        != "488341767a01623291df17c1e8508bc0b23b4cdc78220bae06914e78ef5f4ea1"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -133,6 +133,18 @@ def bind(pair, sheet, attempt):
         ):
             raise Gap("Cantrip")
         ability = read("CastingAbility0").lower()
+        if spec.get("temporary"):
+            if ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
+                raise Gap
+            return (
+                spec,
+                source,
+                {
+                    "action": spec["action"],
+                    "occurrence": attempt.occurrence,
+                    "version": attempt.version,
+                },
+            )
         if spec.get("recovery"):
             score = sheet["abilities"][ability]
             if (
@@ -283,6 +295,8 @@ def evaluate(saved, attempt, binding):
         raise Conflict("Check targets")
     if not attempt.sequential_srd:
         raise Conflict("Choose the sequential SRD ruling.")
+    if spec.get("temporary"):
+        return temporary_cast.resolve(saved, attempt, spec, grant, rows[actor])
     if spec.get("recovery"):
         return recovery_cast.resolve(saved, attempt, spec, grant, rows)
     if grant["printed_damage_bonus"] and not attempt.selected:
