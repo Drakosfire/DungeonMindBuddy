@@ -177,21 +177,19 @@ effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
 
-### Independent evidence questions
+### Checking a record independently
 
-`python -m evals.think_with_me.research_parts plan ROOT` reconstructs the
-existing Home recall and attribution follow-ups in the private recall-main,
-options-main and ground-advice directories. Only a reviewed registration
-can run check with a plan path appended or dispatch with a further fresh
-output path. The 18 historical positions have 17 unique requests. Count
-the shared T02 once. Use each original menu, without the held label or
-criteria experiments. Append four questions in the same decision. No
-additional inference, lookup, permission or action follows a vote.
+Use the archived adapter at 1e6367a8360354c5750707b3baa4244e2ba47333
+to reproduce the four-question experiment. Keep its results separate.
 
-Measure exact evidence sets before consulting the legacy route. Require a
-strict majority per part. Discussion includes constraints on developing a
-new idea. Resolving a pronoun alone does not require attribution to chat.
-T02 and T03 require discussion, T04 discussion and events. R02 needs
-preparation, R03 events and R04 intent, preparation and events. Report
-unnecessary parts, missing parts, ties and route changes separately. Any
-miss holds the diagnostic. This cannot qualify a writer or change a score.
+Run `python -m evals.think_with_me.research_parts plan ROOT` with the same
+three historical directories. After review use `check ROOT PLAN` before
+`dispatch ROOT PLAN FRESH_OUTPUT`. Only one observation is appended to the
+original opening. The original decoder receives no extra answers. No tools,
+editor, writer or effects. Count the shared T02 once across 18 positions.
+
+Require a strict majority that an independent record is needed for T04
+and R02 through R04 and unneeded for T02 and T03. Report all 17 decisions,
+ties, primary work, scope and effective selections. A miss, tie, primary
+work change or any action, preview or editor selection holds the variant.
+A successful diagnostic cannot establish authorized retrieval or delivery.

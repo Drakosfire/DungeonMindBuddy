@@ -143,6 +143,7 @@ def test_independent_questions_cannot_change_legacy_decoding(origin):
     wire = parts.transfer._wire(base)
     job = parts.variant(parent, old.digest(wire))
     changed = json.loads(job[2])
+    assert parts.PARTS == ("independent_record",)
     for name in parts.PARTS:
         assert list(changed["questions"].pop(name)["criteria"]) == [
             "needed",

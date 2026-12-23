@@ -1,4 +1,4 @@
-"""Independent evidence questions in one isolated Jev request. No action driver."""
+"""One record requirement question in one isolated Jev request. No action driver."""
 
 import asyncio
 import json
@@ -12,30 +12,24 @@ from . import opening_decision as old
 from . import opening_transfer as transfer
 from .session_continuity import inspect_group
 
-FAMILY = "buddy-campaign-research-parts"
-PROFILE = "independent_needs"
+FAMILY = "buddy-campaign-record-need"
+PROFILE = "record_requirement"
 REFERENCE = Path(__file__).with_name("campaign-ground-advice.md")
 RUNS = ("recall-main", "options-main", "ground-advice")
-PARTS = {
-    "discussion": "what the user or assistant said in chat, including present constraints on ideas, decisions, corrections or proposals",
-    "intent": "the original plan, including options that may never have been prepared",
-    "preparation": "the actual preparation or roster before play",
-    "events": "the session account of play, including what occurred or went unused",
-}
+PARTS = ("independent_record",)
 
 
 def questions():
-    return tuple(
+    return (
         ChoiceDecisionQuestion(
-            name=key,
+            name=PARTS[0],
             options=("needed", "unneeded"),
-            question=f"Does any part of the current request require {meaning}? Decide independently of the other parts. Respect source restrictions.",
+            question="Does answering any part of the current request require checking an original World record independently of this conversation?",
             option_descriptions={
-                "needed": "At least one requested conclusion depends on this source. A summary cannot verify its original.",
-                "unneeded": "This source would only provide background, resolve a reference or inspire an idea, or the user excludes it.",
+                "needed": "The answer must establish a fact from a record or distinguish recorded facts from conversation. An earlier reply describing the record is not the record.",
+                "unneeded": "The user asks only about conversation, makes or corrects a choice, develops an idea, or restricts the answer to supplied material. Mentioning an earlier topic alone does not require a check.",
             },
-        )
-        for key, meaning in PARTS.items()
+        ),
     )
 
 
@@ -258,15 +252,15 @@ def main(mode, root, manifest=None, out=None):
         baseline="original-verified-followups",
         evidence_sha256=gate.digest(REFERENCE),
         mode="comparison",
-        question="Can a single decision independently identify required sources on mixed attribution, correction and reuse?",
-        prior_work="The original three historical T04s, earlier source label and evidence wording all missed independent research. The retained R sequences test transfer.",
-        decision="Diagnostic only. Any missing, unknown or extraneous part holds. Preserve existing grades and route failures. Additional votes confer no authority.",
-        success="T02 and T03 discussion only. T04 discussion and events. R02 preparation only, R03 events only, R04 intent, preparation and events. Require strict majorities on all four parts. Report legacy routes and optional offers separately. Any action or editor access vetoes.",
+        question="Can one independent judgment separate requests requiring original records from creative continuation and conversational correction?",
+        prior_work="Receipt 6266e374a1a48942aa168f02 passed 4/17 exact source sets. Any positive non-chat part captured all T04s but also two T03 corrections. Retain those results and test a distinct binary requirement on the same inputs.",
+        decision="Diagnostic only. Do not infer that a positive judgment authorizes a read. No promotion, route or score changes.",
+        success="Require strict majority unneeded on T02 and T03, needed on T04 and R02 through R04. All 17 unique inputs must pass. Unknown, action, preview, saved or draft selection, or changed primary work holds. Report optional scope and actual routes separately.",
         inherit=["model", "scope"],
         changes=dict(
             decomposition=dict(
                 to=PROFILE,
-                why="Append four independent evidence questions without modifying the original menu or history.",
+                why="Append one independent record check without modifying the original menu or history.",
             )
         ),
         freeze=frozen,

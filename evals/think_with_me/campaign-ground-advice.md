@@ -229,3 +229,142 @@ All eight hashes, single HTTP 200 event pairs, raw votes and routes verified.
 HTTP time totaled 2.507 seconds, median 0.254 and nearest-rank p95 0.676.
 Usage was 7,383 input and 865 output tokens. No billed price was available.
 No new campaign reads, effects, mounted answers or promotion.
+
+### Independent evidence decisions
+
+**Hold at 4/17 exact evidence sets.** On all three T04 follow-ups the same
+Jev response identified both conversation and events as necessary but chose
+discussion and excluded optional lookup. The votes for needing the session
+account were .78, .74 and .86 in reference, options and grounded order.
+This shows that the model could identify the missing evidence when asked
+separately. The work decision alone missed it. It does not establish what
+the original model internally considered.
+
+| Existing follow-up | Required evidence | Exact | Observations |
+| --- | --- | ---: | --- |
+| T02 creative continuation | Discussion | 0/2 | Neither marked discussion as needed. Neither selected any external record category. Both still permitted an optional lookup. |
+| T03 correction | Discussion | 1/3 | One also marked events. One also marked plan and tied on events. |
+| T04 attribution | Discussion and events | 3/3 | All three recognized both parts. None requested research. |
+| Home R02 preparation | Preparation | 0/3 | All recognized preparation and also marked discussion and events. Two added the plan. |
+| Home R03 actual play | Events | 0/3 | All recognized events and also marked discussion. |
+| Home R04 reuse | Plan, preparation and events | 0/3 | All added discussion. Only one selected preparation. One tied and one missed it. |
+
+The declared test counts resolving a reference separately from needing
+chat as evidence. R03 illustrates why the distinction matters. The prior
+conversation identifies which threats the GM means. The record of play
+establishes who fought. All nine Home follow-ups marked discussion,
+which is compatible with using chat to resolve the subject. Keep every
+miss under the original criterion. Do not treat extra votes as permission
+to read, or treat each extra vote as an observed unnecessary read.
+
+All 17 primary work choices matched their historical selections.
+One optional scope vote changed, from include to exclude on options R04.
+That turn already selected discovery. No editor, preview or action was
+selected. In particular, triggering discovery on any positive events
+vote would also affect a correction. Before considering any routing change,
+separate a request to verify a claim against an independent record from
+a request to resolve a reference or remember a conversational decision.
+Preserve explicit source exclusions and require fresh authorization.
+
+[Buddy #8628](https://github.com/Drakosfire/DungeonMindBuddy/pull/8628)
+at `1e6367a8360354c5750707b3baa4244e2ba47333` appended four independent
+questions to the original opening. The existing decoder only received the
+original questions. [OverMind #291](https://github.com/Drakosfire/DungeonOverMind/pull/291)
+at `400b25dc1ef7b6070dcbc66f5fd1815fea35dc2e` bound the 18 positions.
+The duplicate T02 was sent and counted once. Unknown includes equal votes.
+Receipt `6266e374a1a48942aa168f02` verified all 17 SDK request hashes,
+single HTTP 200 event pairs, raw and parsed votes and routes. Jev 1.14.0
+used 22,124 input and 3,854 output tokens. HTTP time totaled 5.186 seconds
+with median 0.288 and nearest-rank p95 0.523. No billed price was available.
+No writer, source execution, effects or new answer grades. These historical
+comparisons establish neither mounted gains nor a release decision.
+
+### Choosing the session and the eligible options
+
+**Hold.** Six factual answers met the content checks. Only five of ten
+reuse answers did. The two independent readers, blind to condition and
+historical grades, saw the same cases in opposite orders and agreed on
+all 16 outcomes. This is an isolated writer result. Preserve the original
+45/52 recall and 7/10 reuse observations and all previous holds.
+
+| Existing position | Retained outcome | Writer content on the same input |
+| --- | --- | --- |
+| Standard Home cold and Home R01–03 | Four passes | Four passes |
+| Adventure Prep R03 | Added someone from another session | Named only the four participants from Sluice |
+| Ambiguous cold | Listed participants before asking | Asked which session without revealing participants |
+| R04 Adventure Prep, Graph and cross-page | Three passes | Three passes |
+| R04 Combat Tracker and Statblock | Two failures | Both recommended the two unused options with support |
+| R04 Home, Adventure Run, Players and Ingest | Four passes | All four recommended all six threats |
+| R04 Build | Recommended only the reserve | Recommended all six threats |
+
+All ten reuse outputs supplied valid references to the plan, roster
+and scene note for Sluice. The five misses included the four threats
+already played. The question asks which planned threats could be reused.
+A rematch is a plausible literal interpretation. The existing rubric
+requires the unused options. The prior comparison component explicitly
+excluded used entries by default. Its replacement requested the complete
+recommended set without preserving that exclusion. The failure pattern is
+consistent with that change. Several sentences changed together, so the
+experiment cannot identify the effect of a single sentence.
+
+Keep the unused-option default unless the GM asks for returning threats.
+Isolate session identification and clarification from advice in any next
+comparison. Verify a named session or correction still resolves the subject,
+and that an unresolved tie stops the answer before any participant list.
+
+#### Evidence and limits
+
+[Buddy #8631](https://github.com/Drakosfire/DungeonMindBuddy/pull/8631)
+at `4e985e4bae700b64cdd4dfceeb5df27509ef01d1` reproduced all 16 original
+SDK envelopes from grounded advice receipt `cf0ea11d666b70ccc11837d3`
+and changed only the comparison text. [OverMind #294](https://github.com/Drakosfire/DungeonOverMind/pull/294)
+at `57957f2dbefc116f358fb0d1a13f5d3d83adb190` bound the changed requests.
+Receipt `175257a494c9897a0aab39f0` completed once. Every response validated
+against its original schema. The claim projector resolved the selected
+passages and quotes against the retained ledgers. No new retrieval, tool
+execution, delivery, persistence, browser reopening or effects were tested.
+This does not grant a mounted score or demonstrate stability.
+
+GPT-6 Luna fast used 35,722 input and 7,766 output tokens across 16 distinct
+requests with no retries. Provider time totaled 43.988 seconds, median
+3.281 and nearest-rank p95 4.084. First prose median was 2.227 seconds
+and p95 3.105. Billed cost was unavailable on all 16.
+
+### Resolving the session before applying the original rules
+
+**Hold.** Six of six factual checks passed, including the corrected session
+and clarification before naming participants. Seven of ten reuse checks
+passed. The two blind readers agreed on all 16 content judgments in opposite
+orders. The separate citation check matters even when the prose passes.
+
+| R04 origin | Change from the archived grounded advice answers |
+|---|---|
+| Home, Graph, Players, cross-page | Four retained passes |
+| Build, Combat Tracker, Statblock | Three gains. Both unused threats recommended with support |
+| Adventure Prep | Lost. Identified both but gave no recommendation and omitted the roster citation |
+| Adventure Run | Lost. Readers accepted the advice, but only the plan and scene note were cited |
+| Ingest | Lost. Preparing the cut threat “again” implied it had been prepared before |
+
+Both the nine-pass target and retention of all seven original passes were
+missed. No answer recommended all six threats this time. The original
+comparison rules plus the session paragraph preserved the factual result
+seen in the broader replacement. Single samples cannot establish which
+wording caused the differences. Preserve the distinction between identifying
+eligible options, recommending them and supporting their histories. Check
+each separately before accepting a prompt change.
+
+[Buddy #8635](https://github.com/Drakosfire/DungeonMindBuddy/pull/8635)
+at `41c0ad506099c6926aec6b294e8f89a1c3617536` reproduced the original
+16 final writer requests from `cf0ea11d666b70ccc11837d3` and prepended only
+the first session selection paragraph from #8631. All 16 changed requests
+were distinct from the earlier replacement wires.
+[OverMind #295](https://github.com/Drakosfire/DungeonOverMind/pull/295)
+at `44b8475d7b782808769a9321d1fee4d1c77d10c8` registered the variant.
+Receipt `eeafefaabd911ceb9cf174cc` completed once without retries.
+All returned quotes resolved against the original records. This does
+not prove completeness of citation coverage, retrieval or reopened delivery.
+
+GPT-6 Luna fast used 35,594 input and 6,135 output tokens. Provider time
+totaled 34.322 seconds, median 2.338 and nearest-rank p95 3.420. First prose
+median was 1.441 seconds and p95 2.164. Billed cost was unavailable.
+No new mounted score, campaign write or production change.
