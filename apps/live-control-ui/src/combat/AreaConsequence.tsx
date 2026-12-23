@@ -1,3 +1,4 @@
+import {actorLabel} from "./actorLabel";
 import type {CastConsequence, CombatEntity} from './combatTypes';
 import historical from './priorAreaReceipts.json';
 import catalog from './saveCatalog.json';
@@ -25,7 +26,7 @@ export function SavedAreaConsequence({artifact,consequences,entities=[]}:{
       {consequences.map(c=>{
         if(c.kind==='audible')return 'Audible within '+c.feet+' ft.';
         if(c.kind==='push_away'){
-          const name=entities.find(e=>e.id===c.target)?.name||'the affected creature';
+          const name=actorLabel({entities},c.target)||'the affected creature';
           return 'Push '+name+' '+c.feet+' ft away from the caster.';
         }
         return 'Push unsecured objects entirely inside the area '+c.feet+' ft away from the caster.';
