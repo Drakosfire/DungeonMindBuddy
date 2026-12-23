@@ -186,7 +186,7 @@ def commit(conn, turn, command, subject, reply):
         _authorize(command.principal, turn.world_id, actor)
     else:
         from .document_destination import campaign, locate
-        if (locate(conn, turn, actor, command.observed) != (command.selector, target)
+        if (locate(conn, turn, actor, command.observed, selector=command.selector) != (command.selector, target)
                 or campaign(conn, target) != command.campaign_token):
             raise Conflict("The selected document has changed")
         _authorize(command.principal, turn.world_id, actor)
