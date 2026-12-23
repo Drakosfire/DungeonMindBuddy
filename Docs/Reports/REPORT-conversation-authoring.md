@@ -237,3 +237,22 @@ Each row passed at both widths. The aliases and shell are URL checks. The 24 cre
 Each saved document ID matched the record and snapshot, and committed Markdown matched independent page reads. Reversing the correction restored the original recap before creation Undo returned the inventory to 51 original IDs. Named edits preserved metadata and Undo restored the original text. All 72 repeated Undo requests returned the same receipts and reloaded history showed the inverses. Private audit index SHA-256 `46fa374275f309cb21dfa15ec7aa908b70be663bcf6ec91572ebd15fb08972df`.
 
 The times measure mounted HTTP only, with zero external inference calls. The browser did not receive the service responses in this test. Live decision quality, navigation during execution, cold browser reopen, populated editor context, negative controls and signed-in production coverage remain separate requirements.
+
+## Connected browser journeys
+
+**24 of 24 route and layout positions passed the controlled workflow.** Each row of the [mounted route matrix](#mounted-route-matrix) ran at 1366 and 390 pixels with a separate disposable Elderwyld restore. The published UI (`index-CfC-VANb.js`) consumed the mounted serving application's actual responses on tree `ce6be287a3f96b6177904b77dafe6a18ad5d4631`. Browser requests went over a private test channel. Authentication, World lookup and both model responses were controlled. The channel buffered the event stream, so these runs cannot measure time to first visible text. External inference cost was zero.
+
+1. Send the supplied Session 32 recap, see its save receipt, navigate to the second origin and correct the heading by referring to that receipt. Check the observed reply and both completed turns in one conversation.
+2. Open the correction link in Build, then reload. Both snapshots had revision 3 and exactly the corrected Markdown. The browser displayed the expected text. The document ID, campaign and session matched throughout.
+3. Undo the correction. The open Build tab showed the original heading and revision 4 contained the entire original body. Undo creation. The editor closed, revision 5 was discarded and the 51 original page IDs remained active.
+4. Return to Home. Both changes showed Undone. The saved messages matched the replies and both Undo records matched the endpoint responses.
+
+The initial desktop probe returned 422 before saving because the test channel omitted the browser's retrieval stream header. We corrected the channel. A desktop Home run then verified steps 1–3 only. Its original matrix index retained 23/24 reopens. One separate fresh controlled desktop Home journey added step 4. The two desktop runs count as one position. Private index SHA-256 values were `78f06c95425cc9fb3fc4686fe5a7da7652dc44e2684802db6f6ccc45da931a9a` and `abf579eb1e935d3a174ab664fab66e521508fd2d8a7e421339bca471ab9c1bc0`.
+
+The browser carried the route through to the original request. Play was a route without an active session. Ancillary services were incomplete and the shell and aliases do not add distinct product surfaces. This result cannot establish real model selection across origins, independent named editing in the browser, signed-in production writes, or behavior with a populated editor at Send.
+
+## Archived draft recovery after reload
+
+During an in-flight autosave, Undo of an edit preserved both the browser draft and the restored recap in the conflict comparison before and after reload. Undo of creation left the dirty text visible after save failure but inaccessible after reload on both widths. [Main #8806](https://github.com/Drakosfire/DungeonMindBuddy/pull/8806) and [serving #8807](https://github.com/Drakosfire/DungeonMindBuddy/pull/8807) added read-only text recovery for a matching dirty draft based on the immediately preceding revision. Build keeps the archived page closed.
+
+Type checks and 113 focused tests passed on both branches. An intermittent Home World-selection assertion failed on hosted CI and passed on the unchanged rerun. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51417881148) activated `d2dd8dfc7262`. Chromium verified the exact pending text in a noneditable field after reload at both widths with simulated owner responses. The GM can copy the text into a new page. This does not restore the archived page or guarantee recovery if browser storage is cleared.
