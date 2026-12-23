@@ -664,3 +664,26 @@ it("groups only exact registry revisions under the authorized active page", asyn
     setNativeGraphAccessToken(null);
   }
 });
+
+it("lists Recap Pages using their current campaign and session", () => {
+  const page = record(DOC_A, "The journey", "world");
+  render(<BuildDocumentSelector worldId="world" documents={[
+    {...page, document_class: "recap", recap_session: 15, recap_campaign_id: "longmont-c2"},
+    record(DOC_B, "Ordinary page", "longmont-c1"),
+  ]} listStatus="ready" activeDocumentId={null} activeRecord={null}
+    preferredCampaignId={null} switching={false} onSelect={vi.fn()} />);
+  const dialog = within(openCategory("Recaps"));
+  expect(dialog.getByRole("button", {name:"The journey"})).toHaveTextContent("C2 · Session 15");
+  expect(dialog.queryByText("Ordinary page")).toBeNull();
+});
+
+it("allows older Pages to be loaded from an empty Recaps tab", () => {
+  const more = vi.fn();
+  render(<BuildDocumentSelector worldId="world" documents={[record(DOC_A, "Lore", "world")]}
+    listStatus="ready" activeDocumentId={null} activeRecord={null} loadMorePages={more}
+    preferredCampaignId={null} switching={false} onSelect={vi.fn()} />);
+  const dialog = within(openCategory("Recaps"));
+  expect(dialog.getByText("No Recaps on the loaded pages.")).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", {name: "Load more pages"}));
+  expect(more).toHaveBeenCalledOnce();
+});

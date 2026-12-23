@@ -984,3 +984,32 @@ def workspace_committed_page(document_id: str) -> SavedPageContent | None:
     with page_read_snapshot() as conn:
         state = _find_page(conn, document_id)
         return _committed_snapshot(conn, state) if state is not None else None
+
+
+def imported_recap_id(world_id: str, source_revision: str) -> UUID:
+    """Stable identity in the private import manifest for Graph-backed Pages."""
+    from uuid import NAMESPACE_URL, uuid5
+
+    return uuid5(NAMESPACE_URL, f"buddy/recap/{world_id}/{source_revision}")
+
+
+def cited_recap(world_id: str, source_revision: str, digest: str) -> dict | None:
+    """Resolve an unambiguous original body, never a later working copy."""
+    with page_read_snapshot() as conn:
+        rows = conn.execute(
+            """SELECT w.work_object_id, w.title, original.markdown, current.revision_n
+               FROM content.work_object w
+               JOIN content.page_metadata m USING (work_object_id)
+               JOIN content.work_revision original USING (work_object_id)
+               JOIN content.work_revision current ON current.work_revision_id = w.current_revision_id
+               WHERE w.world_id = %s AND w.work_object_id = %s AND w.status = 'active'
+                 AND w.kind = 'worldbuilding_source' AND m.document_class = 'recap'
+                 AND m.require_processing_intent AND m.recap_session IS NOT NULL
+                 AND original.revision_n = 1 AND original.content_sha256 = %s
+               LIMIT 2""",
+            (world_id, imported_recap_id(world_id, source_revision), digest),
+        ).fetchall()
+    if len(rows) != 1 or sha256_utf8(rows[0][2]) != digest:
+        return None
+    doc, title, body, current = rows[0]
+    return dict(world=world_id, page=str(doc), title=title, body=body, current=current, revision=1)
