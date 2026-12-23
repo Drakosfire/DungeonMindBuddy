@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "c84a1a28aa0b6f0dd4b5fc379692b16569a8455dceec0484ff41a732003ea695"
+        != "61176bc9d73155553b1bee92d45d18043243b870eaf076837c6d6cb1c77d7346"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -40,11 +40,12 @@ def resolve(base, attempt, spec, grant, eligible):
     if (
         any(
             quote.get(field) != save.get(field)
-            for field in ("shape", "radius", "extent", "width", "area_effect")
+            for field in ("shape", "radius", "extent", "width", "area_effect", "direct")
         )
         or quote["program"] != spec["program"]
     ):
         raise Conflict("Mismatched area consequence.")
+    direct = quote.get("direct")
     single = save.get("radius") is None and "shape" not in save
     if not ids:
         if attempt.answers:
@@ -67,12 +68,13 @@ def resolve(base, attempt, spec, grant, eligible):
                 "shape": save.get("shape"),
                 "extent": save.get("extent"),
                 "width": save.get("width"),
+                "direct": direct,
                 "area_effect": quote.get("area_effect"),
             },
         }
     if single and len(ids) != 1:
         raise Conflict("Choose exactly one recipient.")
-    if "caps" in spec and not attempt.requirements_checked:
+    if ("caps" in spec or direct) and not attempt.requirements_checked:
         raise Conflict("Confirm casting range and components.")
     if len(set(ids)) != len(ids) or not set(ids).issubset(eligible):
         raise Conflict("Select each affected creature once.")
@@ -88,6 +90,13 @@ def resolve(base, attempt, spec, grant, eligible):
                 raise Conflict("Check Constitution modifiers.")
             bonuses["constitution"] = r.save
         facts[key] = {"scope": r.scope, "bonuses": bonuses}
+        if direct:
+            if r.cover in direct["blocked"] or r.cover not in direct["save_bonus"]:
+                raise Conflict("Choose a visible target with a clear path.")
+            facts[key]["observation"] = {
+                "visible": attempt.requirements_checked,
+                "cover": r.cover,
+            }
     token = digest(
         [base, grant, attempt.model_dump(mode="json", exclude={"answers", "commit"})]
     )

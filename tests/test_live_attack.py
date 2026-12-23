@@ -452,3 +452,51 @@ def test_area_cantrip(focus):
     a.targets = ["b", "b"]
     with pytest.raises(ApplicationStateConflictError):
         run()
+
+
+@pytest.mark.skipif(
+    not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker integration"
+)
+@pytest.mark.parametrize("cover", ["none", "half", "three_quarters"])
+@pytest.mark.parametrize("roll,expected", [(12, 29), (13, 40)])
+def test_direct_save(cover, roll, expected):
+    saved, a, pair, sheet = fixture(False, [])
+    fields = {
+        "spellCastingClass0": "Cleric",
+        "spellSource1": "Cleric",
+        "spellCastingAbility0": "WIS",
+        "spellName1": "Sacred Flame",
+        "spellPage1": "SRD 5.2.1 159",
+        "spellSaveDC0": "15",
+    }
+    for span in pair[1].evidence.spans:
+        if span.id == "spellAtkBonus0":
+            span.locator = Widget(field="spellSaveDC0", occurrence=1)
+        span.text = fields.get(span.locator.field, span.text)
+    sheet.update(classes="Cleric 6", abilities={"wis": 18}, attacks="")
+
+    def run():
+        return c.evaluate(saved, a, c.bind(pair, sheet, a))
+
+    q = run()["decision"]
+    assert q["direct"]["visible"] and q["count"] == 1
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character", modifier=2, cover=cover)}
+    with pytest.raises(c.Conflict):
+        run()
+    a.requirements_checked = True
+    for bad in [None, "total"]:
+        a.rulings["b"].cover = bad
+        with pytest.raises(c.Conflict):
+            run()
+    a.rulings["b"].cover = cover
+    r = run()
+    assert r["decision"]["count"] == 2
+    a.answers.append({"request": r["request"], "value": {"faces": [5, 6]}})
+    r = run()
+    assert r["decision"]["bonus"] == 2
+    a.answers.append({"request": r["request"], "value": {"d20": [roll], "dice": {}}})
+    assert run()["events"][0]["life"]["hp"] == expected
+    a.rulings["b"].cover = "none" if cover != "none" else "half"
+    with pytest.raises(c.Conflict):
+        run()

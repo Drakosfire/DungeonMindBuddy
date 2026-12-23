@@ -230,3 +230,17 @@ it.each([['Roll once','shared'],['Roll per creature','individual']])('requires a
   fireEvent.click(screen.getByText(/Confirm · Roll healing/));
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({roll_mode:mode,requirements_checked:true}));
 });
+
+it('keeps direct sight confirmation and cover separate from the save bonus',async()=>{
+  const send=paidFixture([3],balances,true,{count:1,direct:{visible:true,blocked:['total'],save_bonus:{none:0,half:0,three_quarters:0}}},'Direct');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Direct'}));
+  fireEvent.click(await screen.findByLabelText('Target Wizard'));
+  fireEvent.change(screen.getByLabelText('Wizard save bonus'),{target:{value:'2'}});
+  const confirm=screen.getByText(/Confirm sight, range/) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(screen.getByText('Half'));
+  expect(screen.getByText(/Cover gives no bonus/)).toBeTruthy();
+  fireEvent.click(confirm);
+  await waitFor(()=>expect(send.mock.lastCall?.[0].requirements_checked).toBe(true));
+  expect(Object.values(send.mock.lastCall?.[0].rulings)).toMatchObject([{modifier:2,cover:'half'}]);
+});
