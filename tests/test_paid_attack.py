@@ -1536,6 +1536,24 @@ def test_cast_ground_once_after_success(monkeypatch, tier):
         and not zone.terrain.source_turn_started
     )
     assert zone.terrain.extra_foot_per_foot == 1
+    from apps.live_control_server.services import cast_commit
+
+    later = current[0].model_dump(mode="json", by_alias=True)
+    later["revision"] += 1
+    later["draft"]["last_cast"] = None
+    apply_restriction(later["draft"], "regain_hp")
+    snapshot = c.CombatEncounterRecord.model_validate(later)
+    attempt = a.model_copy(
+        update={"revision": snapshot.revision, "targets": ["b"], "slot": None}
+    )
+    with pytest.raises(c.Conflict, match="owns this cast identity"):
+        cast_commit.change(
+            snapshot,
+            attempt,
+            {"cast": str(a.cast), "events": [{"target": "b", "hit": False}]},
+        )
+    assert len(snapshot.draft.effects.active) == 2
+    assert snapshot.draft.effects.active[0] == zone
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
     assert current[0].draft.entities == saved.draft.entities
