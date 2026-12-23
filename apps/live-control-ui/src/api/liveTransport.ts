@@ -1003,7 +1003,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     return method === "GET" && init?.body == null
       && (relatedPage[1] === undefined || Number(relatedPage[1]) <= 16383);
   }
-  if (/^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/(?:saved-sections|session-records)\/\d+\/[0-9a-f-]+$/.test(path)) {
+  if (/^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/(?:saved-sections\/\d+\/[0-9a-f-]+|session-records\/\d+\/[0-9a-f-]+(?:\?include_context=true)?)$/.test(path)) {
     return method === "GET" && init?.body == null;
   }
   const conversationLifecycle = /^\/api\/live\/agent\/worlds\/([a-z0-9][a-z0-9_-]{0,62})\/conversations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(?:resume|archive|trash|restore|delete)$/.exec(path);

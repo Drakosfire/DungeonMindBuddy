@@ -13,7 +13,7 @@ export const PlanCitationTargetContext = createContext<PlanCitationTarget | null
 import {citationHref, type PagePin} from '../../api/citedPage';
 import {navigatePrimaryAppHref} from '../../chrome/appNavigation';
 
-export type CitationChoice={pagePin?:PagePin;key:string;number:number;retainText?:boolean;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string;mapRegionHref?:string;pagePin?:PagePin}|{pngBase64:string;title:string}>};
+export type CitationChoice={pagePin?:PagePin;key:string;number:number;retainText?:boolean;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string;sessionContext?:{before:string;after:string};mapRegionHref?:string;pagePin?:PagePin}|{pngBase64:string;title:string}>};
 type Props={preserveReply?:boolean;clearOnHide?:boolean;evidenceScope?:string;warmFirst?:boolean;identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
 /** One disclosure owner; transport adapters must verify the exact cited bytes. */
 export function SourceCitationEvidence(props:Props) {
@@ -25,7 +25,7 @@ export function SourceCitationEvidence(props:Props) {
 }
 function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,evidenceScope,warmFirst,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,inspectOnMount=false,onClose,wave}:Props & {wave:number;warmed:{current:string | undefined}}) {
   const panel=useId(),epoch=useRef(0);
-  const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string;mapRegionHref?:string;pagePin?:PagePin}|null>(null);
+  const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;sessionContext?:{before:string;after:string};title?:string;pngBase64?:string;mapRegionHref?:string;pagePin?:PagePin}|null>(null);
   const [copyStatus,setCopyStatus]=useState<string|null>(null);
   const [attachStatus, setAttachStatus] = useState<{target: string; message: string} | null>(null);
   const planTarget = useContext(PlanCitationTargetContext);
@@ -186,6 +186,9 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
         ? <p>The exact cited {opened.choice.kind} is unavailable. No newer text has been substituted.</p>
         : opened.mapRegionHref ? <a href={opened.mapRegionHref}>Open cited map region</a>
         : opened.pngBase64 ? <img src={`data:image/png;base64,${opened.pngBase64}`} alt={opened.title}/>
+        : opened.sessionContext ? <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>
+            {opened.sessionContext.before}<mark style={{background:"transparent",color:"inherit",fontWeight:700,textDecoration:"underline",textUnderlineOffset:"0.18em"}}>{opened.content}</mark>{opened.sessionContext.after}
+          </p>
         : <WorldPlanAgentAnswer answer={opened.content ?? ''}/>}
     </section>:null}
   </div>;

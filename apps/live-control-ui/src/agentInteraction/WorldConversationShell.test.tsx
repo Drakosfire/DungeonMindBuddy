@@ -1953,7 +1953,7 @@ it("retires a stale answer without resubmitting it or losing the next Send",asyn
   expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
 });
 
-it.each(["original","changed quote","wrong record","wrong turn"])("opens only the exact session citation after reload (%s)",async mode=>{
+it.each(["original","context","unrelated","too long","ambiguous","changed quote","wrong record","wrong turn"])("opens only the exact session citation after reload (%s)",async mode=>{
   const fixture=await savedCitationPreviewFixture("workspace");
   const answer="The ferryman joined the fight.", quote="The ferryman fought beside Névé.";
   const record={world_id:"world",read_id:crypto.randomUUID(),record_sha256:"b".repeat(64),
@@ -1970,17 +1970,26 @@ it.each(["original","changed quote","wrong record","wrong turn"])("opens only th
   render(shell("build"));
   const open=await button(),turn=saved[0].turn_id;
   const evidence={...record,turn_id:turn,segment_index:0,quote};
+  const before="The boat arrived. ", after="\nThe scout stayed.";
   vi.mocked(apiFetch).mockResolvedValueOnce({...evidence,
+    ...(mode==="context"?{passage_context:before+quote+after}:
+        mode==="unrelated"?{passage_context:before}:mode==="too long"?{passage_context:quote+"a".repeat(256)}:
+        mode==="ambiguous"?{passage_context:quote+quote}:{}),
     ...(mode==="changed quote"?{quote:"Other text."}:mode==="wrong record"?{record_sha256:"c".repeat(64)}:
         mode==="wrong turn"?{turn_id:crypto.randomUUID()}:{})});
   fireEvent.click(open);
   if(mode==="original")expect(await screen.findByText(quote)).toBeVisible();
+  else if(mode==="context"){
+    const mark=await screen.findByText(quote,{selector:"mark"});
+    expect(mark).toBeVisible();
+    expect(mark.parentElement?.textContent).toBe(before+quote+after);
+  }
   else {
     expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();
     expect(screen.queryByText(quote)).toBeNull();
     expect(screen.queryByText("Other text.")).toBeNull();
   }
-  expect(apiFetch).toHaveBeenLastCalledWith(`/api/live/agent/worlds/world/conversation/turns/${turn}/session-records/0/${record.read_id}`);
+  expect(apiFetch).toHaveBeenLastCalledWith(`/api/live/agent/worlds/world/conversation/turns/${turn}/session-records/0/${record.read_id}?include_context=true`);
   expect(screen.getAllByText(answer)).toHaveLength(1);
   cited=undefined;
   send("Which threats could return?",true);
