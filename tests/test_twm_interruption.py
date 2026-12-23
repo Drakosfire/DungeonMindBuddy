@@ -358,3 +358,49 @@ def test_creative_partner_preserves_interrupted_prefix(tmp_path, monkeypatch):
     (path / "request.json").write_text(json.dumps(request))
     with pytest.raises(ValueError):
         interrupted.verify(path, turn, creative_partner=True)
+
+
+@pytest.mark.parametrize("page,surface", [
+    ("Home", "workspace"), ("Adventure Prep", "plan"),
+    ("Adventure Run", "play"), ("Build", "build"),
+])
+def test_supplemental_failure_matches_original_send(tmp_path, page, surface):
+    d = tmp_path / "R02"
+    d.mkdir()
+    step = dict(id=d.name, message="Who arrived?", page=page)
+    request = dict(surface=dict(surface_id=surface), message=step["message"],
+                   turn_id="client", client_thread_id="client")
+    turn = dict(turn_id="saved", user_text=step["message"],
+                lifecycle_status="interrupted", assistant_text=None)
+    save(d, "request", request)
+    save(d, "browser", dict(status=200, submission=request,
+                            visible_ms=None, visibleTurn=None))
+    save(d, "delivery-failure", dict(status=503, turn_id="saved"))
+
+    def check(code):
+        detail = dict(code=code)
+        event = dict(schema="dmb_build_turn_stream_v1", client_turn_id="client",
+                     kind="error", status=503, detail=detail)
+        raw = ("data: " + json.dumps(event) + "\n\n").encode()
+        wire = dict(raw_body_hex=raw.hex(), status=200, complete=True,
+                    content_type="text/event-stream")
+        (d / "plan-wire-response.json").write_text(json.dumps(wire))
+        (d / "answer-http.json").write_text(json.dumps(dict(status=503, body=dict(detail=detail))))
+        interrupted.terminal(d, turn, step=step)
+
+    for other in {"workspace", "plan", "play", "build", "unknown"} - {surface}:
+        with pytest.raises(ValueError, match="Unrecognized"):
+            check(other + "_jev_delivery_failure")
+    check(surface + "_jev_delivery_failure")
+    with pytest.raises(ValueError):
+        interrupted.terminal(d, dict(turn, assistant_text="answer"), step=step)
+    with pytest.raises(ValueError):
+        interrupted.terminal(d, turn, step=dict(step, message="Different"))
+    with pytest.raises(ValueError):
+        interrupted.terminal(d, turn, step=dict(step, id="R03"))
+    with pytest.raises(ValueError):
+        interrupted.terminal(d, turn, step=step, campaign=True)
+    with pytest.raises(ValueError):
+        interrupted.delivery_code(False, step=step, request=dict(request, client_thread_id="other"))
+    with pytest.raises(ValueError):
+        interrupted.delivery_code(False, step=step, request=dict(request, surface=dict(surface_id="other")))

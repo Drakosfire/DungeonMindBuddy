@@ -10,11 +10,26 @@ from .reload_evidence import load
 from .score import binding, messages
 
 
-def delivery_code(campaign):
+def delivery_code(campaign, *, step=None, request=None):
+    """The caller supplies the frozen schedule step, never a response label."""
+    if step is not None:
+        from .journey import PAGES
+
+        expected = PAGES[step["page"]][1]
+        if (
+            campaign
+            or expected not in {"workspace", "build", "plan", "play"}
+            or request["surface"]["surface_id"] != expected
+            or request["message"] != step["message"]
+            or not request["turn_id"]
+            or request["turn_id"] != request["client_thread_id"]
+        ):
+            raise ValueError("Unbound supplemental interruption")
+        return f"{expected}_jev_delivery_failure"
     return "workspace_jev_delivery_failure" if campaign else "plan_jev_delivery_failure"
 
 
-def terminal(path, turn, *, campaign=False):
+def terminal(path, turn, *, campaign=False, step=None):
     request = load(path, "request")
     wire = load(path, "plan-wire-response")
     raw = bytes.fromhex(wire["raw_body_hex"])
@@ -48,7 +63,14 @@ def terminal(path, turn, *, campaign=False):
         or wire["status"] not in (200, 503)
         or browser["status"] != wire["status"]
         or status != 503
-        or body["detail"]["code"] != delivery_code(campaign)
+        or body["detail"]["code"] != delivery_code(campaign, step=step, request=request)
+        or (step is not None and (
+            path.name != step["id"]
+            or browser["submission"] != request
+            or turn["lifecycle_status"] != "interrupted"
+            or turn["assistant_text"] is not None
+            or turn["user_text"] != request["message"]
+        ))
         or load(path, "answer-http") != dict(status=status, body=body)
         or load(path, "delivery-failure")
         != dict(status=status, turn_id=turn["turn_id"])
@@ -59,11 +81,15 @@ def terminal(path, turn, *, campaign=False):
         raise ValueError("Unrecognized interrupted delivery")
 
 
-def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False):
+def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False, step=None):
     from .c3_capture import calls
     from .turns import pin
 
-    if creative_partner or campaign:
+    if step is not None:
+        if creative_partner or campaign:
+            raise ValueError("Ambiguous interruption schedule")
+        prompts = {step["id"]: step["message"]}
+    elif creative_partner or campaign:
         if creative_partner and campaign:
             raise ValueError("Ambiguous interruption schedule")
         from evals.creative_partner.home import schedule
@@ -71,7 +97,7 @@ def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False)
         prompts = dict(item for group in schedule(campaign=campaign) for item in group)
     else:
         prompts = messages()
-    terminal(path, turn, campaign=campaign)
+    terminal(path, turn, campaign=campaign, step=step)
     request = load(path, "request")
     before, after = (load(path, "history-" + name) for name in ("before", "after"))
     world, thread = after["world_id"], after["active_conversation_id"]
