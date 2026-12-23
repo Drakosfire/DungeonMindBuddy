@@ -329,3 +329,42 @@ GPT-6 Luna fast used 35,722 input and 7,766 output tokens across 16 distinct
 requests with no retries. Provider time totaled 43.988 seconds, median
 3.281 and nearest-rank p95 4.084. First prose median was 2.227 seconds
 and p95 3.105. Billed cost was unavailable on all 16.
+
+### Resolving the session before applying the original rules
+
+**Hold.** Six of six factual checks passed, including the corrected session
+and clarification before naming participants. Seven of ten reuse checks
+passed. The two blind readers agreed on all 16 content judgments in opposite
+orders. The separate citation check matters even when the prose passes.
+
+| R04 origin | Change from the archived grounded advice answers |
+|---|---|
+| Home, Graph, Players, cross-page | Four retained passes |
+| Build, Combat Tracker, Statblock | Three gains. Both unused threats recommended with support |
+| Adventure Prep | Lost. Identified both but gave no recommendation and omitted the roster citation |
+| Adventure Run | Lost. Readers accepted the advice, but only the plan and scene note were cited |
+| Ingest | Lost. Preparing the cut threat “again” implied it had been prepared before |
+
+Both the nine-pass target and retention of all seven original passes were
+missed. No answer recommended all six threats this time. The original
+comparison rules plus the session paragraph preserved the factual result
+seen in the broader replacement. Single samples cannot establish which
+wording caused the differences. Preserve the distinction between identifying
+eligible options, recommending them and supporting their histories. Check
+each separately before accepting a prompt change.
+
+[Buddy #8635](https://github.com/Drakosfire/DungeonMindBuddy/pull/8635)
+at `41c0ad506099c6926aec6b294e8f89a1c3617536` reproduced the original
+16 final writer requests from `cf0ea11d666b70ccc11837d3` and prepended only
+the first session selection paragraph from #8631. All 16 changed requests
+were distinct from the earlier replacement wires.
+[OverMind #295](https://github.com/Drakosfire/DungeonOverMind/pull/295)
+at `44b8475d7b782808769a9321d1fee4d1c77d10c8` registered the variant.
+Receipt `eeafefaabd911ceb9cf174cc` completed once without retries.
+All returned quotes resolved against the original records. This does
+not prove completeness of citation coverage, retrieval or reopened delivery.
+
+GPT-6 Luna fast used 35,594 input and 6,135 output tokens. Provider time
+totaled 34.322 seconds, median 2.338 and nearest-rank p95 3.420. First prose
+median was 1.441 seconds and p95 2.164. Billed cost was unavailable.
+No new mounted score, campaign write or production change.
