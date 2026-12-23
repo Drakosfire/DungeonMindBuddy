@@ -592,3 +592,11 @@ def test_edit_named_document(chat, mode):
     saved = chat.post("play", "Replace dusk with dawn in Mirathorn.")
     assert bool(saved.get("saved_document")) == (mode == "named"), saved["assistant_text"]
     assert chat.read().markdown == (NEW if mode == "named" else OTHER if mode == "late" else OLD)
+
+
+def test_recap_request_cannot_edit_unbound_lore(chat):
+    chat.vote = "edit_document"
+    saved = chat.post("plan", "Change dusk to dawn in the Mirathorn recap, campaign C99, Session 32.")
+    assert "saved_document" not in saved
+    assert chat.calls == [("requested_work", "source_scope")]
+    assert chat.read().markdown == OLD

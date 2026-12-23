@@ -40,13 +40,15 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         token = campaign(conn, page)
         working = repository.get_working_copy_revision(conn, page.document_id)
         source, layout = page.history(conn)
+    explicit = re.findall(
+        r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""",
+        turn.user_text)
+    sessions = re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", turn.user_text)
+    if not token and (explicit or sessions):
+        return "That document has no matching campaign and session binding. I left it unchanged.", None
     if token:
         actual, campaigns = create.list_recap_campaigns(turn.world_id)
         selected = {key for key in campaigns if create._mentioned(turn.user_text.casefold(), key.casefold())}
-        explicit = re.findall(
-            r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""",
-            turn.user_text)
-        sessions = re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", turn.user_text)
         if (token != actual or page.metadata.recap_campaign_id not in campaigns
                 or any(key.rstrip(".").casefold() != page.metadata.recap_campaign_id.casefold() for key in explicit)
                 or selected - {page.metadata.recap_campaign_id}
