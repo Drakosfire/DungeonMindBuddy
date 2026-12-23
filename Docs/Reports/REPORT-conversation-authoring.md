@@ -428,3 +428,33 @@ answer for the action question. Connecting Markdown to the disposable App
 and supplying a valid action answer resolved both without product edits.
 These checks establish local delivery with controlled choices. They carry
 no new model scores, inference costs or signed-in production write credit.
+
+### Conversational Undo after the retained edit
+
+**Passed for the seventh Send.** On serving tree `8757fea6235e`,
+[registration 362](https://github.com/Drakosfire/DungeonOverMind/pull/362)
+completed with receipt `f52acea0e9455de40c573ab8`. The two provider requests
+both included all six preceding exchanges. From Home, “Undo that” selected
+`undo_document` (Jev confidence 0.99). Luna chose the previous change
+without a title. The service restored the original Markdown exactly before
+any direct Undo endpoint call. Reopening showed seven completed messages
+and the same final reply. Only the sixth message carried an undone change.
+The creation remained in effect. Repeating the inverse and reversing
+creation during cleanup preserved the 51 original page IDs.
+
+| Measurement | Seconds | Input tokens | Output tokens |
+| --- | ---: | ---: | ---: |
+| Jev 1.14.0 | 0.719 | 1,323 | 140 |
+| GPT-6 Luna fast, low effort | 2.362 | 452 | 114 |
+| Mounted Send, including service work | 3.480 | 1,775 | 254 |
+
+No billing or first-visible-prose measurement was available. The isolated
+Elderwyld copy used a simulated owner. The first six turns came from the
+offline setup and retained responses described above. The earlier heading
+failure stands. This checks a single live Undo decision and its execution.
+
+[Registration 361](https://github.com/Drakosfire/DungeonOverMind/pull/361)
+stopped with receipt `926b7cb8980f289421cb3ad3` and HTTP 503 before either
+outbound call. The adapter looked for request seven in the first six
+requests' folder. The replacement separated the paths and ran the same
+byte checks offline before dispatch. All eight request hashes stayed fixed.
