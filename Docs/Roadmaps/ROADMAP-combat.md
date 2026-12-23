@@ -286,18 +286,39 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
 · [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)
 
-**Current decision.** Revision 13 constructs 8/339, with four live generated
-attacks. Full coverage remains unmeasured. The audit flags 72 roots for
-both damage and saves. Three already construct offline. Start with the
-save-damage path using Acid Splash, a slotless area cast. Prove shared dice
-and distinct save results. Circle of Death tests half damage and payment
-boundaries. Inflict Wounds rejects a second recipient. Require no change
-to existing attack outcomes. Keep unsupported grants inspectable until
-their prerequisites are qualified.
+**First delivery · area saves.** [Graph release](https://github.com/Drakosfire/RulesIngestion/pull/137)
+→ [Rust transport](https://github.com/Drakosfire/RulesEngine/pull/19)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8573)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8574).
+Revision 13 already contained the required semantics. Re-running discovery
+and comparing every route digest against projection.csv plus gain.csv
+gave 339 matches, eight constructed, two partial and 329 held.
+The attack bundle stayed byte-identical. No new Gold edits or spell dispatch.
 
-Reuse direct tracker targeting. Each area member appears once. Ask for
-one shared roll and individual saves, apply one atomic encounter change,
-and verify undo. Keep the GM responsible for area membership.
+The admitted worker gave 0 and 11 from one 11, and 17 and 35 from one
+35 with Circle of Death. Inflict Wounds rejected a second recipient.
+Paid saves stay offline. Use the accepted printed DC. Ask for individual
+save modifiers including zero. A neutral effect can still need a
+concentration check. Preserve ownership while excluding its roll contribution.
+The regression covers failed maintenance and serialized undo. Both Buddy
+branches passed 30 backend and 91 UI tests plus TypeScript.
+
+Keep the GM responsible for membership. The existing undo format holds
+four recipients. Larger groups, unresolved conditions, unsupported
+histories and external advantage or disadvantage require manual resolution.
+Expand readers before writing larger receipts. Recheck the audit before
+choosing another grant. Full spell coverage remains unmeasured.
+
+[Activation and public checks](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51253624603)
+passed at 9596e688ce12. Signed-in Elderwyld test encounter revisions 12–14
+used a disposable level-five Wizard casting Acid Splash from the sheet.
+Two tracker rows, shared 5 + 6, DC 15. The Warlock saved at 12 + 3
+and stayed at 36 HP. The Wizard failed at 11 + 3 and fell to 25.
+Reload retained the result and undo restored all three actors to 36.
+The roster import returned 504 before the original save appeared. Check
+both World identity and roster before retrying. The revision conflict
+prevented a duplicate. Five generated spells now have live paths under
+qualified grants, including four attacks. This is a delivery gain of one.
 
 ### Statblock casting · Target on the tracker
 
