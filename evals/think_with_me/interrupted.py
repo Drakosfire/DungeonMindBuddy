@@ -32,8 +32,13 @@ def delivery_code(campaign, *, step=None, request=None):
 def _check_location(path, step, request, browser):
     from .journey import Journey
 
-    record = load(path.parent, "fixture")["record"]
-    target = Journey(record, [step]).target(step["page"])
+    fixture = load(path.parent, "fixture")
+    record, steps = fixture["record"], fixture["steps"]
+    (index,) = [n for n, item in enumerate(steps) if item["id"] == step["id"]]
+    if steps[index] != step:
+        raise ValueError("Unrecognized supplemental step")
+    direct = all(item["page"] == step["page"] for item in steps[:index])
+    target = Journey(record, steps).target(step["page"], direct=direct)
     location = browser["location"]
     if (
         location != load(path, "arrival")["location"]

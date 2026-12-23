@@ -374,9 +374,11 @@ def test_supplemental_failure_matches_original_send(tmp_path, page, surface):
                 lifecycle_status="interrupted", assistant_text=None)
     save(d, "request", request)
     from evals.think_with_me.journey import PAGES
-    save(tmp_path, "fixture", dict(record=dict(world="world", active="run-id",
+    save(tmp_path, "fixture", dict(steps=[step], record=dict(world="world", active="run-id",
          plan=dict(document_id="doc"), build=dict(document_id="doc"))))
     params = dict(world="world")
+    if surface in ("plan", "build"):
+        params.update(documentId="doc")
     if surface == "play":
         params.update(mode="run", run="run-id")
     location = dict(name=page, path=PAGES[page][0], params=params)
@@ -424,8 +426,8 @@ def test_supplemental_verify_original_page(tmp_path, monkeypatch):
     req = dict(load(d, "request"), surface=dict(surface_id="plan"))
     (d / "request.json").write_text(json.dumps(req))
     step = dict(id=d.name, message=req["message"], page="Adventure Prep")
-    save(d.parent, "fixture", dict(record=dict(world="world", plan=dict(document_id="doc"))))
-    location = dict(name=step["page"], path="/adventure", params=dict(world="world"))
+    save(d.parent, "fixture", dict(steps=[step], record=dict(world="world", plan=dict(document_id="doc"))))
+    location = dict(name=step["page"], path="/adventure", params=dict(world="world", documentId="doc"))
     save(d, "arrival", dict(location=location))
     browser = dict(load(d, "browser"), location=location, submission=req)
     path = d / "browser.json"
@@ -437,8 +439,15 @@ def test_supplemental_verify_original_page(tmp_path, monkeypatch):
         path.write_text(json.dumps(dict(browser, **change)))
         with pytest.raises(ValueError, match="Unrecognized"):
             interrupted.verify(d, turn, step=step)
-    for wrong in (dict(location, path="/graph"), dict(location, params=dict(world="world", mode="run"))):
+    for wrong in (dict(location, path="/graph"), dict(location, params=dict(world="world", documentId="doc", mode="run")),
+                  dict(location, params=dict(world="world", documentId="other")),
+                  dict(location, params=dict(world="world"))):
         path.write_text(json.dumps(dict(browser, location=wrong)))
         (d / "arrival.json").write_text(json.dumps(dict(location=wrong)))
         with pytest.raises(ValueError, match="location"):
             interrupted.verify(d, turn, step=step)
+    # The last location lacks documentId. A return via navigation permits that.
+    fixture = load(d.parent, "fixture")
+    fixture["steps"] = [dict(step, id="first"), dict(step, id="away", page="Home"), step]
+    (d.parent / "fixture.json").write_text(json.dumps(fixture))
+    assert interrupted.verify(d, turn, step=step)
