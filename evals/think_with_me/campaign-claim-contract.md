@@ -1,0 +1,13 @@
+# Can a claim stay within its selected passage?
+
+[Advice first](https://github.com/Drakosfire/DungeonMindBuddy/pull/8743) reached 7/10. Eight claims required another same-session record already linked. Four had ambiguous subjects. The [earlier quote-first intervention](campaign-ground-advice.md#quote-order) reached 38/39 individual citation passes but lost reuse on another prefix. Here bind a named subject to the chosen quote through the text field description, keeping general advice instructions intact. Evaluate the combination only. No attribution to individual changes.
+
+## Frozen diagnostic
+
+Run the archived ten R04 positions in original group order followed by the same six controls as the advice study. Keep the strongest run's actual messages, evidence, policy, instructions, allowed outputs, streaming and GPT-6 Luna fast. Bind its completed receipt, report and exact provider request bytes via its original observer at adb6dd2b328. Move session claim text after the existing selector and quotation in properties and required. Describe only this text field with the scope guidance in claim_contract.py. Accept exactly the original values. Preserve low effort. Verify the inverse SDK bytes for every item before sending. No control resend. One call each at most, no retries, tools, Jev, effects, browser, private campaign, sealed material or production. A break stops dispatch. Keep all 16 positions, report any missing evidence.
+
+## Decision
+
+Use two independent opposite-order blind readings of answer content. Check the requested set, played and prepared distinctions, cut and reserve, GM choice, unsupported implications and tied-session clarification. Preserve the frozen content key. Bind selected quotes to the original authorized passages. Require plan, roster and play support for reuse and the corresponding source for each factual position. Separately audit each cited reuse statement in isolation with two blind readers given title, source class and exact quote. Record splits as unknown. Distinguish absent citations, insufficient excerpts, wrong recommendations and incorrect reasoning in advice. No credit for unresolved judgments. Report ambiguous references separately from wrong record authority. Keep the frozen score unchanged.
+
+Consider a mounted comparison only for at least 9/10 reuse and 6/6 factual with no lost pass, unsupported historical claim or unresolved support. Report actual call count, first prose and completion timing, usage, price availability, gains and losses against retained outcomes. This comparison fixes the actual preceding assistant turns. It cannot measure downstream changes to the dialogue, mounted delivery or causal reliability from one sample. Keep all original scores and holds.
