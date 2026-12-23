@@ -89,6 +89,14 @@ CITATIONS = ResponsePromptComponent("citations", "3", _CITATION_START +
     "Keep authored context distinct from played truth." + _CITATION_END)
 RECAP_CITATIONS = ResponsePromptComponent("citations", "4", _CITATION_START +
     "Distinguish recorded events from proposed or imagined ones." + _CITATION_END)
+PAGE_ATTRIBUTION = ResponsePromptComponent("page_attribution", "2",
+    "A page title alone cannot establish document type, session or campaign. "
+    "When only ordinary pages support a claim about play, separate evidence from uncertainty. "
+    "First, use related_page_claim for each page’s account, naming its title "
+    "in quotes and citing the exact passage. Then use a separate discussion segment "
+    "only for what remains unverified about actual play. "
+    "For questions about the text itself, answer directly.")
+
 RECAP_PAGES = ResponsePromptComponent("related_pages_response", "3",
     "Follow each saved page's role. A designated session recap can establish events and participation "
     "it explicitly records, even on its own. Answer those details directly. Other pages support "
@@ -482,6 +490,8 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Active response instructions must be nonblank")
             components += (ResponsePromptComponent(name, "1", text),)
+    if world_reply and task == "answer" and related_page_instructions is not None:
+        components += (PAGE_ATTRIBUTION,)
     if recap_pages:
         components += (RECAP_PAGES,)
     if single_variant_base:

@@ -560,11 +560,12 @@ def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, st
     return reader
 
 
-@pytest.mark.parametrize("hosted,surface", [
-    *((hosted, surface) for hosted in (False, True) for surface in ("plan", "workspace", "play", "build")),
-    ("inspect", "plan"), ("inspect", "build"),
+@pytest.mark.parametrize("hosted,surface,split", [
+    *((hosted, surface, False) for hosted in (False, True) for surface in ("plan", "workspace", "play", "build")),
+    ("inspect", "plan", False), ("inspect", "build", False),
+    (False, "workspace", True),
 ])
-def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request, hosted):
+def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request, hosted, split):
     from tests.page_fixtures import create_page_fixture, save_page
     title = "Canals ![Bridge](dmb-media:private-cover)"
     text = ("![Plan](dmb-media:private-map)\n\nNévé hid the [silver bell]"
@@ -591,7 +592,12 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
                                  message_override="What did Névé hide?", hosted=boundary,
-                                 inspect_relationship=hosted == "inspect")
+                                 inspect_relationship=hosted == "inspect",
+                                 writer_segments=[
+                                     dict(kind="related_page_claim", text="The page “Canals” says Névé hid the silver bell.",
+                                          read_id="page0", supporting_quotes=["Névé hid the silver bell."]),
+                                     dict(kind="discussion", text="Whether that happened in play is unclear."),
+                                 ] if split else None)
     assert not any(getattr(event, "world_action", None) for event in turn.graph_context_execution.events)
     assert events[:4] == ["world", "read", "choose", "read"]
     assert events[-3:] == ["context", "write", "complete"]
@@ -1796,6 +1802,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "A designated session recap can establish" in packet["instructions"]
                     assert "Use the passage to date events" in packet["instructions"]
                     assert "not played truth" not in packet["instructions"]
+                    assert "A page title alone cannot establish" not in packet["instructions"]
                     assert "Other pages support authored statements only" in packet["instructions"]
                     assert work["related_authored_pages"]["role"] == "see_each_page"
                     assert page["role"] == "saved_session_recap_v1"
@@ -1806,6 +1813,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 else:
                     assert "A designated session recap can establish" not in packet["instructions"]
                     assert "Use the passage to date events" not in packet["instructions"]
+                    assert "A page title alone cannot establish" in packet["instructions"]
+                    assert "First, use related_page_claim" in packet["instructions"]
+                    assert "a separate discussion segment" in packet["instructions"]
                     assert "Saved authored pages describe authored material" in packet["instructions"]
                     assert set(page) == {"title", "read_id", "markdown"}
                 assert "private red herring" not in req.content.decode()
@@ -2647,7 +2657,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "Névé hid the silver bell." in saved["assistant_text"]
         if not first_read:
             assert "public_rules_lookup" in decisions.calls[1].content.decode()
-        claim, = turn.completion.answer_segments
+        if writer_segments is None:
+            claim, = turn.completion.answer_segments
+        else:
+            claim, uncertainty = turn.completion.answer_segments
+            assert uncertainty.kind == "discussion" and uncertainty.text == writer_segments[1]["text"]
+            assert [s["kind"] for s in saved["citation_preview"]["answer_segments"]] == [
+                "related_page_claim", "discussion"]
         assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
         for call in [*decisions.calls, *wire.calls]:
             assert b"dmb-media:" not in call.content and b"22222222-2222-4222-8222-222222222222" not in call.content
