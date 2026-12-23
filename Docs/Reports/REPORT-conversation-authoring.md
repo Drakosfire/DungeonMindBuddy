@@ -390,3 +390,41 @@ also passed isolated Chromium verification with controlled replies across
 Build, Home and Adventure. Both inverses survived reopening Home. Under
 forced save failure the conflicting copies view retained the separate
 editor draft after each reversal. This is local recovery evidence.
+
+### Active Adventure and its saved plan during authoring
+
+[Serving change 8835](https://github.com/Drakosfire/DungeonMindBuddy/pull/8835)
+[deployed successfully](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51459063868)
+at `8757fea6235e`. A fresh signed-in Elderwyld Home tab loaded history and
+the composer. No messages were sent in the production campaign.
+
+Two isolated Chromium checks on that exact tree used the 51-page Elderwyld
+copy, two campaign bindings, real App storage, simulated owner identity and
+controlled provider replies. Each created an Adventure with an excerpt of
+the existing Session 32 material, committed the card through Markdown
+prepare and commit, started Play, and verified an active run. The optional
+Combat template endpoint was unavailable in the harness.
+
+| Send | First workflow | Second workflow |
+| --- | --- | --- |
+| 1 | Create recap from Build | Same |
+| 2–5 | Discuss heading on Home, Play, Build, Home | Use saved Adventure editor instead of Play |
+| 6–7 | Apply earlier correction, then conversational Undo from Play | Both from saved Adventure editor |
+| Afterward | Use receipt Undo for creation, reopen Play and Home | Same |
+
+All seven Sends in each workflow matched the terminal client identity and
+reopened in order with identical saved turn IDs, idempotency keys, requests
+and answers. Each of the three Adventure-origin requests named the original
+run in Play or the saved Adventure document in the editor. The recap opened
+in Build and survived reload. Both reversals appeared in Home history and
+the separately edited tab retained its unsaved text in conflict recovery.
+The page inventory returned to the original 51 IDs. Run and manifest,
+effective content and review responses were unchanged across four reads
+each in the Play workflow and two each in the editor workflow.
+
+During setup the harness first blocked Markdown preparation. A separate
+editor attempt returned 503 when the offline stub used the source-scope
+answer for the action question. Connecting Markdown to the disposable App
+and supplying a valid action answer resolved both without product edits.
+These checks establish local delivery with controlled choices. They carry
+no new model scores, inference costs or signed-in production write credit.
