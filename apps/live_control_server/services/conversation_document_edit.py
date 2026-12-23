@@ -64,12 +64,13 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     patch = await create.resolve_arguments(action, context, instructions=_INSTRUCTIONS,
         schema=Patch.model_json_schema(), name="edit_document", effort="low",
         validate=lambda raw: (Patch.model_validate(raw), {}))
-    if patch.target != kind or patch.title != page.title:
+    # A previous-result claim must pass the journal's full receipt check.
+    if patch.title != page.title or patch.target not in (kind, "previous"):
         return _UNAVAILABLE, None
     body, presentation = patch.apply(source.markdown, layout)
     if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
         return _UNAVAILABLE, None
-    return journal.answer(page.title), (page, working, body, presentation, kind, observed, token)
+    return journal.answer(page.title), (page, working, body, presentation, patch.target, observed, token)
 
 
 def _command(dispatch, adapter, result):

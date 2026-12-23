@@ -609,3 +609,27 @@ def test_campaign_word_in_document_title(chat):
     saved = chat.post("plan", "Replace dusk with dawn in Campaign Notes.")
     assert saved["saved_document"]["document_id"] == key
     assert chat.read(key).markdown == NEW
+
+
+@pytest.mark.parametrize("case", ["same", "different", "stale", "duplicate"])
+def test_quoted_title_in_previous_result_edit(chat, case, tmp_path):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
+    first = chat.post(message="Save a new page called River. " + OLD)
+    document = first["saved_document"]["document_id"]
+    if case == "stale":
+        save_page(tmp_path, document, OLD + " A later change.")
+    if case == "duplicate":
+        chat.add("River", OTHER)
+    title = "Mirathorn" if case == "different" else "River"
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title=title, operation="replace", original="dusk", replacement=title)
+    changed = chat.post("plan", f'In that saved page, replace “dusk” with “{title}”.', previous=first)
+    if case == "same":
+        assert changed["saved_document"]["document_id"] == document
+        assert chat.read(document).markdown == OLD.replace("dusk", title)
+        assert chat.undo(changed) == chat.undo(changed)
+    else:
+        assert "saved_document" not in changed
+    assert chat.read(document).markdown == (OLD + " A later change." if case == "stale" else OLD)
+    assert chat.read().markdown == OLD
