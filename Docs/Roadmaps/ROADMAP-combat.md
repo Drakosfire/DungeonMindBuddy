@@ -270,6 +270,14 @@ submitted transcript. Undo needs the exact resulting revision and restores
 the affected fields and prior lifetime history together. Later edits close
 the undo window. A pre-receipt reader cannot open a changed draft. Deploy
 a compatible reader before enabling writes and keep it for recovery.
+### H4 · Dynamic spell construction
+
+[Whole-graph audit](https://github.com/Drakosfire/RulesIngestion/pull/133) · [Goal](https://github.com/Drakosfire/DungeonOverMind/pull/267)
+
+Seven of 339 Spell nodes produced reviewed interactions without a supplied spell list. Three attacks, three damage saves and one staged save replayed offline. Two more stopped after partial compilation. Of 330 holds, 18 failed root evidence checks and 312 lacked a usable entry. No new spell qualified.
+
+Only the three attack routes use the live attack catalog. Sleep and Summon Fey still have separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Before expanding Cast, require the frozen audit to discover an additional interaction through typed graph changes alone. Keep eligibility and spatial rulings with the GM.
+
 ### H5.4–H5.6 · Levelled attacks from the statblock
 
 Deployed and [verified signed in at both levels](../Reports/REPORT-H5-casting.md#deployment-and-signed-in-verification).
