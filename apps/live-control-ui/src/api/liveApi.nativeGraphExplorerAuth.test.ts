@@ -2267,3 +2267,22 @@ it("admits only scoped bodyless Combat effect history reads on both hosted paths
     expect(new Headers(init?.headers).has("Authorization")).toBe(false);
   }
 });
+
+it("admits only scoped same-origin POST for a standard Combat cast", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const path = "/api/live/combat/encounters/12345678-1234-1234-1234-123456789abc/cast?world_id=managed";
+  const init = {method:"POST", body:JSON.stringify({revision:1})};
+  await api.authenticatedApiFetch(path, init);
+  expect(fetch.mock.calls[0][1]).toMatchObject({credentials:"same-origin", cache:"no-store"});
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  for (const invalid of [path+"&world_id=other", path.replace("/cast", "/cast/other"), path.replace("12345678-", "")]) {
+    await expect(api.authenticatedApiFetch(invalid, init)).rejects.toThrow(/exact same-origin/);
+  }
+  for (const invalid of [{}, {method:"POST"}, {...init, method:"PUT"}]) {
+    await expect(api.authenticatedApiFetch(path, invalid)).rejects.toThrow(/exact same-origin/);
+  }
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
