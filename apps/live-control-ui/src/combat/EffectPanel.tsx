@@ -120,7 +120,8 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
       {item.prevention&&<div>{item.prevention.operation==='regain_hp'
         ? 'Cannot regain HP until the end of '+name(item.source_id)+'’s '+(item.prevention.source_turn_started?'current':'next')+' turn.'
         : 'No Opportunity Attacks until the start of '+name(item.target_ids[0])+'’s next turn. Other reactions are unaffected.'}</div>}
-      {item.speed&&<div>Speed and special speeds −{item.speed.feet} ft until the start of {name(item.source_id)}’s next turn. Apply only the strongest instance of this spell.</div>}
+      {item.speed?.expires==='elapsed'&&<div>Speed and special speeds +{item.speed.feet} ft · {item.speed.remaining_cycles} rounds remaining at {name(item.source_id)}’s initiative. Copies of this spell don’t stack.</div>}
+      {item.speed?.expires==='source_next_start'&&<div>Speed and special speeds −{item.speed.feet} ft until the start of {name(item.source_id)}’s next turn. Apply only the strongest instance of this spell.</div>}
       {item.notes&&<div>{item.notes}</div>}
       {item.stages&&<button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>Wake {name(item.target_ids[0])}</button>}
       {!expired.has(item.id)&&(!item.stages||item.stages.phase==='repeat')&&item.instructions.map((step,i)=><div key={i}>Next · {trigger(step)} · {step.action} {step.amount} {step.instruction}

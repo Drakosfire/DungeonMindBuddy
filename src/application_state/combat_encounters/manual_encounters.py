@@ -129,6 +129,8 @@ class ManualEncounterDraft(_Model):
         actors = {actor.id: actor for actor in self.entities}
         if self.effects is not None:
             self.effects.check_roster(set(actors))
+            if any(e.speed and e.speed.expires == "elapsed" for e in self.effects.active):
+                raise ValueError("Elapsed speed requires standard initiative")
         if len(actors) != len(self.entities):
             raise ValueError("participant IDs must be unique")
         side_ids = {side.id for side in self.sides}

@@ -1864,6 +1864,32 @@ describe("CombatRosterModule", () => {
     fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));
   });
 
+  it('distinguishes the source from recipients on a restored elapsed increase',async()=>{
+    const speed={id:'quick',name:'Stride',source_id:entity.id,target_ids:['other','ally'],
+      owner_id:null,summon_ids:[],concentration:false,notes:'',rounds_left:null,instructions:[],
+      speed:{kind:'increase_speed',action:'opaque',feet:10,include_special:true,expires:'elapsed',
+        remaining_cycles:600,awaiting_source:false} as const};
+    const initial=record({draft:{...record().draft,active_turn_entity_id:entity.id,
+      entities:[{...entity,name:'Mage'},{...entity,id:'other',order:2,name:'Scout'},{...entity,id:'ally',order:3,name:'Knight'}],
+      effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[speed]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    const chips=await screen.findAllByText('◇ Speed +10 ft');
+    expect(chips).toHaveLength(2);
+    fireEvent.click(chips[0]);
+    expect(screen.getByText(/Speed and special speeds .*600 rounds remaining at Mage/)).toBeVisible();
+    fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));
+    click('End Stride for Scout · Mage');
+    expect(screen.getAllByText('◇ Speed +10 ft')).toHaveLength(1);
+    click('End Stride for Mage');
+    expect(screen.queryByText('◇ Speed +10 ft')).toBeNull();
+  });
+
   it('shows the strongest speed chip and reveals the remaining source after expiry',async()=>{
     const slow=(source_id:string,feet:number)=>({
       id:'slow-'+source_id,name:'Frost',source_id,target_ids:['ally'],owner_id:null,summon_ids:[],
