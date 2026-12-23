@@ -575,3 +575,54 @@ it('holds only the next recipient end and consumes one later roll through reload
   expect(leave(resolved)).toBeNull();
   expect(()=>resolvePrompt(resolved,prompt.id,{result:'applied'})).toThrow(/closed/);
 });
+
+const swift:OngoingEffect={...slow,id:'swift',source_id:'wolf',target_ids:['target','caster'],
+  speed:{kind:'increase_speed',action:'quick',feet:10,expires:'elapsed',include_special:true,
+    remaining_cycles:2,awaiting_source:false}};
+
+it('counts full source cycles through checkpoint, reload, Back and recipient removal',()=>{
+  const cast=beginEffect(step(encounter()),swift);
+  const wrapped=step(step(cast));
+  expect(wrapped.effects!.active[0].speed).toMatchObject({remaining_cycles:2,awaiting_source:true});
+  const resumed=checkpoint(JSON.parse(JSON.stringify(wrapped)));
+  const next=step(resumed);
+  const replay=step(step(next,'previous'));
+  expect(replay.effects!.active[0].speed).toMatchObject({remaining_cycles:1,awaiting_source:false});
+  const left=endFromRow(replay,'swift','target');
+  expect(left.effects!.active[0].target_ids).toEqual(['caster']);
+  const last=step(step(left));
+  expect(last.effects!.active).toHaveLength(1);
+  expect(step(last).effects!.active).toEqual([]);
+});
+
+it('counts a skipped source position when the caster is defeated',()=>{
+  const cast=beginEffect(step(encounter()),swift);
+  const target=step(cast);
+  target.entities=target.entities.map(e=>e.id==='wolf'?{...e,defeated:true}:e);
+  const back=step(target);
+  expect(back.active_turn_entity_id).toBe('caster');
+  expect(step(back).effects!.active[0].speed).toMatchObject({remaining_cycles:1,awaiting_source:false});
+});
+
+it('keeps equal copies independent, showing the latest and restoring the previous one',()=>{
+  const second={...swift,id:'other',source_id:'caster'};
+  const both=beginEffect(beginEffect(encounter(),swift),second);
+  expect(rowEffects(both.effects!.active,'target')).toEqual([second]);
+  const released=endFromRow(both,'other','target');
+  expect(rowEffects(released.effects!.active,'target')).toEqual([swift]);
+  expect(endFromRow(both,'swift','wolf').effects!.active).toEqual([second]);
+});
+
+it('does not accept missing targets, double clocks or invalid cycle counts',()=>{
+  for(const bad of [{...swift,target_ids:[]},{...swift,rounds_left:2},
+    {...swift,speed:{...swift.speed!,remaining_cycles:0}}]){
+    expect(()=>beginEffect(encounter(),bad)).toThrow();
+  }
+});
+
+it('retains the suppressed self-cast as a source control without a second bonus',()=>{
+  const own={...swift,source_id:'caster'};
+  const both=beginEffect(beginEffect(encounter(),own),{...swift,id:'second'});
+  expect(rowEffects(both.effects!.active,'caster').map(e=>e.id)).toEqual(['swift','second']);
+  expect(rowEffects(both.effects!.active,'target').map(e=>e.id)).toEqual(['second']);
+});
