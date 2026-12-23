@@ -92,3 +92,13 @@ it('checks restriction timing and recipient cardinality on recovery',()=>{
   expect(valid({...term,operation:'regain_hp'})).toBe(false);
   expect(valid(term,['actor','other'])).toBe(false);
 });
+
+it('keeps ground effects independent of creature membership',()=>{
+  const valid=(target_ids:string[])=>isCombatRecoveryDraft({...draft,entities:[actor],
+    effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
+      id:'zone',name:'Spell',source_id:'actor',target_ids,owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:null,instructions:[],terrain:{action:'opaque',program:'b'.repeat(64),terrain:'Difficult Terrain',substrate:'ground_in_cylinder',
+      ends:'end_of_casters_next_turn',extra_foot_per_foot:1,source_turn_started:false}}]}});
+  expect(valid([])).toBe(true);
+  expect(valid(['actor'])).toBe(false);
+});

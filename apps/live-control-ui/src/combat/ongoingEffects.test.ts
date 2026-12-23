@@ -518,3 +518,16 @@ it('prevents recurring HP recovery only during the recipient restriction and kee
   const oa:OngoingEffect={...hp,prevention:{...hp.prevention!,operation:'opportunity_attack',expires:'target_next_start'}};
   expect(apply(beginEffect(withEffects(encounter(),due(healing)),oa)).entities[0].hp).toBe(9);
 });
+
+it('times ground by source turns without attaching it to occupants',()=>{
+  const ground:OngoingEffect={...focus,id:'ground',summon_ids:[],target_ids:[],concentration:false,terrain:{action:'opaque',program:'b'.repeat(64),terrain:'Difficult Terrain',substrate:'ground_in_cylinder',
+      ends:'end_of_casters_next_turn',extra_foot_per_foot:1,source_turn_started:false}};
+  const cast=beginEffect(encounter(),ground);
+  expect(rowEffects(cast.effects!.active,'caster')).toHaveLength(1);
+  expect(rowEffects(cast.effects!.active,'target')).toEqual([]);
+  const next=step(step(step(cast)));
+  expect(next.effects!.active[0].terrain?.source_turn_started).toBe(true);
+  const replay=step(step(JSON.parse(JSON.stringify(next)),'previous'));
+  expect(replay.effects!.active).toHaveLength(1);
+  expect(step(replay).effects!.active).toEqual([]);
+});
