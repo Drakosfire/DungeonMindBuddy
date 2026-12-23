@@ -9,14 +9,14 @@ import './EffectPanel.css';
 import './AttackCast.css';
 
 type Cover="none"|"half"|"three_quarters";
-type Ruling={type_answer?:{tag:string;matches:boolean};remove?:string;condition_immune?:boolean;cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
+type Ruling={defenses?:Record<string,string>;type_answer?:{tag:string;matches:boolean};remove?:string;condition_immune?:boolean;cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
 type Attempt={
   roll_mode?:"shared"|"individual";requirements_checked?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={type_save?:{type:string;op:'disadvantage'|'fail'};alternative?:{effect:'withers_and_dies'};object_damage?:{amount:'shared_roll'};blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={mixed?:{types:string[];points?:number;height?:number;radius:number};type_save?:{type:string;op:'disadvantage'|'fail'};alternative?:{effect:'withers_and_dies'};object_damage?:{amount:'shared_roll';ignite?:'flammable'};blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -111,6 +111,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     const rulings:Attempt["rulings"]=add&&q?.count===1?{}:{...input.rulings};
     if(!targets.includes(id))delete rulings[id];
     else rulings[id]??={scope:byId(id).team==='enemy'?'monster':'character'};
+    if(add&&q?.mixed)rulings[id]={...rulings[id],defenses:Object.fromEntries(q.mixed.types.map(t=>[t,'normal']))};
     if(add&&chooseOne&&q?.matches?.[id]?.choices.length===1)rulings[id]={...rulings[id],remove:q.matches[id].choices[0]};
     setInput({...input,targets,rulings,reviewed:{},roll_mode:targets.length>1?input.roll_mode:undefined});
   }
@@ -148,9 +149,10 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
-      {q.removal?<legend>{q.amount?'Restore up to '+q.amount+' HP':'End one condition'} · {q.casting_time}</legend>:q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{q.selection?'Up to '+q.count+' distinct targets':singleSave?'One target':q.shape==='adjacent_cubes'?'Up to '+q.maximum_cubes+' × '+q.extent+' ft cubes':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
+      {q.removal?<legend>{q.amount?'Restore up to '+q.amount+' HP':'End one condition'} · {q.casting_time}</legend>:q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{q.selection?'Up to '+q.count+' distinct targets':singleSave?'One target':q.shape==='adjacent_cubes'?'Up to '+q.maximum_cubes+' × '+q.extent+' ft cubes':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.mixed?.height?q.radius+' ft radius × '+q.mixed.height+' ft high cylinder':q.mixed?.points?q.mixed.points+' × '+q.radius+' ft radius spheres':q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
       {(q.area||q.healing||q.on_hit)&&<small>{q.range}{q.visible?' · Visible creature':q.healing&&q.radius?' · Visible point · '+q.radius+' ft radius':''} · {q.components}</small>}
-      {q.object_damage&&<small>Apply the full damage roll manually to nonmagical objects in the area that aren’t worn or carried.</small>}
+      {q.mixed&&<small>{q.mixed.points?'Choose distinct visible ground points in range. Include each creature once, even in overlapping spheres. ':''}One save. Full damage on failure. On success, halve each type separately and round down before defenses.</small>}
+      {q.object_damage&&<small>Apply the full damage roll manually to nonmagical objects in the area that aren’t worn or carried.{q.object_damage.ignite?' Eligible flammable objects catch fire.':''}</small>}
       {q.alternative&&<small>A nonmagical plant that isn’t a creature withers and dies. Resolve that option manually.</small>}
       {q.selection&&<small>{input.targets.length?'First · '+byId(input.targets[0]).name:'Choose a visible first target within '+q.selection.first_range_feet+' ft'}. Others within {q.selection.secondary_from_first_feet} ft of the first. Removing the first clears all. Resolve casts involving objects manually.</small>}
       {q.on_death?.kind==="frozen_statue"&&<small>Creatures killed become frozen statues. Remove the marker when they thaw. Resolve summons manually.</small>}
@@ -206,7 +208,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
               {!q.area&&<><label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
               <label><input type="checkbox" checked={!!r.disadvantage} onChange={e=>rule(id,{disadvantage:e.target.checked})}/> Disadvantage</label></>}
               <label><input type="checkbox" checked={r.scope==='monster'} onChange={e=>rule(id,{scope:e.target.checked?'monster':'character'})}/> Monster</label>
-              <div>{['normal','resistance','immunity','vulnerability'].map(d=><label key={d}><input type="radio" name={id} checked={(r.defense??'normal')===d} onChange={()=>rule(id,{defense:d})}/>{d}</label>)}</div>
+              {q.mixed?q.mixed.types.map(t=><div key={t} role="group" aria-label={t+' defenses'}><strong>{t}</strong> {['normal','resistance','immunity','vulnerability'].map(d=><label key={d}><input type="radio" name={id+'-'+t} checked={r.defenses?.[t]===d} onChange={()=>rule(id,{defenses:{...r.defenses,[t]:d}})}/>{d}</label>)}</div>):(<div>{['normal','resistance','immunity','vulnerability'].map(d=><label key={d}><input type="radio" name={id} checked={(r.defense??'normal')===d} onChange={()=>rule(id,{defense:d})}/>{d}</label>)}</div>)}
             </details>}
           </>}</>}
         </div>
@@ -236,7 +238,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       {q.area?<small>{!singleSave&&!q.selection&&'Select everyone in the area. For more than four, resolve the entire cast manually. '}Resolve unsupported modifiers or missing facts manually.</small>:<small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>}
       <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>needsBonus(k)||!!q.direct&&!input.rulings[k]?.cover):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&(!sameSave||forced(e.source_id))&&input.rulings[e.source_id].save===undefined))}
         onClick={()=>void run(q.on_hit||q.area&&(input.slot||q.direct)?{...input,requirements_checked:true}:input)}>
-          {q.selection?'Confirm first sight, distances, paths & components · ':q.direct||q.visible?'Confirm sight, range & components · ':q.on_hit||q.area&&input.slot?'Confirm range & components · ':''}{q.on_failure?'Roll saves':q.area?input.targets.length>1?'Roll shared damage':'Roll damage':'Roll attacks'} →</button></>}
+          {q.selection?'Confirm first sight, distances, paths & components · ':q.mixed?.points?'Confirm points, sight & components · ':q.direct||q.visible?'Confirm sight, range & components · ':q.on_hit||q.area&&input.slot?'Confirm range & components · ':''}{q.on_failure?'Roll saves':q.area?input.targets.length>1?'Roll shared damage':'Roll damage':'Roll attacks'} →</button></>}
     </>}
     {reply?.status==='ask'&&q?.kind==='temporary'&&<form key={reply.request} onSubmit={e=>{
       e.preventDefault();
@@ -269,6 +271,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   </dialog>;
 }
 function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
+  if(q.mixed&&q.kind==='damage')return <TypedDamage q={q} types={q.mixed.types} name={name} next={next}/>;
   const healing=q.kind==='healing';
   const damage=q.kind==='damage'||healing;
   const sides=damage?q.sides:20;
@@ -287,5 +290,33 @@ function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
     {Object.entries(q.dice??{}).map(([k,n])=><label key={k}>{n<0?'−':'+'}d{Math.abs(n)} <input type="number" required name={'die'+k} min={1} max={Math.abs(n)}/></label>)}
     {damage&&q.optional!=null&&<label><input type="checkbox" defaultChecked name="apply"/> +{q.optional} damage</label>}
     <button type="submit" className="primary">Resolve →</button>
+  </form>
+}
+
+function TypedDamage({q,types,name,next}:{q:Decision;types:string[];name:string;next:(v:unknown)=>void}){
+  const [entries,setEntries]=useState(()=>types.map(()=>''));
+  const pools=entries.map(raw=>raw.trim()?raw.trim().split(/[ ,]+/).map(Number):[]);
+  const valid=(pool:number[])=>pool.length===q.count&&pool.every(n=>Number.isInteger(n)&&n>=1&&n<=q.sides);
+  const set=(i:number,value:string)=>setEntries(previous=>previous.map((v,j)=>i===j?value:v));
+  function die(){
+    const sample=new Uint32Array(1);
+    const limit=2**32-(2**32%q.sides);
+    do{crypto.getRandomValues(sample)}while(sample[0]>=limit);
+    return 1+sample[0]%q.sides;
+  }
+  return <form onSubmit={e=>{
+    e.preventDefault();
+    if(pools.every(valid))next({faces:pools.flat()});
+  }}>
+    <b>{q.shared?'Shared damage':'Damage'} · {name}</b>
+    <small>Roll or enter each die separated by spaces.</small>
+    {types.map((t,i)=><div key={t} className="typed-damage">
+      <label>{t} · {q.count}d{q.sides}
+        <input aria-label={t+' dice'} required maxLength={160} value={entries[i]} onChange={e=>set(i,e.target.value)}/>
+      </label>
+      <button type="button" aria-label={'Roll '+t} onClick={()=>set(i,Array.from({length:q.count},die).join(' '))}>Roll</button>
+      <output>{valid(pools[i])?pools[i].reduce((a,b)=>a+b,0):'—'}</output>
+    </div>)}
+    <button type="submit" disabled={!pools.every(valid)} className="primary">Resolve →</button>
   </form>
 }

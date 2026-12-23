@@ -398,3 +398,33 @@ it('asks for the type without assuming no and skips a forced initial save',async
   fireEvent.click(confirm);
   await waitFor(()=>expect(Object.values(send.mock.lastCall?.[0].rulings??{})).toMatchObject([{type_answer:{tag:'Plant',matches:true}}]));
 });
+
+it('retains separate damage defenses and requires the area save bonus',async()=>{
+  const mixed={types:['Fire','Radiant'],radius:10,height:40};
+  const send=paidFixture([2],balances,true,{mixed,radius:10},'Mixed');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Mixed'}));
+  fireEvent.click(await screen.findByLabelText('Target Wizard'));
+  fireEvent.click(screen.getByText('Modifiers & defenses'));
+  fireEvent.click(screen.getAllByLabelText('resistance')[0]);
+  fireEvent.click(screen.getAllByLabelText('immunity')[1]);
+  const confirm=screen.getByText(/Confirm range & components/) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Wizard save bonus'),{target:{value:'0'}});
+  fireEvent.click(confirm);
+  await waitFor(()=>expect(Object.values(send.mock.lastCall?.[0].rulings??{})).toMatchObject([{defenses:{Fire:'resistance',Radiant:'immunity'}}]));
+});
+
+it('submits mixed rolls in quoted order only after both pools are valid',async()=>{
+  const mixed={types:['Fire','Radiant'],radius:10,height:40};
+  const send=paidFixture([2],balances,true,{kind:'damage',mixed,shared:true,count:2,sides:6},'Mixed');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Mixed'}));
+  const fire=await screen.findByLabelText('Fire dice');
+  const submit=screen.getByText('Resolve →') as HTMLButtonElement;
+  fireEvent.click(screen.getByLabelText('Roll Fire'));
+  fireEvent.change(screen.getByLabelText('Radiant dice'),{target:{value:'3 7'}});
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(fire,{target:{value:'6, 1'}});
+  fireEvent.change(screen.getByLabelText('Radiant dice'),{target:{value:'3 2'}});
+  fireEvent.click(submit);
+  await waitFor(()=>expect(send.mock.lastCall?.[0].answers).toMatchObject([{value:{faces:[6,1,3,2]}}]));
+});

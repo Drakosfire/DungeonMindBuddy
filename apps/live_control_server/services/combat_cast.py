@@ -27,6 +27,9 @@ class TypeAnswer(BaseModel):
 
 
 class Ruling(BaseModel):
+    defenses: (
+        dict[str, Literal["normal", "resistance", "immunity", "vulnerability"]] | None
+    ) = Field(None, max_length=2, exclude_if=lambda v: v is None)
     type_answer: TypeAnswer | None = Field(None, exclude_if=lambda v: v is None)
     remove: str | None = Field(
         None, min_length=1, max_length=80, exclude_if=lambda v: v is None
@@ -85,7 +88,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "f74efb26df072c195316ddc89b8c1cca53f418a8a343127952b209237069f4a1"
+        != "7c98b9152878913b495c8ac0ae09ce78ee8814b1d5b490a10c8c3c378e750a08"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -315,6 +318,15 @@ def evaluate(saved, attempt, binding):
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
+    mixed = spec.get("save", {}).get("mixed")
+    for ruling in attempt.rulings.values():
+        if mixed:
+            if ruling.defense != "normal" or set(ruling.defenses or {}) != set(
+                mixed["types"]
+            ):
+                raise Conflict("Check defenses for each damage type.")
+        elif ruling.defenses is not None:
+            raise Conflict("Unexpected typed defenses.")
     if not spec.get("save", {}).get("type_save") and any(
         r.type_answer is not None for r in attempt.rulings.values()
     ):
@@ -395,7 +407,17 @@ def evaluate(saved, attempt, binding):
                 flags[k]["condition_immune"] = rule.condition_immune
             if rule.save is not None:
                 saves[k] = {"constitution": rule.save}
-            if not condition and rule.defense != "normal":
+            if mixed:
+                item["adjustments"] = [
+                    {
+                        "key": f"typed-{i}",
+                        "kind": rule.defenses[kind],
+                        "damage_types": [kind],
+                    }
+                    for i, kind in enumerate(mixed["types"])
+                    if rule.defenses[kind] != "normal"
+                ]
+            elif not condition and rule.defense != "normal":
                 item["adjustments"] = [
                     {
                         "key": "adjudicated",
@@ -455,7 +477,8 @@ def evaluate(saved, attempt, binding):
         )
     save = spec.get("save", {})
     if actor in sight_blocked and (
-        save.get("visible")
+        "visible" in save.get("mixed", {}).get("requirements", [])
+        or save.get("visible")
         or save.get("direct", {}).get("visible")
         or save.get("selection", {}).get("first_visible_required")
     ):

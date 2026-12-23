@@ -37,3 +37,7 @@
 .tracker-pick strong{text-overflow:ellipsis;white-space:normal}
 
 .area-consequence{margin:.3rem 0;padding:.3rem .6rem;border-left:2px solid #e1ac55;font-size:.88rem;line-height:1.35;color:#f5dfb7;background:#32291f}
+.attack-wizard .typed-damage{display:flex;align-items:end;gap:.4rem;margin:.6rem 0}
+.attack-wizard .typed-damage label{display:grid;flex:1;min-width:0;margin:0}
+.attack-wizard .typed-damage input{width:100%;min-width:0}
+.attack-wizard .typed-damage output{min-width:2.3rem;color:#f1cd82;align-self:center;text-align:right}
