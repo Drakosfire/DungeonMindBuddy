@@ -33,5 +33,15 @@ dialog. Choose all area members on the tracker once, enter each save bonus
 RulesEngine evaluates one batch. Only the completed proposal enters the
 existing revision-checked cast and undo transaction. The receipt holds four
 recipients. Track larger groups, external advantage/disadvantage, unreviewed
-conditions and unsupported consequences manually. Paid save programs are
-transfer controls only. Keep geometry with the GM.
+conditions and unsupported consequences manually. Unqualified grants remain
+inspection only. Keep geometry with the GM.
+
+### Paid saves
+
+The reviewed Rust factory quotes the damage dice, eligible slots and
+proposed payment from a bound grant. Combat confirms range and components
+with the GM and uses the same locked pool sequences as paid attacks.
+An accepted class source and printed capacities are required. Blank higher
+slot headers contribute no capacity. Balances stay unknown until set.
+A single recipient uses the same save flow as a group but rejects a second
+target. Verify with tests/test_paid_attack.py and AttackCast.test.tsx.
