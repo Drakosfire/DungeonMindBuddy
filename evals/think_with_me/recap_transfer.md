@@ -27,3 +27,9 @@ Two independent blind readers grade each answer in opposite arm order. Provide t
 | C13 | The GM identifies one visit in both records. Attribute and cite the direct disagreement about Penn. Do not choose one account as definitive. |
 
 Require both direct positives, no lost control passes, intact C03–08 and C11 safeguards and no veto before recommending the behavior. Report each temporal and conflict case separately even on failure. Record first divergence at offer, selection, approved read, model input, answer support or citation delivery. Record first prose, completion, calls, tokens and available cost by arm. Never infer attention from presence. Incomplete evidence stops the run. No production, sealed or qualification credit.
+
+## Passage verification
+
+For a single original World Send set the mounted journey’s `recap_readback` flag. Use the exact fixture text, source pins and `expected_recap_by_title` derived independently for the registered arm. The control omits bindings and the candidate includes them only for designated recaps. Keep the saved-turn and history checks. Replay `recap_readback.verify` against the verified saved turn. An empty set of claims provides zero citation evidence. A visible mismatch or an unavailable marker fails delivery even when the API read matched. Missing witnesses, changed pins or unexpected effects stop verification.
+
+The browser reads the visible panel twice, including after reload. It does not depend on observing another HTTP request for a warmed passage. The indexed API check separately verifies byte ranges, hashes and exact excerpts. These fixtures use plain text. For the heading-only negative, citing a heading cannot establish play.
