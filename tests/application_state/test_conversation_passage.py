@@ -600,3 +600,12 @@ def test_recap_request_cannot_edit_unbound_lore(chat):
     assert "saved_document" not in saved
     assert chat.calls == [("requested_work", "source_scope")]
     assert chat.read().markdown == OLD
+
+
+def test_campaign_word_in_document_title(chat):
+    key = chat.add("Campaign Notes", OLD)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Campaign Notes", operation="replace", original="dusk", replacement="dawn")
+    saved = chat.post("plan", "Replace dusk with dawn in Campaign Notes.")
+    assert saved["saved_document"]["document_id"] == key
+    assert chat.read(key).markdown == NEW

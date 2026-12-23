@@ -40,10 +40,14 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         token = campaign(conn, page)
         working = repository.get_working_copy_revision(conn, page.document_id)
         source, layout = page.history(conn)
+    # A title such as “Campaign Notes” is not a campaign identifier.
+    qualifiers = turn.user_text
+    if kind == "named" and not token:
+        qualifiers = re.sub(r"(?<!\w)" + re.escape(page.title) + r"(?!\w)", " ", qualifiers, flags=re.I)
     explicit = re.findall(
         r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""",
-        turn.user_text)
-    sessions = re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", turn.user_text)
+        qualifiers)
+    sessions = re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", qualifiers)
     if not token and (explicit or sessions):
         return "That document has no matching campaign and session binding. I left it unchanged.", None
     if token:
