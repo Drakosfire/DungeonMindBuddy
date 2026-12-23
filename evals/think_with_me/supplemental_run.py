@@ -29,6 +29,7 @@ from . import (
     journal,
     mount,
     native,
+    observed,
     pi_capture,
     supplemental_worlds as worlds,
     turns,
@@ -37,41 +38,33 @@ from . import (
 )
 from .reload_evidence import load
 
-STATIC = Path(__file__).with_name("slice-seven-admission.md")
-FAMILIES = {"static": "buddy-pi-optional-seven","supplemental": "buddy-pi-composition-supplemental",
-            "automation": "buddy-pi-composition-automation"}
-AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
+STATIC = Path(__file__).with_name("campaign-context-recall.md")
+FAMILIES = {"static": "buddy-campaign-session-anchor"}
 
 
 def evidence(series):
-    if series=="static":return STATIC
-    return AUTOMATION if series=="automation" else EVIDENCE
+    if series != "static":
+        raise ValueError("Unregistered schedule")
+    return STATIC
 
 
-EVIDENCE = Path(__file__).with_name("pi-single-loop-2026-12-21.md")
 LOCAL = dict(
     DMB_DEPLOYMENT_ENVIRONMENT="local",
     DMB_AUTH_MODE="local_operator",
     DMB_AGENT_GRAPH_AUTH_MODE="local_operator",
     DMB_AGENT_GRAPH_AUTH_ENVIRONMENT="local",
 )
-LEGACY = dict(
-    revision="b0b2e1b54f1e465be990412acfc134ea1a187a40",
-    apps="d6518407d95b88a2bbe0850ea4726e0865b38456",
-    src="649d20ef127db73bccee30fe57922a88cf9fcf45",
-    scheduler="c215ad13ec3afd25a847f45657784b8e6d1f966825fd4e9c2b69edc2b98019b9",
-)
 PRIOR = dict(
-    revision="66fdc2a74b6eae2561039824da913b2470e83674",
-    apps="4ffcc99037e4f0097f0d76af9ff84c3f0973fb48",
-    src="810f370984fa81edfece8b65ab328dd55c918f46",
-    scheduler="3674cf2a402d6b29c9000e1619c4540578712d9bed10ca1679f314d0a674e87a",
+    revision="0ad455b1bd7b701b9e572f10f7dcc499656396e6",
+    apps="76c136162398c4cdc10a7032556727c371314cf0",
+    src="f129d67d23eaf2b6b7093e67bf0fa1a6b036562f",
+    scheduler="ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5",
 )
 PRODUCT = dict(
-    revision="d3408baead2326ab8c679ceef0c7877db7bf9fbd",
-    apps="a99ccba27cc2f2ceaae5ce7c490efb8cf8f674d3",
-    src="d5b05c34457b9fff30b1d7ac32d467e5f0d5f75d",
-    scheduler="ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5",
+    revision="7c83d6d8efe614aca2eea7a8b02395de98e2e0e7",
+    apps="8b94197a3ffd6167437be7ea7273d25b6b9679e7",
+    src="194be61107e05d2387ac02d1735be194d911303a",
+    scheduler=PRIOR["scheduler"],
 )
 OPTIONS = dict(
     native_calls=True,
@@ -133,7 +126,9 @@ def identity(gate, bundle, series):
         for name in ("generationengine", "openai", "dungeonmind", "worldkeeper")
     }
     driver = Path(os.environ["DMB_BENCHMARK_PLAYWRIGHT"]).resolve()
+    from .observed import PROFILE, EMPTY
     frozen.update(
+        profile=PROFILE, empty_fixture=EMPTY,
         product=parent,
         series=series,
         evals=a.git("rev-parse", "HEAD:evals"),
@@ -162,6 +157,8 @@ def registration(gate, actual, frozen):
         surface=["browser_ready"],
         history=["groups", "sends"],
     )
+    if any(actual[k] != PRODUCT[k] for k in ("apps", "src")):
+        raise ValueError("Unexpected campaign product")
     prior = PRIOR
     reference = dict(
         actual,
@@ -194,28 +191,18 @@ def registration(gate, actual, frozen):
             k: dict(
                 to=actual[k],
                 why={
-                    "apps": "Shipped host, UI and Pi worker including unrelated release changes.",
-                    "src": "Shipped evidence, scheduler and writer validation plus unrelated domain changes.",
+                    "apps": "Intervening Combat server and UI changes. Same worker.",
+                    "src": "Identify the latest supplied session group when multiple groups have a unique latest instant. Preserve ties.",
                 }[k],
             )
             for k in sorted(changed)
         },
-        question="How does the shipped composition release perform against retained Slice 4 on the unchanged cross-page schedule?",
-        prior_work="Slice 4 delivered 59 supplemental replies with 30/52 recall, 1/4 attribution and 3/3 bridge. Four display discrepancies.",
-        decision="Report every development result independently. No promotion or hosted identity claim.",
-        success="Observe 52 recall, four attribution and three bridge replies once with reload and effect evidence. Apply original rubrics and preserve failures.",
-        repeat_reason="First unchanged 59 on shipped Slice 5. Whole product only. No rerun of Slice 4.",
+        question="Does anchoring the latest supplied group preserve session identity through planning, preparation, play and reuse, including corrections and ties?",
+        prior_work="Retained 0ad455b scored 45/52, reuse 8/10, attribution 1/4 and implicit creativity 2/3. Ingest switched sessions. Individual writer trials lack mounted delivery proof and do not qualify. Preserve 935b2d5 at 41/52 separately.",
+        decision="Keep on hold for a regression in factual recall, attribution, creativity, delivery or effects. Descriptive only, no promotion or causal claim.",
+        success="Report 49/52 and 9/10 reuse targets, other recall vs 37/42, gains and losses, tied and corrected session outcomes, reopened sources, attribution, bridge, delivery, effects, latency, usage and cost availability. Preserve unknowns.",
+        repeat_reason="First assessment of 7c83d6d8efe. Prior replies cannot measure downstream effects of the new chronological instruction on actual conversation history. No control resend, pooling or retry.",
     )
-    if frozen["series"]=="automation":
-        plan.update(
-            question="Can the single command verify all 59 mounted supplemental Sends?",
-            prior_work="All 59 were previously measured with separate preparation, dispatch and private offline grading.",
-            repeat_reason="First fresh measurement of full automation overhead. Preserve original exposures and holds.",
-        )
-    if frozen["series"]=="static":
-        plan.update(question="How does Slice 6 perform on 52 recall, four attribution and three implicit creative turns?",
-            prior_work="Slice 5 supplemental evidence is retained separately.",
-            repeat_reason="First Slice 6 assessment with native source calls. Whole release only.")
     return record, plan
 
 
@@ -345,6 +332,11 @@ def schema(dsn, query, expected):
             raise ValueError("Template migration drift")
 
 
+def require_profile(host):
+    if getattr(getattr(host, "observations", None), "profile", None) != observed.PROFILE:
+        raise ValueError("Wrong installed World profile")
+
+
 class Run:
     def __init__(self, gate, args, pins, stack):
         self.gate, self.args, self.pins, self.stack = gate, args, pins, stack
@@ -398,6 +390,7 @@ class Run:
                 directory,
                 arm="candidate",
                 journey=journey.Journey(record, steps),
+                experiment={"version":"world_experiment_v1"},
             )
         )
         immutable_save(
@@ -405,6 +398,7 @@ class Run:
             "fixture",
             dict(record=record, source=source, steps=steps, app=app, core=core),
         )
+        require_profile(session[0])
         session[0].pi_options = OPTIONS
         session[0].journal = journal.install(app)
         return stack, session, directory, app, record, steps
@@ -416,6 +410,9 @@ class Run:
             if digest(inventory_pin)!=self.frozen["bundle"]:
                 raise ValueError("Unexpected supplemental inventory")
         private = self.gate.load(self.args.templates)
+        from .observed import EMPTY
+        if private["logical_sha256"] != EMPTY:
+            raise ValueError("Wrong supplemental template")
         self.app, self.core = private["app"], private["core"]
         distinct(self.app, self.core)
         self.owner = urlsplit(fixture._database(self.app))
@@ -461,6 +458,10 @@ class Run:
             "verified",
             dict(receipt=receipt, id=path.stem, revision=a.git("rev-parse", "HEAD")),
         )
+        self.run_groups()
+
+    def run_groups(self):
+        closed = 0
         for i in range(len(self.groups)):
             stack, session, directory, app, record, steps = (
                 self.open(i) if i else self.first
@@ -469,6 +470,8 @@ class Run:
             observe_group(session, group, directory, record, steps)
             worlds.verify(app, record)
             stack.close()
+            closed += len(group)
+            observed.audit(self.args.output, closed)
             print("Closed", i, len(group), flush=True)
 
 
@@ -481,6 +484,10 @@ def finish(run, receipt, stack):
     run.execute(receipt)
     # Scheduler validation and cleanup must finish before the gate marks completion.
     stack.close()
+    from . import journey_replay
+
+    journey_replay.replay(run.args.output)
+    observed.audit(run.args.output, 59)
 
 
 def main():
