@@ -74,6 +74,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     context["document"] = dict(title=page.title, markdown=source.markdown)
     owner._authorize(adapter, turn.world_id)
     patch = await create.resolve_arguments(action, context, instructions=_INSTRUCTIONS,
+        document_writer=adapter.budget["providerRoles"]["writer"],
         schema=Patch.model_json_schema(), name="edit_document", effort="low",
         validate=lambda raw: (Patch.model_validate(raw), {}))
     # A previous-result claim must pass the journal's full receipt check.
