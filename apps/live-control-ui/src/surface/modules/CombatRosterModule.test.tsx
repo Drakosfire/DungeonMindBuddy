@@ -1188,6 +1188,35 @@ describe("CombatRosterModule", () => {
     } finally { toolbar?.remove(); }
   });
 
+  it('persists a thaw without reviving the defeated actor',async()=>{
+    const fallen={...entity,id:'fallen',name:'Fallen guard',order:2,defeated:true,hp:0,conditions:['Frozen statue until thawed']};
+    let stored=record({draft:{...record().draft,entities:[entity,fallen]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockImplementation(async()=>[stored]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockImplementation(async()=>stored);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_world,_id,revision,draft)=>{
+      stored={...stored,revision:revision+1,draft};
+      return stored;
+    });
+    async function reopen(){
+      const view=mount();
+      await screen.findByRole('option',{name:'Mireward Gate · rev '+stored.revision});
+      await userEvent.selectOptions(screen.getByLabelText('Encounter'),stored.encounter_id);
+      await userEvent.click(screen.getByRole('button',{name:'Open'}));
+      const toggle=await screen.findByRole('button',{name:'Defeated (1)'});
+      if(!screen.queryByLabelText('Restore Fallen guard'))await userEvent.click(toggle);
+      await screen.findByLabelText('Restore Fallen guard');
+      return view;
+    }
+    const first=await reopen();
+    await userEvent.click(screen.getByLabelText('Remove Frozen statue until thawed from Fallen guard'));
+    await userEvent.click(screen.getByRole('button',{name:'Save'}));
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    first.unmount();
+    await reopen();
+    expect(stored.draft.entities[1]).toMatchObject({hp:0,defeated:true,conditions:[]});
+    expect(screen.queryByText('Frozen statue until thawed')).toBeNull();
+  });
+
   it("removes the active actor without advancing the round, skips defeated successors and cleans groups", async () => {
     const fallen = {...entity,id:'fallen',name:'Fallen guard',order:2,defeated:true};
     const guard = {...entity,id:'guard',name:'Living guard',order:3};
