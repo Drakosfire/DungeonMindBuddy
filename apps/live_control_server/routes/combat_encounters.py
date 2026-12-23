@@ -318,10 +318,8 @@ def saved_effect_history(encounter_id: UUID, world_id: Annotated[str, Query(min_
 @router.post("/{encounter_id}/cast")
 def cast_spell(encounter_id: UUID, body: Attempt | Undo, request: Request,
                world_id: Annotated[str, Query(min_length=1, max_length=63)]) -> dict:
-    from apps.live_control_server.services.combat_cast import handle
-    if isinstance(body, Undo) or body.commit:
-        raise HTTPException(409, "Attack writes are not enabled on this reader.")
     from .players import authorized, check
+    from apps.live_control_server.services.combat_cast import handle
     require_combat_encounter_access(request, world_id)
     with authorized(request, _verified_world(world_id)) as (principal, scope, version):
         def recheck():
