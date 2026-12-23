@@ -208,7 +208,7 @@ it('targets a single visible recipient without saves or defense choices',async()
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:3,requirements_checked:true}));
 });
 
-import {castSummary} from './castSummary';
+import {castSummary,damageBreakdown} from './castSummary';
 it('reports net HP restored from the same before-image used for undo',()=>{
   const draft={entities:[{id:'ally',hp:40}],last_cast:{damage:0,before:{ally:{hp:37}}}} as unknown as CombatEncounterDraft;
   expect(castSummary(draft)).toBe('3 HP restored');
@@ -456,4 +456,13 @@ it('confirms sight or hearing before rolling damage with a save rider',async()=>
   fireEvent.click(screen.getByLabelText('Target Wizard'));
   fireEvent.change(screen.getByLabelText('Wizard save bonus'),{target:{value:'0'}});
   expect((screen.getByText(/Confirm sight or hearing, range & components/) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('describes each original damage occurrence independently on Undo',()=>{
+  const impacts=[0,2].map(index=>({source:'a',target:'b',index,taken:5}));
+  const draft={entities:[{id:'a',name:'Mage'},{id:'b',name:'Knight'}],last_cast:{impacts}} as unknown as CombatEncounterDraft;
+  expect(damageBreakdown(draft)).toBe('Mage → Knight · 5 damage\nMage → Knight · 5 damage');
+  draft.last_cast!.undone=true;
+  expect(damageBreakdown(draft)).toBeUndefined();
+  expect(damageBreakdown({...draft,last_cast:undefined})).toBeUndefined();
 });

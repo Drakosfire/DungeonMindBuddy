@@ -361,6 +361,24 @@ def change(saved, attempt, result, payment=None):
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")
         _apply_condition(data, attempt.cast, effect)
+    # (encounter, post-cast revision, cast UUID, original index) distinguishes
+    # simultaneous recipients and multiple rays, even across a reused UUID.
+    # An attack's worker "source" string identifies the roll, not its actor.
+    impacts = []
+    for index, event in enumerate(result["events"]):
+        if "allocation" not in event:
+            continue
+        allocation = event["allocation"]
+        taken = allocation.get("taken") if isinstance(allocation, dict) else None
+        if type(taken) is not int or not 0 <= taken <= 2147483647:
+            raise Conflict("Check damage before applying this cast.")
+        if taken:
+            if not (event["hit"] or event.get("miss_damage")) or event["target"] not in prior:
+                raise Conflict("Check the damage recipient.")
+            impacts.append({
+                "index": index, "source": attempt.actor,
+                "target": event["target"], "taken": taken,
+            })
     data["last_cast"] = {
         "cast": str(attempt.cast),
         "revision": saved.revision + 1,
@@ -372,9 +390,8 @@ def change(saved, attempt, result, payment=None):
         "effects": old,
         "undone": False,
         "hits": sum(e["hit"] for e in result["events"]),
-        "damage": sum(
-            e.get("allocation", {}).get("taken", 0) for e in result["events"]
-        ),
+        "impacts": impacts,
+        "damage": sum(row["taken"] for row in impacts),
     }
     draft = CombatEncounterDraft.model_validate(data)
     if payment:
