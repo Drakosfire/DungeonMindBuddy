@@ -1,0 +1,28 @@
+[
+  {
+    "program": "1e67eeea0b7c9b08d8d07eb395c47d6b9597563a4bb21101dd891d25db50e327",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "1a5c540b3a2044a01d3f6c69a4df36b8a9517560fa3b2eb97ef20748ffa556be",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  }
+]

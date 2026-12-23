@@ -171,3 +171,22 @@ it('shows the sphere radius and object consequence during targeting',async()=>{
   await screen.findByText(/20 ft radius sphere/);
   expect(screen.getByText(/Flammable objects/)).toBeTruthy();
 });
+import historical from './priorAreaReceipts.json';
+it('restores retired object notices without offering their programs',()=>{
+  const view=render(<SavedAreaConsequence/>);
+  expect(historical.map(row=>row.program)).toEqual(expect.arrayContaining([
+    '1e67eeea0b7c9b08d8d07eb395c47d6b9597563a4bb21101dd891d25db50e327',
+    '1a5c540b3a2044a01d3f6c69a4df36b8a9517560fa3b2eb97ef20748ffa556be',
+  ]));
+  for(const row of historical){
+    expect(saveCatalog.rows.some(r=>r.program===row.program)).toBe(false);
+    view.rerender(<SavedAreaConsequence artifact={row.program}/>);
+    expect(screen.getByRole('status')).toHaveTextContent(/Flammable objects/);
+  }
+});
+it('shows length and width without an invented object consequence',async()=>{
+  paidFixture([3],balances,true,{shape:'line',extent:100,width:5},'Lightning Bolt');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Lightning Bolt'}));
+  await screen.findByText(/100 ft long × 5 ft wide line/);
+  expect(screen.queryByText(/Flammable objects/)).toBeNull();
+});

@@ -1,3 +1,4 @@
+import historical from './priorAreaReceipts.json';
 import catalog from './saveCatalog.json';
 
 export type ObjectEffect={condition:string;requires:string[];exclude:string[]};
@@ -12,6 +13,7 @@ export function AreaConsequence({effect}:{effect:ObjectEffect}){
 }
 
 export function SavedAreaConsequence({artifact}:{artifact?:string}){
-  const effect=catalog.rows.find(row=>row.program===artifact)?.save.area_effect;
+  const effect=catalog.rows.find(row=>row.program===artifact)?.save.area_effect
+    ?? historical.find(row=>row.program===artifact)?.effect;
   return effect?<AreaConsequence effect={effect}/>:null;
 }
