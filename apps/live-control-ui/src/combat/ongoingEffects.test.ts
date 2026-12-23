@@ -1,4 +1,4 @@
-import {checkpoint,endFromRow,endEffect} from './effectResolution';
+import {checkpoint,releaseRecipient,endFromRow,endEffect} from './effectResolution';
 import {expect, it} from 'vitest';
 import {planEffectEnd, validateEffectLinks, type EffectLinks} from './ongoingEffects';
 
@@ -474,4 +474,12 @@ it('keeps separate save recipients and independent sources',()=>{
   const other={...veil,id:'second',source_id:'wolf',target_ids:['target']};
   const both=beginEffect(one,other);
   expect(step(step(both)).effects!.active.map(e=>e.id)).toEqual(['veil']);
+});
+
+it('retains the original deadline when a caster releases only themselves',()=>{
+  const cast=beginEffect(encounter(),{...veil,target_ids:['caster','target']});
+  const restored=JSON.parse(JSON.stringify(releaseRecipient(cast,veil.id,'caster')));
+  const next=step(step(step(restored)));
+  expect(next.effects!.active[0].target_ids).toEqual(['target']);
+  expect(step(next).effects!.active).toEqual([]);
 });
