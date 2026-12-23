@@ -931,6 +931,20 @@ export function useWorkspaceDocumentAuthoring(
       if (!current() || next.record.document_id !== args.documentId || next.record.world_id !== worldId
         || next.loaded_revision <= before.loaded_revision || next.record.content_status !== "committed"
         || next.committed_content_sha256 !== next.content_sha256 || next.committed_markdown !== next.markdown) return;
+      // Undo of creation archives the page. Only a newer authoritative snapshot
+      // may retire a clean editor. Keep browser storage intact for recovery.
+      if (next.record.status === "discarded") {
+        if (args.surface !== "build" || next.record.kind !== args.kind
+          || next.record.revision !== next.loaded_revision || !Number.isSafeInteger(next.loaded_revision)) return;
+        expectedRevisionRef.current = null;
+        snapshotRef.current = null;
+        localStateRef.current = null;
+        setSnapshot(null);
+        setLocalState(null);
+        setLastCommitReceipt(null);
+        dispatch({type:"OPEN_FAILED",message:"This page was archived. Open another page from the library."});
+        return;
+      }
       const opened = openWorkspaceDocumentAuthoringState({
         documentId: args.documentId, snapshot: next, stored: local,
         surface: args.surface, kind: args.kind, emptyMarkdownFallback,
