@@ -88,7 +88,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "7c98b9152878913b495c8ac0ae09ce78ee8814b1d5b490a10c8c3c378e750a08"
+        != "9c4a74a4ee41dd35ad8937de27e060432b4113f67da1bc0431134c734da71a18"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -432,7 +432,7 @@ def evaluate(saved, attempt, binding):
     policies = None
     relevant = set()
     for effect in state.active if state else []:
-        if effect.prevention:
+        if effect.prevention or effect.terrain:
             continue
         if term := effect.condition:
             if policies is None:

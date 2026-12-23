@@ -164,10 +164,13 @@ def change(saved, attempt, result, payment=None):
         raise Conflict("Unsupported result")
     data = saved.draft.model_dump(mode="json", by_alias=True)
     if any(
-        item["id"] in {"hit:" + str(attempt.cast), "save:" + str(attempt.cast)}
+        item["id"]
+        in {prefix + str(attempt.cast) for prefix in ("hit:", "save:", "ground:")}
         for item in data.get("effects", {}).get("active", [])
     ):
-        raise Conflict("A previous hit or save still owns this cast identity.")
+        raise Conflict(
+            "A previous hit, save or ground effect still owns this cast identity."
+        )
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
@@ -293,6 +296,22 @@ def change(saved, attempt, result, payment=None):
             if saved.draft.effects is not None:
                 old = saved.draft.effects.model_dump(mode="json")
             _activate(data, event, attempt.cast)
+    if ground := result.get("ground"):
+        if saved.draft.effects is not None:
+            old = saved.draft.effects.model_dump(mode="json")
+        _timed(
+            data,
+            "ground:" + str(attempt.cast),
+            ground["label"],
+            ground["source"],
+            [],
+            terrain={
+                **ground["term"],
+                "action": ground["action"],
+                "program": ground["program"],
+                "source_turn_started": False,
+            },
+        )
     if (effect := result.get("condition_effect")) and effect["targets"]:
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")
@@ -341,6 +360,7 @@ def undo(saved, cast, refund=None):
             (item.get("speed") or item.get("prevention"))
             and item["id"] == "hit:" + str(cast)
         )
+        or (item.get("terrain") and item["id"] == "ground:" + str(cast))
         or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])
     ):
