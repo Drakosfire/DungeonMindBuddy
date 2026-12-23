@@ -174,7 +174,10 @@ it('shows the sphere radius and object consequence during targeting',async()=>{
 import historical from './priorAreaReceipts.json';
 it('restores retired object notices without offering their programs',()=>{
   const view=render(<SavedAreaConsequence/>);
-  expect(historical.length).toBeGreaterThan(0);
+  expect(historical.map(row=>row.program)).toEqual(expect.arrayContaining([
+    '1e67eeea0b7c9b08d8d07eb395c47d6b9597563a4bb21101dd891d25db50e327',
+    '1a5c540b3a2044a01d3f6c69a4df36b8a9517560fa3b2eb97ef20748ffa556be',
+  ]));
   for(const row of historical){
     expect(saveCatalog.rows.some(r=>r.program===row.program)).toBe(false);
     view.rerender(<SavedAreaConsequence artifact={row.program}/>);
