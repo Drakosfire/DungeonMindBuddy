@@ -179,7 +179,7 @@ def change(saved, attempt, result, payment=None):
     data = saved.draft.model_dump(mode="json", by_alias=True)
     if any(
         item["id"]
-        in {prefix + str(attempt.cast) for prefix in ("hit:", "save:", "ground:")}
+        in {prefix + str(attempt.cast) for prefix in ("hit:", "save:", "ground:", "timed:")}
         or item.get("delayed", {}).get("cast") == str(attempt.cast)
         for item in data.get("effects", {}).get("active", [])
     ):
@@ -233,6 +233,13 @@ def change(saved, attempt, result, payment=None):
     for event in result["events"]:
         ending.update(event.get("consumed", []))
     old = None
+    if timed := result.get("timed"):
+        if not payment or not targets or len(set(targets)) != len(targets):
+            raise Conflict("Check timed targets and payment.")
+        if saved.draft.effects is not None:
+            old = saved.draft.effects.model_dump(mode="json")
+        _timed(data, "timed:" + str(attempt.cast), timed["name"], attempt.actor,
+               targets, speed=timed["speed"])
     for event in result["events"]:
         for link in event.get("remove_links", []):
             old = saved.draft.effects.model_dump(mode="json")
@@ -425,6 +432,7 @@ def undo(saved, cast, refund=None):
             and item["id"] == "hit:" + str(cast)
         )
         or (item.get("delayed") and item["delayed"]["cast"] == str(cast))
+        or (item.get("speed") and item["id"] == "timed:" + str(cast))
         or (item.get("terrain") and item["id"] == "ground:" + str(cast))
         or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])
