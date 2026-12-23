@@ -1,4 +1,4 @@
-"""Exercise the registered owner boundary without a classifier or an enabled menu."""
+"""Exercise document transaction invariants below the mounted conversation tests."""
 from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
@@ -21,16 +21,9 @@ from tests.application_state.test_authored_pages_postgres import world  # noqa: 
 from tests.application_state.test_conversation_library import new
 
 
-def bind(monkeypatch):
-    # Install only for this transaction test. No opening offer in the product.
-    spec = catalog.Capability(journal.WRITE, "Edit a document", None, "Edit", None, None,
-        lambda turn: turn.saved_document.change if turn.saved_document else None, ("workspace",),
-        atomic=catalog.AtomicEffect(journal.Write, journal.commit, journal.read_receipts,
-                                   journal.SavedDocument, "saved_document"))
-    monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
-    bindings = opening.bindings()
-    binding = opening.Binding(spec, None, None, None, None, journal.undo)
-    monkeypatch.setattr(opening, "bindings", lambda: (*bindings, binding))
+def test_registered_document_owner():
+    assert any(b.capability is catalog.DOCUMENT for b in opening.bindings())
+    assert catalog.CAPABILITIES[journal.WRITE] is catalog.DOCUMENT
 
 
 def prepare(monkeypatch, scope, document, replacement, previous=None):
@@ -103,7 +96,6 @@ def prepare(monkeypatch, scope, document, replacement, previous=None):
 
 @pytest.fixture
 def edit(world, monkeypatch):
-    bind(monkeypatch)
     page = pages.create_page(world_id=world, title="Account", metadata=pages.PageMetadata(document_class="lore"))
     ident = page.page.work_object_id
     pages.commit_page(str(ident), "Before", world_id=world, expected_revision=1, expected_working_copy_revision=None)
@@ -227,7 +219,6 @@ def test_two_changes_reverse_only_in_order_and_replay_after_reload(edit, monkeyp
 
 @pytest.fixture
 def creation(world, monkeypatch):
-    bind(monkeypatch)
     target = journal.creation.NewPage(world_id=world, title="New account", document_class="lore")
     return prepare(monkeypatch, world, target, "First version")
 
@@ -303,7 +294,6 @@ def test_creation_can_be_explicitly_blank(creation):
 def recap(world, monkeypatch):
     from apps.live_control_server.services import recap_ingest_context as context
 
-    bind(monkeypatch)
     with unit_of_work() as conn:
         native, version = conn.execute("""UPDATE workspace.world_native_binding SET
             status='active', validated_at='2026-12-23', validated_head_revision_id='head',

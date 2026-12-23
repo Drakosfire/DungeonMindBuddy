@@ -64,7 +64,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             answers = {}
             for name, question in fields.items():
                 if name == "requested_work":
-                    vote = "preview_revise_passage" if scenario.preview else "revise_passage"
+                    vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
                 elif name == "source_scope":
                     vote = "exclude"
                 elif name == "response":
@@ -83,10 +83,15 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         action.renew()
         calls.append(("writer",))
         scenario.input = state
+        if kwargs.get("name") == "create_document":
+            return validate(scenario.creation)[0]
         if callable(scenario.replacement):
             return scenario.replacement()
         return validate(dict(outcome="revised", replacement=scenario.replacement))[0]
 
+    from apps.live_control_server.services import conversation_document
+    scenario.resolve = conversation_document.resolve_arguments
+    monkeypatch.setattr(conversation_document, "resolve_arguments", write)
     monkeypatch.setattr(passage_wording, "resolve_arguments", write)
     with hosted_discussion(monkeypatch) as (app, headers):
         app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Wire(), decision_api_key="synthetic")
@@ -327,3 +332,111 @@ def test_selected_original_cannot_be_redirected_to_another_valid_paragraph(chat,
     saved = chat.post("play")
     assert len(attempts) == 1 and attempts[0].target != alternate and "unchanged" in saved["assistant_text"]
     assert chat.read() == before and "saved_passage" not in saved
+
+
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+def test_document_creation(chat, surface):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
+    saved = chat.post(surface, "Save a new page called River. " + OLD)
+    assert saved["assistant_text"] == "Created “River”."
+    link = saved["saved_document"]
+    assert chat.read(link["document_id"]).markdown == OLD
+    assert chat.post(repeat=True)["saved_document"] == link
+    assert library.read_active_messages(WORLD)["messages"][-1]["saved_document"] == link
+    assert chat.undo(saved) == chat.undo(saved)
+    assert chat.post(repeat=True)["saved_document"]["change"]["undo"]
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+    assert chat.calls == [("requested_work", "source_scope"), ("writer",)]
+
+
+@pytest.mark.parametrize("mode", ["duplicate", "decline", "missing", "preview"])
+def test_document_no_effect(chat, mode):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
+    if mode == "duplicate":
+        chat.creation.update(title="MIRATHORN")
+    elif mode == "decline":
+        chat.creation.update(mode="decline", markdown="")
+    elif mode == "missing":
+        chat.creation.update(mode="copy_reply", markdown="")
+    else:
+        chat.creation.update(mode="preview")
+    saved = chat.post("workspace", "Show me a potential page.")
+    assert "saved_document" not in saved
+    assert chat.read().markdown == OLD
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+
+
+def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
+    from apps.live_control_server.services import conversation_document, plan_jev_writer
+
+    # Preserve a long answer from another page beyond the opening excerpt.
+    chat.unique = True
+    chat.replacement = "The courier walked all night. " * 60 + "Dawn."
+    prior = chat.post("build")
+    assert len(prior["assistant_text"]) > 1200
+    chat.vote = "write_document"
+    message = "Save that answer as a new page called River."
+    provider = plan_jev_writer.PlanWriterProvider
+    wires = []
+
+    def respond(request):
+        wire = json.loads(request.content)
+        wires.append(wire)
+        output = dict(mode="copy_reply", title="River", kind="document", session=None, campaign=None, markdown="")
+        return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1, status="completed",
+            model=wire["model"], output=[dict(type="message", id="msg_test", role="assistant", status="completed",
+                content=[dict(type="output_text", text=json.dumps(output), annotations=[])])],
+            usage=dict(input_tokens=90, output_tokens=32, total_tokens=122,
+                       input_tokens_details=dict(cached_tokens=0), output_tokens_details=dict(reasoning_tokens=0))))
+
+    monkeypatch.setattr(conversation_document, "resolve_arguments", chat.resolve)
+    monkeypatch.setattr(plan_jev_writer, "PlanWriterProvider",
+                        lambda **kw: provider(api_key="test", transport=httpx.MockTransport(respond), **kw))
+    saved = chat.post("workspace", message, previous=prior)
+    wire, = wires
+    assert not wire["tools"] and wire["text"]["format"]["name"] == "create_document"
+    assert json.loads(wire["input"][0]["content"]) == dict(user_utterance=message,
+        completed_exchanges=[dict(earlier_request=MESSAGE, earlier_reply=prior["assistant_text"])])
+    page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+    assert page.metadata.document_class is None
+    assert page.markdown == prior["assistant_text"]
+
+
+@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable"])
+def test_recap_argument_binding(chat, monkeypatch, case):
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import conversation_document, recap_ingest_context as context
+
+    with unit_of_work() as conn:
+        native, version = conn.execute("""INSERT INTO workspace.world_native_binding
+            (world_id, native_world_id, status, binding_version, validated_at, validated_head_revision_id)
+            VALUES (%s,'native','active',1,'2026-12-23','head') RETURNING native_world_id,binding_version""",
+            (WORLD,)).fetchone()
+    binding = SimpleNamespace(native_world_id=native, binding_version=version, managed_world_id=WORLD)
+    monkeypatch.setattr(conversation_document, "list_recap_campaigns",
+                        lambda scope: (context.recap_binding_token(binding), ["C2"] if case == "unavailable" else ["C2", "C20"]))
+    monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    message = "Save a new Session 32 recap for C20. " + OLD
+    if case == "prefix":
+        chat.creation.update(campaign="C2")
+    elif case == "other":
+        message += " Also C2."
+    elif case == "wrong_session":
+        chat.creation.update(session=31)
+    elif case == "multiple":
+        message += " Include Session 31."
+    elif case in {"omitted", "unavailable"}:
+        chat.creation.update(campaign=None)
+    saved = chat.post("workspace", message)
+    if case != "save":
+        assert "saved_document" not in saved
+        assert len(pages.list_pages(world_id=WORLD)) == 2
+        return
+    page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+    assert page.markdown == OLD
+    assert page.metadata == pages.PageMetadata(document_class="recap", recap_campaign_id="C20", recap_session=32)
+    assert chat.undo(saved) == chat.undo(saved)

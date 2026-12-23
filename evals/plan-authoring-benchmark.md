@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Create a document from conversation.** [Mounted creation tests](../tests/application_state/test_conversation_passage.py) exercise Home, Build, Adventure and Play. Verify one populated page, saved link, exact replay and Undo. A request to copy the last answer must preserve the full observed reply after navigation. Test duplicates, discussion, invalid content and missing context without writes. Controlled responses establish execution only. Use the [Elderwyld journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md) for actual intent, campaign binding and writing quality.
+
 **Correct the original from another page.** Exercise [ordinary Send and a retained choice](../tests/application_state/test_conversation_passage.py) through the World opening on Home, Build and Adventure before and during a session. Contrast an explicit save, a proposed revision, a separate creative question, dismissal and a changed source. Verify the exact saved paragraph after reload, replay and Undo. Controlled model decisions cover plumbing only. Score the direct and contextual cases with live decisions independently.
 
 **Keep conversation available when an operation fails to register.** [Inject a failing action check](../Docs/Design/DESIGN-world-conversation-cutover-inventory.md#c3--isolate-a-failed-action-registration) on Home, Build and Adventure with and without play. Ask for a creative idea. Require the same answer and saved replay without warnings, lookups or effects. Verify other actions remain available and the failed operation cannot be claimed.
