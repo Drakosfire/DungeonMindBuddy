@@ -12,7 +12,7 @@ then run project commands from that root.
 | Task | Entry point |
 | --- | --- |
 | Inspect or change code | Read [AGENTS.md](AGENTS.md) and find the owner in the [documentation map](Docs/README.md). |
-| Run focused checks | Choose the owning test in the [verification guide](Docs/Guides/GUIDE-development-verification.md#find-the-owning-boundary). Use the [locked setup](#run-locally) if the checkout needs dependencies. |
+| Run focused checks | Start with [Python-only checks](#python-only-checks) and use the [verification guide](Docs/Guides/GUIDE-development-verification.md#find-the-owning-boundary) to choose the owning test. |
 | Open Buddy with synthetic data | Follow the [disposable fixture website](Docs/Runbooks/RUNBOOK-local-play-dogfood.md#disposable-fixture-website) from a clean checkout. |
 | Run with DungeonMindServer | Follow the [full local stack](#full-local-stack) for the sibling server and App database. |
 
@@ -62,6 +62,24 @@ claim that every action or end-to-end journey has passed. Start with the
 [lab guide](evals/README.md) for runners, evidence and safety boundaries.
 
 ## Run locally
+
+### Python-only checks
+
+Use Python 3.13 and uv. From a fresh worktree, this command installs the
+locked Python dependencies on first use and runs a focused check of the
+fixture's database-ownership guard.
+
+```sh
+uv run --locked pytest -q tests/test_application_state_database_fixture.py::test_local_ci_never_allocates_or_falls_back_without_owner
+```
+
+Add `--offline` after `--locked` when the dependencies are cached. This check
+runs without Node, the Pi worker, a server, or a PostgreSQL instance. For
+tests that use those resources, follow the owning contributor guide. If uv
+cannot write to its cache, point `UV_CACHE_DIR` to a writable directory on
+the project filesystem.
+
+### Full local setup
 
 From the checkout root, run `./run doctor` for local prerequisites or
 `./run doctor --json` for automation. It checks the selected tools, sibling
