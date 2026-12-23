@@ -1629,3 +1629,27 @@ def test_saved_recap_binding_follows_committed_revision_only(world, tmp_path, mo
             owner.materialize(forged)
     request.world_question = False
     assert "recap" not in owner.discover(request)[0]
+
+
+def test_recap_transfer_contrasts(world):
+    from evals.think_with_me.journey import PAGES
+    from evals.think_with_me.recap_transfer import CASES, commit, verify_document
+    from application_state.errors import ApplicationStateNotFoundError
+
+    assert [case.key for case in CASES] == [f"C{i:02d}" for i in range(1, 14)]
+    assert {case.origin for case in CASES} == set(PAGES)
+    assert CASES[1].message == CASES[2].message
+    assert CASES[1].documents[0].title == CASES[2].documents[0].title
+    assert CASES[1].documents[0].text == CASES[2].documents[0].text
+    assert CASES[1].documents[0].session == 31 and CASES[2].documents[0].session is None
+    foreign = create_world(name="Other account", owner_subject="subject:other").record.world_id
+    for case in CASES:
+        local = create_world(name=case.key, owner_subject="subject:owner").record.world_id
+        for doc in case.documents:
+            scope = foreign if doc.foreign else local
+            pin = commit(scope, doc)
+            verify_document(scope, doc, pin)
+            with pytest.raises(ValueError, match="fixture changed"):
+                verify_document(scope, doc, dict(pin, revision=pin["revision"] + 1))
+            with pytest.raises(ApplicationStateNotFoundError):
+                verify_document(local if doc.foreign else world, doc, pin)
