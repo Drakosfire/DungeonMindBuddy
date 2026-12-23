@@ -45,7 +45,7 @@ it.each([['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Wa
     fireEvent.click(screen.getByLabelText('Remove attack from Target'));
     expect(target).toHaveTextContent('×1');
   }
-  fireEvent.keyDown(target,{key:'Escape'});
+  fireEvent.keyDown(cls==='Wizard'?screen.getByLabelText('Cancel cast'):target,{key:'Escape'});
   expect(screen.queryByLabelText('Target Target')).toBeNull();
   expect(send).toHaveBeenCalledTimes(1);
   fireEvent.click(await screen.findByRole('button',{name:'Cast '+name}));
