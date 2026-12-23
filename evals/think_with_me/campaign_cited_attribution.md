@@ -1,0 +1,9 @@
+# Cited attribution in World answers
+
+[Ordinary page attribution](campaign-page-authority-results.md) reached 12/12 against 11/12. Only D04 gained. Its saved discussion omitted the source link. Keep that result as the strongest wording reference. Does [#8711](https://github.com/Drakosfire/DungeonMindBuddy/pull/8711) preserve the attribution and the exact passage together?
+
+Compare 880d8cd81fc03000a1a2ae5aacae292c35156cd1 and e853498f2f9941b300783b9864e9751858a20f7e against each other. The held earlier draft is historical evidence only. Both arms have identical applications, evaluation files, action catalog documentation, workers, browser bundles, settings and model policy. Only the candidate includes the page attribution component. Use buddy-campaign-cited-attribution-v1.
+
+Run the [D01–12 protocol](campaign_comparison.md) once in original order with the same GM messages, fresh matched clones, alternating arms and no retries. Use [opposite blind packets](campaign_packets.md) after verified replay. Preserve all text grades, unknowns and original safeguards. Report both directions, unsupported claims, unnecessary reads, first divergence, exposure, effects, timing, usage and cost availability. No promotion or pooling with other studies.
+
+Require the [ordinary page criteria](campaign_page_authority.md) including the joint D04 gain, D01 retention, net gain and D02, D03, D09 and D10 passes. Additionally, for both candidate D01 and D04 require account_reopened and inspect the actual excerpt for support of the attributed fact. This field follows verified API and visible passage checks before and after reload. A missing claim is a failed link even if the prose passes. Keep that outcome and finish independent questions. Missing verification evidence still stops replay. Check the saved segment order and any uncertainty separately. A changed answer on a path without the new instruction does not demonstrate its effect.
