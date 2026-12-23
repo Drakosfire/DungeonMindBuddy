@@ -236,3 +236,15 @@ export async function savedEffectProjection(record:AnyCombatRecord,scope?:RunEnc
     throw new Error('Encounter changed. Reload and try again.');
   return result;
 }
+
+export async function castDecision(world:string,id:string,revision:number,body:object){
+  const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,revision}),
+  });
+  const reply=await readJson<import('./AttackCast').Reply>(response);
+  if(reply.status==='saved'){
+    const record=checkedRecord(reply.record,world,id);
+    if(isManualCombatRecord(record)||record.revision!==revision+1)throw Error('Reopen the encounter to check the cast.');
+  }
+  return reply;
+}

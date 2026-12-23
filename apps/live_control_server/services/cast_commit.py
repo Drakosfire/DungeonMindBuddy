@@ -39,6 +39,19 @@ def change(saved, attempt, result):
             row["conditions"] = [*row["conditions"], "Prone"]
     ending = set(result["ended"])
     old = None
+    # Mirror finishSummons inside the same operation, before recording undo.
+    for key in prior:
+        row = actors[key]
+        card = row.get("companion_card")
+        if (
+            card
+            and row["hp"] == 0
+            and any(
+                e["id"] == card["effect_id"] and key in e["summon_ids"]
+                for e in data.get("effects", {}).get("active", [])
+            )
+        ):
+            ending.add(card["effect_id"])
     if ending:
         state = data["effects"]
         old = saved.draft.effects.model_dump(mode="json")
