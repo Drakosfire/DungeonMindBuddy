@@ -404,7 +404,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
     assert page.markdown == prior["assistant_text"]
 
 
-@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable"])
+@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "typed", "stale", "cancel", "changed"])
 def test_recap_argument_binding(chat, monkeypatch, case):
     from application_state.unit_of_work import unit_of_work
     from apps.live_control_server.services import conversation_document, recap_ingest_context as context
@@ -421,6 +421,37 @@ def test_recap_argument_binding(chat, monkeypatch, case):
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
     message = "Save a new Session 32 recap for C20. " + OLD
+    if case in ("choose", "typed", "stale", "cancel", "changed"):
+        chat.creation.update(campaign=None)
+        message = "Save a new Session 32 recap. " + OLD
+        first = chat.post("workspace", message)
+        assert "saved_document" not in first
+        card = first["user_question"]
+        assert library.read_active_messages(WORLD)["messages"][-1]["user_question"] == card
+        option = next(c for c in card["choices"] if c["name"] == "C20")
+        if case == "stale":
+            with unit_of_work() as conn:
+                conn.execute("UPDATE workspace.world_native_binding SET binding_version=binding_version+1 WHERE world_id=%s", (WORLD,))
+        if case == "changed":
+            chat.add("Crossing", "Intervening save")
+        if case == "cancel":
+            result = chat.post("build", "Cancel request", previous=first, answer=dict(action="cancel"))
+        elif case == "typed":
+            result = chat.post("plan", "C20", previous=first)
+        else:
+            result = chat.post("play", "C20 · Campaign", previous=first,
+                               answer=dict(action="select", key=option["key"]))
+        assert chat.calls == [("requested_work", "source_scope"), ("writer",)]
+        if case in ("stale", "cancel", "changed"):
+            assert "saved_document" not in result
+            assert len(pages.list_pages(world_id=WORLD)) == (3 if case == "changed" else 2)
+            return
+        assert chat.post(repeat=True)["saved_document"] == result["saved_document"]
+        page = pages.snapshot_page(result["saved_document"]["document_id"], world_id=WORLD)
+        assert page.metadata.recap_campaign_id == "C20" and page.metadata.recap_session == 32
+        assert page.markdown == OLD
+        assert chat.undo(result) == chat.undo(result)
+        return
     if case == "prefix":
         chat.creation.update(campaign="C2")
     elif case == "other":
@@ -440,3 +471,18 @@ def test_recap_argument_binding(chat, monkeypatch, case):
     assert page.markdown == OLD
     assert page.metadata == pages.PageMetadata(document_class="recap", recap_campaign_id="C20", recap_session=32)
     assert chat.undo(saved) == chat.undo(saved)
+
+
+def test_duplicate_requires_explicit_separate_choice(chat):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Mirathorn", kind="lore", session=None, campaign=None, markdown=NEW)
+    first = chat.post("build", "Save a new Mirathorn page. " + NEW)
+    choice, = first["user_question"]["choices"]
+    assert choice["kind"] == "Create separate copy"
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+    label = " · ".join(choice[k] for k in ("name", "kind", "detail"))
+    saved = chat.post("workspace", label, previous=first, answer=dict(action="select", key=choice["key"]))
+    assert chat.read(saved["saved_document"]["document_id"]).markdown == NEW
+    assert chat.read().markdown == OLD
+    assert chat.undo(saved) == chat.undo(saved)
+    assert len(pages.list_pages(world_id=WORLD)) == 2

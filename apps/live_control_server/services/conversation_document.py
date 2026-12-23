@@ -7,6 +7,7 @@ from markdown_it import MarkdownIt
 from pydantic import BaseModel, ConfigDict
 
 from application_state.agent_conversation import document_journal as journal
+from application_state.agent_conversation.document_question import DocumentQuestion, DocumentReply
 from application_state.agent_conversation.surface_action_catalog import DOCUMENT
 from application_state.content import pages
 
@@ -102,8 +103,21 @@ def _context(dialogue, message):
 
 
 async def _prepare(adapter, turn, decision, state, dialogue, action):
-    if decision is not None or state[0] or state[2] or getattr(adapter.request, "authored_references", None):
+    if state[2] or getattr(adapter.request, "authored_references", None):
         return _UNAVAILABLE, None
+    if decision is not None:
+        pending = state[0]
+        decision.validate_for(pending, turn.turn_id)
+        if decision.change == "reject":
+            return "I left the existing documents unchanged.", None
+        if decision.change == "unresolved":
+            return "I need a destination.", pending.successor(turn, decision, None)
+        target = pending.options()[decision.key]
+        if target.document_class == "recap":
+            token, campaigns = list_recap_campaigns(turn.world_id)
+            if token != target.binding_token or target.recap_campaign_id not in campaigns:
+                return "That campaign is no longer available. Nothing was saved.", None
+        return journal.answer(target.title, created=True), (target, pending.markdown)
     context = _context(dialogue, turn.user_text)
     result = await resolve_arguments(action, context, instructions=_INSTRUCTIONS,
         schema=_schema(), name="create_document", effort="low",
@@ -120,22 +134,44 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if (not rows or rows[0]["turn_id"] != str(adapter.request._admission.observed_reply_id)
                 or rows[0]["assistant_text"] != body):
             return "I couldn’t match the complete reply. Please paste the text to save.", None
-    token, campaign = None, None
+    token, options = None, [None]
+    needs_campaign = False
     if output.kind == "recap":
         token, campaigns = list_recap_campaigns(world)
-        campaign = output.campaign
         mentioned = [key for key in campaigns if _mentioned(turn.user_text, key)]
-        if mentioned and mentioned != [campaign]:
-            return "Which single campaign should I use? I left the World unchanged.", None
-        if campaign not in campaigns:
-            return "Which campaign should I save this recap in? No document was created.", None
-    target = journal.creation.NewPage(world_id=world, title=output.title,
-        document_class=None if output.kind == "document" else output.kind,
-        recap_campaign_id=campaign, recap_session=output.session, binding_token=token)
+        if not campaigns:
+            return "There are no available campaigns for this recap.", None
+        needs_campaign = output.campaign not in campaigns or mentioned != [output.campaign]
+        options = campaigns if needs_campaign else [output.campaign]
+    targets = []
     with pages.page_read_snapshot() as conn:
-        if journal.creation.conflicts(conn, target):
-            return "A document with this title or session already exists. I left it unchanged.", None
+        for campaign in options:
+            target = journal.creation.NewPage(world_id=world, title=output.title,
+                document_class=None if output.kind == "document" else output.kind,
+                recap_campaign_id=campaign, recap_session=output.session, binding_token=token)
+            conflicts = journal.creation.conflicts(conn, target)
+            targets.append(target.model_copy(update={"acknowledged": conflicts}))
+    if needs_campaign or targets[0].acknowledged:
+        question = DocumentQuestion(origin_turn=turn.turn_id, question_turn=turn.turn_id,
+            revision_id=token or str(turn.turn_id), instruction=turn.user_text, markdown=body, targets=tuple(targets))
+        return ("I need the campaign for this recap." if needs_campaign else
+                "A document with this title or session already exists."), question
     return journal.answer(target.title, created=True), (target, body)
+
+
+async def _resolve(adapter, calls, transport, pending, instruction):
+    # Buttons resolve through ObjectiveGap. Also accept an exact typed campaign key
+    # for an immediately visible choice, never as consent to create a duplicate.
+    turn = adapter.fence.turn
+    bound = adapter.request.conversation_baseline.question_answer is not None
+    if (instruction == pending.instruction
+            and adapter.request._admission.observed_reply_id == pending.question_turn):
+        for key, target in pending.options().items():
+            if not target.acknowledged and turn.user_text.strip() == target.recap_campaign_id:
+                return pending.selection(question_turn=pending.question_turn, key=key, turn_id=turn.turn_id)
+    if bound:
+        return DocumentReply(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
+    return None
 
 
 def _command(dispatch, adapter, result):
@@ -149,5 +185,5 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
                               capability=DOCUMENT, prepare=_prepare, command_for=_command, unavailable=_UNAVAILABLE)
 
 
-DOCUMENT_BINDING = Binding(DOCUMENT, owner._allows, None, _execute, owner._no_journal, journal.undo,
+DOCUMENT_BINDING = Binding(DOCUMENT, owner._allows, _resolve, _execute, owner._no_journal, journal.undo,
                            can_start=owner._can_start)
