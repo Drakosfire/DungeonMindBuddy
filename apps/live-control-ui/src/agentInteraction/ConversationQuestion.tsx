@@ -113,7 +113,7 @@ export function ConversationQuestion({askUser, disabled}: {askUser:QuestionCard;
         {question.choices.map(c => <button type="button" key={c.key}
           onClick={() => send([c.name,c.kind,c.detail].filter(Boolean).join(' · '),
             {question_turn, action:'select', key:c.key})}>
-          {c.name}{c.detail && <span> · {c.kind} ({c.detail})</span>}
+          Save to {c.name}{c.detail && <span> · {c.kind} ({c.detail})</span>}
         </button>)}
         <button type="button" onClick={() => send('Cancel request', {question_turn,action:'cancel'})}>Cancel</button>
       </div>
