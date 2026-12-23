@@ -19,7 +19,7 @@ def resolve(saved, attempt, spec, grant, rows, policies, prohibited):
     timed = {}
     parents = {effect.owner_id for effect in active if effect.owner_id}
     for effect in active:
-        if effect.prevention:
+        if effect.prevention or effect.terrain:
             continue
         term = effect.condition
         if not term or effect.id in parents:

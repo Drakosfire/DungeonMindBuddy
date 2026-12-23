@@ -16,7 +16,7 @@ type Attempt={
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={mixed?:{types:string[];points?:number;height?:number;radius:number};type_save?:{type:string;op:'disadvantage'|'fail'};alternative?:{effect:'withers_and_dies'};object_damage?:{amount:'shared_roll';ignite?:'flammable'};blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={terrain?:{terrain:string;extra_foot_per_foot:number};roll_pools?:{type:string;count:number;sides:number}[];mixed?:{types:string[];points?:number;height?:number;radius:number};type_save?:{type:string;op:'disadvantage'|'fail'};alternative?:{effect:'withers_and_dies'};object_damage?:{amount:'shared_roll';ignite?:'flammable'};blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -100,7 +100,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   const forced=(id:string)=>q?.type_save?.op==='fail'&&input.rulings[id]?.type_answer?.matches;
   const needsBonus=(id:string)=>!!q?.type_save&&!input.rulings[id]?.type_answer||!forced(id)&&!Number.isInteger(input.rulings[id]?.modifier);
   const counts=new Set(input.targets);
-  const effects=draft.effects?.active.filter(e=>!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
+  const effects=draft.effects?.active.filter(e=>!e.terrain&&!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
   function choose(id:string,add:boolean){
     if(!add&&q?.selection&&id===input.targets[0]){
       setInput({...input,targets:[],rulings:{},reviewed:{},requirements_checked:undefined});
@@ -152,6 +152,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       {q.removal?<legend>{q.amount?'Restore up to '+q.amount+' HP':'End one condition'} · {q.casting_time}</legend>:q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{q.selection?'Up to '+q.count+' distinct targets':singleSave?'One target':q.shape==='adjacent_cubes'?'Up to '+q.maximum_cubes+' × '+q.extent+' ft cubes':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.mixed?.height?q.radius+' ft radius × '+q.mixed.height+' ft high cylinder':q.mixed?.points?q.mixed.points+' × '+q.radius+' ft radius spheres':q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
       {(q.area||q.healing||q.on_hit)&&<small>{q.range}{q.visible?' · Visible creature':q.healing&&q.radius?' · Visible point · '+q.radius+' ft radius':''} · {q.components}</small>}
       {q.mixed&&<small>{q.mixed.points?'Choose distinct visible ground points in range. Include each creature once, even in overlapping spheres. ':''}One save. Full damage on failure. On success, halve each type separately and round down before defenses.</small>}
+      {q.terrain&&<small>{q.terrain.terrain} on the ground until the end of your next turn, even on a successful save. Each foot costs {q.terrain.extra_foot_per_foot} extra ft.</small>}
       {q.object_damage&&<small>Apply the full damage roll manually to nonmagical objects in the area that aren’t worn or carried.{q.object_damage.ignite?' Eligible flammable objects catch fire.':''}</small>}
       {q.alternative&&<small>A nonmagical plant that isn’t a creature withers and dies. Resolve that option manually.</small>}
       {q.selection&&<small>{input.targets.length?'First · '+byId(input.targets[0]).name:'Choose a visible first target within '+q.selection.first_range_feet+' ft'}. Others within {q.selection.secondary_from_first_feet} ft of the first. Removing the first clears all. Resolve casts involving objects manually.</small>}
@@ -296,13 +297,14 @@ function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
 function TypedDamage({q,types,name,next}:{q:Decision;types:string[];name:string;next:(v:unknown)=>void}){
   const [entries,setEntries]=useState(()=>types.map(()=>''));
   const pools=entries.map(raw=>raw.trim()?raw.trim().split(/[ ,]+/).map(Number):[]);
-  const valid=(pool:number[])=>pool.length===q.count&&pool.every(n=>Number.isInteger(n)&&n>=1&&n<=q.sides);
+  const dice=q.roll_pools??types.map(type=>({type,count:q.count,sides:q.sides}));
+  const valid=(pool:number[],i:number)=>pool.length===dice[i].count&&pool.every(n=>Number.isInteger(n)&&n>=1&&n<=dice[i].sides);
   const set=(i:number,value:string)=>setEntries(previous=>previous.map((v,j)=>i===j?value:v));
-  function die(){
+  function die(sides:number){
     const sample=new Uint32Array(1);
-    const limit=2**32-(2**32%q.sides);
+    const limit=2**32-(2**32%sides);
     do{crypto.getRandomValues(sample)}while(sample[0]>=limit);
-    return 1+sample[0]%q.sides;
+    return 1+sample[0]%sides;
   }
   return <form onSubmit={e=>{
     e.preventDefault();
@@ -311,11 +313,11 @@ function TypedDamage({q,types,name,next}:{q:Decision;types:string[];name:string;
     <b>{q.shared?'Shared damage':'Damage'} · {name}</b>
     <small>Roll or enter each die separated by spaces.</small>
     {types.map((t,i)=><div key={t} className="typed-damage">
-      <label>{t} · {q.count}d{q.sides}
+      <label>{t} · {dice[i].count}d{dice[i].sides}
         <input aria-label={t+' dice'} required maxLength={160} value={entries[i]} onChange={e=>set(i,e.target.value)}/>
       </label>
-      <button type="button" aria-label={'Roll '+t} onClick={()=>set(i,Array.from({length:q.count},die).join(' '))}>Roll</button>
-      <output>{valid(pools[i])?pools[i].reduce((a,b)=>a+b,0):'—'}</output>
+      <button type="button" aria-label={'Roll '+t} onClick={()=>set(i,Array.from({length:dice[i].count},()=>die(dice[i].sides)).join(' '))}>Roll</button>
+      <output>{valid(pools[i],i)?pools[i].reduce((a,b)=>a+b,0):'—'}</output>
     </div>)}
     <button type="submit" disabled={!pools.every(valid)} className="primary">Resolve →</button>
   </form>

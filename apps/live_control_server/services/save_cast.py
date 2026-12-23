@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "2fcea53c951f198ef3960ec19d581bb949e979b4cb798cb0ce5ecabe2894a9fe"
+        != "249e3a82a246f707ca7cec355ec5cf85f22148c73c0485ef4b31c19add0f934a"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -41,6 +41,8 @@ def resolve(base, attempt, spec, grant, eligible):
         any(
             quote.get(field) != save.get(field)
             for field in (
+                "pools",
+                "terrain",
                 "mixed",
                 "type_save",
                 "visible",
@@ -63,6 +65,22 @@ def resolve(base, attempt, spec, grant, eligible):
         or quote["program"] != spec["program"]
     ):
         raise Conflict("Mismatched area consequence.")
+    pools = save.get("pools")
+    roll_pools = quote.get("roll_pools")
+    if pools is not None:
+        if (
+            not roll_pools
+            or [p.get("type") for p in roll_pools] != save["mixed"]["types"]
+            or any(
+                type(p.get("count")) is not int
+                or not 1 <= p["count"] <= 40
+                or p.get("sides") != raw["sides"]
+                for p, raw in zip(roll_pools, pools, strict=True)
+            )
+        ):
+            raise Conflict("Check the damage pools.")
+    elif roll_pools is not None:
+        raise Conflict("Unexpected damage pools.")
     condition = save.get("on_failure")
     if condition and quote.get("ability") != ability:
         raise Conflict("Check the save ability.")
@@ -88,6 +106,7 @@ def resolve(base, attempt, spec, grant, eligible):
                     k: save[k]
                     for k in (
                         "mixed",
+                        "terrain",
                         "type_save",
                         "visible",
                         "alternative",
@@ -158,6 +177,7 @@ def resolve(base, attempt, spec, grant, eligible):
             "request": token,
             "decision": {
                 "kind": "damage",
+                **({"roll_pools": roll_pools} if pools else {}),
                 **({"mixed": save["mixed"]} if "mixed" in save else {}),
                 "area": True,
                 "target": ids[0],
@@ -300,6 +320,19 @@ def resolve(base, attempt, spec, grant, eligible):
         "payment": quote["payment"],
         "receipt": digest([quote, result]),
         "ended": proposal["ended"],
+        **(
+            {
+                "ground": {
+                    "term": save["terrain"],
+                    "source": attempt.actor,
+                    "action": spec["action"],
+                    "label": spec["name"],
+                    "program": quote["program"],
+                }
+            }
+            if save.get("terrain")
+            else {}
+        ),
         "consequences": proposal.get("consequences", []),
         "events": [
             {
