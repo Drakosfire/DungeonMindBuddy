@@ -139,3 +139,19 @@ def test_timed_speed_roundtrip():
     ):
         with pytest.raises(ValueError):
             OngoingEffect.model_validate({**data, **change})
+
+
+def test_condition_save_recovery():
+    import pytest
+    from application_state.combat_encounters.effects import OngoingEffect
+
+    term = dict(action="opaque", program="a"*64, name="Veil",
+                until="end_caster_next_turn", source_turn_started=False)
+    data = dict(id="cast", name="Spell", source_id="caster", target_ids=["a","b"],
+                owner_id=None, concentration=False, notes="", rounds_left=None,
+                summon_ids=[], instructions=[], condition=term)
+    assert OngoingEffect.model_validate(data).model_dump() == data
+    for change in ({"target_ids":[]}, {"rounds_left":1}, {"concentration":True},
+                   {"condition":dict(term,program="bad")}, {"condition":dict(term,until="round")}):
+        with pytest.raises(ValueError):
+            OngoingEffect.model_validate({**data, **change})

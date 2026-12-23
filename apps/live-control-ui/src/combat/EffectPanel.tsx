@@ -95,6 +95,7 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
       {!!item.target_ids.length&&<div>Affects {item.target_ids.map(name).join(', ')}</div>}
       {!!item.summon_ids.length&&<div>Summons · {item.summon_ids.map(name).join(', ')}</div>}
       {item.owner_id&&<div>Ends with {active.find(row=>row.id===item.owner_id)?.name}</div>}
+      {item.condition&&<div>{item.condition.name} until the end of {name(item.source_id)}’s {item.condition.source_turn_started?'current':'next'} turn.</div>}
       {item.speed&&<div>Speed and special speeds −{item.speed.feet} ft until the start of {name(item.source_id)}’s next turn. Apply only the strongest instance of this spell.</div>}
       {item.notes&&<div>{item.notes}</div>}
       {item.stages&&<button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>Wake {name(item.target_ids[0])}</button>}
