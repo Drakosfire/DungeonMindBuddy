@@ -237,7 +237,9 @@ def test_two_encounters_same_count_after_other_spend_and_refund(monkeypatch):
 
 
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
-@pytest.mark.parametrize("single,tier", [(True, 1), (True, 2), (False, 6), (False, 7), (False, 9)])
+@pytest.mark.parametrize(
+    "single,tier", [(True, 1), (True, 2), (False, 6), (False, 7), (False, 9)]
+)
 def test_paid_save(monkeypatch, single, tier):
     selected = tier == 9
     focus = tier == 7
@@ -251,7 +253,11 @@ def test_paid_save(monkeypatch, single, tier):
         name, page, levels = "Chain Lightning", 249, [6, 9]
         other = saved.draft.entities[1]
         for i in range(5):
-            saved.draft.entities.append(other.model_copy(update={"id": f"t{i}", "name": f"T{i}", "order": i+3}))
+            saved.draft.entities.append(
+                other.model_copy(
+                    update={"id": f"t{i}", "name": f"T{i}", "order": i + 3}
+                )
+            )
     sheet.update(classes=cls + (" 17" if selected else " 13"), attacks="")
     spans = pair[1].evidence.spans
     spans[:] = [v for v in spans if "SlotHeader" not in v.id]
@@ -284,7 +290,9 @@ def test_paid_save(monkeypatch, single, tier):
         a.slot = 6
         assert run()["decision"]["count"] == 4
         a.targets = [e.id for e in saved.draft.entities]
-        a.rulings = {k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets}
+        a.rulings = {
+            k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets
+        }
         with pytest.raises(c.Conflict, match="recipient count"):
             run()
         a.targets, a.rulings, a.slot = [], {}, tier
@@ -293,7 +301,9 @@ def test_paid_save(monkeypatch, single, tier):
     a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
     if selected:
         a.targets = [e.id for e in reversed(saved.draft.entities)]
-        a.rulings = {k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets}
+        a.rulings = {
+            k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets
+        }
     if focus:
         a.reviewed = {"focus": "neutral"}
         a.rulings["b"].modifier = 3
@@ -914,9 +924,15 @@ def test_condition_save_payment_and_later_attack(
         if "a" in failed:
             with pytest.raises(c.Conflict, match="cannot see"):
                 c.evaluate(current[0], sight, binding)
-            linked = next(r for r in c.save_cast.catalog() if r.get("save", {}).get("selection"))
+            linked = next(
+                r for r in c.save_cast.catalog() if r.get("save", {}).get("selection")
+            )
             with pytest.raises(c.Conflict, match="cannot see"):
-                c.evaluate(current[0], sight, (linked, "Wizard", dict(binding[2], action=linked["action"])))
+                c.evaluate(
+                    current[0],
+                    sight,
+                    (linked, "Wizard", dict(binding[2], action=linked["action"])),
+                )
         else:
             assert (
                 c.evaluate(current[0], sight, binding)["decision"]["kind"] == "damage"
@@ -1109,6 +1125,7 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     assert current[0].draft.entities == saved.draft.entities
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
 
+
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
 def test_saved_lethal_marker(monkeypatch):
     saved, a, pair, sheet = wizard([])
@@ -1176,3 +1193,106 @@ def test_saved_lethal_marker(monkeypatch):
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert current[0].draft.entities == saved.draft.entities
     assert latest(None, None, None, None, "slot:5") == (3, 1)
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize("heal,multiple", [(False, True), (True, False), (True, True)])
+def test_condition_removal_transaction(monkeypatch, heal, multiple):
+    from apps.live_control_server.services import cast_commit
+
+    saved, a, pair, sheet = wizard()
+    name, page, slot = ("Heal", 139, 7) if heal else ("Lesser Restoration", 144, 2)
+    sheet.update(classes="Cleric 13", abilities={"wis": 18}, attacks="")
+    spans = pair[1].evidence.spans
+    spans[:] = [s for s in spans if "SlotHeader" not in s.id]
+    for span in spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": "Cleric",
+            "spellCastingAbility0": "WIS",
+            "spellSource1": "Cleric",
+            "spellPage1": f"SRD 5.2.1 {page}",
+        }.get(span.id, span.text)
+    field = f"spellSlotHeader{slot}"
+    spans.append(
+        NS(id=field, page=5, text="1 Slot O", locator=Widget(field=field, occurrence=1))
+    )
+    raw = saved.model_dump(mode="json", by_alias=True)
+    draft = raw["draft"]
+    b = draft["entities"][1]
+    b.update(
+        hp=10 if heal else 100, max_hp=100, temp_hp=5, conditions=["poisoned", "Prone"]
+    )
+    draft["entities"].append(dict(b, id="other", order=3, name="Other", conditions=[]))
+    grant = next(r for r in c.save_cast.catalog() if r["name"] == "Color Spray")
+    cast_commit._apply_condition(
+        draft,
+        uuid4(),
+        dict(
+            condition=grant["save"]["on_failure"],
+            label="Color Spray",
+            action=grant["action"],
+            artifact=grant["program"],
+            source="a",
+            targets=["b", "other"] if multiple else ["b"],
+        ),
+    )
+    saved = c.CombatEncounterRecord.model_validate(raw)
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {str(slot): 0}
+    a.adjust = {str(slot): 1}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.slot = slot
+    a.sequences = {str(slot): 1}
+    choice = run()["decision"]
+    assert choice["matches"]["b"]["choices"] == ["Blinded", "Poisoned"]
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="monster")}
+    a.requirements_checked = True
+    if not heal:
+        with pytest.raises(c.Conflict):
+            run()
+        a.rulings["b"].remove = "Prone"
+        with pytest.raises(c.Conflict):
+            run()
+        a.rulings["b"].remove = "Blinded"
+    original = c.attack_worker.ask
+
+    def changed(payload):
+        response = original(payload)
+        if response.get("status") == "proposal":
+            response["removed"] = ["Blinded"] if heal else ["Prone"]
+        return response
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(c.attack_worker, "ask", changed)
+        with pytest.raises(c.Conflict, match="removals changed"):
+            run()
+    assert latest(None, None, None, None, f"slot:{slot}") == (1, 1)
+    assert current[0].revision == 2
+    result = run()
+    assert result["status"] == "saved" and run() == result
+    after = current[0].draft
+    assert after.entities[1].hp == (90 if heal else 100)
+    assert after.entities[1].conditions == (
+        ["Prone"] if heal else ["poisoned", "Prone"]
+    )
+    assert after.entities[1].temp_hp == 5
+    assert after.last_cast.payment.remaining == 0
+    if multiple:
+        assert after.effects.active[0].target_ids == ["other"]
+        live, past = after.effects.history.intervals
+        assert live.targets == ["other"] and live.ended is None
+        assert past.targets == ["b"] and past.ended is not None
+        assert past.began == live.began and past.effect != live.effect
+    else:
+        assert (
+            not after.effects.active
+            and after.effects.history.intervals[0].ended is not None
+        )
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert current[0].draft.entities == saved.draft.entities
+    assert current[0].draft.effects == saved.draft.effects
+    assert latest(None, None, None, None, f"slot:{slot}") == (3, 1)

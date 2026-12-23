@@ -7,7 +7,7 @@ FROM node:22.23.0-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10
 
 FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS attack-build
 WORKDIR /engine
-ADD --checksum=sha256:5e5b3f0426dca08db1728ebd0508e8acee789e16dae55f62b559ad0c5be03ab3 https://codeload.github.com/Drakosfire/RulesEngine/tar.gz/557b45a7b825ee7d2383f3a54aff218ac228b06c /engine/source.tar.gz
+ADD --checksum=sha256:1716cbc4d5bea4674753116bb286e4938f4a084fcf277ab92fdf9e393edf30c5 https://codeload.github.com/Drakosfire/RulesEngine/tar.gz/d4ee819c2b030841708d5b8ea23dbe2bf787d4e1 /engine/source.tar.gz
 RUN tar xzf source.tar.gz --strip-components=1 && cargo build --locked --release --features controls --bin attacks
 
 FROM node-base AS pi-build

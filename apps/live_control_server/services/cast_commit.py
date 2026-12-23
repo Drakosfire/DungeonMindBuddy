@@ -173,11 +173,16 @@ def change(saved, attempt, result, payment=None):
             continue
         if "restored" in event:
             row["hp"] = event["hp"]
+            if labels := event.get("remove_labels"):
+                row["conditions"] = [v for v in row["conditions"] if v not in labels]
             continue
         life = event["life"]
         row.update(hp=life["hp"], temp_hp=life["temporary"], defeated=life["dead"])
         if "death_marker" in event:
-            if not life["dead"] or event["death_marker"] != {"kind": "frozen_statue", "until": "thawed"}:
+            if not life["dead"] or event["death_marker"] != {
+                "kind": "frozen_statue",
+                "until": "thawed",
+            }:
                 raise Conflict("Unknown death consequence.")
             row["conditions"] = [*row["conditions"], "Frozen statue until thawed"]
         if life["incapacitated"]:
@@ -186,6 +191,46 @@ def change(saved, attempt, result, payment=None):
             row["conditions"] = [*row["conditions"], "Prone"]
     ending = set(result["ended"])
     old = None
+    for event in result["events"]:
+        for link in event.get("remove_links", []):
+            old = saved.draft.effects.model_dump(mode="json")
+            state = data["effects"]
+            effect = next(e for e in state["active"] if e["id"] == link)
+            if len(effect["target_ids"]) == 1:
+                ending.add(link)
+                continue
+            effect["target_ids"].remove(event["target"])
+            if history := state.get("history"):
+                for span in history["intervals"]:
+                    if span["effect"] == link:
+                        span["targets"] = list(effect["target_ids"])
+                        archived = str(uuid4())
+                        at = len(history["ticks"])
+                        for kind in ("effect.applied", "effect.ended"):
+                            history["ticks"].append(
+                                dict(
+                                    id=str(uuid4()),
+                                    kind=kind,
+                                    actor=effect["source_id"],
+                                    number=data["round"],
+                                )
+                            )
+                        history["intervals"].append(
+                            dict(
+                                span,
+                                effect=archived,
+                                targets=[event["target"]],
+                                applied=at,
+                                ended=at + 1,
+                            )
+                        )
+                        for decision in history["decisions"]:
+                            if (
+                                decision["effect"] == link
+                                and decision["actor"] == event["target"]
+                            ):
+                                decision["effect"] = archived
+                        break
     # Mirror finishSummons inside the same operation, before recording undo.
     for key in prior:
         row = actors[key]
