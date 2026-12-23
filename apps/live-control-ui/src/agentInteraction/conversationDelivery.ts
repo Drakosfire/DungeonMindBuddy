@@ -3,7 +3,7 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {accentPreview,buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
+import {accentPreview,buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedDocument,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {authoredReferences,isAuthoredReferences} from "./authoredGraphReferences";
 import {isConversationLifecycle} from "../api/types";
@@ -61,6 +61,9 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     throw new Error("Saved discussion identity or content mismatch.");
   const {direct_graph_write:direct,graph_write_root_turn_id:root,capability_reply:capability} = saved.provenance;
   const graph = saved.graph_write_receipt;
+  const documentLink = saved.saved_document;
+  if (documentLink !== undefined && (saved.status !== "completed" || !isSavedDocument(documentLink,saved)))
+    throw new Error("Invalid saved document.");
   const passage = saved.saved_passage;
   const roster = saved.prepared_roster;
   const accent = accentPreview(saved);
@@ -77,7 +80,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   if (question !== undefined && (saved.status !== "completed" || capability !== true || passage !== undefined
       || !validQuestion(question,saved.turn_id)))
     throw new Error("Invalid saved question.");
-  if (baseline.question_answer && (graph || question || passage || roster) && previous === undefined)
+  if (baseline.question_answer && (graph || question || passage || roster || documentLink) && previous === undefined)
     throw new Error("Missing question transition.");
   if (previous !== undefined && (saved.status !== "completed" || (direct !== true && capability !== true)
       || !uuid(previous) || previous === saved.turn_id
@@ -154,6 +157,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     ...(question && {user_question:question}),
     ...(previous && {previous_question:previous}),
     ...(graph && {graph_write_receipt:graph}),
+    ...(documentLink && {saved_document:documentLink}),
     ...(passage && {saved_passage:passage}),
     ...(roster && {prepared_roster:roster}),
     world, conversation:saved.conversation_id, key:message.key, turn:saved.turn_id,
