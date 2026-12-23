@@ -1249,3 +1249,68 @@ def test_local_history_is_a_bounded_projection(representation, order):
     for change in (dict(source_scope=None),dict(reference_kinds=("object",)),dict(world_opening_version="v3")):
         with pytest.raises(ValidationError):
             c.NativeRetrievalDecisionInputV2(**(args | change), presentation=presentation)
+
+
+@pytest.mark.parametrize("origin", [None, "plan", "play", "build"])
+def test_focused_record_presentation_preserves_other_choices(origin):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from evals.think_with_me.opening_transfer import _wire
+    import json
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+                question="Which of those did we use?", candidates=(),
+                dialogue=[dict(role="user", content="Last time"), dict(role="assistant", content="Which?")],
+                source_authority_status="unavailable", source_revision=None, graph_revision=None,
+                allowed_operations=("discover_more", "finish_retrieval"), world_opening_version="v4",
+                history_format="completed_pairs", source_scope="optional_v1", saved_origin=origin)
+    baseline = c.NativeRetrievalDecisionInputV2(**args)
+    changed = c.NativeRetrievalDecisionInputV2(**args, presentation=dict(focus_scope="document_v1"))
+    restored = type(changed).model_validate_json(changed.model_dump_json(by_alias=True))
+    assert restored.digest == changed.digest != baseline.digest
+    assert "focus_scope" not in c.OpeningPresentation(evidence="prior").model_dump()
+    previous = _wire(c.prepare_decision(baseline))
+    wire = _wire(c.prepare_decision(restored))
+    if origin is None:
+        assert wire == previous
+    else:
+        old, new = json.loads(previous), json.loads(wire)
+        a, b = [x["questions"]["requested_work"]["criteria"] for x in (old, new)]
+        assert "Focus alone" in b["read_saved_work"]
+        assert "verified recap" in b["read_saved_work_and_source"]
+        assert "cannot prove" in a["read_saved_work_and_source"]
+        for key in ("read_saved_work", "read_saved_work_and_source"):
+            assert a.pop(key) != b.pop(key)
+        assert old == new
+    with pytest.raises(ValueError):
+        c.OpeningPresentation(focus_scope="unknown")
+
+
+@pytest.mark.parametrize("origin", [None, "plan", "play", "build"])
+def test_need_profile_changes_only_optional_research_question(origin):
+    import json
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from evals.think_with_me.opening_transfer import _wire
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+                question="What about the earlier idea?", candidates=(),
+                dialogue=[dict(role="user", content="An idea"), dict(role="assistant", content="Which?")],
+                source_authority_status="unavailable", source_revision=None, graph_revision=None,
+                allowed_operations=("discover_more", "finish_retrieval"), world_opening_version="v4",
+                history_format="completed_pairs", source_scope="optional_v1", saved_origin=origin)
+    original = c.NativeRetrievalDecisionInputV2(**args, presentation={"focus_scope": "document_v1"})
+    assert "scope_question" not in original.presentation.model_dump()
+    variant = c.NativeRetrievalDecisionInputV2(
+        **args, presentation={"focus_scope": "document_v1", "scope_question": "need_v1"})
+    restored = type(variant).model_validate_json(variant.model_dump_json(by_alias=True))
+    assert restored.digest == variant.digest != original.digest
+    before, after = [json.loads(_wire(c.prepare_decision(x))) for x in (original, restored)]
+    left, right = [x["questions"].pop("source_scope") for x in (before, after)]
+    assert before == after
+    assert left["type"] == right["type"] == "choice"
+    assert list(left["criteria"]) == list(right["criteria"]) == ["include", "exclude"]
+    assert "independent campaign evidence" in right["instructions"]
+    assert "attribution" in right["criteria"]["include"]
+    assert "conversation alone" in right["criteria"]["exclude"]
+    for settings in (dict(scope_question="unknown"), dict(scope_question="need_v1", optional_lookup=False)):
+        with pytest.raises(ValueError):
+            c.OpeningPresentation(**settings)

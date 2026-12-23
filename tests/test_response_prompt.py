@@ -314,7 +314,13 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
                   dict(second, ended_at="2026-01-01T18:00:00"), dict(second, session_group=None)):
         assert instructions(first, other) == ordinary
     later = dict(first, session_group=3, ended_at="2026-01-01T17:00:00-02:00")
-    assert instructions(first, second, later) == ordinary
+    anchored = instructions(first, second, later)
+    assert anchored.startswith(ordinary + "\n\n")
+    assert "session_group 3 ended most recently" in anchored
+    assert "share the latest end time" not in anchored
+    assert anchored == instructions(later, first, second, later)
+    assert anchored == instructions(first, dict(later, passages=[], status="unavailable"))
+    assert instructions(first, dict(later, session_group=True)) == ordinary
     assert instructions(first, second, dict(later, session_group=1)) == ordinary
     tied = instructions(first, second)
     assert tied == instructions(second, first, first)
@@ -339,3 +345,19 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
     assert "No usable session passage" in gap.instructions
     assert "share the latest end time" in gap.instructions
     assert "session_record_claim" not in gap.instructions
+
+
+def test_time_anchor_uses_only_group_number_and_preserves_explicit_scope():
+    first = dict(session_group=2, kind="review", passages=[dict(text="PRIVATE")],
+                 title="PRIVATE", ended_at="2026-01-01T18:00:00Z")
+    second = dict(first, session_group=1, ended_at="2026-01-01T19:01:00+01:00")
+    claim = {"properties": {"kind": {"const": "session_record_claim"}}}
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": [claim]}}}}
+    prompt = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                     session_records=[second, first], answer_schema=schema)
+    component, = [c for c in prompt.manifest()["components"] if c["name"] == "session_time_anchor"]
+    assert component["version"] == "1"
+    assert "session_group 1 ended most recently" in component["text"]
+    assert "explicit names, corrections and comparisons" in component["text"]
+    assert "beyond the supplied records" in component["text"]
+    assert "PRIVATE" not in prompt.instructions

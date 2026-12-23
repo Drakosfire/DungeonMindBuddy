@@ -235,20 +235,31 @@ ask only which session the GM means and stop. Use distinguishing titles if
 available. Wait for the answer before listing participants, events or options.""")
 
 
-def latest_session_tied(records):
+def session_time_component(records):
     """Compare instants across admitted groups, including unavailable records."""
     ends = {}
     for row in records:
         group = row.get("session_group")
         if type(group) is not int or group < 1:
-            return False
+            return None
         try:
             end = datetime.fromisoformat(row.get("ended_at"))
         except (ValueError, TypeError):
-            return False
+            return None
         if end.tzinfo is None or ends.setdefault(group, end) != end:
-            return False
-    return len(ends) > 1 and list(ends.values()).count(max(ends.values())) > 1
+            return None
+    if len(ends) < 2:
+        return None
+    latest = max(ends.values())
+    groups = [group for group, end in ends.items() if end == latest]
+    if len(groups) > 1:
+        return SESSION_TIME_TIE
+    return ResponsePromptComponent("session_time_anchor", "1", f"""Among the supplied session records, session_group {groups[0]} ended most recently.
+For “last session” and its follow-ups, use that group unless the GM identifies
+another session. Follow explicit names, corrections and comparisons. An earlier
+assistant answer can be mistaken. Keep evidence from other sessions separate.
+This ordering does not establish coverage beyond the supplied records. If the
+target lacks evidence, state the gap rather than substituting another session.""")
 
 
 def comparable_session_records(records):
@@ -467,8 +478,8 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
                 "sources, your conclusion and new ideas distinct."),)
             if comparable_session_records(session_records):
                 components += (SESSION_COMPARISON,)
-        if latest_session_tied(session_records):
-            components += (SESSION_TIME_TIE,)
+        if timing := session_time_component(session_records):
+            components += (timing,)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if plan_discussion and not rules_instructions and task in ("answer", "plan_contextual_discussion"):
