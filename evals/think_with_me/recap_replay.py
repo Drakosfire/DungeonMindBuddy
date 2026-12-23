@@ -64,8 +64,8 @@ def stages(record, events, prompts, writers, saved):
     require(saved["world_id"] == record["world"], "Different saved World")
     catalog, reads = {}, {}
     for event in events:
-        if event["kind"] == "plan_page_catalog_observed_v1":
-            for page in event["pages"]:
+        if event["kind"] == "native_play_source_settled_v1":
+            for page in event.get("world_pages", []):
                 catalog[_pointer(record, page)] = page
         if event["kind"] == "build_related_page_read_v1":
             page = event["page"]
@@ -97,6 +97,7 @@ def stages(record, events, prompts, writers, saved):
             kind = item["kind"]
             if kind.startswith((PREFIX, "Saved authored Worldbuilding page")):
                 title = item["label"]
+                require(title in catalog, "Offer outside settled World")
                 page = catalog[title]
                 prefix = (
                     PREFIX + str(page["recap"]["session"]) + "."

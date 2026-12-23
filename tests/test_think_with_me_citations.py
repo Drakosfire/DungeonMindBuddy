@@ -557,7 +557,7 @@ def test_recap_replay_stages(arm, index):
         pages.append(page)
         claims.append(dict(kind="related_page_claim", page=ref, read_id=key))
 
-    events = [dict(kind="plan_page_catalog_observed_v1", pages=catalog), *reads]
+    events = [dict(kind="native_play_source_settled_v1", world_pages=catalog), *reads]
     frame = dict(related_authored_pages=dict(role="see_each_page" if typed else replay.ORDINARY, pages=pages))
 
     def observed(body, citations):
@@ -566,6 +566,18 @@ def test_recap_replay_stages(arm, index):
         saved = dict(world_id="w", citation_preview=dict(answer_segments=citations))
         return replay.stages(record, events, prompts, ["writer"], saved)
 
+    pending = events[1:]
+    del events[1:]
+    assert observed({}, [])["offered"] == [d.title for d in case.documents]
+    del events[0]["world_pages"]
+    with pytest.raises(ValueError, match="outside settled World"):
+        observed({}, [])
+    choices = offers.copy()
+    offers.clear()
+    assert observed({}, [])["catalog"] == []
+    offers.extend(choices)
+    events[0]["world_pages"] = catalog
+    events.extend(pending)
     assert observed(frame, claims)["cited"] == [d.title for d in case.documents]
     gap = observed({}, [])
     assert gap["approved"] and not gap["forwarded"]
