@@ -11,6 +11,7 @@
       "tests/test_combat_interactions.py",
       "tests/test_combat_attacks.py",
       "tests/test_live_attack.py",
+      "tests/test_paid_attack.py",
       "tests/test_character_binding.py",
       "tests/test_character_review.py",
       "tests/test_character_structure.py",

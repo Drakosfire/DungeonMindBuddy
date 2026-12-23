@@ -154,3 +154,67 @@ def test_paid_worker_transaction(monkeypatch, tier, miss):
     assert run(undo) == run(undo) and current[0].revision == 4
     assert current[0].draft.entities[1].hp == 40
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 4 - tier)
+
+
+def test_turn_identity_survives_checkpoint():
+    saved, _, _, _ = wizard()
+    draft = saved.draft
+    draft.effects.history = NS(
+        ticks=[NS(id="tick", actor="a", kind="turn.start", number=1)]
+    )
+    tick = paid_slots.turn(draft, "a")
+    draft.effects.history = None
+    assert tick and paid_slots.turn(draft, "a") == tick
+    draft.effects.cursor -= 1
+    assert paid_slots.turn(draft, "a") is None
+    draft.effects.cursor = draft.effects.processed = draft.effects.processed + 1
+    assert paid_slots.turn(draft, "a") != tick
+
+
+def test_two_encounters_same_count_after_other_spend_and_refund(monkeypatch):
+    saved, a, pair, sheet = wizard()
+    pin = saved.draft.entities[0].player_sheet
+    scope = NS(
+        world_id=saved.world_id, native_world_id=pin.native_world_id, pc_id=pin.pc_id
+    )
+    spec, _, grant = c.bind(pair, sheet, a)
+    other = saved.model_copy(deep=True, update={"encounter_id": uuid4()})
+
+    def latest(conn, world, native, pc, pool):
+        return max(
+            (
+                (r.sequence, r.remaining)
+                for record in [saved, other]
+                for r in record.draft.pools
+                if r.key() == (native, pc, pool)
+            ),
+            default=(0, None),
+        )
+
+    monkeypatch.setattr(paid_slots, "latest_balance", latest)
+
+    def read():
+        return paid_slots.balances(None, scope, spec["caps"])
+
+    a.sequences = {"2": 0, "3": 0}
+    a.adjust = {"2": 2, "3": 1}
+    other.draft.pools = paid_slots.apply(other, scope, a, read(), grant).pools
+    a.adjust = None
+    a.sequences = {"2": 1, "3": 1}
+    a.slot = 2
+    rows = read()
+    paid_slots.apply(saved, scope, a, rows, grant)
+    spend = paid_slots.charge(
+        other, scope, a, rows, {"payment": {"slot": 2, "spent": 1, "remaining": 1}}
+    )
+    paid_slots.replace(other.draft, spend)
+    with pytest.raises(c.Conflict):
+        paid_slots.apply(saved, scope, a, read(), grant)
+    paid_slots.replace(
+        other.draft, paid_slots.refund(NS(execute=lambda *args: None), other, spend)
+    )
+    fresh = c.bind(pair, sheet, a)[2]
+    a.sequences["2"] = 3
+    paid_slots.apply(saved, scope, a, read(), fresh)
+    assert fresh["remaining"] == grant["remaining"]
+    assert fresh["occurrence"] != grant["occurrence"]

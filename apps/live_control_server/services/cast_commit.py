@@ -130,6 +130,14 @@ def undo(saved, cast, refund=None):
 
 
 def save(conn, saved, draft, authorize):
+    try:
+        draft = CombatEncounterDraft.model_validate(
+            draft.model_dump(mode="json", by_alias=True)
+        )
+    except ValueError as exc:
+        raise Conflict(
+            "Cannot save this cast. Check encounter size and state."
+        ) from exc
     authorize()
     after = repo.cas_replace_draft(
         conn,
