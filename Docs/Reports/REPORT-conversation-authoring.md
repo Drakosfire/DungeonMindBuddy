@@ -39,7 +39,7 @@ All ten route keys still require individual desktop and narrow runs, including d
 
 The existing B03 Elderwyld lab matched the pinned graph head and epoch 1441. Its App schema was 0293 with eight active plans and 15 active authored pages, all lore, zero bound recaps. The [signed-in inventory](REPORT-agent-intelligence-campaign-evidence.md#elderwyld-evidence-continuity) included actual recaps and duplicate sessions. The older lab is insufficient for the current recap workflow. No lab or campaign records changed during inspection.
 
-**Open acceptance.** Verify a protected populated Elderwyld copy against the actual page inventory and campaign bindings. Prove separate writable targets before mutation. Reproduce the original request there, capture the actual offered menu, visible and durable results, and independently inspect the target. Then run the [full document matrix](../Roadmaps/ROADMAP-agent-intelligence.md#tool-benchmark-contract). Do not treat this single historical miss as a suite-wide score.
+**Open acceptance.** Verify a protected populated Elderwyld copy against the actual page inventory and campaign bindings. Prove separate writable targets before mutation. Reconstruct the intent there and label the wording as reconstructed, capture the actual offered menu, visible and durable results, and independently inspect the target. Then run the [full document matrix](../Roadmaps/ROADMAP-agent-intelligence.md#tool-benchmark-contract). Do not treat this single historical miss as a suite-wide score.
 
 
 ## Serving release
@@ -66,3 +66,22 @@ isolated copy before the signed-in Session 32 journey. Score creation, targeting
 saved result, navigation, reload and both reversals separately. End-to-end
 latency, token use and cost for that journey remain unmeasured. The historical
 failure and scores above stand.
+
+## Quoted-title correction
+
+A controlled follow-up targeting the previous document failed when the replacement
+heading quoted a title. [#8788](https://github.com/Drakosfire/DungeonMindBuddy/pull/8788)
+fixed target resolution. [#8789](https://github.com/Drakosfire/DungeonMindBuddy/pull/8789)
+[deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51400610336)
+as `f09cee8af8edfec464c1a20270e16fc023508088`. The 34 focused checks passed
+on both trees. Live and ready returned 200. Anonymous identity returned 401.
+
+| Check | Observed | Boundary |
+| --- | --- | --- |
+| Two mounted HTTP Sends | Created one Session 32 recap in the selected campaign and changed only the heading on the same ID. Saved history matched both receipts. | Restored Elderwyld pages and campaign bindings. Controlled owner, decisions and generated arguments. Retained reply supplied as content. |
+| Recovery | Repeating each Undo returned the same receipt. Edit Undo restored the exact body. Creation Undo restored the original set of 51 page IDs. | Page identity comparison alone cannot prove every neighboring byte unchanged. |
+| Chromium at 1366 and 390 pixels | Both links targeted the same document. Reload showed one reversed change, then both. | Replayed captured history. Opening the destination in Build remains unverified. |
+
+All eight private turn, trace, history and reversal files passed digest checks.
+These checks establish the controlled write and recovery path. Real model selection,
+signed-in writes and end-to-end timings remain open.
