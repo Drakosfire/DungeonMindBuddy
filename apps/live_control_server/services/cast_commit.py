@@ -189,6 +189,8 @@ def change(saved, attempt, result, payment=None):
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
+        if ("life" in event or event["hit"] or event.get("miss_damage")) and "allocation" not in event:
+            raise Conflict("Missing damage allocation.")
         if (
             not event["hit"]
             and not event.get("miss_damage")

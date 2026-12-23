@@ -192,6 +192,7 @@ def test_atomic_undo(legacy):
             {
                 "target": "b",
                 "hit": True,
+                "allocation": {"taken": 7},
                 "life": {
                     "hp": hp,
                     "temporary": 0,
@@ -327,6 +328,7 @@ def test_cast_ends_linked_summon():
             "events": [
                 {
                     "hit": True,
+                    "allocation": {"taken": 40},
                     "target": "b",
                     "life": {
                         "hp": 0,
