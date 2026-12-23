@@ -99,16 +99,16 @@ it.each([['Acid Splash','239',4,'Wizard','Wizard'],['Eldritch Blast','267',2,'Wa
 
 import {AttackCast} from './AttackCast';
 const balances=[{level:2,capacity:3,remaining:2,sequence:5},{level:3,capacity:2,remaining:1,sequence:8}];
-function paidFixture(options:number[],pools=balances,save=false,extra={},label="Inflict Wounds",group=false){
+function paidFixture(options:number[],pools=balances,save=false,extra={},label="Inflict Wounds",group=false,free=false){
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor=playerActor({pc_id:'test',revision:1,operation_id:crypto.randomUUID(),created_at:'',
     digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Wizard'}])},'native');
-  const send=vi.fn(async (x:any)=>x.adjust?{status:'saved'}:x.slot?
-    {status:'ask',request:'two',pools,decision:{kind:'targets',count:save?(label==="Inflict Wounds"?1:4):x.slot+1,eligible:group?[actor.id,'ally']:[actor.id],area:save,ability:'constitution',dc:14,range:'Touch',components:'V, S',...extra},bonus:7,damage_type:'Fire'}:
+  const send=vi.fn(async (x:any)=>x.adjust?{status:'saved'}:free||x.slot?
+    {status:'ask',request:'two',pools:free?undefined:pools,decision:{kind:'targets',count:save?(label==="Inflict Wounds"?1:4):x.slot+1,eligible:group?[actor.id,'ally']:[actor.id],area:save,ability:'constitution',dc:14,range:'Touch',components:'V, S',...extra},bonus:7,damage_type:'Fire'}:
     options.length?{status:'ask',request:'one',pools,decision:{kind:'slot',options}}:{status:'hold',reason:'slots',pools});
   const casting={key:"paid",send,inspect:send} as unknown as Casting;
-  render(<AttackCast inspecting paid name={save?label:"Scorching Ray"} version="sheet" occurrence="grant"
+  render(<AttackCast inspecting paid={!free} name={save?label:"Scorching Ray"} version="sheet" occurrence="grant"
     actor={actor} draft={{entities:group?[actor,{...actor,id:"ally",name:"Ally"}]:[actor]} as CombatEncounterDraft} close={()=>{}} casting={casting}/>);
   return send;
 }
@@ -229,4 +229,19 @@ it.each([['Roll once','shared'],['Roll per creature','individual']])('requires a
   fireEvent.click(screen.getByText(label));
   fireEvent.click(screen.getByText(/Confirm · Roll healing/));
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({roll_mode:mode,requirements_checked:true}));
+});
+
+it('keeps direct sight confirmation and cover separate from the save bonus',async()=>{
+  const send=paidFixture([],balances,true,{ability:"dexterity",count:1,direct:{visible:true,blocked:['total'],save_bonus:{none:0,half:0,three_quarters:0}}},'Direct',false,true);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Direct'}));
+  fireEvent.click(await screen.findByLabelText('Target Wizard'));
+  fireEvent.change(screen.getByLabelText('Wizard save bonus'),{target:{value:'2'}});
+  const confirm=screen.getByText(/Confirm sight, range/) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(screen.getByText('Half'));
+  expect(screen.getByText(/Cover gives no bonus/)).toBeTruthy();
+  fireEvent.click(confirm);
+  await waitFor(()=>expect(send.mock.lastCall?.[0].requirements_checked).toBe(true));
+  expect(send.mock.lastCall?.[0].slot).toBeUndefined();
+  expect(Object.values(send.mock.lastCall?.[0].rulings)).toMatchObject([{modifier:2,cover:'half'}]);
 });
