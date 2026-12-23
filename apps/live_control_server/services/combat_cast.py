@@ -20,7 +20,14 @@ from . import character_storage as storage
 from .character_binding import Gap, _Fields
 
 
+class TypeAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tag: str = Field(min_length=1, max_length=80)
+    matches: bool
+
+
 class Ruling(BaseModel):
+    type_answer: TypeAnswer | None = Field(None, exclude_if=lambda v: v is None)
     remove: str | None = Field(
         None, min_length=1, max_length=80, exclude_if=lambda v: v is None
     )
@@ -78,7 +85,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "02950be579637a76e35bd3f152f1545ac7fd71dc3cededcca3c62b18dc28b1f3"
+        != "f74efb26df072c195316ddc89b8c1cca53f418a8a343127952b209237069f4a1"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -308,6 +315,10 @@ def evaluate(saved, attempt, binding):
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
+    if not spec.get("save", {}).get("type_save") and any(
+        r.type_answer is not None for r in attempt.rulings.values()
+    ):
+        raise Conflict("Unexpected creature type.")
     if not spec.get("removal") and any(
         r.remove is not None for r in attempt.rulings.values()
     ):
@@ -444,7 +455,8 @@ def evaluate(saved, attempt, binding):
         )
     save = spec.get("save", {})
     if actor in sight_blocked and (
-        save.get("direct", {}).get("visible")
+        save.get("visible")
+        or save.get("direct", {}).get("visible")
         or save.get("selection", {}).get("first_visible_required")
     ):
         raise Conflict("The caster cannot see. Check sight before targeting.")

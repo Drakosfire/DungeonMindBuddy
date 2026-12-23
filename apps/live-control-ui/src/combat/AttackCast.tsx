@@ -9,14 +9,14 @@ import './EffectPanel.css';
 import './AttackCast.css';
 
 type Cover="none"|"half"|"three_quarters";
-type Ruling={remove?:string;condition_immune?:boolean;cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
+type Ruling={type_answer?:{tag:string;matches:boolean};remove?:string;condition_immune?:boolean;cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
 type Attempt={
   roll_mode?:"shared"|"individual";requirements_checked?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={type_save?:{type:string;op:'disadvantage'|'fail'};alternative?:{effect:'withers_and_dies'};object_damage?:{amount:'shared_roll'};blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -97,6 +97,8 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   const picked=input.rulings[recipient]?.remove;
   const singleSave=q?.area&&q.count===1;
   const sameSave=q?.area&&q.ability==='constitution';
+  const forced=(id:string)=>q?.type_save?.op==='fail'&&input.rulings[id]?.type_answer?.matches;
+  const needsBonus=(id:string)=>!!q?.type_save&&!input.rulings[id]?.type_answer||!forced(id)&&!Number.isInteger(input.rulings[id]?.modifier);
   const counts=new Set(input.targets);
   const effects=draft.effects?.active.filter(e=>!e.prevention&&!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
   function choose(id:string,add:boolean){
@@ -148,6 +150,8 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
       {q.removal?<legend>{q.amount?'Restore up to '+q.amount+' HP':'End one condition'} · {q.casting_time}</legend>:q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{q.selection?'Up to '+q.count+' distinct targets':singleSave?'One target':q.shape==='adjacent_cubes'?'Up to '+q.maximum_cubes+' × '+q.extent+' ft cubes':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
       {(q.area||q.healing||q.on_hit)&&<small>{q.range}{q.visible?' · Visible creature':q.healing&&q.radius?' · Visible point · '+q.radius+' ft radius':''} · {q.components}</small>}
+      {q.object_damage&&<small>Apply the full damage roll manually to nonmagical objects in the area that aren’t worn or carried.</small>}
+      {q.alternative&&<small>A nonmagical plant that isn’t a creature withers and dies. Resolve that option manually.</small>}
       {q.selection&&<small>{input.targets.length?'First · '+byId(input.targets[0]).name:'Choose a visible first target within '+q.selection.first_range_feet+' ft'}. Others within {q.selection.secondary_from_first_feet} ft of the first. Removing the first clears all. Resolve casts involving objects manually.</small>}
       {q.on_death?.kind==="frozen_statue"&&<small>Creatures killed become frozen statues. Remove the marker when they thaw. Resolve summons manually.</small>}
       {q.on_failure&&<small>Failed save · {q.on_failure.name} until the end of your next turn. Check immunity and exceptional senses.</small>}
@@ -188,8 +192,15 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
               </div>
               {r.cover&&r.cover!=="none"&&<small>{q.direct.save_bonus[r.cover]===0?"Cover gives no bonus to this save.":"Cover adds +"+q.direct.save_bonus[r.cover]+" to this save."}</small>}
             </div>}
-            {q.area&&<label>{q.ability} save bonus{q.direct?' before cover ':''} <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
-            {!q.on_failure&&focus&&!sameSave&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
+            {q.type_save&&<div role="group" aria-label={row.name+' creature type'}>
+              {q.type_save.type}? {[true,false].map(matches=><button type="button" key={String(matches)}
+                aria-pressed={r.type_answer?.matches===matches}
+                onClick={()=>rule(id,{type_answer:{tag:q.type_save!.type,matches},...(q.type_save!.op==='fail'?{modifier:undefined,save:undefined}:{})})}>
+                {matches?'Yes':'No'}{r.type_answer?.matches===matches?' ✓':''}</button>)}
+              {r.type_answer?.matches&&<small>{forced(id)?'Automatic failure · no initial save':'Disadvantage on this save'}</small>}
+            </div>}
+            {q.area&&(!q.type_save||r.type_answer)&&!forced(id)&&<label>{q.ability} save bonus{q.direct?' before cover ':''} <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
+            {!q.on_failure&&focus&&(!sameSave||forced(id))&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
             {q.on_hit?.kind==='condition'&&<label><input type="checkbox" checked={!!r.condition_immune} onChange={e=>rule(id,{condition_immune:e.target.checked})}/> Immune to {q.on_hit.name}</label>}
             {q.on_failure?<label><input type="checkbox" checked={r.defense==='immunity'} onChange={e=>rule(id,{defense:e.target.checked?'immunity':'normal'})}/> Immune to {q.on_failure.name}</label>:<details><summary>{q.on_hit?.kind==='condition'?'Modifiers & damage defenses':'Modifiers & defenses'}</summary>
               {!q.area&&<><label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
@@ -223,9 +234,9 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
           onChange={()=>setInput({...input,reviewed:{...input.reviewed,[e.id]:k}})}/>{k==='neutral'?'No roll modifier':k==='spell_bless'?'Bless':'Bane'}</label>)}</div>)}
       {input.targets.length>0&&<small>{input.targets.map(id=>byId(id).name).join(' → ')}</small>}
       {q.area?<small>{!singleSave&&!q.selection&&'Select everyone in the area. For more than four, resolve the entire cast manually. '}Resolve unsupported modifiers or missing facts manually.</small>:<small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>}
-      <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>!Number.isInteger(input.rulings[k]?.modifier)||!!q.direct&&!input.rulings[k]?.cover):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&!sameSave&&input.rulings[e.source_id].save===undefined))}
+      <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>needsBonus(k)||!!q.direct&&!input.rulings[k]?.cover):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&(!sameSave||forced(e.source_id))&&input.rulings[e.source_id].save===undefined))}
         onClick={()=>void run(q.on_hit||q.area&&(input.slot||q.direct)?{...input,requirements_checked:true}:input)}>
-          {q.selection?'Confirm first sight, distances, paths & components · ':q.direct?'Confirm sight, range & components · ':q.on_hit||q.area&&input.slot?'Confirm range & components · ':''}{q.on_failure?'Roll saves':q.area?input.targets.length>1?'Roll shared damage':'Roll damage':'Roll attacks'} →</button></>}
+          {q.selection?'Confirm first sight, distances, paths & components · ':q.direct||q.visible?'Confirm sight, range & components · ':q.on_hit||q.area&&input.slot?'Confirm range & components · ':''}{q.on_failure?'Roll saves':q.area?input.targets.length>1?'Roll shared damage':'Roll damage':'Roll attacks'} →</button></>}
     </>}
     {reply?.status==='ask'&&q?.kind==='temporary'&&<form key={reply.request} onSubmit={e=>{
       e.preventDefault();

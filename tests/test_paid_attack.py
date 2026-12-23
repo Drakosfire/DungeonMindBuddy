@@ -262,17 +262,22 @@ def test_two_encounters_same_count_after_other_spend_and_refund(monkeypatch):
 
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
 @pytest.mark.parametrize(
-    "single,tier", [(True, 1), (True, 2), (False, 6), (False, 7), (False, 9)]
+    "single,tier",
+    [(True, 1), (True, 2), (False, 6), (False, 7), (False, 9), (False, 3), (True, 4)],
 )
 def test_paid_save(monkeypatch, single, tier):
     selected = tier == 9
-    focus = tier == 7
+    focus = tier in (3, 4, 7)
     saved, a, pair, sheet = wizard([active("focus", "b", ["b"])] if focus else [])
     cls, ability, name, page, levels = (
         ("Cleric", "WIS", "Inflict Wounds", 288, [1, 2])
         if single
         else ("Wizard", "INT", "Circle of Death", 250, [6, 7])
     )
+    if tier == 3:
+        name, page, levels = "Shatter", 316, [2, 3]
+    if tier == 4:
+        cls, ability, name, page, levels = "Wizard", "INT", "Blight", 247, [4]
     if selected:
         name, page, levels = "Chain Lightning", 249, [6, 9]
         other = saved.draft.entities[1]
@@ -341,20 +346,42 @@ def test_paid_save(monkeypatch, single, tier):
             run()
         a.targets = ["b"]
         del a.rulings["a"]
+    if tier in (3, 4):
+        with pytest.raises(c.Conflict, match="creature type"):
+            run()
+        for key in a.targets:
+            a.rulings[key].type_answer = c.TypeAnswer(
+                tag="Construct" if tier == 3 else "Plant", matches=key == "b"
+            )
+        if tier == 4:
+            a.rulings["b"].modifier = None
+            a.rulings["b"].save = 3
     r = run()
-    count = 10 if selected else tier + 1 if single else 8 + 2 * (tier - 6)
+    count = (
+        4
+        if tier == 3
+        else 8
+        if tier == 4
+        else 10
+        if selected
+        else tier + 1
+        if single
+        else 8 + 2 * (tier - 6)
+    )
     assert r["decision"]["count"] == count
     a.answers.append(
         {"request": r["request"], "value": {"faces": [2] + [1] * (count - 1)}}
     )
-    for _ in a.targets:
+    for _ in [] if tier == 4 else a.targets:
         r = run()
         assert current[0].revision == 2 and r["decision"]["kind"] == "save"
         a.answers.append(
             {
                 "request": r["request"],
                 "value": {
-                    "d20": [20 if r["decision"]["target"] == "b" else 1],
+                    "d20": ([20, 1] if r["decision"]["target"] == "b" else [20])
+                    if tier == 3
+                    else [20 if r["decision"]["target"] == "b" else 1],
                     "dice": {},
                 },
             }
@@ -362,6 +389,8 @@ def test_paid_save(monkeypatch, single, tier):
     if focus:
         pending = run()
         assert pending["decision"]["kind"] == "concentration"
+        if tier in (3, 4):
+            assert pending["decision"]["mode"] == "normal"
         assert pending["decision"]["bonus"] == 3 and current[0].revision == 2
         a.answers.append(
             {"request": pending["request"], "value": {"d20": [1], "dice": {}}}
@@ -371,8 +400,8 @@ def test_paid_save(monkeypatch, single, tier):
     after = current[0].draft
     assert after.last_cast.payment.remaining == 0
     assert [e.hp for e in after.entities] == [
-        40 if single else 39 - count,
-        40 - (count + 1) // 2,
+        38 if tier == 3 else 40 if single else 39 - count,
+        39 - count if tier in (3, 4) else 40 - (count + 1) // 2,
     ] + ([29] * 5 if selected else [])
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
