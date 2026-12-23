@@ -64,12 +64,31 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     patch = await create.resolve_arguments(action, context, instructions=_INSTRUCTIONS,
         schema=Patch.model_json_schema(), name="edit_document", effort="low",
         validate=lambda raw: (Patch.model_validate(raw), {}))
-    if patch.target != kind or patch.title != page.title:
+    # A previous-result claim must pass the journal's full receipt check.
+    if patch.title != page.title or patch.target not in (kind, "previous"):
         return _UNAVAILABLE, None
+    selector = patch.target
+    if selector == "named":
+        # A page name inside the material being replaced or inserted is not
+        # independent destination evidence. Require the matching last receipt.
+        title = re.compile(r"(?<!\w)" + re.escape(page.title.strip().casefold()) + r"(?!\w)")
+        shared = any(title.search(span.casefold()) for span in (patch.original, patch.replacement))
+        if shared:
+            if not observed:
+                return "Which document should I edit? Please name it separately from the text.", None
+            try:
+                with checked_unit_of_work() as conn:
+                    _, previous = locate(conn, turn, actor_key(adapter.native_principal.subject),
+                                         observed, selector="previous")
+                    if previous != page:
+                        return _UNAVAILABLE, None
+            except ApplicationStateConflictError:
+                return "Which document should I edit? Please name it separately from the text.", None
+            selector = "previous"
     body, presentation = patch.apply(source.markdown, layout)
     if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
         return _UNAVAILABLE, None
-    return journal.answer(page.title), (page, working, body, presentation, kind, observed, token)
+    return journal.answer(page.title), (page, working, body, presentation, selector, observed, token)
 
 
 def _command(dispatch, adapter, result):

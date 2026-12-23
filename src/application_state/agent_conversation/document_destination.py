@@ -5,7 +5,7 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from .revision_destination import named_original
 
 
-def locate(conn, turn, actor, observed: UUID | None):
+def locate(conn, turn, actor, observed: UUID | None, *, selector=None):
     from .document_journal import _records
     from .document_receipt import Version
 
@@ -13,9 +13,13 @@ def locate(conn, turn, actor, observed: UUID | None):
         WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
         (turn.world_id,)).fetchall())
     named = named_original(turn.user_text, titles)
-    if named is not None:
+    # A quoted title in the requested change can also identify the last
+    # result. If the writer used that reference, prove the original receipt
+    # even when the title independently identified this Page.
+    if named is not None and selector != "previous":
         return "named", Version.locked(conn, turn.world_id, named)
-    if not observed or any(named_original(turn.user_text, {key: title}) for key, title in titles.items()):
+    if not observed or (named is None and any(
+            named_original(turn.user_text, {key: title}) for key, title in titles.items())):
         raise Conflict("No unique document")
     row = conn.execute("""SELECT turn_id FROM agent.turn
         WHERE world_id=%s AND conversation_id=%s AND sequence < %s AND status='completed'
@@ -26,6 +30,8 @@ def locate(conn, turn, actor, observed: UUID | None):
     if len(choices) != 1 or choices[0][1] or choices[0][0].actor_key != actor:
         raise Conflict("No active document receipt")
     previous = choices[0][0].after
+    if named is not None and named != previous.document_id:
+        raise Conflict("Named document differs from previous answer")
     if Version.locked(conn, turn.world_id, previous.document_id) != previous:
         raise Conflict("Previous document changed")
     return "previous", previous
