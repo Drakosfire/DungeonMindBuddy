@@ -164,10 +164,13 @@ def change(saved, attempt, result, payment=None):
         raise Conflict("Unsupported result")
     data = saved.draft.model_dump(mode="json", by_alias=True)
     if any(
-        item["id"] in {"hit:" + str(attempt.cast), "save:" + str(attempt.cast)}
+        item["id"]
+        in {prefix + str(attempt.cast) for prefix in ("hit:", "save:", "ground:")}
         for item in data.get("effects", {}).get("active", [])
     ):
-        raise Conflict("A previous hit or save still owns this cast identity.")
+        raise Conflict(
+            "A previous hit, save or ground effect still owns this cast identity."
+        )
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
