@@ -148,11 +148,24 @@ opening fails before dispatch. Unchanged opening settings are rejected.
 
 ## Model settings and optional review limits
 
-The current opening and ballot contracts admit only jev-1.14.0. The
-ordinary writer and review use gpt-6-luna. These IDs come from product
-policy. A manifest cannot substitute a different model, transport or
-endpoint. Compare the actual serialized model IDs with the registered
-product before grading. Unsupported model fields fail validation.
+The opening and ballot contracts admit only jev-1.14.0. The experiment
+manifest cannot replace a model, transport or endpoint. The shared World
+and Play discussion writer inherits the server's [model policy](../../MODEL_POLICY.json)
+through [request_budget](../../apps/live_control_server/services/plan_jev_dispatch.py).
+The [resolver](../../apps/live_control_server/services/agent_graph_policy.py)
+reads the role for `actions.hermes_graph_agent` and applies the process
+override `DUNGEONMIND_HERMES_GRAPH_MODEL` when set. Use a separate process
+for a comparison. Keep the original settings for historical replay.
+
+On Buddy 5cd2131dde3 an offline mounted check set the override to
+`gpt-6.1-sol`. All four discussion request bodies used Sol. The
+`create_document` and `edit_document` requests still used `gpt-6-luna`.
+[Action arguments](../../apps/live_control_server/services/action_arguments.py)
+import the [Build writer constant](../../apps/live_control_server/services/build_jev_writer.py).
+Verify each actual call separately, including evidence review. A policy
+value alone cannot establish which model wrote a document. These checks
+used simulated provider replies and establish no quality or availability
+claim. Register changed models separately before live evaluation.
 
 Use writer_effort for composed replies and review.effort for evidence
 review. Supported levels are minimal, low and medium. Review defaults to
