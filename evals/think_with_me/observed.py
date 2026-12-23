@@ -71,7 +71,31 @@ def check(events, client, attempt, summary, references):
         raise ValueError("Provider sequence differs from Pi capture")
 
 
-def audit(run, count):
+RECORD_PROFILE = "64fb191231194e6415fe702884f07952a297eaa397eb4ac3c9e9ba58e35f89f5"
+RECORD_MANIFEST = dict(version="world_experiment_v1",
+                       opening=dict(focus_scope="document_v1", scope_question="need_v1"))
+
+
+def verify_record_menu(request, questions):
+    from application_state.agent_conversation import surface_action_catalog as catalog
+
+    base = catalog.prepare_opening_intent(
+        "world", dict(surface="world", user_utterance=request["message"]),
+        world_opening_version="v4", source_scope="optional_v1",
+    )
+    scope = catalog.evidence_need(base.questions[1])
+    if questions["source_scope"] != dict(type="choice", instructions=scope.question,
+                                        criteria=scope.option_descriptions):
+        raise ValueError("Wrong mounted evidence question")
+    saved = request["surface"]["surface_id"] if request.get("origin_work") else None
+    expected = catalog.focused_record_criteria(saved) if saved else {}
+    criteria = questions["requested_work"]["criteria"]
+    if {k: criteria[k] for k in (catalog.SAVED_ONLY, catalog.SAVED_WITH_SOURCE)
+            if k in criteria} != expected:
+        raise ValueError("Wrong mounted document scope")
+
+
+def audit(run, count, *, record_need=False):
     from .observation import replay
 
     result = {}
@@ -86,7 +110,7 @@ def audit(run, count):
             group / "observations",
             tips,
             world=world,
-            profile=PROFILE,
+            profile=RECORD_PROFILE if record_need else PROFILE,
             scheduler=SCHEDULER,
         ).items():
             client = events[0]["client"]
@@ -101,7 +125,14 @@ def audit(run, count):
                     "review_request_sha256"
                 ):
                     refs[item["provider_attempt_id"]] = item["review_request_sha256"]
-            order(events, load(path, "pi-capture"), refs)
+            capture = load(path, "pi-capture")
+            order(events, capture, refs)
+            if record_need:
+                from .world_projection import payload
+                opening, = capture["openings"]
+                prompt, = [o for o in trace["observations"] if o["kind"] == "prompt_reference"
+                           and o["provider_attempt_id"] == opening["provider"]]
+                verify_record_menu(load(path, "request"), payload(group, prompt)["questions"])
             check(events, client, attempt, load(path, "pi-verified"), refs)
             if client in result:
                 raise ValueError("Repeated client")
