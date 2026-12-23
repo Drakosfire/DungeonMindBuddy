@@ -4414,7 +4414,7 @@ class AgentConversationService:
         """Settle ordered saved pages and grant their following passages in App."""
         from application_state.content.pages import read_selected_page_body_in_transaction
         from .build_related_pages import (
-            PageReference, RelatedPageRead, effective_catalog, plan_handle, discussion_page_read_enabled, records,
+            PageReference, RelatedPageRead, effective_catalog, plan_handle, discussion_page_read_enabled, records, read_role,
         )
         from .native_execution import SurfaceNativeExecutionV1
         from .native_reads import authorize_following_passages, saved_page_passage_handles
@@ -4491,7 +4491,7 @@ class AgentConversationService:
                     reads.append(RelatedPageRead(
                         event_id=event_id, read_id=read_id, sequence=len(execution.events) + len(reads),
                         selection_event_id=selection_event_id, markdown=markdown,
-                        page=PageReference(**page.model_dump(), content_sha256=digest),
+                        page=PageReference(**page.model_dump(), content_sha256=digest), role=read_role(page),
                     ))
                 except (ApplicationStateConflictError, ApplicationStateIntegrityError) as exc:
                     failure = exc

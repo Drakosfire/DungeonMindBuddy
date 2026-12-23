@@ -194,11 +194,17 @@ class PlanJevDriver:
             from .build_related_pages import navigation_matches
             self.page_matches = navigation_matches(self.adapter.request, pages.values())
 
+        from application_state.agent_conversation.jev_retrieval_contract import SAVED_RECAP_PREFIX
+
         def description(page):
             hits = (self.page_matches or {}).get((page.document_id, page.registry_revision))
+            description = kind
+            if world and page.recap is not None:
+                description = (f"{SAVED_RECAP_PREFIX}{page.recap.session}. Read for recorded events "
+                               "and participation. Only the passage can establish what happened.")
             if not hits:
-                return kind
-            return kind + " Request terms in one saved paragraph (navigation only): " + ", ".join(hits)
+                return description
+            return description + " Request terms in one saved paragraph (navigation only): " + ", ".join(hits)
 
         from application_state.agent_conversation.model_markdown import project_retained_source_markdown
         return tuple(RetrievalCandidate(handle=handle,
