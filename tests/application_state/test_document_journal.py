@@ -35,18 +35,21 @@ def prepare(monkeypatch, scope, document, replacement, previous=None):
 
     monkeypatch.setattr(access, "_require_world_owner", owner)
     creating = isinstance(document, journal.creation.NewPage)
+    operation = journal.WRITE if creating else journal.EDIT
     if creating:
         target, working = document, None
     else:
         with unit_of_work() as conn:
             target = journal.Version.locked(conn, scope, document)
             working = content.get_working_copy_revision(conn, document)
+            from application_state.agent_conversation.document_destination import campaign
+            token = campaign(conn, target)
     service = AgentConversationService()
     conversation = previous.conversation if previous else new(service, scope)
     pointer = service.get_world_pointer(scope)
     actor = actor_key(principal.subject)
     client = str(uuid4())
-    text = "Create the document." if creating else "Correct the saved document."
+    text = "Create the document." if creating else f"Correct the saved document “{target.title}”."
     baseline = ConversationBaseline(expected_active_conversation_id=conversation,
         expected_pointer_revision=pointer.revision, observed_reply_id=previous.turn if previous else None)
     admission = service.admit_conversation(scope, actor, client, baseline, message=text)
@@ -65,13 +68,14 @@ def prepare(monkeypatch, scope, document, replacement, previous=None):
         conn.execute("""INSERT INTO agent.capability_claim
             (turn_id, capability, actor_key, origin_turn, grant_basis, opening)
             VALUES (%s,%s,%s,%s,'instruction',%s)""",
-            (ident, journal.WRITE, actor, ident, Jsonb({"attempt": 1, "receipt": {}, "execution": {}})))
+            (ident, operation, actor, ident, Jsonb({"attempt": 1, "receipt": {}, "execution": {}})))
         turn = repository.get_turn(conn, scope, ident)
-    command = journal.Write(Dispatch(capability=journal.WRITE, turn_id=ident, attempt=turn.attempt),
-                           principal, pointer.revision, target, working, replacement, None)
+    command = journal.Write(Dispatch(capability=operation, turn_id=ident, attempt=turn.attempt),
+                           principal, pointer.revision, target, working, replacement, None, None if creating else "named",
+                           campaign_token=None if creating else token)
     result = TurnResult(world_id=scope, conversation_id=conversation, turn_id=ident, expected_revision=turn.revision,
                         assistant_text=journal.answer(target.title, created=creating))
-    transition = Transition(capability=journal.WRITE, actor_key=actor, previous_question=None, outcome="committed")
+    transition = Transition(capability=operation, actor_key=actor, previous_question=None, outcome="committed")
 
     def commit(**updates):
         return service.complete_objective_turn(result, transition, subject=principal.subject,
@@ -373,3 +377,18 @@ def test_session_binding_precedes_legacy_class(recap, monkeypatch, legacy_class)
         attempt.commit()
     only, = pages.list_pages(world_id=recap.world_id)
     assert only.page.work_object_id == legacy.page.work_object_id
+
+
+def test_existing_automatic_processing_follows_current_revision(edit):
+    def active_revision():
+        with unit_of_work() as conn:
+            return conn.execute("""SELECT revision_id,require_processing_intent
+                FROM ingest.current_document_ingest_input WHERE source_id=%s""",
+                (edit.original.document_id,)).fetchone()
+
+    assert active_revision() == (edit.original.work_revision_id, False)
+    edit.commit()
+    assert active_revision() == (edit.current().committed_revision.work_revision_id, False)
+    edit.undo()
+    assert active_revision() == (edit.current().committed_revision.work_revision_id, False)
+    assert active_revision()[0] != edit.original.work_revision_id
