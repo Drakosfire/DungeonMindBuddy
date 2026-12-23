@@ -1300,3 +1300,19 @@ def test_recover_unselected_recap_offer_before_any_page_read():
         restored = NativePlaySourceSettledV1.model_validate_json(stored)
         assert restored.world_pages[0].model_dump() == pointer
         assert restored.model_dump_json(by_alias=True) == stored
+
+
+@pytest.mark.parametrize("change", [
+    {"document_class": "lore"},
+    {"recap_campaign_id": None},
+    {"recap_session": None},
+    {"campaign_id": "other"},
+])
+def test_focused_recap_requires_complete_designation(change):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.build_related_pages import focused_recap_reference
+
+    data = dict(document_class="recap", world_id="world", campaign_id="east",
+                recap_campaign_id="east", recap_session=31, title="Session 31 recap",
+                document_id=str(uuid4()), visibility_state="internal", revision=4)
+    assert focused_recap_reference(SimpleNamespace(**(data | change)), "a"*64) is None

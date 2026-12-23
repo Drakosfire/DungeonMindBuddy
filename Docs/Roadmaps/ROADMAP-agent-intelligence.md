@@ -78,6 +78,8 @@ A saved recap can establish who participated and what happened, even when the GM
 
 At the starting revision b0ab0cba8df, [saved page discovery](../../apps/live_control_server/services/build_related_pages.py) checks for a document class but drops it from the [page pointer](../../src/application_state/agent_conversation/build_related_pages.py). [Candidate descriptions](../../apps/live_control_server/services/plan_jev_driver.py) warn against using every authored page for play. A change to writer tone alone cannot recover missing metadata.
 
+**Focused Build reads.** The original saved page and a page discovered by World research reach the writer by different paths. The Build resolver now retains the same typed recap reference as discovery on its authorized saved snapshot. It checks the requested World, document, revision and content hash before carrying campaign and session. No title inference or second read. This host field alone does not change model inputs. The focused excerpt still needs a replayable proof, role-aware writing and a citation that reopens against the original revision. Keep ordinary Build invocation bytes and historical receipts unchanged.
+
 Deliver these changes serially, keeping each contract and its readers compatible.
 
 1. Trace a saved Build recap through the registry. Verify the class and campaign/session binding against the committed revision in the authorized World. Cover migrated pages and new saves. Preserve existing document identities and historical replay. Never infer type from a title or silently reclassify user data.
