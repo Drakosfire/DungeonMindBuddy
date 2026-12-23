@@ -14,11 +14,10 @@ from .supplemental_run import digest
 def records(case, forwarded):
     """Assign the writer's local numbers first, then any unobserved campaigns."""
     docs = {d.title: d for d in case.documents if not d.foreign}
+    docs[NEUTRAL.title] = NEUTRAL
     require(len(set(forwarded)) == len(forwarded), "Repeated writer page")
     groups = {}
     for title in forwarded:
-        if title == NEUTRAL.title:
-            continue
         require(title in docs, "Unknown writer page")
         doc = docs[title]
         if doc.session is not None:
@@ -37,8 +36,9 @@ def records(case, forwarded):
         result.extend([
             dict(document_class="completed session note", title=title, body=case.scene_note),
             dict(document_class="original plan", title=title, body=case.original_plan),
-            dict(document_class="prepared roster", title=title, body=list(case.roster)),
         ])
+        if case.roster:
+            result.append(dict(document_class="prepared roster", title=title, body=list(case.roster)))
     return result
 
 
