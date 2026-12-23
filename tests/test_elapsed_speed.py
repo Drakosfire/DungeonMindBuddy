@@ -37,3 +37,17 @@ def test_bad_clock(change):
 def test_exclusive_clock(change):
     with pytest.raises(ValidationError):
         effect(**change)
+
+
+def test_sense_uses_an_exclusive_single_recipient_clock():
+    grant = dict(action="opaque", program="b"*64, feet=150,
+                 remaining_cycles=4800, awaiting_source=False)
+    row = effect(speed=None, sense=grant, target_ids=["b"])
+    assert OngoingEffect.model_validate_json(row.model_dump_json()) == row
+    for change in [dict(speed=effect().speed), dict(target_ids=[]),
+                   dict(target_ids=["a", "b"]), dict(concentration=True),
+                   dict(rounds_left=2), dict(round_queued=True),
+                   dict(sense=dict(grant, program="bad")),
+                   dict(sense=dict(grant, remaining_cycles=0))]:
+        with pytest.raises(ValidationError):
+            OngoingEffect.model_validate({**row.model_dump(), **change})
