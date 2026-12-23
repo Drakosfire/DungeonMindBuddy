@@ -155,3 +155,23 @@ def test_condition_save_recovery():
                    {"condition":dict(term,program="bad")}, {"condition":dict(term,until="round")}):
         with pytest.raises(ValueError):
             OngoingEffect.model_validate({**data, **change})
+
+
+def test_hit_prevention_recovery():
+    import pytest
+    from application_state.combat_encounters.effects import OngoingEffect
+
+    term = dict(action="opaque", program="c"*64, kind="prevent", operation="regain_hp",
+                expires="source_next_end", source_turn_started=True)
+    data = dict(id="hit", name="Test", source_id="caster", target_ids=["a"],
+                owner_id=None, concentration=False, notes="", rounds_left=None,
+                summon_ids=[], instructions=[], prevention=term)
+    other = dict(term, operation="opportunity_attack", expires="target_next_start")
+    for valid in (data, dict(data, prevention=dict(other, source_turn_started=False))):
+        assert OngoingEffect.model_validate(valid).model_dump() == valid
+    for change in ({"target_ids":[]}, {"target_ids":["a","b"]}, {"rounds_left":1},
+                   {"concentration":True}, {"prevention":other},
+                   {"prevention":dict(term, operation="reaction")},
+                   {"prevention":dict(term, expires="target_next_start")}):
+        with pytest.raises(ValueError):
+            OngoingEffect.model_validate({**data, **change})
