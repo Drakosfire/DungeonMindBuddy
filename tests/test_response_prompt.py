@@ -295,3 +295,40 @@ def test_comparison_requires_multiple_usable_kinds_in_one_session():
     assert "Silence leaves participation unknown" in combined.instructions
     with pytest.raises(ValueError, match="require completed session context"):
         compose_response_prompt(world_discussion=True, session_records=[plan, roster])
+
+
+def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
+    claim = {"properties": {"kind": {"const": "session_record_claim"}}}
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": [claim]}}}}
+    first = dict(session_group=1, kind="plan", passages=[dict(text="private")],
+                 ended_at="2026-01-01T18:00:00Z")
+    second = dict(first, session_group=2, ended_at="2026-01-01T20:00:00+02:00")
+    roster = dict(first, kind="preparation")
+
+    def instructions(*rows):
+        return compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                       session_records=rows, answer_schema=schema).instructions
+
+    ordinary = instructions(first)
+    for other in (first, dict(second, ended_at=None), dict(second, ended_at="invalid"),
+                  dict(second, ended_at="2026-01-01T18:00:00"), dict(second, session_group=None)):
+        assert instructions(first, other) == ordinary
+    later = dict(first, session_group=3, ended_at="2026-01-01T17:00:00-02:00")
+    assert instructions(first, second, later) == ordinary
+    assert instructions(first, second, dict(later, session_group=1)) == ordinary
+    tied = instructions(first, second)
+    assert tied == instructions(second, first, first)
+    assert tied == instructions(first, dict(second, passages=[], status="unavailable"))
+    assert tied.count("share the latest end time") == 1
+    assert "session name or correction" in tied and "ask which" in tied
+    assert "private" not in tied.replace(ordinary, "")
+    combined = instructions(first, roster, second)
+    assert "identify the requested subset" in combined
+    assert "share the latest end time" in combined
+
+    unavailable = [dict(row, passages=[], status="unavailable") for row in (first, second)]
+    gap = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                  session_records=unavailable, answer_schema={"properties": {}})
+    assert "No usable session passage" in gap.instructions
+    assert "share the latest end time" in gap.instructions
+    assert "session_record_claim" not in gap.instructions
