@@ -22,6 +22,9 @@ from .character_binding import Gap, _Fields
 
 class Ruling(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    cover: Literal["none", "half", "three_quarters", "total"] | None = Field(
+        None, exclude_if=lambda v: v is None
+    )
     modifier: int | None = Field(None, ge=-100, le=100, exclude_if=lambda v: v is None)
     advantage: bool = False
     disadvantage: bool = False
@@ -253,6 +256,10 @@ def evaluate(saved, attempt, binding):
         len(attempt.targets) > 4 or attempt.roll_mode is not None
     ):
         raise Conflict("Check targets")
+    if not spec.get("save", {}).get("direct") and any(
+        r.cover is not None for r in attempt.rulings.values()
+    ):
+        raise Conflict("Unexpected cover ruling.")
     targets = set(attempt.targets)
     if targets != set(attempt.rulings) or any(
         k not in rows or rows[k].defeated for k in targets
