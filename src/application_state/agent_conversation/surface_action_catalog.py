@@ -96,7 +96,7 @@ class AtomicEffect:
     commit: Callable
     read_receipts: Callable
     receipt_type: type
-    history_field: str
+    history_field: str | None
 
     def load(self, conn, world, conversation, answers):
         """One batch of authorized turn IDs. The domain verifies each historical binding."""
@@ -230,8 +230,19 @@ CREATE_CONNECTED = Capability(
     None, "Create a new object and connect it to one existing object in one Graph commit.",
     None, None, None, ("build", "plan"), trace_links=frozenset({"node_id", "assertion_id"}),
 )
+from . import document_undo
+
+UNDO_DOCUMENT = Capability(
+    document_undo.KEY,
+    "Undo the last document creation or edit in this conversation now. Exclude discussion, questions, "
+    "hypotheticals, chat corrections, previews and requests to make a new edit.",
+    None, "Reverse the latest document change.", None, None, None, DOCUMENT.surfaces,
+    atomic=AtomicEffect(document_undo.Reverse, document_undo.commit, document_undo.read_receipts,
+                        document_undo.Receipt, None),
+)
+
 PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)
-CAPABILITIES = MappingProxyType({item.key: item for item in (*PRE_DOCUMENT, DOCUMENT, EDIT_DOCUMENT)})
+CAPABILITIES = MappingProxyType({item.key: item for item in (*PRE_DOCUMENT, DOCUMENT, EDIT_DOCUMENT, UNDO_DOCUMENT)})
 SAVED_BUILD_OFFER = (CONNECT.key, ADD.key, CREATE_CONNECTED.key)
 PRIOR_BUILD_OFFER = (CONNECT.key, PREPARE.key, PASSAGE.key)
 

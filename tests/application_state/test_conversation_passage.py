@@ -82,6 +82,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         action.renew()
         calls.append(("writer",))
         scenario.input = state
+        if kwargs.get("name") == "undo_document":
+            return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
             return validate(scenario.edit() if callable(scenario.edit) else scenario.edit)[0]
         if kwargs.get("name") == "create_document":
@@ -832,3 +834,42 @@ def test_chat_undo_target(chat, mode):
         else:
             with pytest.raises(ApplicationStateConflictError):
                 resolve_undo(conn, turn, actor, observed, target=target, title=title)
+
+
+@pytest.mark.parametrize("mode", ["direct", "discussion", "unknown", "decline", "creation", "continue"])
+def test_chat_undo_execution(chat, mode):
+    if mode == "creation":
+        chat.vote = "write_document"
+        chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+        saved = chat.post("workspace", "Create Sundial. " + OLD)
+    else:
+        chat.vote = "edit_document"
+        chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+        saved = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    latest = chat.discuss(saved) if mode == "discussion" else saved
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="previous", title=None)
+    if mode == "unknown":
+        chat.reversal = dict(target="named", title="Bog")
+    if mode == "decline":
+        chat.reversal = dict(target="decline", title=None)
+    result = chat.post("play", {"unknown": "Undo Bog.", "decline": "Can I undo that?"}.get(mode, "Undo that."),
+                       previous=latest)
+    assert chat.post(repeat=True)["turn_id"] == result["turn_id"]
+    original = library.read_active_messages(WORLD)["messages"][0]["saved_document"]["change"]
+    if mode in ("unknown", "decline"):
+        assert not original.get("undo") and chat.read().markdown == NEW
+        return
+    assert original.get("undo"), result["assistant_text"]
+    assert chat.read().markdown == OLD
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+    if mode == "continue":
+        chat.vote = "edit_document"
+        chat.edit = dict(target="previous", title="Mirathorn", operation="replace", original="dusk", replacement="noon")
+        changed = chat.post("build", "Now change that to noon.", previous=result)
+        assert changed["saved_document"]["document_id"] == saved["saved_document"]["document_id"]
+        assert chat.input["document"]["markdown"] == OLD
+        assert chat.read().markdown == OLD.replace("dusk", "noon")
+        return
+    again = chat.post("build", "Undo that.", previous=result)
+    assert "unchanged" in again["assistant_text"]

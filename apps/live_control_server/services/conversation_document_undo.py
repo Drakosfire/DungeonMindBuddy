@@ -1,0 +1,55 @@
+"""Resolve only an explicit request to reverse the most recent saved document operation."""
+from typing import Literal
+
+from application_state.agent_conversation import document_undo
+from application_state.agent_conversation.collaboration import Closed
+from application_state.agent_conversation.conversation_objective import actor_key
+from application_state.agent_conversation.document_destination import campaign, resolve_undo
+from application_state.agent_conversation.surface_action_catalog import UNDO_DOCUMENT
+from application_state.unit_of_work import checked_unit_of_work
+
+from . import conversation_document as create, conversation_passage as owner
+from .conversation_opening import Binding
+
+_UNAVAILABLE = "I couldn’t verify a matching recent document change to undo. I left the documents unchanged."
+
+
+class Selection(Closed):
+    target: Literal["previous", "named", "decline"]
+    title: str | None
+
+
+async def _prepare(adapter, turn, decision, state, dialogue, action):
+    if decision or state[2] or getattr(adapter.request, "authored_references", None):
+        return _UNAVAILABLE, None
+    observed = adapter.request._admission.observed_reply_id
+    if not observed:
+        return _UNAVAILABLE, None
+    selection = await create.resolve_arguments(action, create._context(dialogue, turn.user_text),
+        instructions="Only accept an explicit instruction now to undo the last document save or edit. "
+                     "For a named document always return named with its exact title from the current request, "
+                     "even if unknown. For an unnamed last result such as undo that return previous with null title. "
+                     "Decline examples, questions, previews, negations, ambiguity, non-document operations, "
+                     "partial or earlier changes, multiple operations and chat-only corrections.",
+        document_writer=adapter.budget["providerRoles"]["writer"], schema=Selection.model_json_schema(),
+        name="undo_document", effort="low", validate=lambda raw: (Selection.model_validate(raw), {}))
+    with checked_unit_of_work() as conn:
+        saved = resolve_undo(conn, turn, actor_key(adapter.native_principal.subject), observed,
+                             target=selection.target, title=selection.title)
+        token = campaign(conn, saved.after)
+    return document_undo.answer(saved), (observed, selection.target, selection.title, saved, token)
+
+
+def _command(dispatch, adapter, result):
+    return document_undo.Reverse(dispatch, adapter.native_principal, adapter.request._admission.pointer_revision,
+                                 *result)
+
+
+def _execute(adapter, turn, decision, state, dialogue, calls, transport):
+    return owner.execute_page(adapter, turn, decision, state, dialogue, calls, transport,
+                              capability=UNDO_DOCUMENT, prepare=_prepare, command_for=_command, unavailable=_UNAVAILABLE)
+
+
+UNDO_BINDING = Binding(UNDO_DOCUMENT, owner._allows, None, _execute, owner._no_journal, None,
+                       can_start=lambda adapter: owner._can_start(adapter) and
+                       bool(getattr(adapter.request._admission, "observed_reply_id", None)))

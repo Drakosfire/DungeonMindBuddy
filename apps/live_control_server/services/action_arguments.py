@@ -16,7 +16,7 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
     # Document calls belong to the writer admitted for this World turn.
     # Do not re-read mutable settings between the decision and its effect.
     model = MODEL
-    if name in ("create_document", "edit_document"):
+    if name in ("create_document", "edit_document", "undo_document"):
         from application_state.agent_conversation.types import GraphProviderRoleTargetV1
 
         writer = GraphProviderRoleTargetV1.model_validate(document_writer)
