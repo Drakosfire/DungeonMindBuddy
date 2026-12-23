@@ -1743,6 +1743,31 @@ describe("CombatRosterModule", () => {
     expect(screen.getByRole('button',{name:'End Veil for Knight · Mage'})).toBeVisible();
   });
 
+  it('shows terrain on the source and expires after its next turn',async()=>{
+    const zone={id:'ground',name:'Storm',source_id:entity.id,target_ids:[],owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:null,instructions:[],
+      terrain:{action:'opaque',program:'c'.repeat(64),terrain:'Difficult Terrain',substrate:'ground_in_cylinder',
+        ends:'end_of_casters_next_turn',extra_foot_per_foot:1,source_turn_started:false} as const};
+    const initial=record({draft:{...record().draft,active_turn_entity_id:entity.id,
+      entities:[{...entity,name:'Mage'},{...entity,id:'other',order:2,name:'Scout'}],
+      effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[zone]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    fireEvent.click(await screen.findByText('Difficult Terrain'));
+    expect(screen.getByText(/Ground in the cylinder costs 1 extra ft per foot until the end of Mage’s next turn/)).toBeVisible();
+    fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));
+    click('Next turn');
+    click('Next turn');
+    expect(screen.getByText('Difficult Terrain')).toBeVisible();
+    click('Next turn');
+    expect(screen.queryByText('Difficult Terrain')).toBeNull();
+  });
+
   it('shows exact hit restrictions only on the recipient and explains each clock',async()=>{
     const ban=(id:string,operation:'regain_hp'|'opportunity_attack',expires:'source_next_end'|'target_next_start')=>({
       id,name:'Spell '+id,source_id:entity.id,target_ids:['ally'],owner_id:null,summon_ids:[],

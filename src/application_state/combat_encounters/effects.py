@@ -72,7 +72,20 @@ class HitPrevention(_State):
         return self
 
 
+class GroundEffect(_State):
+    action: Identity
+    program: str = Field(pattern=r"^[0-9a-f]{64}$")
+    terrain: Literal["Difficult Terrain"]
+    substrate: Literal["ground_in_cylinder"]
+    ends: Literal["end_of_casters_next_turn"]
+    extra_foot_per_foot: int = Field(ge=1, le=100)
+    source_turn_started: bool
+
+
 class OngoingEffect(_State):
+    terrain: GroundEffect | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     prevention: HitPrevention | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -103,6 +116,12 @@ class OngoingEffect(_State):
 
     @model_validator(mode="after")
     def check_timed(self):
+        if self.terrain and (
+            self.condition or self.speed or self.prevention or self.concentration
+            or self.stages or self.owner_id or self.instructions or self.summon_ids
+            or self.rounds_left is not None or self.target_ids
+        ):
+            raise ValueError("Ground has a source clock and no creature recipients")
         if self.condition and (
             self.speed or self.concentration or self.stages or self.owner_id
             or self.instructions or self.summon_ids or self.rounds_left is not None

@@ -79,6 +79,8 @@ export interface EffectInstruction {
 
 export interface OngoingEffect extends EffectLinks {
   condition?: {action:string;program:string;name:string;until:"end_caster_next_turn";source_turn_started:boolean};
+  terrain?: {action:string;program:string;terrain:"Difficult Terrain";substrate:"ground_in_cylinder";
+    ends:"end_of_casters_next_turn";extra_foot_per_foot:number;source_turn_started:boolean};
   prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
     expires:"source_next_end"|"target_next_start";source_turn_started:boolean};
   speed?: {action:string;kind:"reduce_speed";feet:number;include_special:true;expires:"source_next_start"};
@@ -191,6 +193,9 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
   for (const effect of state.active) {
     if(effect.condition&&(effect.speed||effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
       effect.summon_ids.length||effect.rounds_left!==null||!effect.target_ids.length))return false;
+    if(effect.terrain&&(effect.speed||effect.condition||effect.prevention||effect.concentration||
+      effect.stages||effect.owner_id||effect.instructions.length||effect.summon_ids.length||
+      effect.rounds_left!==null||effect.target_ids.length))return false;
     const ban=effect.prevention;
     if(ban&&(effect.condition||effect.speed||
       (ban.operation==='regain_hp')!==(ban.expires==='source_next_end')||
