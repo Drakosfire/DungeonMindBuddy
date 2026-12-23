@@ -342,3 +342,18 @@ def test_cast_ends_linked_summon():
         ).effects
         == saved.draft.effects
     )
+
+
+def test_reader_cannot_partially_undo_paid_cast():
+    from apps.live_control_server.services import cast_commit
+
+    saved, attempt, _, _ = fixture()
+    payment = dict(native="world", pc="pc", actor="a", pool="slot:2",
+                   reading=attempt.version, sequence=1, starting=1, remaining=0,
+                   operation="cast", spent_turn=attempt.version)
+    raw = saved.model_dump(mode="json", by_alias=True)
+    raw["draft"]["last_cast"] = dict(payment=payment, cast=str(attempt.cast),
+        revision=1, request=attempt.version, receipt=attempt.version, artifact=attempt.version,
+        before={}, effects=None, undone=False, hits=0, damage=0)
+    with pytest.raises(ApplicationStateConflictError, match="Paid undo"):
+        cast_commit.undo(CombatEncounterRecord.model_validate(raw), attempt.cast)
