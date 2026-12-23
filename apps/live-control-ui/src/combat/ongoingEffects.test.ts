@@ -638,3 +638,13 @@ it('does not double debit the last position when it is skipped across a wrap',()
   expect(step(restored).effects!.active).toHaveLength(1);
   expect(step(step(restored)).effects!.active).toHaveLength(0);
 });
+
+it('uses the first living position when a solo caster has no recorded round anchor',()=>{
+  const draft=encounter();
+  draft.round_start_entity_id=null;
+  draft.entities=draft.entities.filter(entity=>entity.id==='caster');
+  const cast=beginEffect(draft,{...swift,source_id:'caster',target_ids:['caster']});
+  const next=step(cast);
+  expect(next.effects!.active[0].speed).toMatchObject({remaining_cycles:1,awaiting_source:false});
+  expect(step(next).effects!.active).toHaveLength(0);
+});
