@@ -83,6 +83,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         action.renew()
         calls.append(("writer",))
         scenario.input = state
+        if kwargs.get("name") == "edit_document":
+            return validate(scenario.edit() if callable(scenario.edit) else scenario.edit)[0]
         if kwargs.get("name") == "create_document":
             return validate(scenario.creation)[0]
         if callable(scenario.replacement):
@@ -385,6 +387,8 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
         wire = json.loads(request.content)
         wires.append(wire)
         output = dict(mode="copy_reply", title="River", kind="document", session=None, campaign=None, markdown="")
+        if wire["text"]["format"]["name"] == "edit_document":
+            output = dict(target="previous", title="River", operation="replace", original="Dawn.", replacement="Sunrise.")
         return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1, status="completed",
             model=wire["model"], output=[dict(type="message", id="msg_test", role="assistant", status="completed",
                 content=[dict(type="output_text", text=json.dumps(output), annotations=[])])],
@@ -402,9 +406,16 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
     page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert page.metadata.document_class is None
     assert page.markdown == prior["assistant_text"]
+    chat.vote = "edit_document"
+    changed = chat.post("plan", "Change Dawn to Sunrise in that document.", previous=saved)
+    assert changed["saved_document"]["document_id"] == saved["saved_document"]["document_id"]
+    assert len(wires) == 2 and wires[1]["text"]["format"]["name"] == "edit_document"
+    assert json.loads(wires[1]["input"][0]["content"])["document"] == dict(title="River", markdown=page.markdown)
+    updated = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+    assert updated.markdown == page.markdown.replace("Dawn.", "Sunrise.")
 
 
-@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"])
+@pytest.mark.parametrize("case", ["save", "edit", "rebind", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"])
 def test_recap_argument_binding(chat, monkeypatch, case):
     from application_state.unit_of_work import unit_of_work
     from apps.live_control_server.services import conversation_document, recap_ingest_context as context
@@ -468,13 +479,31 @@ def test_recap_argument_binding(chat, monkeypatch, case):
     elif case in {"omitted", "unavailable"}:
         chat.creation.update(campaign=None)
     saved = chat.post("workspace", message)
-    if case != "save":
+    if case not in ("save", "edit", "rebind"):
         assert "saved_document" not in saved
         assert len(pages.list_pages(world_id=WORLD)) == 2
         return
     page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert page.markdown == OLD
     assert page.metadata == pages.PageMetadata(document_class="recap", recap_campaign_id="C20", recap_session=32)
+    if case in ("edit", "rebind"):
+        chat.vote = "edit_document"
+
+        def correction():
+            if case == "rebind":
+                with unit_of_work() as conn:
+                    conn.execute("UPDATE workspace.world_native_binding SET binding_version=2 WHERE world_id=%s", (WORLD,))
+            return dict(target="previous", title="Crossing", operation="replace", original="dusk", replacement="dawn")
+
+        chat.edit = correction
+        changed = chat.post("plan", "Change dusk to dawn in that recap.", previous=saved)
+        current = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+        assert current.metadata == page.metadata
+        if case == "rebind":
+            assert "saved_document" not in changed and current.markdown == OLD
+            return
+        assert current.markdown == NEW and chat.undo(changed) == chat.undo(changed)
+        assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == OLD
     assert chat.undo(saved) == chat.undo(saved)
 
 
@@ -501,3 +530,39 @@ def test_duplicate_requires_explicit_separate_choice(chat, changed):
     assert chat.read().markdown == OLD
     assert chat.undo(saved) == chat.undo(saved)
     assert len(pages.list_pages(world_id=WORLD)) == 2
+
+
+def test_edit_previous_document(chat):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
+    first = chat.post(message="Save a new page called River. " + OLD)
+    document = first["saved_document"]["document_id"]
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="River", operation="replace", original="dusk", replacement="dawn")
+    second = chat.post("plan", "Change dusk to dawn in that saved page.", previous=first)
+    assert second["saved_document"]["document_id"] == document, second["assistant_text"]
+    assert chat.read(document).markdown == NEW
+    assert chat.post(repeat=True)["turn_id"] == second["turn_id"]
+    assert chat.undo(second) == chat.undo(second)
+    assert chat.read(document).markdown == OLD
+    assert chat.undo(first) == chat.undo(first)
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+
+
+@pytest.mark.parametrize("mode", ["named", "late", "wrong", "duplicate", "decline"])
+def test_edit_named_document(chat, mode):
+    chat.vote = "edit_document"
+
+    def edit():
+        if mode == "late":
+            chat.save(OTHER)
+        if mode == "duplicate":
+            chat.add("Mirathorn", "An unrelated document.")
+        return dict(target="decline" if mode == "decline" else "named",
+                    title="Maelthor" if mode == "wrong" else "Mirathorn",
+                    operation="replace", original="dusk", replacement="dawn")
+
+    chat.edit = edit
+    saved = chat.post("play", "Replace dusk with dawn in Mirathorn.")
+    assert bool(saved.get("saved_document")) == (mode == "named"), saved["assistant_text"]
+    assert chat.read().markdown == (NEW if mode == "named" else OTHER if mode == "late" else OLD)

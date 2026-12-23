@@ -5,7 +5,7 @@ reader, so historical paragraph receipts keep their original wire format.
 """
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
-from uuid import uuid5
+from uuid import UUID, uuid5
 
 from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from .conversation_objective import Dispatch
 
 WRITE = "write_document"
+EDIT = "edit_document"
 
 
 @dataclass(frozen=True)
@@ -34,11 +35,19 @@ class Write:
     working_copy_revision: int | None
     markdown: str
     presentation: pages.PagePresentation | None
+    selector: str | None = None
+    observed: UUID | None = None
+    campaign_token: str | None = None
 
 
 def verified_change(turn):
     link = getattr(turn, "saved_document", None)
-    return link.change if link else None
+    return link.change if link and link.change.before is None else None
+
+
+def verified_edit(turn):
+    link = getattr(turn, "saved_document", None)
+    return link.change if link and link.change.before is not None else None
 
 
 def answer(title, *, created=False):
@@ -81,18 +90,20 @@ def _records(conn, world, conversation, *, turns=None, document=None):
     scope = "t.turn_id=ANY(%s)" if turns is not None else "s.payload#>>'{after,document_id}'=%s"
     with conn.cursor(row_factory=tuple_row) as cur:
         rows = cur.execute(f"""
-            SELECT t.turn_id, c.actor_key, t.assistant_text, s.payload, u.operation_id, u.payload
+            SELECT c.capability, t.turn_id, c.actor_key, t.assistant_text, s.payload, u.operation_id, u.payload
             FROM agent.turn t
             JOIN agent.capability_claim c USING (turn_id)
             JOIN agent.objective_transition a ON a.turn_id=t.turn_id AND a.capability=c.capability
                 AND a.actor_key=c.actor_key AND a.outcome='committed'
             JOIN agent.passage_receipt s ON s.turn_id=t.turn_id AND NOT s.inverse
             LEFT JOIN agent.passage_receipt u ON u.turn_id=t.turn_id AND u.inverse
-            WHERE t.world_id=%s AND t.conversation_id=%s AND c.capability=%s
+            WHERE t.world_id=%s AND t.conversation_id=%s AND c.capability IN (%s,%s)
               AND c.grant_basis='instruction' AND {scope}""",
-            (world, conversation, WRITE, list(turns) if turns is not None else str(document))).fetchall()
-    for turn, actor, text, payload, key, reversal in rows:
+            (world, conversation, WRITE, EDIT, list(turns) if turns is not None else str(document))).fetchall()
+    for capability, turn, actor, text, payload, key, reversal in rows:
         saved = Change.model_validate(payload)
+        if (saved.before is None) != (capability == WRITE):
+            raise Conflict("Document action differs from its receipt")
         if saved.before is None:
             prove_restored(saved, saved.after, [])
             if saved.after.document_id != creation.document_id(turn):
@@ -111,7 +122,7 @@ def _records(conn, world, conversation, *, turns=None, document=None):
                 raise Conflict("Document archive differs from its instruction")
         elif key is not None:
             undo = Change.model_validate(reversal)
-            if (key != uuid5(turn, f"undo:{WRITE}") or not undo.inverse or undo.turn_id != turn
+            if (key != uuid5(turn, f"undo:{EDIT}") or not undo.inverse or undo.turn_id != turn
                     or undo.actor_key != actor or undo.conversation_id != conversation
                     or not undo.before or undo.before.object_revision < saved.after.object_revision
                     or not undo.before.equivalent(saved.after) or not undo.after.equivalent(saved.before)):
@@ -121,7 +132,8 @@ def _records(conn, world, conversation, *, turns=None, document=None):
 
 
 def _inverse(undo):
-    return InverseReceipt(operation_id=uuid5(undo.turn_id, f"undo:{WRITE}"),
+    key = WRITE if isinstance(undo, creation.Archive) else EDIT
+    return InverseReceipt(operation_id=uuid5(undo.turn_id, f"undo:{key}"),
                           receipt=(f"discarded:{undo.before.document_id}:{undo.discarded_revision}"
                                    if isinstance(undo, creation.Archive) else str(undo.after.work_revision_id)))
 
@@ -163,7 +175,7 @@ def commit(conn, turn, command, subject, reply):
     pointer = get_world_state(conn, turn.world_id)
     if (not pointer or pointer.active_conversation_id != turn.conversation_id
             or pointer.revision != command.pointer_revision or target.world_id != turn.world_id
-            or command.dispatch.capability != WRITE or reply != answer(target.title, created=creating)):
+            or command.dispatch.capability != (WRITE if creating else EDIT) or reply != answer(target.title, created=creating)):
         raise Conflict("Document lost its original conversation or reply")
     conn.execute("SET LOCAL lock_timeout = '500ms'")
     if creating:
@@ -173,7 +185,9 @@ def commit(conn, turn, command, subject, reply):
         after = creation.create(conn, target, turn.turn_id, command.markdown)
         _authorize(command.principal, turn.world_id, actor)
     else:
-        if Version.locked(conn, turn.world_id, target.document_id) != target:
+        from .document_destination import campaign, locate
+        if (locate(conn, turn, actor, command.observed) != (command.selector, target)
+                or campaign(conn, target) != command.campaign_token):
             raise Conflict("The selected document has changed")
         _authorize(command.principal, turn.world_id, actor)
         source, layout = target.history(conn)
@@ -209,7 +223,7 @@ def undo(conn, world, turn, root, principal, key):
     """Serialize duplicate clicks on the original completed turn, then lock the Page."""
     from .passage_action import _authorize
 
-    if turn != root or key != uuid5(turn, f"undo:{WRITE}"):
+    if turn != root:
         raise Conflict("Wrong document operation")
     row = conn.execute("""SELECT conversation_id FROM agent.turn
         WHERE turn_id=%s AND world_id=%s AND status='completed' FOR UPDATE""", (turn, world)).fetchone()
@@ -220,6 +234,9 @@ def undo(conn, world, turn, root, principal, key):
     if not record:
         raise Conflict("Missing document receipt")
     saved, prior, text = record
+    capability = WRITE if saved.before is None else EDIT
+    if key != uuid5(turn, f"undo:{capability}"):
+        raise Conflict("Wrong document inverse")
     if text != answer(saved.after.title, created=saved.before is None):
         raise Conflict("Missing document answer")
     _authorize(principal, world, saved.actor_key)
@@ -243,6 +260,8 @@ def undo(conn, world, turn, root, principal, key):
         _store(conn, archived, key)
         return _inverse(archived)
     revision, layout = original
+    from .document_destination import campaign
+    campaign(conn, current)
     restored = _write(conn, current, revision.markdown, layout, repository.get_working_copy_revision(conn, doc))
     if not restored.equivalent(saved.before):
         raise Conflict("Document did not return to its original state")
