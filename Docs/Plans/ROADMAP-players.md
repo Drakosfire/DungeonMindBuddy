@@ -279,6 +279,8 @@ existing curated slot and summon paths.
 
 ### H5.4–H5.6 · Shared spell slots
 
+Deployed. [Both levels passed isolated tests](../Reports/REPORT-H5-casting.md). Signed-in casting verification remains open.
+
 The accepted Wizard sheet supplies a grant, casting facts and printed
 capacity per tier. The latest saved pool sequence supplies availability,
 never the PDF. Use the same World, native World, PC and pool key across
