@@ -207,3 +207,9 @@ it('reports net HP restored from the same before-image used for undo',()=>{
   const draft={entities:[{id:'ally',hp:40}],last_cast:{damage:0,before:{ally:{hp:37}}}} as unknown as CombatEncounterDraft;
   expect(castSummary(draft)).toBe('3 HP restored');
 });
+it('distinguishes a zero-point heal from a miss',()=>{
+  const draft={entities:[],last_cast:{damage:0,artifact:saveCatalog.recovery[0].program}} as unknown as CombatEncounterDraft;
+  expect(castSummary(draft)).toBe('0 HP restored');
+  draft.last_cast!.artifact='miss';
+  expect(castSummary(draft)).toBe('0 damage');
+});

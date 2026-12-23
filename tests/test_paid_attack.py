@@ -473,3 +473,21 @@ def test_recovery_replay(monkeypatch, name, page, sides, visible, hp):
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert current[0].draft.entities[1].hp == hp
     assert latest(None, None, None, None, "slot:2") == (3, 2)
+
+
+def test_recovery_blocks_extra_recipients_and_active_effects():
+    from apps.live_control_server.services import recovery_cast
+
+    saved, a, _, _ = wizard([active("focus", "b", ["b"])])
+    rows = {r.id: r for r in saved.draft.entities}
+    for r in rows.values():
+        r.hp = 7
+    a.requirements_checked = True
+    a.slot = 2
+    a.targets = ["b"]
+    with pytest.raises(c.Conflict, match="one injured"):
+        recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows)
+    saved.draft.effects = None
+    a.targets = ["a", "b"]
+    with pytest.raises(c.Conflict, match="one injured"):
+        recovery_cast.resolve(saved, a, {"caps": {}}, {}, rows)

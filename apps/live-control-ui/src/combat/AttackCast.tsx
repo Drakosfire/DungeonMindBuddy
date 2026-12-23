@@ -168,7 +168,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
         </div>
       })}
       {q.healing?<>
-        <small>{q.eligible.length?'Confirm reach, components and no extra healing modifiers.':'Choose an injured creature above 0 HP. Check conditions, effects and maximum HP.'}</small>
+        <small>{q.eligible.length?'Confirm action availability, reach, components and no extra healing modifiers.':'Choose an injured creature above 0 HP. Check conditions, effects and maximum HP.'}</small>
         <button className="primary" disabled={input.targets.length!==1} onClick={()=>void run({...input,requirements_checked:true})}>Confirm · Roll healing →</button>
       </>:<>
       {effects.map(e=><div key={e.id}><b>{e.name}</b>
