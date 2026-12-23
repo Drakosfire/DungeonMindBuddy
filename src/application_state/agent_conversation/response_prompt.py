@@ -91,8 +91,10 @@ RECAP_CITATIONS = ResponsePromptComponent("citations", "4", _CITATION_START +
 RECAP_PAGES = ResponsePromptComponent("related_pages_response", "2",
     "Follow each saved page's role. A designated session recap can establish events and participation "
     "it explicitly records, even on its own. Answer those details directly. Other pages support "
-    "authored statements only. Keep different campaigns separate. Within a campaign, use session "
-    "numbers for chronology. Separate events from background, plans and interpretation. "
+    "authored statements only. Different campaign_group values identify different campaigns, "
+    "even for the same session number. Explain that distinction and ask which campaign if needed. "
+    "Compare accounts for conflict only when they concern the same event. Within a campaign, use "
+    "session numbers for chronology. Separate events from background, plans and interpretation. "
     "For each saved page claim use related_page_claim with its local read_id and exact nonblank "
     "supporting_quotes from that page. Attribute conflicting accounts separately and cite each.")
 
