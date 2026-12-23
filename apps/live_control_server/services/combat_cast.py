@@ -579,6 +579,25 @@ def evaluate(saved, attempt, binding):
         "answers": [],
     }
     first = attack_worker.ask(data)
+    # RulesEngine skips a singleton choice. Surface the same slot step to
+    # the client so its normal auto-selection pins the balance sequences.
+    # The worker still expects targets first in this case.
+    if "caps" in spec and first.get("decision", {}).get("kind") == "targets":
+        options = [
+            level for level in spec["slots"] if grant["remaining"].get(str(level), 0)
+        ]
+        if len(options) != 1 or (
+            attempt.slot is not None and attempt.slot not in options
+        ):
+            raise Conflict("Slot is unavailable.")
+        if attempt.slot is None:
+            if attempt.targets or attempt.answers:
+                raise Conflict("Reopen the spell to confirm the available slot.")
+            return {
+                "status": "ask",
+                "decision": {"kind": "slot", "options": options},
+                "request": "slot",
+            }
     if first.get("decision", {}).get("kind") == "slot":
         if attempt.slot is None:
             return first
