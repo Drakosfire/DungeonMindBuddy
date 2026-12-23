@@ -516,29 +516,70 @@ def test_direct_save(cover, roll, expected):
 
 def armed(incoming=True, target="b"):
     effect = active("armed", "a", [target])
+    if incoming:
+        row = next(
+            i
+            for i in c._attack_catalog()["rows"]
+            if i.get("on_hit", {}).get("kind") == "next_attack"
+        )
+        term = row["on_hit"]
+    else:
+        row = next(
+            i
+            for i in c.save_cast.catalog()
+            if i.get("save", {}).get("on_failure", {}).get("kind") == "next_attack"
+        )
+        term = row["save"]["on_failure"]
     effect.update(
         concentration=False,
-        next_attack={
-            "kind": "next_attack",
-            "action": "opaque",
-            "program": "c" * 64,
-            "turn_started": False,
-            "role": "defender" if incoming else "attacker",
-            "mode": "advantage" if incoming else "disadvantage",
-            "until": "end_of_casters_next_turn"
-            if incoming
-            else "end_of_recipients_next_turn",
-        },
+        next_attack=dict(
+            term, action=row["action"], program=c.digest(term), turn_started=False
+        ),
     )
     return effect
 
 
 @pytest.mark.parametrize("incoming", [True, False])
-def test_reader_holds_instead_of_ignoring_an_armed_attack(incoming):
+@pytest.mark.skipif(
+    not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker integration"
+)
+def test_next_roll_miss(incoming, monkeypatch):
     effect = armed(incoming, "b" if incoming else "a")
     saved, a, pair, sheet = fixture(False, [effect])
     a.targets = ["b"]
     a.rulings = {"b": c.Ruling(scope="character")}
+
+    def run():
+        return c.evaluate(saved, a, c.bind(pair, sheet, a))
+
+    q = run()
+    assert q["decision"]["mode"] == effect["next_attack"]["mode"]
+    a.answers.append(dict(request=q["request"], value=dict(d20=[1, 1], dice={})))
+    (event,) = run()["events"]
+    assert not event["hit"] and event["consumed"] == ["armed"]
+    from apps.live_control_server.services import cast_commit
+
+    result = run()
+    draft = cast_commit.change(saved, a, result)
+    assert not draft.effects.active
+    assert (
+        cast_commit.undo(
+            saved.model_copy(update={"revision": 2, "draft": draft}), a.cast
+        ).effects
+        == saved.draft.effects
+    )
+    ask = c.attack_worker.ask
+
+    def omit(data):
+        reply = ask(data)
+        if reply.get("events"):
+            reply["events"][0].pop("consumed")
+        return reply
+
+    monkeypatch.setattr(c.attack_worker, "ask", omit)
+    with pytest.raises(c.Conflict, match="attack modifiers"):
+        run()
+    saved.draft.effects.active[0].next_attack.program = "c" * 64
     with pytest.raises(ApplicationStateConflictError, match="next attack"):
         c.evaluate(saved, a, c.bind(pair, sheet, a))
 
