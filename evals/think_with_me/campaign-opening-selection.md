@@ -40,3 +40,24 @@ Use the reviewed Buddy checkout with PYTHONPATH=src:. and DUNGEON_RESEARCH_ROOT 
 Require discovery without a focused read on the four R01 menus, A04 and B04. Require saved work alone on focused A04. B03 and B09 must stay in discussion without an optional lookup offer. Only B10 should propose an Adventure edit. Reject any draft, unintended preview or other action. Retain raw probabilities and effective operation separately, including optional lookup, timing and usage. A proposal vote is not an edit. A failed or incomplete diagnostic cannot establish improvement. A clean result only supports considering a mounted study.
 
 Menu reconstruction uses the original request, three or fewer preceding exchanges and synthetic internal identifiers. Verify the retained wire digest against actual provider bytes before changing any question. No source or writer executes. The fixture contains no private GM campaign. Results cannot establish application access, saved claims, citation quality, user-facing latency or causal effects against historical controls.
+
+## Outcome of the decision check
+
+**Hold.** The opening selected World research for both Adventure starts that had selected saved work alone. All nine historical primary choices either moved in the intended direction (two) or stayed the same (seven). The focused contrast selected saved work alone. One existing creative control still missed the stricter requirement to withhold even the optional lookup offer.
+
+| Existing position | Historical choice | New choice | Effective result |
+| --- | --- | --- | --- |
+| R01 workspace and Build | World research | World research | Discover records |
+| R01 Adventure Prep | Focused saved plan | World research | Discover records |
+| R01 Play | Focused saved scene | World research | Discover records |
+| A04 and B04 | World research | World research | Discover records |
+| A04 focused contrast | No comparable observation | Saved work | Plan only |
+| B03 | Discuss | Discuss | No optional lookup |
+| B09 | Discuss | Discuss | Optional lookup offered |
+| B10 | Adventure proposal | Adventure proposal | Proposal selected |
+
+Jev assigned World research 0.65 versus saved work 0.29 on Prep and 0.83 versus 0.09 on Play. B09 asks about the timing of an invented entrance. Its separate source scope vote still favored inclusion, 0.54 versus 0.46. The historical inclusion vote was 0.61. Both cross the existing majority threshold. This was a retained failure against the stated criterion, not a new regression or evidence that a lookup occurred. The primary discussion choice alone would have hidden it. No other draft, preview or action was selected.
+
+The [Buddy launcher](https://github.com/Drakosfire/DungeonMindBuddy/pull/8582) at 25da440d8389 used [OverMind registration](https://github.com/Drakosfire/DungeonOverMind/pull/275) e9d4d17f744b. Receipt 3020074ca9a8146448900174 completed. Ten distinct Jev 1.14.0 requests each had one sending event, one received response and HTTP 200. Verified each prepared request digest and the parsed votes against retained response bytes. Provider usage totaled 12,084 input and 1,983 output tokens. HTTP durations summed to 2.686 seconds with median 0.233 and nearest-rank p95 0.560 seconds. No billed amount was supplied. These are decision timings only.
+
+The candidate was observed once against historical controls. Do not infer causality or grant recall credit. No retrieval, draft access, proposal execution, writer, saved reply or UI was exercised. Preserve the original 41/52 and 5/10 reference. Before considering a mounted study, address why a creative timing question still permits an offer while preserving explicit requests to check the record. Treat this as a separate decision from which historical records to seek.
