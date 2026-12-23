@@ -4,7 +4,7 @@ import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
 import {actorLabel,consequence,trigger} from './EffectAuthor';
 import {effectBoundary,prepareTurn,roundNumber} from './effectTiming';
-import {rowEffects,validEffectState} from './ongoingEffects';
+import {remainingRounds,strongestSpeed,rowEffects,validEffectState} from './ongoingEffects';
 
 export function guardLinks(next:AnyCombatDraft) {
   if(!validEffectState(next)) throw new Error('End linked effects and review summons before removing a creature.');
@@ -49,6 +49,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
     const related=rowEffects(active,id);
+    const speedWinners=strongestSpeed(active,id);
     const standard=draft.schema==='dmb_combat_encounter_draft_v1';
     const simple=standard?related.filter(item=>canEndDirectly(draft,item)):[];
     const items=related.filter(item=>!simple.includes(item));
@@ -59,20 +60,25 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const count=items.length;
     return <>
       {standard&&[...items,...simple].flatMap(item=>{
-        const both=item.condition&&item.source_id===id&&item.target_ids.includes(id)&&item.target_ids.length>1;
+        const elapsed=item.speed?.expires==='elapsed';
+        const applies=item.speed && speedWinners.get(item.speed.action)===item;
+        const both=(item.condition||(elapsed&&applies))&&item.source_id===id&&item.target_ids.includes(id)&&item.target_ids.length>1;
         return (both?[true,false]:[false]).map(whole=>{
         const cast=active.some(child=>child.owner_id===item.id&&child.stages);
         const selfOnly=both&&!whole;
         const all=!selfOnly&&(cast||(item.source_id===id&&item.target_ids.length>1));
-        const origin=(item.condition||item.prevention||item.next_attack||item.delayed)&&!all?' · '+actorLabel(draft,item.source_id):'';
+        const castScope=elapsed&&item.source_id===id&&!selfOnly&&(whole||!applies);
+        const recipients=castScope?item.target_ids.map(target=>actorLabel(draft,target)).join(', '):'';
+        const endLabel=castScope?'End '+item.name+' from '+actor+' for '+recipients:null;
+        const origin=((elapsed&&id!==item.source_id)||item.condition||item.prevention||item.next_attack||item.delayed)&&!all?' · '+actorLabel(draft,item.source_id):'';
         const local=selfOnly||endsOnlyTarget(item,id)||item.stages;
         const display=item.delayed?item.name+' · '+item.delayed.count+'d'+item.delayed.sides:item.next_attack?(item.next_attack.role==='defender'?'Adv. against':'Disadv. next attack'):item.terrain?item.terrain.terrain:item.prevention?(item.prevention.operation==='regain_hp'?'No HP recovery':'No opportunity attacks'):!whole&&item.condition&&item.target_ids.includes(id)?item.condition.name:item.name;
         return <span key={JSON.stringify([item.id,whole])} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
-          title={item.next_attack?item.name+origin+(item.next_attack.role==='defender'?' · Advantage on the next attack against '+actor:' · Disadvantage on the next attack by '+actor):item.terrain?item.name+' · Until the end of '+actorLabel(draft,item.source_id)+'’s '+(item.terrain.source_turn_started?'current':'next')+' turn':item.condition||item.prevention?item.name+origin:item.speed?item.name+' · Until '+actorLabel(draft,item.source_id)+'’s next turn':[item.name,...item.instructions.map(trigger)].join(' · ')}
-          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.speed?'Speed −'+item.speed.feet+' ft':display}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
-        <button type="button" disabled={disabled} aria-label={'End '+display+(all?' for all targets from ':' for ')+actor+origin}
-          title={(local?'End only for '+actor:(all?'End for all targets. ':'')+consequence(draft,item.id))+origin}
+          title={item.next_attack?item.name+origin+(item.next_attack.role==='defender'?' · Advantage on the next attack against '+actor:' · Disadvantage on the next attack by '+actor):item.terrain?item.name+' · Until the end of '+actorLabel(draft,item.source_id)+'’s '+(item.terrain.source_turn_started?'current':'next')+' turn':item.condition||item.prevention?item.name+origin:item.speed?.expires==='elapsed'?item.name+origin+(recipients?' → '+recipients:'')+' · '+remainingRounds(item.speed.remaining_cycles):item.speed?item.name+' · Until '+actorLabel(draft,item.source_id)+'’s next turn':[item.name,...item.instructions.map(trigger)].join(' · ')}
+          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.speed && !whole && applies?'Speed '+(item.speed.kind==='increase_speed'?'+':'−')+item.speed.feet+' ft':display}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
+        <button type="button" disabled={disabled} aria-label={endLabel??'End '+display+(all?' for all targets from ':' for ')+actor+origin}
+          title={endLabel??(local?'End only for '+actor:(all?'End for all targets. ':'')+consequence(draft,item.id))+origin}
           onClick={()=>{
             try {
               if(write(draft,selfOnly?releaseRecipient(draft,item.id,id):endFromRow(draft,item.id,id)))warn('');

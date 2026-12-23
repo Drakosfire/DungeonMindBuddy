@@ -11,6 +11,7 @@ function actor(draft: AnyCombatDraft) {
     ? draft.active_turn_entity_id : draft.turn.active_actor_id;
 }
 
+import {advanceCycle} from '../fictionalTime/cycle';
 import {append,historyOf,match,roundNumber} from './mechanicalHistory';
 export {roundNumber} from './mechanicalHistory';
 type History = ReturnType<typeof historyOf>;
@@ -130,6 +131,19 @@ export function effectBoundary<D extends AnyCombatDraft>(
     active = active.map(effect => effect.rounds_left
       ? {...effect, rounds_left:effect.rounds_left - 1} : effect);
   }
+  const finished = new Set<string>();
+  if (movement === 'next' && before.schema === 'dmb_combat_encounter_draft_v1' && from && to) {
+    const order = before.entities.map(entity => entity.id);
+    active = active.map(item => {
+      if (item.speed?.expires !== 'elapsed') return item;
+      const clock = advanceCycle(item.speed, order, from, to, item.source_id, closeRound, before.round_start_entity_id ?? to);
+      if (!clock) {
+        finished.add(item.id);
+        return item;
+      }
+      return {...item, speed:{...item.speed,...clock}};
+    });
+  }
   // Clear only on a real forward boundary. Back and replay must retain the hold.
   active = active.map(item => {
     const next = {...item};
@@ -152,6 +166,7 @@ export function effectBoundary<D extends AnyCombatDraft>(
   if (movement !== 'round') pending.push(...due(history,roundNumber(after),active, 'start', to));
   let next=settleExpired(withEffects(after, {...state, history, active, pending, recent, cursor, processed:Math.max(cursor, state.processed)}));
   if(movement!=='round') for(const item of active) {
+    if(finished.has(item.id)) next=endEffect(next,item.id);
     if(to!==null&&item.prevention?.expires==='target_next_start'&&item.target_ids.includes(to)) next=endEffect(next,item.id);
     if(item.speed?.expires==='source_next_start'&&item.source_id===to) next=endEffect(next,item.id);
   }
