@@ -258,3 +258,9 @@ it('names a pushed creature even with no HP change',()=>{
   expect(notice).toHaveTextContent('unsecured objects entirely inside');
   expect(notice).toHaveTextContent('Audible within 300 ft.');
 });
+
+it('distinguishes identical names by roster position on a failed save',()=>{
+  const entities=[{id:'a',name:'Goblin'},{id:'b',name:'Goblin'}] as CombatEncounterDraft['entities'];
+  render(<SavedAreaConsequence entities={entities} consequences={[{kind:'push_away',target:'b',feet:10}]}/>);
+  expect(screen.getByRole('status')).toHaveTextContent('Push Goblin · #2 10 ft away');
+});
