@@ -98,7 +98,9 @@ def test_same_evidence_needs_original_writer_and_exact_payload():
 
     attempt = uuid4()
     prompt = dict(provider_attempt_id=str(attempt), payload_sha256=OLD.sha)
-    verify_writer(SimpleNamespace(provider_attempt_id=attempt, envelope_sha256=OLD.sha), prompt)
+    verify_writer(
+        SimpleNamespace(provider_attempt_id=attempt, envelope_sha256=OLD.sha), prompt
+    )
     for other in (
         None,
         SimpleNamespace(provider_attempt_id=uuid4(), envelope_sha256=OLD.sha),
@@ -106,3 +108,64 @@ def test_same_evidence_needs_original_writer_and_exact_payload():
     ):
         with pytest.raises(ValueError, match="writer authorization"):
             verify_writer(other, prompt)
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        {"tools": [{}]},
+        {"store": True},
+        {"stream": False},
+        {"parallel_tool_calls": True},
+        {"model": "other"},
+        {"service_tier": "other"},
+        {"reasoning": {"effort": "high"}},
+        {"instructions": "missing"},
+    ],
+)
+def test_synthesis_replaces_only_the_comparison(drift):
+    from evals.think_with_me import session_synthesis as study
+
+    body = dict(
+        model=study.MODEL,
+        tools=[],
+        store=False,
+        stream=True,
+        parallel_tool_calls=False,
+        service_tier="fast",
+        reasoning={"effort": "low"},
+        instructions="before " + study.SESSION_COMPARISON.text + " after",
+        input=[{"content": "unchanged"}],
+    )
+    assert study.change(body) == dict(
+        body, instructions="before " + study.GUIDANCE + " after"
+    )
+    with pytest.raises(ValueError):
+        study.change(body | drift)
+    with pytest.raises(ValueError):
+        study.change(dict(body, instructions=body["instructions"] * 2))
+
+
+def test_synthesis_keeps_distinct_transfers():
+    from evals.think_with_me import session_synthesis as study
+
+    assert len(set(study.ORDER)) == len(study.ORDER) == 16
+    assert sum(k == "R04" for i, k in study.ORDER) == 10
+    assert study.ORDER[-6:] == (
+        (0, "cold"),
+        (1, "R01"),
+        (1, "R02"),
+        (1, "R03"),
+        (5, "R03"),
+        (20, "cold"),
+    )
+
+
+def test_resolution_preserves_original_comparison_verbatim():
+    from evals.think_with_me import session_synthesis as study
+
+    prefix, separator, original = study.RESOLVED.partition("\n\n")
+    assert separator and prefix.startswith("Resolve the session")
+    assert original == study.SESSION_COMPARISON.text
+    assert study.GUIDANCE == study.RESOLVED + "\n\n" + study.SUPPORT
+    assert study.GUIDANCE.count(study.SESSION_COMPARISON.text) == 1

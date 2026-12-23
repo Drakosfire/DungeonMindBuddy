@@ -176,3 +176,21 @@ retains both displayed states, history, provider attempts, delivery veto and
 effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
+
+### Individual support diagnostic
+
+Reproduce resolution alone at 41c0ad506099c6926aec6b294e8f89a1c3617536.
+Keep that receipt and all original scores. The new variant appends one
+paragraph about individual citation support. Run
+`python -m evals.think_with_me.session_synthesis plan ROOT` on the same
+grounded advice archive, then check ROOT PLAN under a reviewed registration.
+Dispatch ROOT PLAN NEW_DIRECTORY once. No retries or other tools.
+
+Keep the ten R04s and six factual checks in their original order. Two
+blind assessments in reverse orders must retain all historical grounded
+and resolution successes, reach nine reuse answers and six factual passes.
+Check exact quotes and source coverage. Pool R04 claims with the retained
+resolution outputs for a separate blind audit following the individual
+citation protocol in campaign-ground-advice.md. Report unsupported clauses,
+uncertain or split grades, missing links, timing and usage. Any unresolved
+support or lost pass holds. Fewer citations cannot earn credit on their own.
