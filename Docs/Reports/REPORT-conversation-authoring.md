@@ -184,3 +184,25 @@ one paragraph to the existing document, preserved its metadata and returned
 the same receipt in history. Undo restored the original Markdown and
 metadata. Repeating Undo returned the same result. The configured models
 have yet to select this operation independently on this existing page.
+
+## Independent recap requests
+
+On serving revision `58a8f158cdf9`, [registration 354](https://github.com/Drakosfire/DungeonOverMind/pull/354) exercised two separate fresh workspace conversations without previous receipts. Each used a separate disposable restore of Elderwyld with 51 pages and two campaigns, simulated owner identity, mounted HTTP and real Jev 1.14.0 and GPT-6 Luna fast with low reasoning and a 1,024 output token limit. Neither required a review click.
+
+| Request | Selected tool | Send | Undo | Jev seconds and input/output tokens | Luna seconds and input/output tokens |
+| --- | --- | ---: | ---: | --- | --- |
+| Compose Session 32 from reconstructed notes | write_document | 3.439 s | 0.012 s | 0.653 · 967/132 | 2.122 · 384/131 |
+| Edit Session 31 by exact title | edit_document | 3.105 s | 0.021 s | 0.259 · 908/132 | 2.200 · 2831/144 |
+
+The new recap had the requested title, class, campaign and session. One independent reviewer defined the fact checks from the notes before reading the saved prose and found no omissions or invented events. Creation Undo archived only the new page. The named edit appended exactly the supplied verification paragraph to an existing 11,711-character Markdown page. Undo restored its original text, title and metadata at a later revision. Repeating Undo returned the same outcome in each case, confirmed against reloaded history. The original inventory was protected.
+
+Both receipts completed (`1711d68714abc4363a2e7c09` and `a24aaa2d07e26a3903f7fba3`). Four calls without retries used 5,090 input and 539 output tokens. Dollar cost and time to first visible prose were unavailable. One observation per request cannot establish reliability or tail latency. These cases leave earlier scores unchanged.
+
+### Composer access
+
+Chromium opened conversation, loaded two saved results and accepted unsent text at 1366 and 390 pixels on each of 12 URLs with both simulated owner and local operator responses. The deployed static bundle passed all 24 checks per identity after adding the missing World lookup response to the owner fixture.
+
+- Home, Build, Graph, Adventure planning, Adventure run mode, Combat Tracker, Players, Statblock and Ingest
+- The /play and /plan aliases and the /surface shell
+
+These checks cover composer access only. The browser intercepted APIs. Several underlying page services were unavailable in the fixture, including active play. Aliases and shell access carry no additional workflow credit. Signed-in production mutations still require an isolated Elderwyld copy.
