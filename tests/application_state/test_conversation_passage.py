@@ -415,7 +415,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
     assert updated.markdown == page.markdown.replace("Dawn.", "Sunrise.")
 
 
-@pytest.mark.parametrize("case", ["save", "edit", "rebind", "wrong_named", "wrong_previous", "processing", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"])
+@pytest.mark.parametrize("case", ["save", "edit", "rebind", "wrong_named", "unknown_campaign", "wrong_previous", "processing", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"])
 def test_recap_argument_binding(chat, monkeypatch, case):
     from application_state.unit_of_work import unit_of_work
     from apps.live_control_server.services import conversation_document, recap_ingest_context as context
@@ -479,17 +479,19 @@ def test_recap_argument_binding(chat, monkeypatch, case):
     elif case in {"omitted", "unavailable"}:
         chat.creation.update(campaign=None)
     saved = chat.post("workspace", message)
-    if case not in ("save", "edit", "rebind", "wrong_named", "wrong_previous", "processing"):
+    if case not in ("save", "edit", "rebind", "wrong_named", "unknown_campaign", "wrong_previous", "processing"):
         assert "saved_document" not in saved
         assert len(pages.list_pages(world_id=WORLD)) == 2
         return
     page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert page.markdown == OLD
     assert page.metadata == pages.PageMetadata(document_class="recap", recap_campaign_id="C20", recap_session=32)
-    if case in ("wrong_named", "wrong_previous"):
+    if case in ("wrong_named", "unknown_campaign", "wrong_previous"):
         chat.vote = "edit_document"
         message = ("Change dusk to dawn in Crossing, C2 Session 32." if case == "wrong_named"
                    else "Change dusk to dawn in that recap, Session 31.")
+        if case == "unknown_campaign":
+            message = "Change dusk to dawn in Crossing, campaign C99, Session 32."
         refused = chat.post("plan", message, previous=saved)
         assert "saved_document" not in refused and chat.calls[-1] == ("requested_work", "source_scope")
         assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == OLD

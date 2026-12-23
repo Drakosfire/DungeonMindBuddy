@@ -43,8 +43,12 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     if token:
         actual, campaigns = create.list_recap_campaigns(turn.world_id)
         selected = {key for key in campaigns if create._mentioned(turn.user_text.casefold(), key.casefold())}
+        explicit = re.findall(
+            r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""",
+            turn.user_text)
         sessions = re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", turn.user_text)
         if (token != actual or page.metadata.recap_campaign_id not in campaigns
+                or any(key.rstrip(".").casefold() != page.metadata.recap_campaign_id.casefold() for key in explicit)
                 or selected - {page.metadata.recap_campaign_id}
                 or set(sessions) - {str(page.metadata.recap_session)}):
             return "That recap doesn’t match the campaign or session. I left it unchanged.", None
