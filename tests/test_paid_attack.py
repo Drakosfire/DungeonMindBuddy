@@ -11,7 +11,7 @@ from contracts.character_interpretation import Widget
 from tests.test_live_attack import UID, active, fixture
 
 
-def apply_restriction(draft, op):
+def apply_restriction(draft, op, source="a", target="b"):
     from apps.live_control_server.services import cast_commit
 
     attack = next(
@@ -24,8 +24,8 @@ def apply_restriction(draft, op):
         dict(
             effect_label=attack["name"],
             timed_effect=dict(
-                source="a",
-                target="b",
+                source=source,
+                target=target,
                 action=attack["action"],
                 change=attack["on_hit"],
                 program=c.digest(attack["on_hit"]),
@@ -1084,6 +1084,10 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     saved, a, pair, sheet = wizard()
     sheet["attacks"] = ""
     saved.draft.entities[0].temp_hp = old
+    raw = saved.model_dump(mode="json", by_alias=True)
+    apply_restriction(raw["draft"], "regain_hp", source="b", target="a")
+    saved = c.CombatEncounterRecord.model_validate(raw)
+    assert c._blocked_recovery(saved.draft.effects) == {"a"}
     spans = pair[1].evidence.spans
     for item in spans:
         item.text = {"spellName1": "False Life", "spellPage1": "SRD 5.2.1 129"}.get(
@@ -1143,6 +1147,7 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     result = run()
     assert result["status"] == "saved" and result == run()
     assert latest(None, None, None, None, f"slot:{tier}") == (2, 0)
+    assert current[0].draft.effects == saved.draft.effects
     assert current[0].draft.entities[0].temp_hp == expected
     assert current[0].draft.entities[0] == saved.draft.entities[0].model_copy(
         update={"temp_hp": expected}
@@ -1163,6 +1168,7 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     assert victim.temp_hp == max(0, expected - 8)
     assert victim.hp == saved.draft.entities[0].hp - max(0, 8 - expected)
     run(c.Undo(undo=a.cast, revision=3))
+    assert current[0].draft.effects == saved.draft.effects
     assert current[0].draft.entities == saved.draft.entities
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
 

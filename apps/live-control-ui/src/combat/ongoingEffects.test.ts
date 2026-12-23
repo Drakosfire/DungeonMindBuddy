@@ -503,3 +503,18 @@ it('keeps hit restrictions on recipients and consumes only their own turn bounda
   expect(replay.effects!.active).toHaveLength(1);
   expect(step(replay).effects!.active).toEqual([]);
 });
+
+it('prevents recurring HP recovery only during the recipient restriction and keeps Skip',()=>{
+  const hp:OngoingEffect={...focus,source_id:'wolf',summon_ids:[],concentration:false,id:'hp',
+    target_ids:['caster'],prevention:{kind:'prevent',action:'a',program:'a'.repeat(64),
+      operation:'regain_hp',expires:'source_next_end',source_turn_started:false}};
+  const healing={...burn,instructions:[{...damage,action:'healing' as const}]};
+  const active=beginEffect(withEffects(encounter(),due(healing)),hp);
+  const apply=(d:CombatEncounterDraft)=>resolvePrompt(d,d.effects!.pending[0].id,{result:'applied',value:1});
+  expect(()=>apply(active)).toThrow(/HP recovery is blocked/);
+  const skipped=resolvePrompt(active,'once',{result:'skipped'});
+  expect(skipped.entities[0].hp).toBe(8);
+  expect(apply(step(step(step(skipped)))).entities[0].hp).toBe(9);
+  const oa:OngoingEffect={...hp,prevention:{...hp.prevention!,operation:'opportunity_attack',expires:'target_next_start'}};
+  expect(apply(beginEffect(withEffects(encounter(),due(healing)),oa)).entities[0].hp).toBe(9);
+});

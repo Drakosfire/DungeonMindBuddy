@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {actorLabel,EffectAuthor,consequence,trigger,type Change} from './EffectAuthor';
-import {damageCheck,editPrompt,endEffect,expiredIds,promptAction,resolvePrompt,withEffects} from './effectResolution';
+import {damageCheck,editPrompt,endEffect,expiredIds,recoveryBlocked,promptAction,resolvePrompt,withEffects} from './effectResolution';
 import type {EffectPrompt} from './ongoingEffects';
 import './EffectPanel.css';
 
@@ -36,7 +36,9 @@ function Decision({draft,row,change,advancing}:{advancing?:boolean;draft:AnyComb
     {row.instruction_index===null?<small>On failure · {consequence(draft,parent.id)}</small>:
       parent.instructions[row.instruction_index].ends_on_success&&<small>On success · {parent.stages||(parent.instructions[row.instruction_index].ends_on_success==='recipient'&&parent.target_ids.length>1)
         ?'Ends for this entity only':consequence(draft,parent.id)}</small>}
-    {action==='save'?<><button onClick={()=>apply('success')}>Success</button>
+    {action==='healing'&&recoveryBlocked(draft,row.actor_id)
+      ?<small>HP recovery is blocked for this creature. Skip this occurrence.</small>
+      :action==='save'?<><button onClick={()=>apply('success')}>Success</button>
       <button onClick={()=>apply('failure')}>Failure</button></>:<button onClick={()=>apply('applied')}>{amount?'Apply':'Done'}</button>}
     {parent.stages?<small>{parent.stages.phase==="first"?"Failure → "+parent.stages.initial:"Failure → "+parent.stages.final}</small>:advancing?<details><summary>Skip</summary>
       <button onClick={()=>apply('skipped')}>Skip this check</button>
