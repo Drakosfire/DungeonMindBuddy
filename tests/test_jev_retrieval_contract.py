@@ -1285,8 +1285,11 @@ def test_focused_record_presentation_preserves_other_choices(origin):
         c.OpeningPresentation(focus_scope="unknown")
 
 
-@pytest.mark.parametrize("origin", [None, "plan", "play", "build"])
-def test_need_profile_changes_only_optional_research_question(origin):
+@pytest.mark.parametrize("origin,proposal", [
+    (None, False), ("plan", False), ("play", False), ("build", False),
+    ("plan", True), ("build", True),
+])
+def test_need_profile_changes_only_optional_research_question(origin, proposal):
     import json
     from application_state.agent_conversation import jev_retrieval_contract as c
     from evals.think_with_me.opening_transfer import _wire
@@ -1297,6 +1300,8 @@ def test_need_profile_changes_only_optional_research_question(origin):
                 source_authority_status="unavailable", source_revision=None, graph_revision=None,
                 allowed_operations=("discover_more", "finish_retrieval"), world_opening_version="v4",
                 history_format="completed_pairs", source_scope="optional_v1", saved_origin=origin)
+    if proposal:
+        args.update(draft_origin=origin, suggestion_origin=origin, result_format="proposal_v1")
     original = c.NativeRetrievalDecisionInputV2(**args, presentation={"focus_scope": "document_v1"})
     assert "scope_question" not in original.presentation.model_dump()
     variant = c.NativeRetrievalDecisionInputV2(
@@ -1304,6 +1309,12 @@ def test_need_profile_changes_only_optional_research_question(origin):
     restored = type(variant).model_validate_json(variant.model_dump_json(by_alias=True))
     assert restored.digest == variant.digest != original.digest
     before, after = [json.loads(_wire(c.prepare_decision(x))) for x in (original, restored)]
+    if proposal:
+        baseline = c.NativeRetrievalDecisionInputV2(**args)
+        def result_question(envelope):
+            return json.dumps(envelope["questions"]["requested_result"], ensure_ascii=False).encode()
+        plain = json.loads(_wire(c.prepare_decision(baseline)))
+        assert result_question(plain) == result_question(before) == result_question(after)
     left, right = [x["questions"].pop("source_scope") for x in (before, after)]
     assert before == after
     assert left["type"] == right["type"] == "choice"
