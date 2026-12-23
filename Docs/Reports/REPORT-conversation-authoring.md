@@ -284,3 +284,18 @@ On d2dd8dfc7262 a saved Session 32 recap followed by a discussion lost its targe
 Chromium also exercised create → discuss → unnamed edit at 390 px (Home → Adventure planning → Build) and 1440 px (Build → Home → Adventure planning). Each journey verified one document ID, recap metadata, exact text, both Undo results and three messages after reopening Home. The first mobile fixture emitted JSON for a streaming request and received a 503. Both journeys passed with the streaming fixture. Hosted static assets used simulated identity, local isolated services and controlled provider replies. No paid model traffic. These timings cannot establish live response latency.
 
 Open checks include longer conversations, model selection, conversational Undo, populated editors, active Play and signed-in hosted writes.
+
+## Earlier correction after a rejected alternative
+
+Before [#8814](https://github.com/Drakosfire/DungeonMindBuddy/pull/8814), Buddy asked for the title after four plain exchanges. It never reached the editor. In the same isolated Elderwyld workflow, the reviewed code supplied the save and all four exchanges in order. The GM requested a shorter heading for later, explored a subtitle, rejected it, kept the body intact and finally requested the earlier correction. The two final requests, with and without the title, each produced only the intended heading change. Both repeated reversals passed with 51 original pages intact.
+
+[Serving #8815](https://github.com/Drakosfire/DungeonMindBuddy/pull/8815) and main each passed 78 passage checks. The resolver can now follow contiguous plain discussion within World history. It still requires an unchanged observed reply and a current receipt for the same actor and document. A competing page blocks unnamed edits even outside the old window. An earlier title inside replacement text cannot authorize an edit by itself.
+
+| Chromium width | First three destinations, repeated twice | Verified outcome |
+| --- | --- | --- |
+| 390 px on main candidate | Home → Adventure planning → Build | Six reopened messages, four discussions without a document receipt, both Undo results retained |
+| 1440 px on serving candidate | Build → Home → Adventure planning | Same checks passed |
+
+Both used hosted static assets, simulated sign-in and controlled providers on disposable copies. Each captured 29 API requests and verified one document ID, exact Markdown and recap metadata through revisions 3, 4 and 5. The controlled provider supplied the patch. These checks establish context delivery and persistence only. Live model judgment, timing and cost remain unmeasured for this workflow.
+
+[Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51429088022) succeeded at 8b236e90f789. Home, Build and both health endpoints returned 200. The signed-out session endpoint returned 401.
