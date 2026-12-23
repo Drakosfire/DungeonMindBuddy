@@ -102,3 +102,17 @@ it('keeps ground effects independent of creature membership',()=>{
   expect(valid([])).toBe(true);
   expect(valid(['actor'])).toBe(false);
 });
+
+it('checks next attack direction and clock before recovery',()=>{
+  const term={kind:'next_attack',action:'opaque',program:'a'.repeat(64),role:'defender',mode:'advantage',
+    until:'end_of_casters_next_turn',turn_started:false};
+  const valid=(next_attack:typeof term,target_ids=['other'])=>isCombatRecoveryDraft({...draft,
+    entities:[actor,{...actor,id:'other',order:2}],
+    effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
+      id:'hit',name:'Spell',source_id:'actor',target_ids,owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:null,instructions:[],next_attack}]}});
+  expect(valid(term)).toBe(true);
+  expect(valid({...term,role:'attacker'})).toBe(false);
+  expect(valid({...term,until:'end_of_recipients_next_turn'})).toBe(false);
+  expect(valid(term,[])).toBe(false);
+});

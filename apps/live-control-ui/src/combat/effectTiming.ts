@@ -2,6 +2,10 @@ import type {AnyCombatDraft} from './ManualCombatTypes';
 import type {EffectInstruction, EffectPrompt, OngoingEffect} from './ongoingEffects';
 import {emptyEffects,endEffect,expiredIds, settleExpired, withEffects} from './effectResolution';
 
+function clockOwner(item:OngoingEffect) {
+  return item.next_attack?.until==='end_of_recipients_next_turn' ? item.target_ids[0] : item.source_id;
+}
+
 function actor(draft: AnyCombatDraft) {
   return draft.schema === 'dmb_combat_encounter_draft_v1'
     ? draft.active_turn_entity_id : draft.turn.active_actor_id;
@@ -114,7 +118,7 @@ export function effectBoundary<D extends AnyCombatDraft>(
   if (movement !== 'round') {
     // Finish the outgoing turn before recording the new round or actor.
     for (const item of active) {
-      if (item.source_id !== from || !(item.terrain?.source_turn_started||item.condition?.source_turn_started||item.prevention?.source_turn_started)) continue;
+      if (clockOwner(item) !== from || !(item.next_attack?.turn_started||item.terrain?.source_turn_started||item.condition?.source_turn_started||item.prevention?.source_turn_started)) continue;
       const closed=endEffect({...before,effects:{...state,history,active,pending,recent}},item.id).effects!;
       ({active,pending,recent}=closed);
       history=historyOf(closed);
@@ -132,6 +136,8 @@ export function effectBoundary<D extends AnyCombatDraft>(
       delete next.end_queued_for;
       if(next.prevention?.expires==='source_next_end'&&next.source_id===to)
         next.prevention={...next.prevention,source_turn_started:true};
+      if(next.next_attack&&clockOwner(next)===to)
+        next.next_attack={...next.next_attack,turn_started:true};
       if(next.terrain&&next.source_id===to)
         next.terrain={...next.terrain,source_turn_started:true};
       if(next.condition&&next.source_id===to)

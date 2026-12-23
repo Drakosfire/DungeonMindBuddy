@@ -79,6 +79,8 @@ export interface EffectInstruction {
 
 export interface OngoingEffect extends EffectLinks {
   condition?: {action:string;program:string;name:string;until:"end_caster_next_turn";source_turn_started:boolean};
+  next_attack?: {action:string;program:string;kind:"next_attack";role:"defender"|"attacker";
+    mode:"advantage"|"disadvantage";until:"end_of_casters_next_turn"|"end_of_recipients_next_turn";turn_started:boolean};
   terrain?: {action:string;program:string;terrain:"Difficult Terrain";substrate:"ground_in_cylinder";
     ends:"end_of_casters_next_turn";extra_foot_per_foot:number;source_turn_started:boolean};
   prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
@@ -196,11 +198,15 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
     if(effect.terrain&&(effect.speed||effect.condition||effect.prevention||effect.concentration||
       effect.stages||effect.owner_id||effect.instructions.length||effect.summon_ids.length||
       effect.rounds_left!==null||effect.target_ids.length))return false;
+    const roll=effect.next_attack;
+    if(roll&&(effect.terrain||effect.speed||effect.prevention||effect.condition||effect.end_queued_for||effect.round_queued||
+      (roll.role==='defender')!==(roll.mode==='advantage')||
+      (roll.role==='defender')!==(roll.until==='end_of_casters_next_turn')))return false;
     const ban=effect.prevention;
     if(ban&&(effect.condition||effect.speed||
       (ban.operation==='regain_hp')!==(ban.expires==='source_next_end')||
       (ban.source_turn_started&&ban.expires!=='source_next_end')))return false;
-    if((effect.speed||ban)&&(effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
+    if((effect.speed||ban||roll)&&(effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
       effect.summon_ids.length||effect.rounds_left!==null||effect.target_ids.length!==1))return false;
     if(effect.stages&&(!effect.owner_id||effect.target_ids.length!==1||effect.instructions.length!==1||
       effect.instructions[0].action!=="save"||!state.active.some(owner=>owner.id===effect.owner_id&&owner.concentration)))return false;
@@ -230,6 +236,6 @@ export function rowEffects(active:OngoingEffect[],id:string) {
     if(change&&effect.target_ids.includes(id)&&change.feet>(strongest.get(change.action)?.speed?.feet??0))
       strongest.set(change.action,effect);
   }
-  return active.filter(a=>a.prevention ? a.target_ids.includes(id) : a.speed ? strongest.get(a.speed.action)===a :
+  return active.filter(a=>a.prevention||a.next_attack ? a.target_ids.includes(id) : a.speed ? strongest.get(a.speed.action)===a :
     (!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
 }
