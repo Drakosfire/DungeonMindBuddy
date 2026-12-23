@@ -2,6 +2,7 @@
 from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError as Conflict
+from .offer_lineage import WORLD_HISTORY_LIMIT
 from .revision_destination import named_original
 
 
@@ -35,8 +36,8 @@ def _recent_save(conn, turn, observed):
             t.completion->>'answer_context_status', t.completion->'answer_segments',
             (SELECT c.capability FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
         FROM agent.turn t WHERE t.world_id=%s AND t.conversation_id=%s AND t.sequence < %s
-        ORDER BY t.sequence DESC""",
-        (turn.world_id, turn.conversation_id, turn.sequence)).fetchall()
+        ORDER BY t.sequence DESC LIMIT %s""",
+        (turn.world_id, turn.conversation_id, turn.sequence, WORLD_HISTORY_LIMIT)).fetchall()
     if not rows or rows[0][0] != observed:
         raise Conflict("Previous answer changed")
     discussion = []

@@ -895,7 +895,7 @@ def _bind_campaigns(monkeypatch, *, unavailable=False):
     monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
 
 
-@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown"])
+@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown"])
 def test_develop_then_create(chat, monkeypatch, case):
     _bind_campaigns(monkeypatch)
     topics = ["Session 32 for C20. The courier reached the crossing at dusk.",
@@ -913,6 +913,8 @@ def test_develop_then_create(chat, monkeypatch, case):
         chat.discussion_reply = "Perhaps this could be Session 32."
     if case == "campaign":
         topics.append("Also compare C2.")
+    if case == "prior_unknown":
+        topics.append("Actually, campaign C99.")
     latest = None
     for topic in topics:
         earlier, latest = latest, chat.discuss(latest, topic)
@@ -922,18 +924,20 @@ def test_develop_then_create(chat, monkeypatch, case):
     if case == "lore":
         message = "Create a new lore document with these details."
         chat.creation.update(kind="lore", session=None, campaign=None)
+    if case == "bare_unknown":
+        message += " for C99"
     if case == "unknown":
         message += " for campaign C99"
     if case == "override":
         message = "Create the recap from those details for Session 33 in C20."
         chat.creation.update(session=33)
     result = chat.post("build", message, previous=earlier if case == "stale" else latest)
-    if case in ("multiple", "missing", "campaign", "stale", "unknown"):
+    if case in ("multiple", "missing", "campaign", "stale", "unknown", "bare_unknown", "prior_unknown"):
         assert not result.get("saved_document")
         assert len(pages.list_pages(world_id=WORLD)) == 2
         if case in ("multiple", "missing"):
             assert "which session" in result["assistant_text"].lower()
-        if case in ("campaign", "unknown"):
+        if case in ("campaign", "unknown", "bare_unknown", "prior_unknown"):
             assert result["user_question"]["mode"] == "choose"
         return
     assert [x["earlier_request"] for x in chat.input["completed_exchanges"]] == topics
