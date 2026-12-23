@@ -14,7 +14,17 @@ from . import paid_slots
 def _activate(data, event, cast):
     effect = event["timed_effect"]
     caster = effect["source"]
-    target = effect["target"]
+    _timed(
+        data,
+        "hit:" + str(cast),
+        event["effect_label"],
+        caster,
+        [effect["target"]],
+        speed=dict(action=effect["action"], **effect["change"]),
+    )
+
+
+def _timed(data, key, name, caster, targets, notes="", **terms):
     state = data.setdefault(
         "effects",
         {
@@ -42,25 +52,23 @@ def _activate(data, event, cast):
         or len(history["ticks"]) >= 4096
     ):
         raise Conflict("Check effect limits and checkpoint history before casting.")
-    key = "hit:" + str(cast)
     if any(item["id"] == key for item in state["active"]) or any(
         i["effect"] == key for i in history["intervals"]
     ):
         raise Conflict("Duplicate effect.")
-    name = event["effect_label"]
     state["active"].append(
         dict(
             id=key,
             name=name,
             source_id=caster,
-            target_ids=[target],
+            target_ids=targets,
             summon_ids=[],
             owner_id=None,
             concentration=False,
-            notes="",
+            notes=notes,
             instructions=[],
             rounds_left=None,
-            speed=dict(action=effect["action"], **effect["change"]),
+            **terms,
         )
     )
     at = len(history["ticks"])
@@ -72,12 +80,26 @@ def _activate(data, event, cast):
             effect=key,
             name=name,
             source=caster,
-            targets=[target],
+            targets=targets,
             applied=at,
             began=at,
             ended=None,
         )
     )
+
+
+def _condition_notes(term):
+    phrases = []
+    if term["cannot_see"]:
+        phrases.append("Cannot see.")
+    if term["automatic_failure"] == "ability_checks_requiring_sight":
+        phrases.append("Ability checks requiring sight fail.")
+    modes = {
+        "outgoing_disadvantage": "Attacks have disadvantage.",
+        "incoming_advantage": "Attacks against the creature have advantage.",
+    }
+    phrases.extend(modes[mode] for mode in term["attack_roll_modifiers"])
+    return " ".join(phrases)
 
 
 def change(saved, attempt, result, payment=None):
@@ -89,10 +111,10 @@ def change(saved, attempt, result, payment=None):
         raise Conflict("Unsupported result")
     data = saved.draft.model_dump(mode="json", by_alias=True)
     if any(
-        item["id"] == "hit:" + str(attempt.cast)
+        item["id"] in {"hit:" + str(attempt.cast), "save:" + str(attempt.cast)}
         for item in data.get("effects", {}).get("active", [])
     ):
-        raise Conflict("A previous hit still owns this cast identity.")
+        raise Conflict("A previous hit or save still owns this cast identity.")
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
@@ -166,6 +188,25 @@ def change(saved, attempt, result, payment=None):
             if saved.draft.effects is not None:
                 old = saved.draft.effects.model_dump(mode="json")
             _activate(data, event, attempt.cast)
+    if (effect := result.get("condition_effect")) and effect["targets"]:
+        if saved.draft.effects is not None:
+            old = saved.draft.effects.model_dump(mode="json")
+        term = effect["condition"]
+        _timed(
+            data,
+            "save:" + str(attempt.cast),
+            effect["label"],
+            effect["source"],
+            effect["targets"],
+            notes=_condition_notes(term),
+            condition=dict(
+                action=effect["action"],
+                name=term["name"],
+                until=term["until"],
+                program=effect["artifact"],
+                source_turn_started=False,
+            ),
+        )
     data["last_cast"] = {
         "cast": str(attempt.cast),
         "revision": saved.revision + 1,
@@ -206,7 +247,8 @@ def undo(saved, cast, refund=None):
     if last["effects"] is not None:
         data["effects"] = last["effects"]
     elif any(
-        item.get("speed") and item["id"] == "hit:" + str(cast)
+        (item.get("speed") and item["id"] == "hit:" + str(cast))
+        or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])
     ):
         # A generated hit always snapshots an existing clock. Null means it created the first one.
