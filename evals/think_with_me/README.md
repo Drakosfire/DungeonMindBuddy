@@ -176,3 +176,25 @@ retains both displayed states, history, provider attempts, delivery veto and
 effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
+
+### Quote order diagnostic
+
+Use the retained individual support receipt 92da25d9e37b1608cf44069a
+from Buddy dee17a71e0d81064cc845c649aa8fd9931701fa8. Reconstruct those
+16 SDK requests without resending. Change only the property and required
+order of session claims. Verify inverse byte equality on every request.
+The control passed all content checks but three claims crossed stages.
+The separate roster instruction lost two passes. Keep that variant out.
+
+Run `python -m evals.think_with_me.session_synthesis plan ROOT` on the
+original grounded advice archive. Check ROOT PLAN before dispatching
+ROOT PLAN NEW_DIRECTORY once under a reviewed registration. Ten reuse
+then six factual calls. No tools or retries. Record actual returned
+field order, first prose, total times, tokens and omissions.
+
+Two fresh blind readers in opposite orders must confirm all 16 content
+passes, including required source coverage. Pool all R04 citations with
+the archived individual support arm for two separate blind reviews in
+opposite orders. Judge each original quote alone. Hold on any unsupported
+assertion, ambiguity, disagreement, lost pass or missing evidence. No
+historical score changes, mounted credit or promotion.
