@@ -121,6 +121,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         return journal.answer(target.title, created=True), (target, pending.markdown)
     context = _context(dialogue, turn.user_text)
     result = await resolve_arguments(action, context, instructions=_INSTRUCTIONS,
+        document_writer=adapter.budget["providerRoles"]["writer"],
         schema=_schema(), name="create_document", effort="low",
         validate=lambda raw: _materialize(raw, context))
     if result is None:
