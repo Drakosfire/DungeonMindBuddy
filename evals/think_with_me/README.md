@@ -176,3 +176,25 @@ retains both displayed states, history, provider attempts, delivery veto and
 effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
+
+## Offline checks of individual session citations
+
+Use `claim_packets.mounted(turn_directory)` after verifying the run, with
+`legacy=True` only for the archived pre-context captures. For isolated writer
+experiments verify the registered request and output schema first, then call
+`claim_packets.isolated(execution, answer_segments)` with the exact ledger
+from the original request. Never describe an isolated projection as reopened.
+
+Keep each returned segment index and answer identity in a private map. Retain
+answers with no citations in the denominator. Shuffle the claims under opaque
+unique IDs. Give two independent readers the same rows in opposite orders,
+including the verified session title, source kind, quote and claim. Exclude
+run identities, grades, reader commentary and neighboring passages. Treat the
+title as source metadata, never as proof of an event or of roster completeness.
+Check broader visible context separately.
+
+Use `bind_readings(first_packet, [first_grades, second_grades])` with ordered
+lists of id, code and why. S means full support, X a contradiction or wrong
+evidence category, U insufficient support. Keep splits separate. A claim
+audit grants no answer credit. Verify required sources, omissions, uncited
+prose and user intent independently. Preserve all historical scores.

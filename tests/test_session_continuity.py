@@ -75,6 +75,7 @@ def test_bind_reopened_quote_to_preview_and_current_turn():
     verify_quote(claim, preview, opened, 1, saved)
     for edit in (
         dict(turn_id="prior"),
+        dict(title="Other session"),
         dict(segment_index=2),
         dict(quote="A B"),
         dict(read_id=str(uuid4())),
