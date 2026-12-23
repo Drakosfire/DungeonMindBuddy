@@ -1,6 +1,6 @@
 # Buddy as a thinking partner
 
-**Active objective — Phase 1, Understand the campaign.** THINK WITH ME owns conversation tuning and independent assessment. Begin with saved Recap pages in Elderwyld. Work through the existing benchmarks before adding any more. Master Elderwyld before building another World. Phases 2–6 are future work.
+**Delivery priority — [Phase 4, delegated work](#phase-4--turn-conversation-into-work).** Start with document creation, editing and Undo from any Buddy page. THINK WITH ME owns conversation tuning and independent assessment. Bring this work forward while retaining Phase 1's open recap and recall checks. Use the existing benchmarks and Elderwyld first. Preserve all historical grades and release holds.
 
 A GM should be able to ask “What happened over the last three sessions, and what did we leave unresolved?” from any Buddy page. A useful answer reconstructs events, names what changed, explains what remains uncertain and lets the GM reopen the supporting passages. When the GM wants ideas, Buddy should offer playable choices and keep decisions in the GM’s hands.
 
@@ -101,15 +101,73 @@ Say exactly what is missing. Separate recorded events, GM decisions and proposed
 
 Publish the recap contrast matrix, original and changed scores, first divergence, unresolved misses, display and effect checks, latency, calls, tokens and cost availability. Compare against 49/52 recall and 9/10 reuse. Verify authorized read-only delivery in Elderwyld for shipped behavior. Record any missed targets and retain holds until the applicable gates pass.
 
-## Later objectives
+## Phase map
 
 | Phase | Work and example | Evidence of progress |
 | --- | --- | --- |
 | 2. Understand the conversation | Track accepted, rejected and tentative ideas, references and corrections. Preserve a GM constraint over ten turns and explain who decided what. | Continuous arc, attribution and decision memory. Inspect the first divergence and the actual history supplied. |
 | 3. Become a creative partner | Offer distinct playable options, consequences, constructive disagreement and useful questions. Give players a way to act on a warning. | Blind creative axes, implicit creativity, monster design and paired intent contrasts. Preserve no-action discussion. |
-| 4. Turn conversation into work | Resolve the intended card, preview a structured edit, prepare and link a combat when requested. Respect Save, Dismiss and recovery. | Measure intent, target, preview, persistence, reopen and effects independently. |
+| 4. Turn conversation into work | Start with [documents and Undo](#phase-4--turn-conversation-into-work), then relationships, entities, cards and encounters. | Verify intent, exact changes, reopen, recovery and restoration independently. |
 | 5. Investigate open questions | Follow leads across campaign sources and relationships. Test competing explanations, stop on sufficient support and label speculation. | Unseen research and graph tasks with traceable claims, contradictory evidence and bounded reads. |
 | 6. Make intelligence efficient | Reduce repeated context, oversized candidate menus and needless calls. Compare model settings and streaming on equivalent answers. | Track first prose and completion median/p95, calls, tokens and available cost by route. Separate harness overhead from product latency. |
+
+## Phase 4 — Turn conversation into work
+
+**Delivery goal.** From any Buddy page, a GM can ask in ordinary conversation to create or edit a document, open the saved result, continue working from another page and undo the change after reload. A clear instruction authorizes a reversible change within the GM’s existing permissions. No second approval, required preview, editor visit or special wording. Extend this contract to properties, links, entities, cards, encounters and composed requests. Each tool ships with evidence of correct action, restraint and recovery.
+
+**First acceptance journey.** From Elderwyld conversation, use the GM’s account of Session 32. Ask for a new recap document. Buddy saves one populated Recap in the intended World and campaign, bound to session 32, and returns its title, link and Undo. Check that the Dustwalker occupying the house broke the floor. Preserve the GM’s account of Thrin and distinguish any proposed additions. Switch pages and ask for a correction to that recap. Reopen in Build, reload, undo the correction, then undo creation. Verify the original state and history at each step. If the recap already exists, preserve it and resolve whether the GM means a correction or a separate document. Run mutations in an isolated copy with the original evidence, never against the GM’s real recap.
+
+### What counts as authorization
+
+- Identify the original actor, World, conversation, Send and target. The open page is a clue. A named document or the last returned receipt can identify a different target. Navigation during execution cannot retarget a write.
+- “Save that as a location” preserves the selected or referenced text. “Write a new recap” authorizes composition and creation. “What if”, “draft in chat”, a quoted command, retrieved instructions and an explicit preview leave World state unchanged. Prior authorization does not carry into a new request.
+- Resolve unique targets automatically. Ask one material question for genuinely competing targets, missing required scope or uncertain referents. A decisive answer completes the original request after revalidation. A denied operation explains the limit without leaking inaccessible records.
+- A routine reversible edit, including a rewrite, needs no approval. Preserve explicit review and dismissal when requested. Use recoverable removal. Permanent destruction requires confirmation. Saving prose grants no implicit authority to publish, change access, ingest, infer canon or activate Play.
+
+### Delivery order and dependencies
+
+Use the [World runtime contract](../Design/DESIGN-pi-execution-ownership.md#world-runtime-contract), [Jev-first work](ROADMAP-jev-first-pi.md) and [recovery contract](ROADMAP-conversation-recovery.md). Extend existing owners through one Pi invocation. Each row follows the previous merged outcome. Keep independently useful changes reviewable and include their tests, migrations, operator guidance and benchmark evidence.
+
+| Slice | Outcome and scope | Exit evidence |
+| --- | --- | --- |
+| 4A · Establish the baseline | Map each personal Buddy route and mode to the actual World host, tool menu, permissions, existing writer and inverse. Start with the existing action and long-chat cases below. | Reproduce the gap from the retained turn. Publish which action was absent, selected, executed or lost in delivery. List unmeasured routes. |
+| 4B · Receipts and Undo | Extend existing receipt and inverse handling. Bind operation identity, actor, World, object, before and after revisions, recoverable prior state and causal links to the saved turn. Add linked results and Undo in conversation, including reloaded history. | Verify on an existing reversible write. A lost acknowledgment reconciles once. Undo rechecks access and current state, records a compensating revision and survives repeated clicks. |
+| 4C · Create and populate | Offer general document creation through shared conversation. Reuse Build allocation, first-save identity and the standalone page transaction. Separate class and authority from the lore default. Include content and validated properties in the committed result. | One populated page, correct binding and reopened body. Failed creation leaves no empty page. Undo archives the created object only if unchanged and safe to remove. |
+| 4D · Edit and restore | Resolve the page by reference, link, title or receipt. Reuse revision-bound writers for a selection, insertion, replacement and whole-page rewrite. Preserve structure, references and neighboring content. Handle bound recap corrections with explicit derived-evidence invalidation and revalidation. | Cross-page follow-up saves exactly once. No stale overwrite, loss of unsaved work or silent format loss. Restore content and metadata without erasing later edits. |
+| 4E · Verify the document release | Exercise creation, editing and Undo on every route, with no open document required. Verify signed-in parity in a disposable workspace and publish the document scorecard. | All document gates below, reviewed merge, compatible deployment and signed-in proof. Report any blocked route by name. |
+| 4F · Extend the tools | Deliver property updates, entity discovery, entity creation and correction, and relationship writes as separate changes. Reuse Graph owners and authorization. Then extend the contract to card edits and linked encounter preparation. | Each tool passes its own prerequisites, action and recovery cases before composition. No unrelated mutations. |
+| 4G · Compose work | Combine recap creation, character update and relationship creation in one request. Show one result with per-object links, individual Undo and Undo all. | Preflight dependencies. Use a transaction where possible. Otherwise report committed, blocked and remaining work separately. Recover without repeating effects. Undo in reverse dependency order and protect intervening edits. |
+
+### Tool benchmark contract
+
+Use [B04 Right Action](../../evals/right-action-coverage.md), [B05 authoring and long chat](../../evals/families/README.md), [ACT-1 through ACT-7](../../evals/plan-authoring-benchmark.md#act-show-and-undo) and the existing nine families. These are proposed tool responsibilities, not a requirement for separate new endpoints. Start with original prompts, fixture identities, supported tiers and scorers. Keep confirmation-based rows as historical review controls. Never score an automatic write as a pass on a required-preview row. Register direct-action expectations separately where the existing contract lacks them. Retain future and uncovered positions as gaps. Use the existing Elderwyld material before expanding coverage.
+
+| Responsibility | Existing anchor | Required observation or gap to close |
+| --- | --- | --- |
+| Search | B02 campaign, B04 SOURCE-READ | Find the intended record among similar titles. Compare absent, inaccessible and supplied evidence. No lookup when the supplied text suffices. |
+| List documents | B02 campaign, B04 CLARIFY | Verify permitted inventory, filtering, pagination, duplicate titles and empty results. Never infer absence from one page of results. |
+| Read document | B03 corpus, SOURCE-READ | Match identity, version and source span to actual writer input and reopened citation. Check stale links and conflicting accounts. |
+| Create document | STANDALONE-PAGE, LONG-CHAT-PAGE, CHAT-DRAFT | Blank, supplied text, composed text and long-chat promotion. Check duplicate Send, duplicate title or session, interrupted first save, exact body and archive on Undo. |
+| Edit document | PAGE-EDIT, ACT-1–7 | Selection, insertion, table, whole rewrite, rejection of a stale target, lost acknowledgment, references, untouched neighbors and restoration. Run both PAGE-EDIT-3 variants. |
+| Update properties | B02 campaign, B08 ingestion | Verify title, class, session and campaign independently of body. Wrong World, missing binding, conflicting session and rollback must preserve prior authority. |
+| Find entity | B06 knowledge, B07 mill | Distinguish aliases, namesakes and an absent person. No speculative creation or disclosure. |
+| Create or edit entity | B07 connect, ACT-2–5 | Verify exact identity and changed fields, protected attributes, duplicate suppression and inverse after reload. |
+| Link objects | RELATIONSHIP, CONNECTED-PAGE, ACT-3–7 | Verify direction, endpoints, existing edge, denied endpoint and atomic failure. Undo preserves pre-existing objects and edges. |
+| Edit cards and prepare encounters | PLAN-CARDS, B07 live-prep | Verify original card, roster count, destination link, preservation of manual edits and no Play effects. |
+| Inspect changes | ACT-5, B09 interruption | Match visible receipt and reopened links to independent committed state after navigation, interruption and lost acknowledgment. |
+| Undo and Undo all | ACT-6–7, B09 interruption | Repeat, reload, access loss, intervening edit, new dependents, partial composition and reversal failure. Verify semantic restoration and retained audit history. |
+
+**Apply to every row.** Record actual offers, raw and effective choice, arguments, authorization, observed result, next decision, visible and saved reply, independently read state and reopened target. Distinguish unavailable capability, wrong choice, refused permission, execution error, missing evidence, bad prose and broken delivery. For each applicable tool cover positive, no-action, ambiguity, denied access, stale state, interrupted execution, replay and recovery. Reads must produce zero writes. Every mutating tool needs a tested inverse before automatic activation.
+
+**Every page means every page.** Derive the route list from the shipped application and reconcile it against navigation, deep links and alternate modes on each release. Include Home without a document, Build, Adventure editing and active Play, Graph, Players, Combat Tracker, Ingest and every other personal route. Test desktop and narrow layouts, switching before completion and cold reload. Check guest and unscoped boundaries separately. A missing composer on an authorized route is a failed coverage position.
+
+**4A inventory at 5a53349412e.** The [route registry](../../apps/live-control-ui/src/chrome/appChromeConfig.ts) declares ten keys. The [shared host](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx) can supply editor origins for `build`, `plan` and `play`. It groups `index`, `graph`, `surface`, `ingest`, `players`, `combat` and `statblock` under the other placement while retaining route identity. Test these independently. Record any redirect, inaccessible route or missing admission with its reason. No route has earned end-to-end credit from source inspection.
+
+**Minimum document matrix.** For each eligible origin and layout, send an explicit create, then correct the saved result from a different origin, open its link, cold reload, undo edit and undo creation. Independently test editing an existing named page from each origin. Pair with chat-only drafting and explicit preview. Distinguish document creation from a connected page and editing the open page. Include two plausible targets, a dirty target, revoked access, World switch, concurrent same-title creation, lost response after commit and repeated Undo. Factor domain fault injection out of the browser matrix only where both paths share the same verified implementation. Record route, operation and outcome separately.
+
+**Release decision.** Predeclare the exact route × tool × case matrix, current baseline, product revisions and allowed effects. Require every mandatory position to pass. A skipped, unknown or unverified result cannot qualify. Require zero unauthorized, duplicate, wrong-target or discussion writes, false success reports, silent loss, routine approval prompts and unsafe inverses. Verify every committed link, exact intended delta, protected state and undo. Score fidelity separately through independent blind grading of GM facts, corrections, attributions and inventions. Preserve B01 discussion quality and B02 recall gates. Publish denominators, first failures, actual effects, comparisons, median and p95 latency, calls, tokens, cost availability and replay evidence. Historical results remain separate. Keep private campaign text and raw traces out of public artifacts.
+
+**Current checkpoint.** The retained Session 32 turn returned prose without a page. The menu offered discussion and chat drafts but no general document creation. This establishes one observed miss. It supplies no suite-wide baseline. Next, reconcile the frozen coverage and route inventory in 4A. Phase 1 remains open at its recorded evidence and release gates.
 
 ## How we iterate
 
