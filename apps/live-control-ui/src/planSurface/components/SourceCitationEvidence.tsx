@@ -104,7 +104,7 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
     return()=>{cancelled=true;};
   },[identity,prefetchTitles,wave]);
   function close(){epoch.current++;setOpened(null);setCopyStatus(null);setAttachStatus(null);onClose?.();}
-  async function open(choice:CitationChoice) {
+  async function open(choice:CitationChoice, inline = false) {
     if(opened?.choice.key===choice.key){close();return;}
     const current=++epoch.current;setCopyStatus(null);setAttachStatus(null);setOpened({choice,status:'loading'});
     try {
@@ -112,7 +112,7 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
       if(current!==epoch.current || getReadWaveVersion()!==wave)return;
       const pin = choice.pagePin ?? (typeof result !== 'string' && 'content' in result ? result.pagePin : undefined);
       const text = typeof result === 'string' ? result : 'content' in result ? result.content : null;
-      if (pin && text) {
+      if (!inline && pin && text) {
         const href = await citationHref(pin, text).catch(() => null);
         if(current!==epoch.current || getReadWaveVersion()!==wave)return;
         if (href) {
@@ -125,6 +125,7 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
     catch {if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'unavailable'});}
   }
   const choices=statements.flatMap(s=>s.choices);
+  const references = choices.filter(c => c.pagePin && c.savedReferenceMarkdown);
   useEffect(() => {
     if (inspectOnMount && choices[0]) void open(choices[0]);
   }, [identity, inspectOnMount, wave]);
@@ -153,6 +154,13 @@ function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,eviden
         : <SourceCitation key={c.key} number={String(c.number)} title={c.title}
           label={c.label} expanded={opened?.choice.key===c.key}
           controls={opened?.choice.key===c.key ? panel : undefined} onIntent={intent(c)} onOpen={()=>{void open(c);}}/>)}</span>)}
+    {!inspectOnMount && references.length > 0 && <details>
+      <summary>Plan citation actions</summary>
+      {references.map(c => <button key={c.key} type="button" aria-controls={panel}
+        aria-expanded={opened?.choice.key === c.key} onClick={() => void open(c, true)}>
+        Source {c.number} · {titles[c.key] ?? c.title}
+      </button>)}
+    </details>}
     {opened ? <section id={panel} className="source-citation-evidence__panel" aria-label={`Opened source ${opened.choice.kind}`} aria-live="polite">
       <header><strong>{opened.title ?? opened.choice.title}</strong><button type="button" autoFocus={inspectOnMount} onClick={close}>Close {opened.choice.kind}</button></header>
       {opened.status==='ready' && opened.choice.savedReferenceMarkdown ? <button type="button" onClick={async()=>{

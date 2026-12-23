@@ -18,7 +18,7 @@
 
 [Cross-repository decisions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation) · [Source, RB and SL register](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md#current-decisions-for-rules-work)
 
-Combat is the first consumer of mechanical decisions from the reviewed rules graph. Today a GM can already ask a cited question, inspect a pinned sheet, run curated actions or enter an effect manually. RulesEngine supports [two reviewed cantrip attacks](../Reports/REPORT-H5-casting.md) in standard encounters. The live SRD and PHB paths serve different purposes.
+Combat is the first consumer of mechanical decisions from the reviewed rules graph. Today a GM can already ask a cited question, inspect a pinned sheet, run curated actions or enter an effect manually. RulesEngine supports [two cantrips and Wizard Scorching Ray at levels 2 and 3](../Reports/REPORT-H5-casting.md) in standard encounters. The live SRD and PHB paths serve different purposes.
 
 | GM action | Current owner and source | What must survive integration |
 |---|---|---|
@@ -44,7 +44,7 @@ Use the [existing H4 proof](https://github.com/Drakosfire/DungeonOverMind/blob/m
 | How effects interact | Compare overlapping effects per recipient. Preserve suppressed sources. Use the fictional start, hold unknown potency or cast order and verify Dexterity and concentration modifiers before rollout. |
 | [One simultaneous cast](https://github.com/Drakosfire/RulesIngestion/blob/28f3d0c38f631db06bffd346b19e2ab51a348e4a/evals/semantic_lifting/srd_effects/multitarget/README.md) | H4 passed offline for five recipients with Acid Splash and Circle of Death. Freeze initial saves, share damage and withhold the whole proposal until dependent checks settle. Combat supplies membership. Reviewed lifecycle histories, authoritative replies and atomic persistence still need live integration. |
 | [Construct a spell action](https://github.com/Drakosfire/RulesIngestion/blob/e2030ce576bcbc5cede760852cc34b2e28d20ef4/evals/semantic_lifting/srd_effects/action_factory/README.md) | H4 constructed choices from reviewed player and monster occurrences offline. H5 renders the next required decision and rechecks the encounter revision before applying a cast. H4 has since qualified three ranged attacks. |
-| [Repeated attacks](https://github.com/Drakosfire/DungeonOverMind/pull/256) | H4 uses frozen AC, a reviewed attack source, feature choices and per-hit rulings. Compare Eldritch Blast, Fire Bolt and Scorching Ray offline. Preserve missing facts. Scorching Ray remains offline. |
+| [Repeated attacks](https://github.com/Drakosfire/DungeonOverMind/pull/256) | H4 uses frozen AC, a reviewed attack source, feature choices and per-hit rulings. Compare Eldritch Blast, Fire Bolt and Scorching Ray offline. Preserve missing facts. H5 now serves the reviewed Wizard grant. |
 | H5.1–H5.3 · Live cantrips | Resolve an accepted occurrence using an explicit SRD ruling and the pinned attack worker. Render one decision at a time. Apply the complete cast once, recover and undo. [Verification and recovery](../Reports/REPORT-H5-casting.md) cover both grant types. |
 | One target saves | Remove that target’s grant and pending instruction. Keep other recipients until the parent ends or their own grants end. |
 | Darkvision | Separate spell and sense identities. Check range, eight-hour duration and expiry against the reviewed source before automation. |
@@ -270,3 +270,27 @@ submitted transcript. Undo needs the exact resulting revision and restores
 the affected fields and prior lifetime history together. Later edits close
 the undo window. A pre-receipt reader cannot open a changed draft. Deploy
 a compatible reader before enabling writes and keep it for recovery.
+### H5.4–H5.6 · Levelled attacks from the statblock
+
+Deployed and [verified signed in at both levels](../Reports/REPORT-H5-casting.md#deployment-and-signed-in-verification).
+
+Goal — A GM opens an accepted Wizard sheet in saved standard Combat and
+casts the reviewed SRD Scorching Ray occurrence with level 2 or 3. Share
+remaining slots across encounters. Complete these together.
+
+1. H5.4 binds separate level pools to a single-class Wizard reading.
+   Initialize balances explicitly, support correction and long rest,
+   and track slot expenditure against the caster's mechanical turn.
+2. H5.5 uses the pinned attack worker for payment choices and targeting.
+   Offer only funded, supported levels. Auto-select a sole choice visibly.
+   Verify three and four independent attacks, split or repeated targets,
+   individual hits, misses, criticals and concentration interruptions.
+3. H5.6 spends once even on all misses. Save the slot and consequences
+   together, recover interrupted rolls, reject stale balances, and undo
+   only when both the encounter and pool still match. Verify recovery,
+   duplicate delivery, cross-encounter contention and prior spell paths.
+
+Release a compatible reader before writing. Verify both tiers signed in
+with disposable data. Preserve manual rulings, Sleep and cantrips.
+Higher slots, multiclass pools, reactions and spatial eligibility stay
+outside the qualified cohort. No inference or changes to the H4 evaluator.

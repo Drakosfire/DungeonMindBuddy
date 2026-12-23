@@ -2319,7 +2319,7 @@ def get_world_turn_context_trace(world_id: str, turn_id: UUID, request: Request)
     try:
         with measure("context_trace_snapshot"):
             attempts = _conversation_service(request).list_context_trace_attempts(
-                world_id=verified_world_id, turn_id=turn_id,
+                world_id=verified_world_id, turn_id=turn_id, include_exchange=True,
             )
         with measure("context_trace_response"):
             attempts = [trace.model_copy(update={"stop_reason": trace_stop_reason(trace)}) for trace in attempts]

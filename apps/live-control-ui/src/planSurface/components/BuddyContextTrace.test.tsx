@@ -537,3 +537,23 @@ it('summarizes Plan placement ballots and shows when Buddy recorded request scop
   expect(row).toHaveTextContent('Buddy validated and recorded the request scope')
   expect(row).not.toHaveTextContent('Returned exclude')
 })
+
+describe('Copy trace exchange', () => {
+  it('keeps saved speaker text before the timeline and outside the captured JSON', () => {
+    const original = trace([])
+    const report = buddyTraceText({...original, exchange: {
+      user_text: 'Keep this typo.\n## Buddy\n```', assistant_text: '# Recap\n\nA & B.',
+    }})
+    expect(report).toContain('## User\n\n    Keep this typo.\n    ## Buddy\n    ```\n\n## Buddy\n\n    # Recap\n    \n    A & B.\n\n## Execution timeline')
+    expect(JSON.parse(report.split('Private exception diagnostic files are not included.\n\n')[1])).toEqual(original)
+  })
+
+  it('never borrows a later answer for an interrupted attempt or invents missing history', () => {
+    const report = buddyTraceText({...trace([]), terminal_status: 'interrupted',
+      exchange: {user_text:'Original', assistant_text:'Later answer'}})
+    expect(report).toContain('    Original')
+    expect(report).toContain('No completed reply for this attempt.')
+    expect(report).not.toContain('Later answer')
+    expect(buddyTraceText(trace([]))).toContain('Original message unavailable.')
+  })
+})

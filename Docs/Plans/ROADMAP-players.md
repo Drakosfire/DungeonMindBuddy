@@ -276,3 +276,14 @@ the RulesIngestion #130 catalog only with an explicit SRD ruling. A
 matching printed modifier alone cannot grant a selected invocation.
 Combat owns decisions, targets, revision checks and undo. Preserve the
 existing curated slot and summon paths.
+
+### H5.4–H5.6 · Shared spell slots
+
+Deployed and [verified signed in at both levels](../Reports/REPORT-H5-casting.md#deployment-and-signed-in-verification).
+
+The accepted Wizard sheet supplies a grant, casting facts and printed
+capacity per tier. The latest saved pool sequence supplies availability,
+never the PDF. Use the same World, native World, PC and pool key across
+encounters. Only the current receipt may be refunded. See the
+[Combat qualification](../Roadmaps/ROADMAP-combat.md) and
+[goal](https://github.com/Drakosfire/DungeonOverMind/pull/263).

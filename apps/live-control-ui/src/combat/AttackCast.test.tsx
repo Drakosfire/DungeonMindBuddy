@@ -28,17 +28,61 @@ it.each([['Eldritch Blast','267',2],['Fire Bolt','274',1]] as const)('resumes %s
   const close=vi.fn();
   const open=()=>render(<CombatPlayerSheet casting={casting} world="test" pin={actor.player_sheet!} actor={actor} draft={draft} close={close}/>);
   open();
-  fireEvent.click(await screen.findByRole('button',{name}));
-  fireEvent.click(screen.getByText(/Cast · SRD/));
+  fireEvent.click(await screen.findByRole('button',{name:'Cast '+name}));
+  expect(screen.getByRole('button',{name})).toHaveAttribute('aria-expanded','false');
   for(let i=0;i<count;i++)fireEvent.click(await screen.findByLabelText('Target Target'));
   fireEvent.click(screen.getByText(/Roll attacks/));
   await screen.findByLabelText('d20');
   cleanup();
   open();
-  fireEvent.click(await screen.findByRole('button',{name}));
-  fireEvent.click(screen.getByText(/Resume/));
+  fireEvent.click(await screen.findByRole('button',{name:'Resume '+name}));
   fireEvent.change(await screen.findByLabelText('d20'),{target:{value:'12'}});
   fireEvent.click(screen.getByText('Resolve →'));
   await waitFor(()=>expect(close).toHaveBeenCalledOnce());
   expect(send.mock.lastCall?.[0]).toMatchObject({occurrence:'occ',targets:Array(count).fill('b'),answers:[{request:'q',value:{d20:[12],dice:{}}}]});
+});
+
+import {AttackCast} from './AttackCast';
+const balances=[{level:2,capacity:3,remaining:2,sequence:5},{level:3,capacity:2,remaining:1,sequence:8}];
+function paidFixture(options:number[],pools=balances){
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const actor=playerActor({pc_id:'test',revision:1,operation_id:crypto.randomUUID(),created_at:'',
+    digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Wizard'}])},'native');
+  const send=vi.fn(async (x:any)=>x.adjust?{status:'saved'}:x.slot?
+    {status:'ask',request:'two',pools,decision:{kind:'targets',count:x.slot+1,eligible:[actor.id]},bonus:7,damage_type:'Fire'}:
+    options.length?{status:'ask',request:'one',pools,decision:{kind:'slot',options}}:{status:'hold',reason:'slots',pools});
+  const casting={key:"paid",send,inspect:send} as unknown as Casting;
+  render(<AttackCast inspecting paid name="Scorching Ray" version="sheet" occurrence="grant"
+    actor={actor} draft={{entities:[actor]} as CombatEncounterDraft} close={()=>{}} casting={casting}/>);
+  return send;
+}
+
+it.each([2,3])("pins the level %s pool sequences before choosing recipients",async level=>{
+  const send=paidFixture([2,3]);
+  await screen.findByText(/L2 · 2\/3/);
+  fireEvent.click(screen.getByRole("button",{name:"Cast Scorching Ray"}));
+  fireEvent.click(await screen.findByRole('button',{name:new RegExp('Level '+level+' ·')}));
+  await screen.findByText(new RegExp((level+1)+' attacks'));
+  expect(send.mock.lastCall?.[0]).toMatchObject({slot:level,sequences:{2:5,3:8}});
+  expect(screen.queryByText(/Level 1/)).toBeNull();
+});
+it("shows the sole funded level directly on the target step",async()=>{
+  paidFixture([3],[{...balances[0],remaining:0},balances[1]]);
+  fireEvent.click(screen.getByRole("button",{name:"Cast Scorching Ray"}));
+  await screen.findByText(/4 attacks/);
+  expect(screen.getByText(/Level 3 · 1 slot/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Change'));
+  await screen.findByRole('button',{name:/Level 3 · 1\/2/});
+  expect(screen.queryByRole('button',{name:/Level 2/})).toBeNull();
+});
+it("does not infer full slots from capacity",async()=>{
+  const send=paidFixture([],balances.map(p=>({...p,remaining:null})) as any);
+  fireEvent.click(screen.getByRole("button",{name:"Cast Scorching Ray"}));
+  const save=await screen.findByRole('button',{name:'Save counts'});
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('Level 2 slot 2'));
+  fireEvent.click(screen.getByText('None left'));
+  fireEvent.click(save);
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({adjust:{2:2,3:0},sequences:{2:5,3:8}}));
 });

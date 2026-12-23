@@ -40,9 +40,31 @@ require running every other test in it. The `inventory` action classifies test
 require the disposable isolation below.
 Never use operator or live data as test fixtures.
 
+### Focused PostgreSQL checks
+
+From a Buddy worktree with locked Python dependencies, use the
+[disposable App database](../Runbooks/RUNBOOK-local-play-dogfood.md#disposable-app-database-for-development)
+and pass the exact pytest node IDs to its test command. This requires local
+Docker access and the cached, pinned App-state PostgreSQL image.
+
+```sh
+uv sync --locked
+./run app-db start
+./run app-db test tests/application_state/test_application_state_authority.py::test_isolation_rejects_world_authority_dsn
+./run app-db down
+```
+
+The test command creates one owned clone from the worktree's disposable
+database for the selected cases, provisions the owner receipt privately,
+uses the container's PostgreSQL clients, and removes the clone on normal exit.
+You can pass several node IDs in one invocation. Use `down` when finished
+with the worktree's disposable database. After an interrupted run, inspect
+`./run app-db status` and stop the owned test process before removing its database.
+
 Database CI uses one owned App clone for the complete serial workstream, including
-retries. Local runs must receive `DMB_CI_APP_OWNER_FILE` (the active owner receipt)
-and `DMB_CI_APP_DATABASE_URL` privately in their environment. The receipt pins the
+retries. Local pytest runs outside this launcher must receive
+`DMB_CI_APP_OWNER_FILE` (the active owner receipt) and `DMB_CI_APP_DATABASE_URL`
+privately in their environment. The receipt pins the
 loopback endpoint, database name, OID and cluster identity and records owner,
 role and cleanup state. There is no operator database or default-port fallback.
 The owner retains the clone until the result is accepted or abandoned; a pytest

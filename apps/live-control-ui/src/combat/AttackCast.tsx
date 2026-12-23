@@ -1,4 +1,5 @@
-import {useLayoutEffect,useRef,useState} from 'react';
+import {SlotChoice,sequences,type Pool} from "./SlotChoice";
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {CombatEncounterDraft,CombatEncounterRecord,CombatEntity} from './combatTypes';
 import './EffectPanel.css';
@@ -6,25 +7,44 @@ import './AttackCast.css';
 
 type Ruling={advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
 type Attempt={
+  slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={kind:'targets'|'attack'|'damage'|'concentration';eligible:string[];target:string;
+type Decision={options?:number[];kind:'slot'|'targets'|'attack'|'damage'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
-export type Reply={status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
+export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
-  {status:'saved';record:CombatEncounterRecord};
-export type Casting={key:string;send:(body:Attempt|{undo:string})=>Promise<Reply>};
-type Props={actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
+  {status:'saved';record:CombatEncounterRecord});
+export type Casting={key:string;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:Attempt|{undo:string})=>Promise<Reply>};
+type Props={inspecting:boolean;paid?:boolean;actor:CombatEntity;draft:CombatEncounterDraft;name:string;version:string;occurrence:string;casting:Casting;close:()=>void};
 
 export function AttackCast(props:Props){
+  const [pools,update]=useState<Pool[]>();
+  const {actor,occurrence,version,paid,casting}=props;
+  const key=casting.key;
+  const inspect=useRef(casting.inspect);
+  inspect.current=casting.inspect;
+  useEffect(()=>{
+    if(!props.inspecting||!paid||!inspect.current)return;
+    let active=true;
+    update(undefined);
+    void inspect.current({actor:actor.id,occurrence,version,cast:crypto.randomUUID(),selected:false,
+      targets:[],rulings:{},reviewed:{},sequential_srd:true,answers:[]}).then(r=>{
+        if(active)update(r.pools);
+      }).catch(()=>{/* Cast rechecks current availability and reports failures. */});
+    return ()=>{active=false};
+  },[props.inspecting,paid,key,actor.id,occurrence,version]);
   const [open,show]=useState(false);
   const storage=JSON.stringify(['combat.cast',props.casting.key,props.version,props.actor.id,props.occurrence]);
   const [resume,setResume]=useState(()=>{try{return !!sessionStorage.getItem(storage)}catch{return false}});
   function clear(){try{sessionStorage.removeItem(storage)}catch{/* unavailable */}setResume(false)}
   return <>
-    <button className="attack-open" type="button" onClick={()=>show(true)}>{resume?'Resume':'Cast'} · SRD 5.2.1</button>
+    <button className="spell-cast" type="button" aria-haspopup="dialog"
+      aria-label={(resume?'Resume ':'Cast ')+props.name} title="SRD 5.2.1"
+      onClick={()=>show(true)}>{resume?'Resume':'Cast'}</button>
+    {props.inspecting&&pools&&<small className="spell-balances">{pools.map(p=>`L${p.level} · ${p.remaining??'?'}/${p.capacity}`).join('   ')}</small>}
     {open&&createPortal(<Wizard {...props} storage={storage} clear={clear} dismiss={()=>show(false)}/>,document.body)}
   </>;
 }
@@ -43,13 +63,19 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   const lock=useRef(false);
   const [busy,wait]=useState(false);
   const byId=(id:string)=>draft.entities.find(e=>e.id===id)!;
-  async function run(next:Attempt){
+  async function run(next:Attempt,auto=true){
     if(lock.current)return;
     lock.current=true;wait(true);warn('');
     try{
       try{sessionStorage.setItem(storage,JSON.stringify(next))}catch{/* no local recovery */}
       setInput(next);
-      const answer=await casting.send(next);
+      let answer=await casting.send(next);
+      if(auto&&answer.status==='ask'&&answer.decision.kind==='slot'&&answer.decision.options?.length===1&&answer.pools){
+        next={...next,slot:answer.decision.options[0],sequences:sequences(answer.pools)};
+        setInput(next);
+        try{sessionStorage.setItem(storage,JSON.stringify(next))}catch{/* no local recovery */}
+        answer=await casting.send(next);
+      }
       if(answer.status==='saved'){clear();dismiss();close();return}
       if(next.selected&&answer.status==="ask"){
         try{sessionStorage.setItem(choiceKey,"selected")}catch{/* ask again next time */}
@@ -81,14 +107,21 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   function cancel(){if(!lock.current){clear();dismiss()}}
   return <dialog className="combat-effects attack-wizard" ref={dialog} aria-label={'Cast '+name}
     onCancel={e=>{e.preventDefault();cancel()}}>
-    <header><strong>✧ {name} · {actor.name}</strong><button type="button" aria-label="Cancel cast" disabled={busy} onClick={cancel}>×</button></header>
+    <header><strong>✧ {name} · {actor.name} <small>SRD 5.2.1</small></strong><button type="button" aria-label="Cancel cast" disabled={busy} onClick={cancel}>×</button></header>
     {error?<div role="alert">{error} <button disabled={busy} onClick={()=>void run(input)}>Retry</button></div>:
     <fieldset disabled={busy}>
     {reply?.status==='feature'&&<>
       <p>The sheet shows +{reply.bonus} damage. Confirm the selected feature for this spell.</p>
       <button onClick={()=>void run({...input,selected:true})}>{reply.feature.replace('Invocation ','')} · +{reply.bonus}</button>
     </>}
-    {(reply?.status==='hold'||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
+    {reply?.pools&&!input.slot&&<SlotChoice pools={reply.pools}
+      options={q?.options??[]} reason={reply.status==='hold'?reply.reason:undefined}
+      choose={slot=>void run({...input,slot,sequences:sequences(reply.pools!)})}
+      save={adjust=>void run({...input,adjust,sequences:sequences(reply.pools!)})}/>}
+    {input.slot&&<small>Level {input.slot} · 1 slot on completion
+      {q?.kind==='targets'&&<button type="button" onClick={()=>void run({...input,slot:undefined,sequences:undefined,targets:[],rulings:{},reviewed:{}},false)}>Change</button>}
+    </small>}
+    {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
       <legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>
       {input.selected&&<button type="button" onClick={()=>{
@@ -123,7 +156,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       <button className="primary" disabled={input.targets.length!==q.count||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&input.rulings[e.source_id].save===undefined))}
         onClick={()=>void run(input)}>Roll attacks →</button>
     </>}
-    {reply?.status==='ask'&&q&&q.kind!=='targets'&&<Roll key={reply.request} q={q} name={byId(q.target).name}
+    {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&<Roll key={reply.request} q={q} name={byId(q.target).name}
         next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
     </fieldset>}
     {busy&&<small role="status">Resolving…</small>}

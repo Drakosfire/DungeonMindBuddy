@@ -95,7 +95,9 @@ before removing it and clearing the generated credentials. Closing the
 container discards its disposable data. If a Docker allocation was interrupted
 and its result is unknown, status reports an unconfirmed lease. Keep the
 receipt so a later down can confirm ownership and remove the container.
-Use the live Play runbook above for operator state.
+Use the live Play runbook above for operator state. For pytest, follow the
+[focused PostgreSQL commands](../Guides/GUIDE-development-verification.md#focused-postgresql-checks)
+to run selected cases against a separate clone of this disposable database.
 
 ## Disposable fixture website
 

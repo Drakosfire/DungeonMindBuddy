@@ -1,4 +1,3 @@
-.spell-inspection .attack-open{font:inherit;cursor:pointer;margin:.35rem 0;padding:.22rem .55rem;border:1px solid currentColor;border-radius:5px;color:#7a3121;background:transparent}
 .attack-wizard header strong{color:#f1cd82}
 .attack-wizard .attack-target{border-bottom:1px solid #35435b;padding:.22rem 0}
 .attack-target>div:first-child{display:flex;align-items:center;gap:.45rem}
@@ -9,4 +8,9 @@
 .attack-wizard label{display:inline-flex;align-items:center;gap:.2rem;margin:.3rem .5rem .3rem 0}
 .attack-wizard button.primary{margin-left:auto;background:#f3c368;color:#141c29;font-weight:600}
 .attack-wizard button:disabled{cursor:default;opacity:.45}
-.attack-wizard :focus-visible,.attack-open:focus-visible{outline:2px solid #76b8ff;outline-offset:2px}
+.attack-wizard :focus-visible{outline:2px solid #76b8ff;outline-offset:2px}
+.attack-wizard .cast-levels,.attack-wizard .cast-capacity{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin:.45rem 0}
+.attack-wizard .cast-levels button{flex:1 1 8rem;border-color:#aa8342;color:#ffda8a}
+.attack-wizard .cast-capacity input[type=checkbox]{accent-color:#e2b451;width:1.2rem;height:1.2rem;margin:0;cursor:pointer}
+.attack-wizard .cast-capacity output{margin-left:auto;font-variant-numeric:tabular-nums}
+.attack-wizard small button{margin-left:.5rem}

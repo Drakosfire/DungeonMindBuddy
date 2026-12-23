@@ -1,6 +1,5 @@
-import type {ReactNode} from 'react';
 import type {Reading} from './Reading';
-import {SpellRow} from '../spells/SpellRow';
+import {SpellRow,type SpellAction} from '../spells/SpellRow';
 import type {Spell} from '../spells/reference';
 
 type Row=Spell&{id:string};
@@ -32,7 +31,7 @@ export function occurrences(spans:Reading['evidence']['spans']):Row[]{
 
 export function Spells({reading,raw,action,description}:{reading?:Reading;raw:string;
   description?:(id:string)=>string|undefined;
-  action?:(id:string)=>((dismiss:()=>void)=>ReactNode)|undefined}){
+  action?:(id:string)=>SpellAction|undefined}){
   const rows=occurrences(reading?.evidence.spans??[]);
   const lines=(raw??'').split('\n').map(s=>s.trim()).filter(Boolean);
   if(!rows.length&&!lines.length)return null;

@@ -3,7 +3,9 @@
 ## What the player sees
 
 Open a saved standard encounter. Use the document icon on a player row,
-expand the spell and choose **Cast · SRD 5.2.1**. Confirm a selected
+choose **Cast** beside a supported spell, or **Resume** for an interrupted attack.
+The spell name independently opens its description. Sleep and Summon Fey
+open their setup inline. Opening setup does not commit a cast. Confirm a selected
 feature only if it applies. Assign attacks in order with + and −. Use
 Modifiers & defenses for situational rolls or an adjudicated damage
 interaction. Enter individual die faces. A miss skips damage. An
@@ -117,3 +119,96 @@ sheet against AC 15 and 30 HP. No slots were spent.
 merged separately after this dispatch. It retries the same checked local
 image only for an exact unknown blob error. Release tests exercised the
 retry with a stub. The live dispatch used the previous publisher.
+
+## H5.4–H5.6 · Paid attacks
+
+[Goal](https://github.com/Drakosfire/DungeonOverMind/pull/263) ·
+[Catalog](https://github.com/Drakosfire/RulesIngestion/pull/132) ·
+[Reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8523) ·
+[Transaction](https://github.com/Drakosfire/DungeonMindBuddy/pull/8526) ·
+[Spellbook](https://github.com/Drakosfire/DungeonMindBuddy/pull/8527)
+
+### What to reuse
+
+The reviewed attack program already asks for a slot, derives ray count
+and proposes a single payment. Keep the six engine artifacts unchanged.
+The accepted occurrence supplies the casting grant. A Warlock feature
+in the program is conditional and does not establish a Wizard's ability.
+Use the reviewed Wizard profile and verify the sheet's Intelligence,
+proficiency, hit bonus, damage, source and grant. This release matches
+the exact source field `SRD 5.2.1 159`. The pinned index has no verified
+PHB title anchor for this spell. Keep unsupported occurrences manual.
+
+Use a saved standard encounter. A single-class Wizard's attack line must
+show a matching attack bonus and 2d6 Fire. Printed tier headers on the
+spell page supply capacity. The initial balance is unknown. Find the spell
+and choose Cast. Check through the last available slot per tier or choose
+None left. Save counts, then reopen to cast. Long rest fills the controls
+for both supported pools. Save counts confirms the correction. No automatic
+rest, manual-spend inference or sheet rewrite occurs.
+
+Reuse the shared latest-balance query under the Players lock. Read each
+pool across standard encounters by World, native World, character and tier.
+Treat the encounter-local copy as history. Pin the balance sequence as well
+as the count. Another encounter can spend and refund to exactly the same
+number while invalidating an old decision. Include the sequence in the
+worker input and revalidate before committing. Reject a stale refund in
+full. A successful refund advances the sequence instead of rewinding it.
+
+The supported turn model is one ordinary turn per actor per round. Hold
+paid casting while replaying earlier positions or resolving pending checks.
+The history checkpoint removes tick IDs and backing past the first known
+turn shifts cursor positions. Neither is a safe stand-alone spend identity.
+The actor and round survive both corrections. Extra turns, higher tiers,
+multiclass or alternative pools, manual actions, automatic tracking of
+unrelated paid spells and shared turn limits with curated actions remain
+unqualified. Sleep retains its own Pact grant and staged-save checks.
+
+### Evidence
+
+The pinned Rust worker drove both tiers with split and repeated recipients,
+criticals, all misses, interrupted transcripts, stale balances and refunds.
+The two-record contention test simulates interleaving. It does not measure
+concurrent SQL locking. The local App database test lacked an assigned
+owner receipt. No operator database was substituted. The optional private
+sheet fixture was skipped. The synthetic PDF bound through the evidence
+reader. The browser tests cover read-only inspection, changing a sole
+tier, manual counts, per-roll sequences and a rejected refund.
+
+Keep the [receipt reader](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51221953804)
+`6dce7836a759d663be21813a79e843d3a95dd472` or a compatible successor for
+recovery. It refuses a partial paid undo. Older images can reject paid
+drafts. No database schema migration was needed.
+
+### Deployment and signed-in verification
+
+[Serving PR](https://github.com/Drakosfire/DungeonMindBuddy/pull/8529) ·
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51224294414)
+
+The first SSH connection timed out before staging. Retrying activation
+returned a live receipt for `7227b345d5e10b073e4a53606b135412d0ef3988`
+with image ID `sha256:d630be95a2a4d35d2f36925dfb39ae59a54bcb6ab8266cc07dcbb55e6dd57709`.
+Both health endpoints returned 200. Anonymous account and Combat requests
+returned 401. The root and Graph routes loaded the new web bundle.
+
+On December 23, 2026 UTC, a signed-in GM used an accepted synthetic
+level 5 Wizard (Intelligence 18, proficiency +3, AC 15, 36 HP). The PDF
+had spellSlotHeader2 (`3 Slots OOO`) and spellSlotHeader3 (`2 Slots OO`).
+Set remaining counts to 2/3 and 1/2. Start the Wizard's turn before
+casting. Only the test Wizard was targeted.
+
+| Test | Observed in saved standard Combat |
+|---|---|
+| Level 2 | Three rays. The first attack hit on a 12 for 2 + 3 damage. Reload before ray two left HP at 36. Resume reopened ray two. Two natural ones missed. Revision 5 showed 31 HP, one level 2 slot spent and balances 1/3 and 1/2. |
+| Turn and sharing | Reload retained the receipt and another paid cast was blocked that turn. The same Wizard in a second encounter showed 36 HP and the same reduced balances. Undo in the original restored 36 HP and 2/3 and 1/2 at revision 6. |
+| Level 3 | Four independent natural ones. Revision 7 retained 36 HP, zero hits, zero damage and one level 3 slot spent after reload. Balances were 2/3 and 0/2. Undo and reload restored 36 HP, 2/3 and 1/2 at revision 8. |
+
+**Recovery notes.** The file picker worked when selection and transfer
+were separate browser operations. Players timed out on save and on the
+same-request retry. A fresh roster initially missed the character.
+Opening Add player refreshed the full catalog and revealed one revision.
+Check that catalog before starting any new upload. Accept the saved
+reading if the timeout interrupted acceptance. Sheet actions were
+unavailable once in the second encounter and recovered on reopening.
+These delays remain unexplained. The disposable PC and two test
+encounters remain saved. The live check used sequential actions only.

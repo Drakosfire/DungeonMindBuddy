@@ -1,4 +1,4 @@
-"""Commit a recomputed, complete cantrip proposal under encounter CAS."""
+"""Commit a recomputed, complete attack proposal under encounter CAS."""
 
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -8,10 +8,12 @@ from application_state.combat_encounters.types import CombatEncounterDraft
 from application_state.errors import ApplicationStateConflictError as Conflict
 from scripts.combat_actor_snapshot import digest
 
+from . import paid_slots
 
-def change(saved, attempt, result):
+
+def change(saved, attempt, result, payment=None):
     if (
-        result.get("payment") is not None
+        (result.get("payment") is not None) != (payment is not None)
         or result["cast"] != str(attempt.cast)
         or [e["target"] for e in result["events"]] != attempt.targets
     ):
@@ -96,12 +98,18 @@ def change(saved, attempt, result):
             e.get("allocation", {}).get("taken", 0) for e in result["events"]
         ),
     }
-    return CombatEncounterDraft.model_validate(data)
+    draft = CombatEncounterDraft.model_validate(data)
+    if payment:
+        draft.last_cast.payment = payment
+        paid_slots.replace(draft, payment)
+    return draft
 
 
-def undo(saved, cast):
+def undo(saved, cast, refund=None):
     data = saved.draft.model_dump(mode="json", by_alias=True)
     last = data.get("last_cast")
+    if last and last.get("payment") and not refund:
+        raise Conflict("Paid undo requires the slot-aware writer.")
     if (
         not last
         or last["cast"] != str(cast)
@@ -115,10 +123,21 @@ def undo(saved, cast):
     if last["effects"] is not None:
         data["effects"] = last["effects"]
     last.update(undone=True, revision=saved.revision + 1, before={}, effects=None)
-    return CombatEncounterDraft.model_validate(data)
+    draft = CombatEncounterDraft.model_validate(data)
+    if refund:
+        paid_slots.replace(draft, refund)
+    return draft
 
 
 def save(conn, saved, draft, authorize):
+    try:
+        draft = CombatEncounterDraft.model_validate(
+            draft.model_dump(mode="json", by_alias=True)
+        )
+    except ValueError as exc:
+        raise Conflict(
+            "Cannot save this cast. Check encounter size and state."
+        ) from exc
     authorize()
     after = repo.cas_replace_draft(
         conn,
