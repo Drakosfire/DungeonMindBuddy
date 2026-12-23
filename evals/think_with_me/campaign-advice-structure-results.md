@@ -32,3 +32,22 @@ A separate pair read the title, record class and exact quotation for each indivi
 All four disagreements concerned insufficient evidence versus crossing source authority. They remain unknown. These are diagnostic grades separate from the frozen required-source checks.
 
 A roster can show preparation. Whether a creature fought or stayed in reserve requires evidence about play. A single sentence often joined those facts under the roster citation. Short quotes also made some references to pairs or omissions impossible to verify. Before another wording change, check which premises can be verified from the full authorized passage, which require a second source, and which are absent entirely. Keep a recommendation optional and evaluate its implied history even when it sits outside a citation.
+
+## Follow-up audit of the evidence already available
+
+Two fresh independent readers in opposite orders assessed the same 30 statements with their original writer-visible records, attached selection and session grouping. They agreed on all 30 classifications. Each statement was read on its own. This asks what evidence was available to verify the words, without inferring model attention. The first panel's exact-quote grades and all original outcomes stand.
+
+| Attached source | Its full passage suffices | Needs another same-session passage | Referent unclear |
+|---|---:|---:|---:|
+| Plan | 7 | 0 | 3 |
+| Prepared roster | 4 | 4 | 1 |
+| Scene note | 7 | 4 | 0 |
+| Total | 18 | 8 | 4 |
+
+All 14 previously supported statements retained support. Three additional roster statements and one scene note statement had support in their full passage. The new panel saw more context, so the difference cannot be attributed solely to excerpt length. No unambiguous statement required searching another session. Three uses of “both” and one of “it” remained unclear in isolation. The surrounding conversation might resolve them.
+
+For each position, match the original writer records to the session ledger with writer_records. Bind the actual answer selections with claim_projector. Recompute _short_context and _related_indices from world_session_answers on those bound segments in original order. Check that each expanded quotation has exactly one match. Map the readers' required selection IDs back to the linked segments in that answer. All eight additional passages were linked under the same World, run and review revision. The helper provided the full passage for all 11 scene notes and five roster excerpts. The other four roster quotes were already complete. The three required plan links contained the full planned-threat list in their exact quotes.
+
+This is an offline projection check. These isolated answers were never saved or reopened through a browser. Related links establish navigability, not which source supports a particular clause. Five answers had enough information across their cited records for every cited statement. One of those still recommended already-used threats. Four answers had an ambiguous statement and one had no citations. These figures cannot replace the reuse grade.
+
+The next intervention should connect each historical premise directly to its record and name its subject. For example, cite preparation next to roster membership and cite the play note next to reserve status. Test the recommendation separately, including any implied prior appearance. More retrieval would not fix the demonstrated eight missing connections.
