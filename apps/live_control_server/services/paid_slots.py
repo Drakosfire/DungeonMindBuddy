@@ -29,22 +29,12 @@ def capacities(fields, page, spec):
 def turn(draft, actor):
     if draft.active_turn_entity_id != actor:
         return None
-    history = draft.effects and draft.effects.history
-    start = (
-        next(
-            (
-                t.id
-                for t in reversed(history.ticks)
-                if t.kind == "turn.start"
-                and t.actor == actor
-                and t.number == draft.round
-            ),
-            None,
-        )
-        if history
-        else None
-    )
-    return digest([draft.round, actor, start])
+    # History checkpoints discard individual tick IDs. The mechanical
+    # cursor survives checkpoints and replays of previous positions.
+    state = draft.effects
+    if state and state.cursor < state.processed:
+        return None
+    return digest([draft.round, actor, state.cursor if state else 0])
 
 
 def balances(conn, pin, caps):
@@ -120,6 +110,7 @@ def apply(saved, pin, attempt, rows, grant):
         return updated
     if attempt.slot is not None and attempt.sequences is None:
         raise Conflict("Choose a current slot.")
+    grant["occurrence"] = digest([grant["occurrence"], rows])
     grant["turn_spends"] = int(
         bool(now and any(r.spent_turn == now for r in prior.values()))
     )
