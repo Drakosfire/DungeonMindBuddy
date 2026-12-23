@@ -3838,3 +3838,22 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   expect(matching).toHaveBeenCalledTimes(2);
   expect(other).not.toHaveBeenCalled();
 });
+
+it("keeps the original question key when picking a recap campaign after navigation",async()=>{
+  effect="choice";
+  const view=render(shell("plan"));
+  send("Save a session recap.");
+  await screen.findByRole("group",{name:"Which watcher?"});
+  view.unmount();
+  const question_turn=saved[0].turn_id;
+  saved[0].user_question={question_turn,mode:"choose",surfaces:["plan","workspace"],
+    prompt:"Where should I save this recap?",preview:"Crossing · Session 32",consequence:"Save a new page.",
+    choices:[choiceKey,crypto.randomUUID()].map((key,i)=>({key,name:i?"C2":"C20",
+      kind:"Campaign",detail:"",view:null}))};
+  render(fourth());
+  const pick=await screen.findByRole("button",{name:"C20"});
+  expect(screen.queryByLabelText("Your answer")).toBeNull();
+  fireEvent.click(pick);
+  await waitFor(()=>expect(requests[1]?.message).toBe("C20 · Campaign"));
+  expect(requests[1].conversation_baseline.question_answer).toEqual({question_turn,action:"select",key:choiceKey});
+});

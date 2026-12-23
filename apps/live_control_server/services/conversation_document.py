@@ -160,16 +160,10 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
 
 
 async def _resolve(adapter, calls, transport, pending, instruction):
-    # Buttons resolve through ObjectiveGap. Also accept an exact typed campaign key
-    # for an immediately visible choice, never as consent to create a duplicate.
+    # Only a bound selection carries a destination. A campaign may itself
+    # be named "cancel", "no", or another ordinary utterance.
     turn = adapter.fence.turn
-    bound = adapter.request.conversation_baseline.question_answer is not None
-    if (instruction == pending.instruction
-            and adapter.request._admission.observed_reply_id == pending.question_turn):
-        for key, target in pending.options().items():
-            if not target.acknowledged and turn.user_text.strip() == target.recap_campaign_id:
-                return pending.selection(question_turn=pending.question_turn, key=key, turn_id=turn.turn_id)
-    if bound:
+    if adapter.request.conversation_baseline.question_answer is not None:
         return DocumentReply(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
     return None
 

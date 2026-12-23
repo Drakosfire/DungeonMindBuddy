@@ -127,7 +127,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         def undo(turn):
             return asyncio.run(send("POST", f"{URL}/{turn['conversation_id']}/turns/{turn['turn_id']}/undo"))
 
-        def discuss(previous):
+        def discuss(previous, message="Give me a strange detail for the river."):
             from tests.test_plan_jev_harness import Finish, WriterWire
 
             class Discussion(Finish):
@@ -150,7 +150,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             app.state.agent_turn_runtime = Runtime(decision_transport=Discussion(), writer_transport=writer,
                 decision_api_key="synthetic", writer_api_key="synthetic")
             try:
-                result = post("play", "Give me a strange detail for the river.", previous=previous)
+                result = post("play", message, previous=previous)
                 assert answer in result["assistant_text"]
                 return result
             finally:
@@ -404,7 +404,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch):
     assert page.markdown == prior["assistant_text"]
 
 
-@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "typed", "stale", "cancel", "changed"])
+@pytest.mark.parametrize("case", ["save", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"])
 def test_recap_argument_binding(chat, monkeypatch, case):
     from application_state.unit_of_work import unit_of_work
     from apps.live_control_server.services import conversation_document, recap_ingest_context as context
@@ -416,12 +416,12 @@ def test_recap_argument_binding(chat, monkeypatch, case):
             (WORLD,)).fetchone()
     binding = SimpleNamespace(native_world_id=native, binding_version=version, managed_world_id=WORLD)
     monkeypatch.setattr(conversation_document, "list_recap_campaigns",
-                        lambda scope: (context.recap_binding_token(binding), ["C2"] if case == "unavailable" else ["C2", "C20"]))
+                        lambda scope: (context.recap_binding_token(binding), ["C2"] if case == "unavailable" else ["C2", "C20", "cancel"]))
     monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
     message = "Save a new Session 32 recap for C20. " + OLD
-    if case in ("choose", "typed", "stale", "cancel", "changed"):
+    if case in ("choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"):
         chat.creation.update(campaign=None)
         message = "Save a new Session 32 recap. " + OLD
         first = chat.post("workspace", message)
@@ -436,8 +436,13 @@ def test_recap_argument_binding(chat, monkeypatch, case):
             chat.add("Crossing", "Intervening save")
         if case == "cancel":
             result = chat.post("build", "Cancel request", previous=first, answer=dict(action="cancel"))
-        elif case == "typed":
-            result = chat.post("plan", "C20", previous=first)
+        elif case in ("text_cancel", "chat_cancel"):
+            if case == "text_cancel":
+                result = chat.post("plan", "cancel", previous=first, answer=dict(action="text"))
+            else:
+                result = chat.discuss(first, "cancel")
+            assert "saved_document" not in result and len(pages.list_pages(world_id=WORLD)) == 2
+            return
         else:
             result = chat.post("play", "C20 · Campaign", previous=first,
                                answer=dict(action="select", key=option["key"]))
@@ -473,15 +478,25 @@ def test_recap_argument_binding(chat, monkeypatch, case):
     assert chat.undo(saved) == chat.undo(saved)
 
 
-def test_duplicate_requires_explicit_separate_choice(chat):
+@pytest.mark.parametrize("changed", [False, True])
+def test_duplicate_requires_explicit_separate_choice(chat, changed):
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Mirathorn", kind="lore", session=None, campaign=None, markdown=NEW)
     first = chat.post("build", "Save a new Mirathorn page. " + NEW)
     choice, = first["user_question"]["choices"]
     assert choice["kind"] == "Create separate copy"
     assert len(pages.list_pages(world_id=WORLD)) == 2
+    if changed:
+        from application_state.unit_of_work import unit_of_work
+        with unit_of_work() as conn:
+            conn.execute("UPDATE content.work_object SET title='Renamed',object_revision=object_revision+1 WHERE work_object_id=%s",
+                         (UUID(chat.doc),))
+        chat.add("Mirathorn", "Replacement")
     label = " · ".join(choice[k] for k in ("name", "kind", "detail"))
     saved = chat.post("workspace", label, previous=first, answer=dict(action="select", key=choice["key"]))
+    if changed:
+        assert "saved_document" not in saved and len(pages.list_pages(world_id=WORLD)) == 3
+        return
     assert chat.read(saved["saved_document"]["document_id"]).markdown == NEW
     assert chat.read().markdown == OLD
     assert chat.undo(saved) == chat.undo(saved)
