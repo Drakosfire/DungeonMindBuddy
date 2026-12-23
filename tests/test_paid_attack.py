@@ -914,6 +914,9 @@ def test_condition_save_payment_and_later_attack(
         if "a" in failed:
             with pytest.raises(c.Conflict, match="cannot see"):
                 c.evaluate(current[0], sight, binding)
+            linked = next(r for r in c.save_cast.catalog() if r.get("save", {}).get("selection"))
+            with pytest.raises(c.Conflict, match="cannot see"):
+                c.evaluate(current[0], sight, (linked, "Wizard", dict(binding[2], action=linked["action"])))
         else:
             assert (
                 c.evaluate(current[0], sight, binding)["decision"]["kind"] == "damage"
