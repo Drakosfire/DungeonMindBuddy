@@ -1316,3 +1316,66 @@ def test_focused_recap_requires_complete_designation(change):
                 recap_campaign_id="east", recap_session=31, title="Session 31 recap",
                 document_id=str(uuid4()), visibility_state="internal", revision=4)
     assert focused_recap_reference(SimpleNamespace(**(data | change)), "a"*64) is None
+
+
+def test_focused_recap_replay_binds_saved_origin_and_visible_text():
+    from application_state.agent_conversation.native_execution import SavedDiscussionExcerpt
+
+    document = str(uuid4())
+    source = "Épilogue — Éva was there." + " " * 8000 + "Outside the excerpt."
+    digest = sha256(source.encode()).hexdigest()
+    pin = dict(kind="build", object_id=document, expected_revision=4, expected_content_sha256=digest)
+    old = SavedDiscussionExcerpt(world_id="world", target={"work": pin}, title="Log",
+                                 text=source[:8000], truncated=True)
+    legacy = old.model_dump(mode="json")
+    assert "focused_recap" not in legacy
+    page = dict(document_id=document, world_id="world", title="Log", registry_revision=4,
+                visibility="internal", content_sha256=digest,
+                recap=dict(document_class="recap", campaign_id="east", session=31))
+    proof = dict(page=page, read_id=str(uuid4()), markdown=source)
+    raw = legacy | dict(focused_recap=proof)
+    saved = SavedDiscussionExcerpt.model_validate_json(json.dumps(raw))
+    assert saved.model_dump(mode="json") == raw
+    assert saved.focused_recap.locate("Outside the excerpt.") is None
+    start, end = saved.focused_recap.locate("Éva was there.")
+    assert source[start:end] == "Éva was there."
+    for delta in (dict(world_id="west"), dict(title="Other"), dict(text="Invented"),
+                  dict(truncated=False), dict(target={"work": pin | dict(kind="plan", expected_revision_n=4)}),
+                  dict(focused_recap=proof | dict(markdown=source + "!"))):
+        with pytest.raises(ValidationError):
+            SavedDiscussionExcerpt.model_validate(raw | delta)
+    for change in (dict(document_id=str(uuid4())), dict(world_id="west"), dict(registry_revision=3),
+                   dict(recap=None), dict(title="Other"), dict(content_sha256="b"*64)):
+        with pytest.raises(ValidationError):
+            SavedDiscussionExcerpt.model_validate(raw | dict(focused_recap=proof | dict(page=page | change)))
+
+
+def test_focused_quotes_cannot_recover_private_destinations_or_guess_repeats():
+    from application_state.agent_conversation.native_execution import FocusedRecapRead
+
+    source = "Before ![map](dmb-media:private) after. Éva. Éva."
+    page = dict(document_id=uuid4(), world_id="world", title="Log", registry_revision=4,
+                visibility="internal", content_sha256=sha256(source.encode()).hexdigest(),
+                recap=dict(document_class="recap", campaign_id="east", session=31))
+    read = FocusedRecapRead(page=page, read_id=uuid4(), markdown=source)
+    _, visible, _ = read.visible_excerpt()
+    assert "private" not in visible
+    assert read.locate("private") is None
+    assert read.locate(visible) is None
+    assert read.locate("Éva") is None
+    assert read.locate(" ") is None
+    assert source[slice(*read.locate("after."))] == "after."
+
+
+def test_focused_recap_hides_session_citation_identity():
+    from application_state.agent_conversation.native_execution import FocusedRecapRead
+
+    turn = str(uuid4())
+    source = f"[Session](/api/live/agent/worlds/world/conversation/turns/{turn}/session-records/0/{uuid4()})"
+    page = dict(document_id=uuid4(), world_id="world", title=source, registry_revision=4,
+                visibility="internal", content_sha256=sha256(source.encode()).hexdigest(),
+                recap=dict(document_class="recap", campaign_id="east", session=31))
+    read = FocusedRecapRead(page=page, read_id=uuid4(), markdown=source)
+    title, text, _ = read.visible_excerpt()
+    assert "Session" in text and turn not in title + text
+    assert read.locate(turn) is None
