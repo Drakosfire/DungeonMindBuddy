@@ -1,3 +1,5 @@
+import {useLayoutEffect} from "react";
+import {watchDocumentReceipts} from "../agentInteraction/documentReceipt";
 import {resumeImageLibrary, useImageLibraryTarget} from "../media/useToolboxImages";
 import { markdownDraftIssues } from "../tiptap/markdown/semanticMarkdownSafety";
 import { compactBuild } from "./buildAuthoring";
@@ -450,6 +452,11 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
       if (owner && matches()) void owner.refreshSavedPassage(worldId, matches);
     },
   }), []);
+  useLayoutEffect(() => {
+    const record = session.record;
+    if (record?.world_id && record.document_id)
+      return watchDocumentReceipts(record.world_id, record.document_id, composeBridge.onSavedPassage);
+  }, [session.record?.world_id, session.record?.document_id, composeBridge]);
   const acceptedDocumentCampaignId = session.record?.campaign_id
     && (session.record.campaign_id === session.record.world_id
       || getWorldIdForCampaign(session.record.campaign_id) === session.record.world_id)

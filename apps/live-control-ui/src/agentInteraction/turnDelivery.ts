@@ -99,11 +99,10 @@ export function newlySavedDocuments(previous: MessagePage | undefined, page: Mes
   const prior = new Map(previous.messages.map(row => [row.turn_id, row]));
   const lastSequence = newestMessage(previous.messages)?.sequence ?? 0;
   for (const row of page.messages) {
-    const link = row.saved_document ?? row.saved_passage;
-    if (!link || row.status !== "completed" || link.turn_id !== row.turn_id) continue;
+    if (!row.saved_passage || row.status !== "completed" || row.saved_passage.turn_id !== row.turn_id) continue;
     const old = prior.get(row.turn_id);
     if (old ? old.status === "completed" || old.sequence !== row.sequence : row.sequence <= lastSequence) continue;
-    documents.add(link.document_id);
+    documents.add(row.saved_passage.document_id);
   }
   return documents;
 }

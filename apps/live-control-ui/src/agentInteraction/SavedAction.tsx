@@ -1,3 +1,4 @@
+import {observeDocumentReceipt} from "./documentReceipt";
 import { observeGraphReceipt } from "../graphReceipt";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationGraphWriteReceipt, SavedDocumentLink, SavedPassageLink } from "../api/types";
@@ -21,6 +22,10 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const busy = useRef(false);
   const undone = Boolean(change?.undo) || state === "done";
   const hasGraph = Boolean(graph);
+  const documentId = documentLink?.document_id;
+  useEffect(() => {
+    if (documentId) observeDocumentReceipt({world, documentId, turn, undone});
+  }, [world, documentId, turn, undone]);
   useEffect(() => {
     if (hasGraph) observeGraphReceipt(world, turn, undone);
   }, [hasGraph, world, turn, undone]);
@@ -33,6 +38,7 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
       await undoSavedAction(world, conversation, turn);
       // Navigation can unmount the receipt while Undo is being committed.
       if (graph) observeGraphReceipt(world, turn, true);
+      if (documentId) observeDocumentReceipt({world, documentId, turn, undone:true});
       setState("done");
       refresh?.();
     } catch (error) {

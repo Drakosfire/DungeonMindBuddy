@@ -1,3 +1,4 @@
+import {watchDocumentReceipts} from "./documentReceipt";
 import userEvent from "@testing-library/user-event";
 import {webcrypto} from "node:crypto";
 import {Editor} from "@tiptap/core";
@@ -3802,7 +3803,11 @@ it.each(["open","denied","stale","self","prose","duplicate"])("checks same-sessi
   }
 });
 
-it("opens the exact document, reverses its original turn and reopens the undone result",async()=>{
+it("opens the exact document, reverses its original turn and reopens the undone result",async({onTestFinished})=>{
+  const matching=vi.fn(),other=vi.fn();
+  onTestFinished(watchDocumentReceipts("world",thread,matching));
+  onTestFinished(watchDocumentReceipts("world",choiceKey,other));
+  onTestFinished(watchDocumentReceipts("other",thread,other));
   effect="document";
   loseTerminal=true;
   const view=render(shell("plan"));
@@ -3812,6 +3817,7 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
   view.unmount();
   const reloaded=render(fourth());
+  expect(matching).toHaveBeenCalledTimes(1);
   const undo=await screen.findByRole("button",{name:"Undo"});
   const turn=saved[0].turn_id;
   const inverse={operation_id:crypto.randomUUID(),receipt:crypto.randomUUID()};
@@ -3829,4 +3835,6 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   expect(screen.queryByRole("link",{name:"Open Session 32 ↗"})).toBeNull();
   fireEvent.click(screen.getByText("View revisions"));
   expect(screen.getByText("Session 32 · revision 2")).toBeVisible();
+  expect(matching).toHaveBeenCalledTimes(2);
+  expect(other).not.toHaveBeenCalled();
 });
