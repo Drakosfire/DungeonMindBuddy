@@ -16,7 +16,7 @@ The supplied private Elderwyld trace recorded one completed attempt, with discus
 | First visible text, saved document, Undo | Browser time unknown. No document receipt or reversal to time. |
 | Cost | Total unavailable. Partial list estimates do not establish billed cost. |
 
-## Current capability boundary
+## Baseline capability boundary
 
 At the pinned revision, project all five [registered bindings](../../apps/live_control_server/services/conversation_opening.py) through [opening_action_menu](../../src/application_state/agent_conversation/surface_action_catalog.py) for World with editable chat and accents enabled. Compare no editor, Build, Adventure and Play with both saved and draft reads available. Include suggestions for Build and Adventure. This deliberately checks the widest menus before principal and editor restrictions. No shape includes general page creation. A registered capability does not prove availability to a particular user.
 
@@ -40,3 +40,29 @@ All ten route keys still require individual desktop and narrow runs, including d
 The existing B03 Elderwyld lab matched the pinned graph head and epoch 1441. Its App schema was 0293 with eight active plans and 15 active authored pages, all lore, zero bound recaps. The [signed-in inventory](REPORT-agent-intelligence-campaign-evidence.md#elderwyld-evidence-continuity) included actual recaps and duplicate sessions. The older lab is insufficient for the current recap workflow. No lab or campaign records changed during inspection.
 
 **Open acceptance.** Verify a protected populated Elderwyld copy against the actual page inventory and campaign bindings. Prove separate writable targets before mutation. Reproduce the original request there, capture the actual offered menu, visible and durable results, and independently inspect the target. Then run the [full document matrix](../Roadmaps/ROADMAP-agent-intelligence.md#tool-benchmark-contract). Do not treat this single historical miss as a suite-wide score.
+
+
+## Serving release
+
+On December 23, 2026, [#8784](https://github.com/Drakosfire/DungeonMindBuddy/pull/8784)
+integrated the seven reviewed changes through [#8783](https://github.com/Drakosfire/DungeonMindBuddy/pull/8783).
+[Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51396802975)
+and [forward-only activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51397521724)
+succeeded for `d309a9ae4774ad52fc25aad5bde40c066a735349` on parent `41e3ed5a5d87`.
+Keep receipt, pending question, replay and Undo readers during recovery.
+No schema change. Both health endpoints returned 200, anonymous identity returned
+401, and Home and Graph served the same checked UI asset.
+
+| Evidence | Result | Limit |
+| --- | --- | --- |
+| Serving candidate | 115 focused database and patch checks passed. Typecheck passed. UI 486/487 initially, 487/487 on unchanged rerun. | One extra catalog lookup during reconnect on the first run remains unexplained. |
+| Controlled browser | Campaign selection rendered at 390 and 1366 pixels. | Controlled history responses. |
+| Isolated Elderwyld storage | Verified 51 archived page identities and revisions. Restored the archived World binding and two campaign rows in disposable databases. Stored the retained Session 32 reply, corrected its heading, reversed each change twice and confirmed all 51 original IDs. | Controlled owner. No fresh generation, full graph or signed-in write. |
+| Production browser | Home composer opened. Build, Adventure planning, Graph, Players and Combat Tracker showed conversation history and composer. Combat also reopened after reload. | Read-only. No Play activation, model Send, change or Undo. No coverage claimed for surface, ingest or statblock. |
+
+The signed-in library exposed only the original Elderwyld under that name and
+no duplication control. Keep the original untouched. Next verify a writable
+isolated copy before the signed-in Session 32 journey. Score creation, targeting,
+saved result, navigation, reload and both reversals separately. End-to-end
+latency, token use and cost for that journey remain unmeasured. The historical
+failure and scores above stand.
