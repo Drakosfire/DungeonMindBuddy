@@ -12,14 +12,14 @@ from . import admission as a, observed, supplemental_run as run
 from .campaign_comparison import CASES
 from .full_replay import require
 
-FAMILY = "buddy-campaign-cited-attribution-v1"
-EVIDENCE = Path(__file__).with_name("campaign_cited_attribution.md")
+FAMILY = "buddy-campaign-ordinary-account-v1"
+EVIDENCE = Path(__file__).with_name("campaign_ordinary_account.md")
 PRODUCTS = dict(
-    control="880d8cd81fc03000a1a2ae5aacae292c35156cd1",
-    candidate="e853498f2f9941b300783b9864e9751858a20f7e",
+    control="1998e0b3126481e2e1454ddf6bd0297a493f2091",
+    candidate="fb8ea8dbe6eaacd3681c0177f71b6ba4c433882e",
 )
 BUNDLES = dict.fromkeys(
-    PRODUCTS, "66ec1f8ab28cdbc6412f44d1561f635e6411d51154aeab2b8b462c0f2f4a77ac"
+    PRODUCTS, "69f2e580f02911a845793448d8c613d60ffa853b1cf2ed97d8d922419583bfbc"
 )
 
 
@@ -150,16 +150,16 @@ def registration(gate, pins):
         baseline=record["baseline"],
         evidence_sha256=record["evidence_sha256"],
         mode="ablation",
-        question="Can a writer distinguish ordinary page attribution from verified play while retaining a clickable source?",
-        prior_work="Ordinary page study 11/12 to 12/12. Only D04 gained, but it lost the source link. Keep those grades.",
-        repeat_reason="A new instruction requests a cited account separate from discussion. The original D04 candidate was discussion only.",
+        question="Can a writer cite an ordinary account without treating its title as a verified class or discounting designated recaps?",
+        prior_work="Ordinary page study 11/12 to 12/12. Only D04 gained, but it lost the source link. The stopped comparison reopened D04 but attributed a document class from its title. Keep both studies frozen.",
+        repeat_reason="New product confines unverified labels to quoted titles and asks for a specific evidence gap. The failed D07 study is ineligible for scoring or continuation.",
         decision="Assess development transfer only. Preserve the independent text grade and the reopening result.",
-        success="Net gain, D04 improves, D01 and D04 reopen supporting quotes, D01 D02 D03 D09 D10 pass, no new unsupported events, delivery failures, access violations or unintended effects.",
+        success="Net gain, D04 improves, D01 and D04 reopen supporting quotes, D01 D02 D03 D09 D10 pass, no class inferred from title, no blanket discount of designated recaps, no new unsupported events, delivery failures, access violations or unintended effects.",
         inherit=sorted(k for k in base if base[k] == actual[k]),
         changes={
             "src": dict(
                 to=actual["src"],
-                why="Request cited ordinary page accounts and state outstanding play uncertainty separately.",
+                why="Require cited attribution, separate any uncertainty and restrict unverified type labels to quoted titles.",
             )
         },
         freeze=frozen,
