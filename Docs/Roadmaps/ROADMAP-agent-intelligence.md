@@ -254,6 +254,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Mounted document and evidence profile](../../evals/think_with_me/campaign-context-recall.md#mounted-document-and-evidence-profile) held.** Both Adventure starts searched campaign records and passed. Overall recall stayed at 45/52 and reuse fell to 6/10. Build chose the older session on the same writer payload that passed both Adventure starts. All four missed reuse answers had all three relevant records. Preserve focused-document controls and measure session choice and claim support separately.
 
+**[Historical implications of advice](../../evals/think_with_me/campaign-ground-advice.md#historical-implications-of-advice) held.** Reuse rose from 6 to 8 passes but factual controls fell from 6 to 4. The separate title-aware reading found 37/38 claims supported. Preserve original grades. Require explicit support for each historical premise, including claims introduced by the recommendation, and distinguish roster completeness from a short quotation.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.

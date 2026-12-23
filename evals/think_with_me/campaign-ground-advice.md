@@ -653,3 +653,68 @@ time was 36.854 seconds, median 2.556 and nearest-rank p95 3.206. First
 prose median was 1.672 seconds and p95 2.214. Billed cost unavailable.
 Single observations with retained controls cannot isolate sampling effects.
 No mounted, production or promotion credit.
+
+## Historical implications of advice
+
+**Hold.** The writer received one additional instruction to check whether
+proposed next steps imply an unsupported past action. The same 16 requests
+as the quote-order study used the same evidence, field order, history and
+model. Removing the addition reproduced all 16 control requests byte for
+byte. The controls were never resent.
+
+| Original content checks | Quote order | Advice instruction |
+|---|---:|---:|
+| Factual controls with required citations | 6/6 | 4/6 |
+| Reuse content with required citations | 6/10 | 8/10 |
+| All positions | 12/16 | 12/16 |
+
+Two independent readers graded the new answers in opposite orders. Against
+retained grades, Adventure Prep, Graph and Players gained reuse passes and
+Statblock moved from unknown to pass. Combat Tracker went from pass to
+unknown. Both readers flagged a suggestion to put a reserve back in the
+encounter, but differed on whether that also conflated preparation and
+play. Cross-page reuse lost its prepared roster citation. The first
+regression in schedule order was Combat Tracker. The cold factual answer
+had the correct names without a play citation. Home correctly listed four
+combatants but described the GM as having fought them. Keep those two
+failures distinct from errors identifying which creatures fought.
+
+### What the citation audit could establish
+
+All 44 new session segments resolved to authorized passages and emitted
+the selection and quote before the prose. Two independent readers saw
+only source kind and quote for the 38 reuse claims. They agreed on 11
+supported and 27 uncertain. No answer had complete support under this
+reading. In 26 cases the claim named a session absent from the excerpt.
+The earlier assessment accepted the session name without requiring it in
+the quote. Comparing those scores directly would be misleading.
+
+For a separate diagnostic we reconstructed the titles from the original
+session ledgers and mixed the two variants under fresh identifiers. Two
+new readers saw the title, source kind, claim and quote in opposite orders.
+They agreed on all 77 judgments. No broader passage was included.
+
+| With verified session title | Quote order | Advice instruction |
+|---|---:|---:|
+| Supported claims | 35/39 | 37/38 |
+| All cited claims supported | 7/10 | 9/10 |
+| Original content pass and all cited claims supported | 5/10 | 7/10 |
+
+One answer per variant named four fighters but quoted only the disposition
+of other threats. Three control claims relied on absence from a roster
+without proof that the displayed quote covered the complete list. Keep
+title identity, excerpt coverage and record completeness separate. The
+second audit changed the readers and evidence shown. It cannot isolate
+the effect of adding the title or replace the first grades. Neither audit
+verifies a mounted display.
+
+[Buddy #8684](https://github.com/Drakosfire/DungeonMindBuddy/pull/8684)
+`b50302baa936dcefa25d646bf38235c2966cb37f` and
+[OverMind #313](https://github.com/Drakosfire/DungeonOverMind/pull/313)
+`6cba8d85b5d30ba9c8a2e77f78782e5b907fc71c` bound the original ten
+reuse requests and six factual controls. Receipt `dc7a21d81678356bc801bcbb`
+closed once, zero retries. GPT-6 Luna fast used 37,578 input and 6,328
+output tokens. Provider time totaled 37.657 seconds, median 2.429 and
+nearest-rank p95 3.880. First prose median 1.624 seconds, p95 2.956.
+Billed cost unavailable. No Jev, tool execution, mounted score change,
+promotion or production use.
