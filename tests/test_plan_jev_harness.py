@@ -2669,7 +2669,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert passage["excerpts"] == [expected]
         if hosted:
             from tests.hosted_world_discussion import check_hosted_history
-            asyncio.run(check_hosted_history(app, owner_headers, saved, claim.read_id, expected, monkeypatch))
+            asyncio.run(check_hosted_history(app, owner_headers, saved, claim.read_id, expected, monkeypatch, page_read=read))
         with pytest.raises(ValueError):
             open_page(service, world, turn.turn_id, uuid4())
         bad_claim = claim.model_copy(update={"read_id": uuid4()})
@@ -2800,7 +2800,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 with pytest.raises(ValueError, match="only a cited passage"):
                     open_page(service, world, turn.turn_id, claim.read_id)
                 asyncio.run(check_hosted_history(app, owner_headers, saved, claim.read_id,
-                                                 "Névé hid the silver bell.", monkeypatch))
+                                                 "Névé hid the silver bell.", monkeypatch, page_read=read))
             elif evidence == "saved_stale":
                 assert work["saved_work"] == {"status":"unavailable"} and writer.discussion_saved == "unavailable"
                 assert "A secret lantern" not in str(packet)
