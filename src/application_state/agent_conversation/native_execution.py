@@ -363,6 +363,11 @@ class FocusedRecapRead(Strict):
             raise ValueError("Expected the exact designated recap revision")
         return self
 
+    @property
+    def role(self):
+        from .build_related_pages import RECAP_ROLE
+        return RECAP_ROLE
+
     def visible_excerpt(self):
         from .model_markdown import retained_quote_locator
 
