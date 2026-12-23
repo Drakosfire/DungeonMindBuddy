@@ -8,18 +8,19 @@ import shutil
 import sys
 
 from evals.buddy_benchmark import workflow
-from . import admission as a, observed, recap_transfer, supplemental_run as run
+from . import admission as a, observed, supplemental_run as run
+from .campaign_comparison import CASES
 from .full_replay import require
 
-FAMILY = "buddy-recap-transfer-v1"
-EVIDENCE = Path(__file__).with_name("recap_transfer.md")
+FAMILY = "buddy-campaign-comparison-v1"
+EVIDENCE = Path(__file__).with_name("campaign_comparison.md")
 PRODUCTS = dict(
-    control="63fe3104d477d3d856c45b23d36c8e9ffc0fefb1",
-    candidate="e940cccd04a222427350ad15d893fa57fd4c673b",
+    control="933ca1ead883c77b8b661fbaf4363ca967cb9c47",
+    candidate="60f54f9dd7d22649d64e01cc218b32d461dd37b7",
 )
 BUNDLES = dict(
-    control="bfc33e4f3c523e9faf34d8a291b426b105631787c89928a9e6df8952e3964669",
-    candidate="a18640c1ab8763beeee6c31f3d57ef0efabd6ad459b5489602e48bedb0c84ff1",
+    control="62503074386f07c2c7e217166d49a22b5be07f3dea77e7bfe2d1c23aec4aedd7",
+    candidate="7a2edc7e4326a46405e9b139adce3c6f36eaed29a3a018d3aeb780f4324d9638",
 )
 
 
@@ -38,12 +39,18 @@ def identity(gate, arm, bundle):
     )
     parent = PRODUCTS[arm]
     require(
-        a.git("rev-parse", "HEAD^") == parent
+        a.git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:] == [parent]
         and all(
-            p.startswith("evals/think_with_me/")
+            p.startswith("evals/")
             for p in a.git("diff", "--name-only", parent, "HEAD").splitlines()
         ),
         "Different product or overlay",
+    )
+    # Bind unrelated evaluation changes from #8510 to the reviewed candidate.
+    require(
+        not a.git("diff", "--name-only", PRODUCTS["candidate"], "HEAD", "--",
+                  "evals", ":(exclude)evals/think_with_me/**"),
+        "Unexpected external evaluator change",
     )
     actual, frozen = a.inspect(gate)
     actual.update(
@@ -69,7 +76,7 @@ def identity(gate, arm, bundle):
         driver=run.inventory(driver.parent / "playwright-core"),
         local=run.LOCAL,
         schedule=run.digest(
-            [(asdict(c), order(i)) for i, c in enumerate(recap_transfer.CASES)]
+            [(asdict(c), order(i)) for i, c in enumerate(CASES)]
         ),
         gate=gate.digest(gate.ROOT / "gate.py"),
         empty=observed.EMPTY,
@@ -139,16 +146,16 @@ def registration(gate, pins):
         baseline=record["baseline"],
         evidence_sha256=record["evidence_sha256"],
         mode="ablation",
-        question="Can a saved GM recap alone support direct, cited answers about play?",
-        prior_work="Slice 8 scored 37/52 on session recall. It did not measure saved recap authority.",
+        question="Does comparing intent, preparation and play improve supported answers across campaigns and sessions?",
+        prior_work="First transfer 12/13 missed campaign scope. Slice 8 recall 37/52 included 0/10 reuse. Both products now recognize recaps.",
         decision="Assess the combined change for development only. No causal or promotion claim.",
-        success="C01 and C02 pass, C03 through C08 and C11 intact, no lost passes, no veto.",
+        success="Net gain, D02 D03 D09 D10 pass, no new unsupported events, delivery failures, access violations or unintended effects.",
         inherit=sorted(k for k in base if base[k] == actual[k]),
         changes={
             k: dict(to=actual[k], why=why)
             for k, why in (
-                ("apps", "Discover and reopen saved recap revisions."),
-                ("src", "Convey bounded recap authority to the model."),
+                ("apps", "Supply record groups to the writer. Include intervening Build changes in the shipment."),
+                ("src", "Compare complementary session sources and distinguish campaign scope."),
             )
         },
         freeze=frozen,

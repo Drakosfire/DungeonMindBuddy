@@ -1,5 +1,7 @@
 # Saved recap transfer study
 
+For historical replay use the original frozen overlays recorded in [the results](recap-transfer-results.md). The current launcher targets the separate [campaign comparison](campaign_comparison.md).
+
 Development only. [First paired results](recap-transfer-results.md). [Roadmap](../../Docs/Roadmaps/ROADMAP-agent-intelligence.md).
 
 ## Decision

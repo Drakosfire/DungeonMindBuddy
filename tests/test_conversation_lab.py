@@ -172,7 +172,8 @@ def test_failed_publication_releases_cluster(tmp_path, monkeypatch):
     assert os.environ[s.CORE_DSN] == "original-core"
 
 
-def test_recap_transfer_matched_clones(tmp_path):
+@pytest.mark.parametrize("comparison", [False, True])
+def test_recap_transfer_matched_clones(tmp_path, comparison):
     import os
     from pathlib import Path
     from evals.conversation_first import synthetic
@@ -182,7 +183,7 @@ def test_recap_transfer_matched_clones(tmp_path):
     if not root:
         pytest.skip("requires pinned Core checkout and local Docker")
     with synthetic.templates(Path(root), tmp_path / "empty", paired=False) as empty:
-        for case in lab.transfer.CASES:
+        for case in (lab.CASES if comparison else lab.transfer.CASES):
             with lab.matched(empty, case) as (template, record):
                 for arm in ("control", "candidate"):
                     with lab.isolated_arm(
@@ -190,6 +191,13 @@ def test_recap_transfer_matched_clones(tmp_path):
                     ) as (app, core, pins, receipt):
                         assert receipt["world_id"] == record["world"]
                         assert len({app["oid"], core["oid"], template["oid"], empty["core"]["oid"]}) == 4
+                        if comparison and case.roster:
+                            from copy import deepcopy
+                            altered = deepcopy(record)
+                            altered["session"]["template"]["revision"] += 1
+                            with pytest.raises(ValueError, match="Changed comparison sources"):
+                                lab.verify(app, case, altered)
+                            assert lab.session_fixture(case)["session"]["prepared_roster"] == "Prepared: Copper Fox, Thorn Drake."
                         operator = lab.RecapJourney(record, lab.steps(case))
                         assert operator.initial["name"] == case.origin
                         for doc in case.documents:
@@ -198,7 +206,7 @@ def test_recap_transfer_matched_clones(tmp_path):
                             else:
                                 assert pins["source_text"][doc.title] == doc.text
                                 binding = pins["expected_recap_by_title"][doc.title]
-                                if arm == "control" or doc.session is None:
+                                if (arm == "control" and not comparison) or doc.session is None:
                                     assert binding is None
                                 else:
                                     assert binding == {
@@ -252,7 +260,10 @@ def test_recap_one_shot_receipt(tmp_path, monkeypatch):
         runner.claim(gate,tmp_path/"original.json","control",0,{})
     with pytest.raises(ValueError, match="order"):
         runner.claim(gate,receipt,"candidate",0,{})
-    for i in range(13):
+    assert len(runner.CASES) == 12
+    with pytest.raises(ValueError, match="Unregistered"):
+        runner.claim(gate,receipt,"control",12,{})
+    for i in range(len(runner.CASES)):
         for arm in runner.order(i):
             mark = runner.claim(gate,receipt,arm,i,{})
             with pytest.raises(ValueError, match="Repeated"):
