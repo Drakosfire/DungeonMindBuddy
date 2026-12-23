@@ -514,3 +514,51 @@ time was 38.616 seconds, median 2.574 and nearest-rank p95 3.927. First
 prose median was 1.611 seconds and p95 2.913. Billed cost was unavailable.
 No new source discovery, access, effects, browser delivery, citation
 reopening or signed-in performance was measured.
+
+## Roster scope
+
+**Hold.** Limiting roster citations to positive preparation facts did
+not increase the number of answers with fully supported citations.
+The retained comparison is [One fact per citation](#one-fact-per-citation).
+
+| Independent checks | Earlier | Roster instruction |
+|---|---:|---:|
+| Reuse content | 10/10 | 8/10 |
+| Factual controls | 6/6 | 6/6 |
+| Supported reuse claims | 40/44 | 31/35 |
+| Wrong stage | 3 | 0 |
+| Insufficient excerpt | 1 | 4 |
+| Complete citation support | 6/10 | 6/10 |
+| Content and complete citation support | 6/10 | 5/10 |
+
+Two blind readers graded all 16 new answers in opposite orders.
+Prep asked which session despite the established thread and supplied no
+claims. This omission stays in the ten-answer denominator. Graph correctly
+cited a threat cut before preparation, then implied it had already been
+prepared in the recommendation. Both readers identified both losses.
+
+Two other readers independently inspected all 79 pooled citations in
+opposite orders and agreed on every classification. Home, Run and Players
+said four threats fought while displaying only reserve or cut decisions.
+Players also inferred absence from a two-name roster excerpt. Build,
+Ingest and Statblock gained complete citation support. Graph illustrates
+why a fully supported citation set can still accompany incorrect advice.
+
+Stop adding instructions for individual source types. Check whether
+the exact displayed passage covers each factual clause, including facts
+repeated in recommendations. Preserve the session established in history.
+Keep omissions, insufficient quotes and incorrect advice separate.
+
+[Buddy #8651](https://github.com/Drakosfire/DungeonMindBuddy/pull/8651)
+at `4b103857c3e7eafee84284cb74e2d71ca7c9aa00` and
+[OverMind #301](https://github.com/Drakosfire/DungeonOverMind/pull/301)
+at `433a251c8cc4b40e2c98aedf70fe519acb5cbe72` bound 16 distinct
+archived requests. Removing the added paragraph reproduced all earlier
+wire hashes. Receipt `6e39d798baeb8bd6d15e06d1` completed once without
+retries. All 16 outputs passed schema and passage projection checks.
+GPT-6 Luna fast used 37,402 input and 6,344 output tokens. Provider time
+totaled 34.682 seconds, median 2.407 and nearest-rank p95 3.425. First
+prose median was 1.534 seconds and p95 2.476. Billed cost unavailable.
+One observation per writer input with retained controls cannot separate
+sampling variation from instruction effects. No discovery, mounted,
+signed-in or production credit. Historical scores stand.
