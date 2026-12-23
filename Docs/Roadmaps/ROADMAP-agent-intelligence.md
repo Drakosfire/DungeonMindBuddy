@@ -216,6 +216,13 @@ preparation and play facts individually verifiable before synthesizing
 advice. Check the quote beside each assertion as well as the full answer.
 Preserve original grades.
 
+**[One fact per citation](../../evals/think_with_me/campaign-ground-advice.md#one-fact-per-citation) held.**
+All ten reuse and six factual answers passed the archived content checks.
+Only six reuse answers fully supported each cited statement. Three used
+a roster to establish an outcome and one used an incomplete list to infer
+absence. Test support across stages without dropping useful advice.
+No new mounted score.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
