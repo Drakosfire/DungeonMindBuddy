@@ -92,7 +92,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"choice"|"search"|"preview"|undefined;
+let effect:"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"undoDocument"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
 let nextBuild:{turn:string;action:string}|undefined;
@@ -169,6 +169,10 @@ beforeEach(()=>{
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{prepared_roster:{turn_id,document_id:thread,scene_id:"scene:gate",
         encounter_id:choiceKey,revision:1,roster_count:8,outcome:"created"}});
+    } else if (effect==="undoDocument") {
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{document_reversal:{turn_id,original:saved[0].turn_id,document_id:thread,
+        inverse:{operation_id:crypto.randomUUID(),receipt:crypto.randomUUID()}}});
     } else if (effect==="document") {
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{saved_document:{turn_id,document_id:thread,work_revision_id:choiceKey,title:"Session 32",
@@ -3863,4 +3867,26 @@ it.each(["select","cancel"])("distinguishes the Cancel campaign from cancellatio
   fireEvent.click(pick);
   await waitFor(()=>expect(requests[1]?.message).toBe("Cancel · Campaign"));
   expect(requests[1].conversation_baseline.question_answer).toEqual({question_turn,action:"select",key:choiceKey});
+});
+
+
+it.each([true,false])("joins chat Undo to the original document even after terminal loss (%s)",async lost=>{
+  const matching=vi.fn();
+  const stop=watchDocumentReceipts("world",thread,matching);
+  try {
+    effect="document";
+    render(shell("plan"));
+    send("Save the change.");
+    await screen.findByRole("button",{name:"Undo"});
+    expect(matching).toHaveBeenCalledTimes(1);
+    effect="undoDocument";
+    loseTerminal=lost;
+    send("Undo that.");
+    await screen.findByText("Undone");
+    expect(screen.queryByRole("button",{name:"Undo"})).toBeNull();
+    expect(screen.queryByRole("link",{name:"Open Session 32 ↗"})).toBeNull();
+    expect(matching).toHaveBeenCalledTimes(2);
+    expect(requests).toHaveLength(2);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(lost?1:0);
+  } finally { stop(); }
 });

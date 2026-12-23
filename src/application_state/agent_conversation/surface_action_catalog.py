@@ -96,7 +96,7 @@ class AtomicEffect:
     commit: Callable
     read_receipts: Callable
     receipt_type: type
-    history_field: str | None
+    history_field: str
 
     def load(self, conn, world, conversation, answers):
         """One batch of authorized turn IDs. The domain verifies each historical binding."""
@@ -238,7 +238,7 @@ UNDO_DOCUMENT = Capability(
     "hypotheticals, chat corrections, previews and requests to make a new edit.",
     None, "Reverse the latest document change.", None, None, None, DOCUMENT.surfaces,
     atomic=AtomicEffect(document_undo.Reverse, document_undo.commit, document_undo.read_receipts,
-                        document_undo.Receipt, None),
+                        document_undo.Receipt, "document_reversal"),
 )
 
 PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)

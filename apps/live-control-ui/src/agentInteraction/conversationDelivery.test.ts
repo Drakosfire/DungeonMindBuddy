@@ -657,3 +657,13 @@ it("accepts bound campaign or separate-copy choices without relaxing sheet check
   for (const choices of [[{...two,detail:""}],[one,{...two,kind:"saved sheet",detail:""}]])
     expect(()=>decodeDiscussion(delivery,response(choices))).toThrow();
 });
+
+it("rejects a mismatched chat Undo before editor notification",()=>{
+  const s=fixture().saved_turn;
+  const reversal={turn_id:turn,original:key,document_id:conversation,inverse:{operation_id:key,receipt:"restored"}};
+  const saved={...s,provenance:{...s.provenance,capability_reply:true},document_reversal:reversal};
+  expect(decodeDiscussion(delivery,saved).document_reversal).toEqual(reversal);
+  for (const patch of [{original:turn},{turn_id:key},{inverse:{}},{document_id:""},{unexpected:true}])
+    expect(()=>decodeDiscussion(delivery,{...saved,document_reversal:{...reversal,...patch}})).toThrow();
+  expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{}})).toThrow();
+});

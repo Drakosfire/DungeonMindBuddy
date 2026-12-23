@@ -25,6 +25,14 @@ class VerifiedChange(Closed):
         return self
 
 
+class DocumentReversal(Closed):
+    turn_id: UUID
+    original: UUID
+    document_id: UUID
+    inverse: InverseReceipt
+    change: VerifiedChange
+
+
 class SavedDocument(Closed):
     turn_id: UUID
     document_id: UUID

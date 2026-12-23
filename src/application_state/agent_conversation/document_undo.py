@@ -7,8 +7,7 @@ from psycopg.types.json import Jsonb
 
 from application_state.errors import ApplicationStateConflictError as Conflict
 from . import document_journal as journal
-from .action_change import InverseReceipt, VerifiedChange
-from .collaboration import Closed
+from .action_change import DocumentReversal as Receipt, VerifiedChange
 from .document_receipt import Change
 
 KEY = "undo_document"
@@ -26,13 +25,6 @@ class Reverse:
     token: str | None
 
 
-class Receipt(Closed):
-    turn_id: UUID
-    original: UUID
-    inverse: InverseReceipt
-    change: VerifiedChange
-
-
 def answer(saved):
     title = saved.after.title
     return (f"Undid creation of “{title}”." if saved.before is None
@@ -40,7 +32,7 @@ def answer(saved):
 
 
 def _receipt(turn_id, saved, inverse):
-    return Receipt(turn_id=turn_id, original=saved.turn_id, inverse=inverse,
+    return Receipt(turn_id=turn_id, original=saved.turn_id, document_id=saved.after.document_id, inverse=inverse,
                    change=VerifiedChange(before=journal.answer(saved.after.title, created=saved.before is None),
                                          after=answer(saved)))
 
@@ -65,7 +57,7 @@ def commit(conn, turn, command, subject, reply):
     receipt = _receipt(turn.turn_id, saved, inverse)
     conn.execute("""INSERT INTO agent.passage_receipt(turn_id, inverse, operation_id, payload)
                     VALUES (%s, false, %s, %s)""",
-                 (turn.turn_id, turn.turn_id, Jsonb(receipt.model_dump(mode="json"))))
+                 (turn.turn_id, turn.turn_id, Jsonb(receipt.model_dump(mode="json", exclude={"document_id"}))))
     return receipt
 
 
@@ -77,16 +69,18 @@ def read_receipts(conn, world, conversation, answers):
             WHERE t.world_id=%s AND t.conversation_id=%s AND t.turn_id=ANY(%s)
               AND c.capability=%s AND c.grant_basis='instruction' AND NOT r.inverse""",
             (world, conversation, list(answers), KEY)).fetchall()
-    links = [(key, actor, Receipt.model_validate(raw)) for key, actor, raw in rows]
+    # Derive the affected page from the verified original, keeping the journal format unchanged.
+    links = [(key, actor, UUID(raw["original"]), raw) for key, actor, raw in rows]
     if len(links) != len(answers):
         raise Conflict("Missing Undo acknowledgment")
     records = {s.turn_id: (s, inverse, text) for s, inverse, text in journal._records(
-        conn, world, conversation, turns=[link.original for _, _, link in links])}
+        conn, world, conversation, turns=[original for _, _, original, _ in links])}
     result = {}
-    for key, actor, link in links:
-        if link.original not in records:
+    for key, actor, original, raw in links:
+        if original not in records or "document_id" in raw:
             raise Conflict("Missing original document operation")
-        saved, inverse, text = records[link.original]
+        saved, inverse, text = records[original]
+        link = Receipt.model_validate(dict(raw, document_id=saved.after.document_id))
         if (not inverse or saved.actor_key != actor or text != link.change.before
                 or link != _receipt(key, saved, journal._inverse(inverse)) or answers[key] != answer(saved)):
             raise Conflict("Invalid document Undo acknowledgment")

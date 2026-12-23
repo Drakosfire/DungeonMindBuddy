@@ -728,9 +728,7 @@ def load_action_receipts(conn, rows):
                 "graph_write_receipt", "revision_receipt", "revision_replay", "pending_question",
             )):
                 raise ApplicationStateIntegrityError("Multiple results on one saved turn")
-            # A reversal is displayed on the original operation only.
-            if owner.history_field is not None:
-                row[owner.history_field] = receipt
+            row[owner.history_field] = receipt
 
 
 def _turn_reference_page(conn: psycopg.Connection, rows: list[dict[str, Any]]):
