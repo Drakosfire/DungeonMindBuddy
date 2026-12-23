@@ -357,3 +357,10 @@ def test_reader_cannot_partially_undo_paid_cast():
         before={}, effects=None, undone=False, hits=0, damage=0)
     with pytest.raises(ApplicationStateConflictError, match="Paid undo"):
         cast_commit.undo(CombatEncounterRecord.model_validate(raw), attempt.cast)
+
+
+def test_legacy_resource_write_cannot_supply_turn():
+    from apps.live_control_server.services.live_pool import validate_change
+
+    with pytest.raises(ApplicationStateConflictError, match="Turn evidence"):
+        validate_change(None, NS(spent_turn="a"*64))
