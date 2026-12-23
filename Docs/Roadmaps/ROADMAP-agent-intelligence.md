@@ -209,6 +209,13 @@ Six factual passes and seven reuse passes. Three gains offset three losses.
 Check recommendations, support from each required record and accurate
 preparation history separately. Keep the mounted baseline unchanged.
 
+**[Claim-level citation audit](../../evals/think_with_me/campaign-ground-advice.md#what-each-citation-actually-supports).**
+In 14 of 17 passing reuse answers, both readers found a claim that drew
+on another stage without support from its own citation. Keep the plan,
+preparation and play facts individually verifiable before synthesizing
+advice. Check the quote beside each assertion as well as the full answer.
+Preserve original grades.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
