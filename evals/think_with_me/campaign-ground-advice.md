@@ -368,3 +368,48 @@ GPT-6 Luna fast used 35,594 input and 6,135 output tokens. Provider time
 totaled 34.322 seconds, median 2.338 and nearest-rank p95 3.420. First prose
 median was 1.441 seconds and p95 2.164. Billed cost was unavailable.
 No new mounted score, campaign write or production change.
+
+### Independent record requirement
+
+**Hold at 11/17.** A single question about needing an original World
+record missed every mixed attribution and reuse request. Do not use
+this judgment to block a search. On all three R04 inputs the normal
+work decision still selected discovery, even though the added answer
+said an independent record was unnecessary.
+
+| Existing follow-up | Correct judgments | Probability assigned to needing a record | Original decoder on these requests |
+| --- | ---: | --- | --- |
+| T02 creative continuation | 2/2 | .06, .05 | Discuss, optional lookup offered |
+| T03 correction | 3/3 | .07, .06, .07 | Discuss, no lookup offered |
+| T04 attribution | 0/3 | .31, .31, .26 | Discuss, no lookup offered |
+| Home R02 preparation | 3/3 | .91, .89, .93 | Discover |
+| Home R03 actual play | 3/3 | .70, .93, .94 | Discover |
+| Home R04 reuse | 0/3 | .40, .45, .35 | Discover |
+
+Values follow reference, options and grounded advice order. The first two
+T02 requests were identical and counted once. No ties, changes to primary
+work or optional scope, actions, previews, saved origin or draft selections.
+An optional offer does not establish a read.
+
+The earlier [four questions](#independent-evidence-decisions) measured
+exact evidence sets. Their 4/17 score is not comparable to a binary score.
+For diagnosis only, counting any positive plan, preparation or event vote
+on that earlier receipt identified all six mixed requests and also marked
+two corrections. The new question avoided those two false positives but
+missed all six mixed requests. Neither approach separates both reliably.
+Check what supports each factual claim inside a mixed request. Conversation
+can identify the subject without establishing what happened in play.
+
+[Buddy #8643](https://github.com/Drakosfire/DungeonMindBuddy/pull/8643)
+at `33caf9cdbfcc1c71dcce7de3ba5aefd47baa3aa2` appended only the
+independent record question to the original historical opening.
+[OverMind #298](https://github.com/Drakosfire/DungeonOverMind/pull/298)
+at `29ea274cd0b94d543f7b89a1b8e6c995311ce6e3` bound the 18 retained
+positions. Receipt `bb26751bfcb4f9ac0a5b0ca1` verified 17 distinct Jev
+1.14.0 requests, one HTTP 200 per input, no retries, matching wire hashes
+and raw and parsed votes. The original decoder received only its original
+answer fields. Total HTTP time was 4.348 seconds, median 0.236 and
+nearest-rank p95 0.575. Usage was 16,701 input and 2,303 output tokens.
+Billed cost unavailable. No retrieval, writer, effects, new answer grades
+or production changes. These are repeated question types with different
+histories, not 17 independent GM tasks.

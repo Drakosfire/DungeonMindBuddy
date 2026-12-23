@@ -138,6 +138,12 @@ correction also attracted an events vote. Distinguish what identifies the
 subject from what establishes the claim. Never use a vote to override
 a source limit or grant access.
 
+[One independent record question](../../evals/think_with_me/campaign-ground-advice.md#independent-record-requirement)
+passed 11/17 and missed every T04 and R04. Keep the original search path.
+A negative answer would suppress all three existing R04 discovery choices.
+Test support for the factual parts of mixed requests separately from the
+creative or conversational parts. Neither diagnostic changes a runtime route.
+
 Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Inspect the existing multi-session questions and their cited passages. Score each part separately.
 
 ### 1C. Reconcile the records
