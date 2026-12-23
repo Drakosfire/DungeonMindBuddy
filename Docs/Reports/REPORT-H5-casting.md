@@ -117,3 +117,86 @@ sheet against AC 15 and 30 HP. No slots were spent.
 merged separately after this dispatch. It retries the same checked local
 image only for an exact unknown blob error. Release tests exercised the
 retry with a stub. The live dispatch used the previous publisher.
+
+## H5.4–H5.6 · Paid attacks
+
+[Goal](https://github.com/Drakosfire/DungeonOverMind/pull/263) ·
+[Catalog](https://github.com/Drakosfire/RulesIngestion/pull/132) ·
+[Reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8523) ·
+[Transaction](https://github.com/Drakosfire/DungeonMindBuddy/pull/8526) ·
+[Spellbook](https://github.com/Drakosfire/DungeonMindBuddy/pull/8527)
+
+### What to reuse
+
+The reviewed attack program already asks for a slot, derives ray count
+and proposes a single payment. Keep the six engine artifacts unchanged.
+The accepted occurrence supplies the casting grant. A Warlock feature
+in the program is conditional and does not establish a Wizard's ability.
+Use the reviewed Wizard profile and verify the sheet's Intelligence,
+proficiency, hit bonus, damage, source and grant. This release matches
+the exact source field `SRD 5.2.1 159`. The pinned index has no verified
+PHB title anchor for this spell. Keep unsupported occurrences manual.
+
+Use a saved standard encounter. A single-class Wizard's attack line must
+show a matching attack bonus and 2d6 Fire. Printed tier headers on the
+spell page supply capacity. The initial balance is unknown. Open the spell
+and choose Cast. Check through the last available slot per tier or choose
+None left. Save counts, then reopen to cast. Long rest fills the controls
+for both supported pools. Save counts confirms the correction. No automatic
+rest, manual-spend inference or sheet rewrite occurs.
+
+Reuse the shared latest-balance query under the Players lock. Read each
+pool across standard encounters by World, native World, character and tier.
+Treat the encounter-local copy as history. Pin the balance sequence as well
+as the count. Another encounter can spend and refund to exactly the same
+number while invalidating an old decision. Include the sequence in the
+worker input and revalidate before committing. Reject a stale refund in
+full. A successful refund advances the sequence instead of rewinding it.
+
+The supported turn model is one ordinary turn per actor per round. Hold
+paid casting while replaying earlier positions or resolving pending checks.
+The history checkpoint removes tick IDs and backing past the first known
+turn shifts cursor positions. Neither is a safe stand-alone spend identity.
+The actor and round survive both corrections. Extra turns, higher tiers,
+multiclass or alternative pools, manual actions, automatic tracking of
+unrelated paid spells and shared turn limits with curated actions remain
+unqualified. Sleep retains its own Pact grant and staged-save checks.
+
+### Evidence
+
+The pinned Rust worker drove both tiers with split and repeated recipients,
+criticals, all misses, interrupted transcripts, stale balances and refunds.
+The two-record contention test simulates interleaving. It does not measure
+concurrent SQL locking. The local App database test lacked an assigned
+owner receipt. No operator database was substituted. The optional private
+sheet fixture was skipped. The synthetic PDF bound through the evidence
+reader. The browser tests cover read-only inspection, changing a sole
+tier, manual counts, per-roll sequences and a rejected refund.
+
+Keep the [receipt reader](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51221953804)
+`6dce7836a759d663be21813a79e843d3a95dd472` or a compatible successor for
+recovery. It refuses a partial paid undo. Older images can reject paid
+drafts. No database schema migration was needed.
+
+### Deployment and remaining verification
+
+[Serving PR](https://github.com/Drakosfire/DungeonMindBuddy/pull/8529) ·
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51224294414)
+
+The first SSH connection timed out before staging. Retrying activation
+returned a live receipt for `7227b345d5e10b073e4a53606b135412d0ef3988`
+with image ID `sha256:d630be95a2a4d35d2f36925dfb39ae59a54bcb6ab8266cc07dcbb55e6dd57709`.
+Both health endpoints returned 200. Anonymous account and Combat requests
+returned 401. The root and Graph routes loaded the new web bundle.
+
+Signed-in verification is open. The browser disconnected during PDF
+selection twice. Check the roster before repeating import. Use only
+a disposable level 5 Wizard with Intelligence 18, proficiency +3,
+the attack and source above, and PDF fields spellSlotHeader2
+(`3 Slots OOO`) and spellSlotHeader3 (`2 Slots OO`). Accept the reading
+and add the PC to a new saved standard test encounter. Set two level 2
+and one level 3 slots remaining. Resolve one hit and two misses at level 2,
+reloading after the first hit. Check the receipt, turn restriction and
+shared balance, then undo. Miss all four attacks at level 3. Confirm
+only that pool drops to zero, reload and undo. Verify original HP and
+both balances before closing the check.
