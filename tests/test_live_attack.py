@@ -662,3 +662,26 @@ def test_active_later_roll_reserves_cast_identity():
             saved, attempt, {"cast": str(attempt.cast), "events": [{"target": "b"}]}
         )
     assert len(saved.draft.effects.active) == 2
+
+
+def test_damage_occurrences_survive_roster_edits_but_not_undo():
+    from application_state.combat_encounters.types import CastReceipt
+
+    receipt = dict(
+        cast=UID, revision=2, request="1"*64, receipt="2"*64, artifact="3"*64,
+        before={"old":dict(hp=15,temp_hp=1,conditions=[],defeated=False)},
+        effects=None, undone=False, hits=2, damage=9,
+    )
+    assert "impacts" not in CastReceipt.model_validate(receipt).model_dump(mode="json")
+    a = dict(source="caster",target="old",index=0,taken=4)
+    b = dict(a,index=2,taken=5)
+    parse = CastReceipt.model_validate
+    assert parse(dict(receipt, impacts=[a,b])).model_dump(mode="json")["impacts"] == [a,b]
+    for patch in (dict(index=0),dict(index=7),dict(source="other"),dict(target="missing"),
+                  dict(taken=4),dict(taken=True),dict(index=False)):
+        with pytest.raises(ValueError):
+            parse(dict(receipt,impacts=[a,{**b,**patch}]))
+    with pytest.raises(ValueError):
+        parse(dict(receipt,impacts=[b,a]))
+    with pytest.raises(ValueError):
+        parse(dict(receipt,impacts=[a,b],undone=True))

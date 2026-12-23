@@ -105,6 +105,13 @@ export function validManualDraft(record:ManualCombatRecord, draft:ManualCombatDr
 }
 function validLinks(draft:AnyCombatDraft) {
   if(draft.schema!=='dmb_combat_encounter_draft_v1')return true;
+  const last=draft.last_cast;
+  if(last?.impacts?.length){
+    const rows=last.impacts;
+    if(last.undone||rows.reduce((total,row)=>total+row.taken,0)!==last.damage||
+      rows.some((row,i)=>row.source!==rows[0].source||!Object.hasOwn(last.before??{},row.target)||
+        (i>0&&row.index<=rows[i-1].index)))return false;
+  }
   if(draft.pools&&new Set(draft.pools.map(r=>JSON.stringify([r.native,r.pc,r.pool]))).size!==draft.pools.length)return false;
   const roots=new Set(draft.entities.filter(actor=>!actor.companion).map(actor=>actor.id));
   return new Set(draft.entities.map(actor=>actor.id)).size===draft.entities.length &&
