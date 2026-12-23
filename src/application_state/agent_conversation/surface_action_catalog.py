@@ -287,6 +287,23 @@ DRAFT_ONLY = "read_current_draft"
 DRAFT_WITH_SOURCE = "read_draft_and_source"
 
 
+def focused_record_criteria(origin):
+    """Local document_v1 presentation. Only describe already offered reads."""
+    subject = _DRAFT_LABELS[origin]
+    return {
+        SAVED_ONLY: (
+            f"The user means this saved {subject} itself or limits you to it. "
+            "Focus alone does not identify a requested session. For a question about "
+            "a time or event independent of this item, use read_source."
+        ),
+        SAVED_WITH_SOURCE: (
+            f"The user needs both this saved {subject} and independent World evidence. "
+            "A verified recap can establish events and participation it explicitly records. "
+            "Plans and preparation alone cannot establish play."
+        ),
+    }
+
+
 # A reviewable suggestion uses the current writer. It cannot transfer an effect
 # claim, save an edit or accept an earlier suggestion.
 EDITABLE_CHAT = "editable_chat_drafts"

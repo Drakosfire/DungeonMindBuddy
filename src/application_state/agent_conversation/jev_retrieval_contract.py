@@ -117,6 +117,7 @@ class OpeningPresentation(_Frozen):
     representation: Literal["pairs", "roles"] = "pairs"
     order: Literal["before", "after"] = "before"
     optional_lookup: bool = True
+    focus_scope: Literal["document_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def valid(self):
@@ -125,7 +126,8 @@ class OpeningPresentation(_Frozen):
                 raise ValueError("Invalid opening guidance")
         if self.exchanges == 0 and (self.characters != 1200 or self.representation != "pairs" or self.order != "before"):
             raise ValueError("Inactive opening history settings")
-        if (self.discussion is None and self.evidence is None and self.optional_lookup and self.exchanges == 3
+        if (self.focus_scope is None and self.discussion is None and self.evidence is None
+                and self.optional_lookup and self.exchanges == 3
                 and self.characters == 1200 and self.representation == "pairs" and self.order == "before"):
             raise ValueError("Unchanged opening presentation")
         return self
@@ -460,6 +462,12 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                     state["user_utterance"] = state.pop("user_utterance")
             work, *rest = decision.questions
             descriptions = dict(work.option_descriptions)
+            if presentation.focus_scope and request.saved_origin:
+                from .surface_action_catalog import focused_record_criteria
+                criteria = focused_record_criteria(request.saved_origin)
+                if not criteria.keys() <= descriptions.keys():
+                    raise ValueError("Missing focused read options")
+                descriptions.update(criteria)
             for key, guidance in (("discuss", presentation.discussion), ("read_source", presentation.evidence)):
                 if guidance:
                     descriptions[key] += " " + guidance
