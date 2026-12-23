@@ -373,7 +373,7 @@ def test_document_no_effect(chat, mode):
 
 @pytest.mark.parametrize(("model", "mismatch"), [
     ("gpt-6-luna", None), ("gpt-6.1-sol", None),
-    ("gpt-6.1-sol", "create_document"), ("gpt-6.1-sol", "edit_document"),
+    ("gpt-6.1-sol", "undo_document"), ("gpt-6.1-sol", "create_document"), ("gpt-6.1-sol", "edit_document"),
 ])
 def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, mismatch):
     monkeypatch.setenv("DUNGEONMIND_HERMES_GRAPH_MODEL", model)
@@ -393,6 +393,8 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
         wire = json.loads(request.content)
         wires.append(wire)
         output = dict(mode="copy_reply", title="River", kind="document", session=None, campaign=None, markdown="")
+        if wire["text"]["format"]["name"] == "undo_document":
+            output = dict(target="previous", title=None)
         if wire["text"]["format"]["name"] == "edit_document":
             output = dict(target="previous", title="River", operation="replace", original="Dawn.", replacement="Sunrise.")
         return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1, status="completed",
@@ -447,6 +449,16 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert json.loads(wires[1]["input"][0]["content"])["document"] == dict(title="River", markdown=page.markdown)
     updated = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert updated.markdown == page.markdown.replace("Dawn.", "Sunrise.")
+    chat.vote = "undo_document"
+    undone = chat.post("play", "Undo that.", previous=changed)
+    assert len(wires) == 3 and wires[-1]["text"]["format"]["name"] == "undo_document"
+    check_attempt()
+    if mismatch == "undo_document":
+        assert "document_reversal" not in undone
+        assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == updated.markdown
+    else:
+        assert undone["assistant_text"].startswith("Restored “River”")
+        assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == page.markdown
 
 
 @pytest.mark.parametrize("case", ["save", "edit", "rebind", "wrong_named", "unknown_campaign", "wrong_previous", "processing", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"])
