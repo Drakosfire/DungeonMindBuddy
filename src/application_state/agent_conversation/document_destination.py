@@ -47,7 +47,19 @@ def _prior_rows(conn, turn):
         before = rows[-1][0]
 
 
-def _recent_save(conn, turn, observed):
+def _restored_pair(conn, world, key, reversal):
+    from . import repository
+    from .dialogue_projection import completed_pair
+    from .document_journal import _inverse
+
+    prior = repository.get_turn(conn, world, key)
+    if not prior or not prior.verified_change or prior.verified_change.undo != _inverse(reversal):
+        raise Conflict("Missing restored document context")
+    pair = completed_pair(prior)
+    return pair["user"], pair["assistant"]
+
+
+def _recent_save(conn, turn, observed, *, undo):
     from itertools import chain
 
     remaining = _prior_rows(conn, turn)
@@ -55,24 +67,43 @@ def _recent_save(conn, turn, observed):
     if not first or first[0] != observed:
         raise Conflict("Previous answer changed")
     discussion = []
-    reversed_turn = None
+    pending = []
+    restored = None
     for key, status, user, reply, context, segments, claimed in chain((first,), remaining):
         if status != "completed":
             break
         if claimed == "undo_document":
             from .document_undo import read_receipts
 
-            if reversed_turn is not None or not conn.execute("""SELECT 1 FROM agent.objective_transition
+            if not conn.execute("""SELECT 1 FROM agent.objective_transition
                     WHERE turn_id=%s AND capability=%s AND outcome='committed'""", (key, claimed)).fetchone():
                 break
-            reversed_turn = read_receipts(conn, turn.world_id, turn.conversation_id, {key: reply})[key].original
+            receipt = read_receipts(conn, turn.world_id, turn.conversation_id, {key: reply})[key]
+            pending.append(receipt.original)
             discussion.append((user, reply))
             continue
         if claimed:
-            if reversed_turn is not None and key != reversed_turn:
-                break
-            # The caller must prove this exact claim has a live document receipt.
-            return key, [(user, reply), *reversed(discussion)]
+            # Pair each completed chat Undo with its original, newest edit first.
+            # Button inverses alone never move the conversational target.
+            if pending:
+                if key != pending.pop():
+                    break
+                if undo or pending:
+                    from .document_journal import _records
+
+                    records = list(_records(conn, turn.world_id, turn.conversation_id, turns=[key]))
+                    if len(records) != 1:
+                        break
+                    saved, inverse, _ = records[0]
+                    if saved.before is None or not inverse:
+                        break
+                    if restored and restored.document_id != inverse.after.document_id:
+                        break
+                    if restored is None or inverse.after.revision_n > restored.revision_n:
+                        restored = inverse.after
+                    discussion.append(_restored_pair(conn, turn.world_id, key, inverse))
+                    continue
+            return key, [(user, reply), *reversed(discussion)], restored
         if (context != "discussion" or not segments
                 or any(segment.get("kind") != "discussion" for segment in segments)
                 or not _plain_discussion(conn, turn.world_id, key)):
@@ -101,7 +132,7 @@ def resolve_undo(conn, turn, actor, observed, *, target, title):
 
 
 def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None):
-    from .document_journal import _intervening, _inverse, _records
+    from .document_journal import _intervening, _records
     from .document_receipt import Version, prove_restored
 
     titles = dict(conn.execute("""SELECT work_object_id,title FROM content.work_object
@@ -118,9 +149,9 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None):
     if not observed or (named is None and any(
             named_original(turn.user_text, {key: title}) for key, title in titles.items())):
         raise Conflict("No unique document")
-    saved, history = _recent_save(conn, turn, observed)
+    saved, history, restored = _recent_save(conn, turn, observed, undo=undo)
     if undo:
-        # Match button Undo lock order. Never skip a reversed result to find an older save.
+        # Match button Undo lock order. Lock the selected original before the Page.
         if not conn.execute("""SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s
                 AND turn_id=%s AND status='completed' FOR UPDATE""",
                 (turn.world_id, turn.conversation_id, saved)).fetchone():
@@ -133,20 +164,18 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None):
     if reversal is not None:
         if undo:
             raise Conflict("Document change already undone")
-        from . import repository
-        from .dialogue_projection import completed_pair
-
         # An undone creation is discarded. Never fall through to an older page.
         if original.before is None:
             raise Conflict("Previous document discarded")
         prove_restored(original, reversal.before, _intervening(conn, original, reversal.before))
         previous = reversal.after
         # Verify against the same Undo annotation admitted to the writer.
-        prior = repository.get_turn(conn, turn.world_id, saved)
-        if not prior or not prior.verified_change or prior.verified_change.undo != _inverse(reversal):
-            raise Conflict("Missing restored document context")
-        pair = completed_pair(prior)
-        history[0] = pair["user"], pair["assistant"]
+        history[0] = _restored_pair(conn, turn.world_id, saved, reversal)
+    if undo and restored is not None:
+        if restored.document_id != previous.document_id:
+            raise Conflict("Undo cannot cross a document switch")
+        prove_restored(original, restored, _intervening(conn, original, restored))
+        previous = restored
     if len(history) > 1:
         # Discussion of another page is not authorization to resume this one.
         for text in (text for pair in history[1:] for text in pair):

@@ -41,3 +41,17 @@ def test_layout_coordinates(monkeypatch):
 
     monkeypatch.setattr(document_patch.presentation, "rebind_paragraph", check)
     assert edit("replace", "sat", "stood").apply("Élan sat.", layout)[1] is layout
+
+
+@pytest.mark.parametrize("body,added,expected", [
+    ("End.", "\n\nNote.", "End.\n\nNote."),
+    ("End.", "\nNote.", "End.\n\nNote."),
+    ("End.\n", "\nNote.", "End.\n\nNote."),
+    ("End.\n\n", "\nNote.", "End.\n\nNote."),
+    ("End.", "\n\n    indented", "End.\n\n    indented"),
+    ("End.\n", "\n\nNote.", "End.\n\nNote."),
+    ("End.\n", "\n\n\nNote.", "End.\n\n\nNote."),
+    ("", "Note.", "Note."),
+])
+def test_append_only_adds_missing_line_breaks(body, added, expected):
+    assert edit("append", "", added).apply(body, None) == (expected, None)

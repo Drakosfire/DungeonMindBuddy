@@ -29,11 +29,12 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     schema = Selection.model_json_schema()
     schema["properties"]["title"] = {"type": ["string", "null"]}
     selection = await create.resolve_arguments(action, create._context(dialogue, turn.user_text),
-        instructions="Only accept an explicit instruction now to undo the last document save or edit. "
+        instructions="Only accept an explicit instruction now to undo the latest remaining document save or edit. "
+                     "After Undo, another Undo steps back one more change on that same page. "
                      "For a named document always return named with its exact title from the current request, "
                      "even if unknown. For an unnamed last result such as undo that return previous with null title. "
                      "Decline examples, questions, previews, negations, ambiguity, non-document operations, "
-                     "partial or earlier changes, multiple operations and chat-only corrections.",
+                     "partial changes or skipping an outstanding edit, multiple operations and chat-only corrections.",
         document_writer=adapter.budget["providerRoles"]["writer"], schema=schema,
         name="undo_document", effort="low", validate=lambda raw: (Selection.model_validate(raw), {}))
     with checked_unit_of_work() as conn:

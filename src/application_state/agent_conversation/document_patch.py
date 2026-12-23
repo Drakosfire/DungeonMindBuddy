@@ -24,8 +24,12 @@ class Patch(BaseModel):
         if self.operation in ("append", "rewrite"):
             if quote or not text.strip() or layout is not None:
                 raise ValueError("Whole-body operation requires plain Markdown")
-            if self.operation == "append":
-                text = body + ("\n" * max(0, 2 - (len(body) - len(body.rstrip("\n")))) if body else "") + text
+            if self.operation == "append" and body:
+                trailing = len(body) - len(body.rstrip("\n"))
+                leading = len(text) - len(text.lstrip("\n"))
+                # Both sides describe the same paragraph boundary.
+                gap = max(2, trailing, leading)
+                text = body + "\n" * (gap - trailing) + text[leading:]
             updated = envelope + text
             start, end = 0, 0
         else:
