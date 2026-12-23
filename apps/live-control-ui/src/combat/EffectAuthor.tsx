@@ -6,11 +6,8 @@ import {planEffectEnd,type EffectInstruction,type OngoingEffect} from './ongoing
 
 export type Change = (make:()=>AnyCombatDraft)=>boolean;
 
-export function actorLabel(draft:AnyCombatDraft,id:string) {
-  const index=draft.entities.findIndex(a=>a.id===id);
-  const name=draft.entities[index]?.name;
-  return draft.entities.some((a,i)=>i!==index&&a.name===name)?name+' · #'+(index+1):name;
-}
+import {actorLabel} from "./actorLabel";
+export {actorLabel};
 
 export function consequence(draft:AnyCombatDraft,id:string) {
   const plan=planEffectEnd(draft.effects!.active,id);
