@@ -11,6 +11,75 @@ from scripts.combat_actor_snapshot import digest
 from . import paid_slots
 
 
+def _activate(data, event, cast):
+    effect = event["timed_effect"]
+    caster = effect["source"]
+    target = effect["target"]
+    state = data.setdefault(
+        "effects",
+        {
+            "cursor": 0,
+            "processed": 0,
+            "pending": [],
+            "active": [],
+            "recent": [],
+            "review_summons": [],
+        },
+    )
+    history = state.setdefault(
+        "history",
+        {
+            "version": 1,
+            "stream": str(uuid4()),
+            "ticks": [],
+            "intervals": [],
+            "decisions": [],
+        },
+    )
+    if (
+        len(state["active"]) >= 100
+        or len(history["intervals"]) >= 1000
+        or len(history["ticks"]) >= 4096
+    ):
+        raise Conflict("Check effect limits and checkpoint history before casting.")
+    key = "hit:" + str(cast)
+    if any(item["id"] == key for item in state["active"]) or any(
+        i["effect"] == key for i in history["intervals"]
+    ):
+        raise Conflict("Duplicate effect.")
+    name = event["effect_label"]
+    state["active"].append(
+        dict(
+            id=key,
+            name=name,
+            source_id=caster,
+            target_ids=[target],
+            summon_ids=[],
+            owner_id=None,
+            concentration=False,
+            notes="",
+            instructions=[],
+            rounds_left=None,
+            speed=dict(action=effect["action"], **effect["change"]),
+        )
+    )
+    at = len(history["ticks"])
+    history["ticks"].append(
+        dict(id=str(uuid4()), kind="effect.applied", actor=caster, number=data["round"])
+    )
+    history["intervals"].append(
+        dict(
+            effect=key,
+            name=name,
+            source=caster,
+            targets=[target],
+            applied=at,
+            began=at,
+            ended=None,
+        )
+    )
+
+
 def change(saved, attempt, result, payment=None):
     if (
         (result.get("payment") is not None) != (payment is not None)
@@ -19,6 +88,11 @@ def change(saved, attempt, result, payment=None):
     ):
         raise Conflict("Unsupported result")
     data = saved.draft.model_dump(mode="json", by_alias=True)
+    if any(
+        item["id"] == "hit:" + str(attempt.cast)
+        for item in data.get("effects", {}).get("active", [])
+    ):
+        raise Conflict("A previous hit still owns this cast identity.")
     actors = {a["id"]: a for a in data["entities"]}
     prior = {}
     for event in result["events"]:
@@ -87,6 +161,11 @@ def change(saved, attempt, result, payment=None):
                         "number": data["round"],
                     }
                 )
+    for event in result["events"]:
+        if "timed_effect" in event:
+            if saved.draft.effects is not None:
+                old = saved.draft.effects.model_dump(mode="json")
+            _activate(data, event, attempt.cast)
     data["last_cast"] = {
         "cast": str(attempt.cast),
         "revision": saved.revision + 1,
@@ -126,6 +205,12 @@ def undo(saved, cast, refund=None):
             row.update(last["before"][row["id"]])
     if last["effects"] is not None:
         data["effects"] = last["effects"]
+    elif any(
+        item.get("speed") and item["id"] == "hit:" + str(cast)
+        for item in data.get("effects", {}).get("active", [])
+    ):
+        # A generated hit always snapshots an existing clock. Null means it created the first one.
+        data.pop("effects")
     last.pop("consequences", None)
     last.update(undone=True, revision=saved.revision + 1, before={}, effects=None)
     draft = CombatEncounterDraft.model_validate(data)
