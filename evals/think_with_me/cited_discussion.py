@@ -86,8 +86,8 @@ def prepare(gate, root):
         source = directory / "T01"
         opened = gate.load(source / "session-sources.json")
         old.require(
-            len(opened) == 1
-            and next(iter(opened.values()))["data"]["source"] == "scene_note"
+            len({v["data"]["read_id"] for v in opened.values()}) == 1
+            and all(v["data"]["source"] == "scene_note" for v in opened.values())
         )
         first = gate.load(source / "history-after.json")["turns"][-1]
         for key in ("T02", "T03", "T04"):
