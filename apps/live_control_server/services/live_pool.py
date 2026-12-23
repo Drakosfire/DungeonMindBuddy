@@ -62,6 +62,8 @@ def inspect_pool(pin, operation):
 
 
 def validate_change(card, change):
+    if getattr(change, "spent_turn", None) is not None:
+        raise Conflict("Turn evidence belongs to the cast server")
     if (not card or card["version"] != change.reading or card["pool"]["id"] != change.pool
             or change.sequence != card["sequence"] + 1
             or card["remaining"] not in (None, change.starting)):
