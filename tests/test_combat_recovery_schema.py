@@ -40,3 +40,17 @@ def test_recipient_save_scope_preserves_legacy_boolean_values():
         EffectInstruction(**fields, ends_on_success="unknown")
     with pytest.raises(ValueError):
         EffectInstruction(**{**fields, "action": "damage"}, ends_on_success="recipient")
+
+
+def test_legacy_and_paid_cast_receipts():
+    from application_state.combat_encounters.types import CastReceipt
+    pin = "a"*64
+    old = dict(cast="01234567-1234-1234-1234-123456789abc", revision=2, request=pin,
+               receipt=pin, artifact=pin, before={}, effects=None, undone=False, hits=0, damage=0)
+    assert CastReceipt(**old).model_dump(mode="json") == old
+    paid = dict(old, payment=dict(native="world", pc="pc", actor="actor", pool="slot:2",
+                reading=pin, sequence=1, starting=1, remaining=0, operation="cast", spent_turn=pin))
+    assert CastReceipt(**paid).model_dump(mode="json") == paid
+    schema = build_schema()["$defs"]
+    assert "payment" not in schema["CastReceipt"]["required"]
+    assert "spent_turn" not in schema["PoolReceipt"]["required"]
