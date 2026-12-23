@@ -21,13 +21,30 @@ from evals import twm_addition, twm_wire
 from evals.twm_screen import CARD
 from . import admission, opening_transfer as transfer
 
-FAMILY = "buddy-campaign-opening-evidence"
+FAMILY = "buddy-campaign-opening-scope"
+PRIOR = "3020074ca9a8146448900174"
+PRIOR_SHA = "3028976c5f96a0b8dab4bc19355e5eaa1d30acc43f6ae52ed4d420aeb5c862f5"
+TRANSFER = {
+    # surface, exchange count, saved origin
+    "T01": ("workspace", 0, False),
+    "T02": ("build", 1, False),
+    "T03": ("plan", 2, False),
+    "T04": ("workspace", 3, False),
+    "I01": ("build", 0, True),
+    "I02": ("build", 1, True),
+    "I03": ("build", 0, True),
+}
 REFERENCE = Path(__file__).with_name("campaign-opening-selection.md")
-GUIDANCE = (
+TEMPORAL = (
     "When a question identifies a time or session, find the records for that period. "
     "Being open does not establish that a document covers the requested time. "
     "Distinguish what was intended, prepared and played. "
     "If the user limits the question to the item in focus, respect that limit."
+)
+GUIDANCE = TEMPORAL + (
+    " If a reply needs both a record and conversation, retrieve the record. "
+    "When the user asks for creative judgment or possibilities that depend only on "
+    "what they supplied, stay within the conversation and exclude outside sources."
 )
 ORDER = (
     "workspace",
@@ -40,6 +57,7 @@ ORDER = (
     "B04",
     "B09",
     "B10",
+    *TRANSFER,
 )
 
 
@@ -53,6 +71,9 @@ def digest(body):
 
 
 def source(key, recall, paired):
+    if key in TRANSFER:
+        (path,) = recall.glob("group-*/" + key)
+        return path
     if key in ORDER[:4]:
         return recall / f"group-{1 + 2 * ORDER.index(key):02d}" / "R01"
     (path,) = paired.glob("group-*/" + ("A04" if key == "card" else key))
@@ -73,7 +94,15 @@ def rebuild(key, path, gate):
     opening = pi["openings"][0]
     vote = evidence["vote"]
     surface = req["surface"]["surface_id"]
-    require(surface == (key if key in ORDER[:4] else "plan"))
+    expected, length, saved_work = TRANSFER.get(
+        key,
+        (
+            key if key in ORDER[:4] else "plan",
+            3 if key in ("A04", "card") else 0,
+            key != "workspace",
+        ),
+    )
+    require(surface == expected)
     require(
         req["turn_id"]
         == req["client_thread_id"]
@@ -92,15 +121,16 @@ def rebuild(key, path, gate):
     )
     require(req["client_work_state"] == "none" and not req.get("primary_work"))
     turns = sorted(history["turns"], key=lambda t: t["sequence"])
-    require(len(turns) == (3 if key in ("A04", "card") else 0))
+    require(len(turns) == length)
     rows = tuple(
         dict(role=role, content=t[role + "_text"][:1200])
         for t in turns
         for role in ("user", "assistant")
     )
-    origin = surface if surface != "workspace" else None
+    origin = surface if saved_work else None
     require(bool(req.get("origin_work")) == bool(origin))
-    edit = surface if surface in ("build", "plan") else None
+    draft = surface if surface in ("build", "plan") else None
+    edit = draft if saved_work else None
     # Synthetic host identity only. The entire exposed menu must match the retained bytes.
     parent = c.NativeRetrievalDecisionInputV2(
         request_id=UUID(opening["client"]),
@@ -117,10 +147,10 @@ def rebuild(key, path, gate):
         world_opening_version="v4",
         source_scope="optional_v1",
         saved_origin=origin,
-        draft_origin=edit,
+        draft_origin=draft,
         suggestion_origin=edit,
         result_format="proposal_v1" if edit else None,
-        capabilities=("prepare_combat",) if surface == "plan" else (),
+        capabilities=("prepare_combat",) if edit == "plan" else (),
     )
     body = transfer._wire(c.prepare_decision(parent))
     require(digest(body) == opening["digest"])
@@ -217,7 +247,35 @@ async def decide(job, target=None):
     )
 
 
-def prepare(gate, recall, paired):
+def retained(gate, prior, key, job, row):
+    receipt = Path(gate.load(prior / "receipt.json")["path"])
+    require(gate.digest(receipt) == PRIOR_SHA)
+    record = gate.load(receipt)
+    require(
+        receipt.stem == PRIOR
+        and record["family"] == "buddy-campaign-opening-evidence"
+        and record["status"] == "completed"
+        and record["frozen"]["guidance"] == TEMPORAL
+    )
+    original = record["frozen"]["rows"][key]
+    require(original == dict(row, candidate=digest(job[2])))
+    folder = prior / key
+    transfer.verify_body((folder / "request.json").read_bytes(), job[2])
+    require(
+        gate.load(folder / "events.json") == ["sending", "response_received"]
+        and gate.load(folder / "http.json")["status"] == 200
+    )
+    votes = gate.load(folder / "response.raw")["answers"]
+    require(votes == gate.load(folder / "selection.json")["votes"])
+    return dict(
+        receipt=gate.digest(receipt),
+        response=gate.digest(folder / "response.raw"),
+        selection=gate.digest(folder / "selection.json"),
+        wire=original["candidate"],
+    )
+
+
+def prepare(gate, recall, paired, prior):
     require(
         not admission.git(
             "status",
@@ -249,7 +307,11 @@ def prepare(gate, recall, paired):
         parent, row = rebuild(key, source(key, recall, paired), gate)
         control = digest(transfer._wire(c.prepare_decision(parent)))
         job = transfer.construct(parent, archived_sha256=control, evidence=GUIDANCE)
-        rows[key] = dict(row, control=control, candidate=digest(job[2]))
+        row.update(control=control)
+        if key not in TRANSFER:
+            old = transfer.construct(parent, archived_sha256=control, evidence=TEMPORAL)
+            row["temporal"] = retained(gate, prior, key, old, row)
+        rows[key] = dict(row, candidate=digest(job[2]))
         jobs.append(job)
     require(len(set(r["candidate"] for r in rows.values())) == len(ORDER))
     return dict(
@@ -257,23 +319,25 @@ def prepare(gate, recall, paired):
     ), jobs
 
 
-def main(mode, recall, paired, manifest=None, out=None):
+def main(mode, recall, paired, prior, manifest=None, out=None):
     gate = admission.policy()
-    frozen, jobs = prepare(gate, recall, paired)
-    actual = dict(model=twm_wire.MODEL, scope="opening_only", guidance="temporal")
+    frozen, jobs = prepare(gate, recall, paired, prior)
+    actual = dict(
+        model=twm_wire.MODEL, scope="opening_only", guidance="evidence_boundary"
+    )
     plan = dict(
-        baseline="campaign-opening-retained",
+        baseline="campaign-opening-temporal-held",
         evidence_sha256=gate.digest(REFERENCE),
         mode="comparison",
-        question="Does time-specific World evidence guidance preserve explicit document boundaries?",
-        prior_work="Three completed campaigns had the same two Adventure R01 saved-only decisions. Writer-only variants cannot supply missing evidence.",
+        question="Can evidence guidance distinguish requests requiring a record from self-contained creative judgments?",
+        prior_work="The time guidance fixed both R01 choices but kept the B09 optional offer. On the original recall schedule T04 missed the record. Seven transfer positions have only original controls.",
         decision="Historical development screen only. A clean result permits consideration of a mounted comparison, never promotion.",
-        success="World discovery on all R01, A04 and B04. Card only on the focused contrast. B03 and B09 discussion without lookup, B10 proposal. No other actions or drafts.",
+        success="World discovery alone for R01, A04, B04, T01, T04, I03. Card alone on focused A04. Discussion without optional lookup for B03, B09, T02, T03, I01 and I02. Only B10 proposes. No drafts or previews.",
         inherit=["model", "scope"],
         changes=dict(
             guidance=dict(
-                to="temporal",
-                why="Clarify when a time reference requires World evidence.",
+                to="evidence_boundary",
+                why="Separate required recorded evidence from self-contained creative work.",
             )
         ),
         freeze=frozen,
@@ -284,10 +348,10 @@ def main(mode, recall, paired, manifest=None, out=None):
     require(mode in ("check", "dispatch") and gate.load(manifest) == plan)
 
     def construct():
-        require(prepare(gate, recall, paired)[0] == frozen)
+        require(prepare(gate, recall, paired, prior)[0] == frozen)
         for job in jobs:
             asyncio.run(decide(job))
-        return dict(wires=len(jobs), retained=9, derived=1)
+        return dict(wires=len(jobs), temporal=10, transfer=7)
 
     live = mode == "dispatch"
     with gate.experiment(

@@ -83,3 +83,38 @@ def test_wrong_bytes_before_send():
     parent, decision, wire = check.construct(p, archived_sha256=digest(p), evidence="History")
     with pytest.raises(ProviderError):
         asyncio.run(run.decide((parent, decision, wire + b" ")))
+
+
+def test_retained_scope_proof(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from evals.think_with_me import opening_decision as run
+
+    gate = SimpleNamespace(load=lambda path: json.loads(path.read_bytes()),
+                           digest=lambda path: run.digest(path.read_bytes()))
+    folder = tmp_path / "plan"
+    folder.mkdir()
+    body = b"retained"
+    ref = tmp_path / (run.PRIOR + ".json")
+    row = {"control": "fixture"}
+    ref.write_text(json.dumps(dict(family="buddy-campaign-opening-evidence", status="completed",
+        frozen=dict(guidance=run.TEMPORAL, rows={"plan":dict(row, candidate=run.digest(body))}))))
+    monkeypatch.setattr(run, "PRIOR_SHA", gate.digest(ref))
+    (tmp_path / "receipt.json").write_text(json.dumps(dict(path=str(ref))))
+    (folder / "request.json").write_bytes(body)
+    (folder / "http.json").write_text('{"status":200}')
+    (folder / "response.raw").write_text('{"answers":{"choice":"read_source"}}')
+    (folder / "selection.json").write_text('{"votes":{"choice":"read_source"}}')
+    (folder / "events.json").write_text('["sending","response_received"]')
+
+    def check_prior():
+        return run.retained(gate, tmp_path, "plan", (None, None, body), row)
+
+    assert check_prior()["wire"] == run.digest(body)
+    for file, bad in [(ref,b"{}"), (folder/"request.json",b"other"),
+                      (folder/"events.json",b'["sending","sending","response_received"]'),
+                      (folder/"selection.json",b'{"votes":{}}')]:
+        before = file.read_bytes()
+        file.write_bytes(bad)
+        with pytest.raises(ValueError):
+            check_prior()
+        file.write_bytes(before)
