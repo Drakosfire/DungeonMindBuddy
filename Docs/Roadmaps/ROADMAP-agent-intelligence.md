@@ -131,8 +131,10 @@ The [record descriptions](../../src/application_state/agent_conversation/world_s
 The candidate reached 43/52 recall. It offered exactly the intended options
 in 9/10 answers, but only 5/10 passed reuse. Four answers lost roster support
 and one implied prior preparation for an option cut before preparation.
-Preserve the 41/52 reference. Test factual support through the recommendation
-before adopting any change.
+Preserve the 41/52 reference. The [separate premise follow-up](../../evals/think_with_me/campaign-session-options.md#follow-up-on-separating-cited-premises)
+stopped after 31 turns. Three required roster citations were already absent
+from validated answers despite the writer receiving those records. No score
+or repeat. Inspect how conclusions bind multiple sources before further tuning.
 
 ### 1D. Communicate uncertainty and verify delivery
 
