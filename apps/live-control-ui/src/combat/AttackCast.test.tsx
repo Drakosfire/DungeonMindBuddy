@@ -314,3 +314,22 @@ it('keeps condition immunity independent from damage defenses on a paid hit',asy
   fireEvent.click(screen.getByText(/Roll attacks/));
   await waitFor(()=>expect(Object.values(send.mock.lastCall?.[0].rulings)).toMatchObject([{condition_immune:true,defense:'resistance'}]));
 });
+
+it('offers the current buffer and the rolled value without target selection',async()=>{
+  const actor=playerActor({pc_id:'test',revision:1,operation_id:crypto.randomUUID(),created_at:'',
+    digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Wizard'}])},'native');
+  const send=vi.fn(async(x:any)=>x.answers.length===2?{status:'saved'}:{status:'ask',request:'r'+x.answers.length,pools:balances,
+    decision:!x.slot?{kind:'slot',options:[2]}:x.answers.length?{kind:'replacement',current:18,offer:12}:
+      {kind:'temporary',count:2,sides:4,modifier:9,current:18,components:'V, S, M',casting_time:'Action'}});
+  render(<AttackCast inspecting paid name="Ward" actor={actor} occurrence="self" version="sheet"
+    casting={{key:'self',send} as unknown as Casting} close={()=>{}} draft={{entities:[actor]} as CombatEncounterDraft}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Ward'}));
+  const dice=await screen.findAllByLabelText('d4');
+  expect(screen.queryByLabelText('Target Wizard')).toBeNull();
+  dice.forEach((el,i)=>fireEvent.change(el,{target:{value:String(i+1)}}));
+  fireEvent.click(screen.getByText(/Compare →/));
+  expect(await screen.findByText('Keep 18')).toBeTruthy();
+  fireEvent.click(screen.getByText('Take 12'));
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({targets:[],requirements_checked:true,answers:[
+    {request:'r0',value:{faces:[1,2]}},{request:'r1',value:'take_new'}]}));
+});
