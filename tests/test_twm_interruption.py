@@ -358,3 +358,96 @@ def test_creative_partner_preserves_interrupted_prefix(tmp_path, monkeypatch):
     (path / "request.json").write_text(json.dumps(request))
     with pytest.raises(ValueError):
         interrupted.verify(path, turn, creative_partner=True)
+
+
+@pytest.mark.parametrize("page,surface", [
+    ("Home", "workspace"), ("Adventure Prep", "plan"),
+    ("Adventure Run", "play"), ("Build", "build"),
+])
+def test_supplemental_failure_matches_original_send(tmp_path, page, surface):
+    d = tmp_path / "R02"
+    d.mkdir()
+    step = dict(id=d.name, message="Who arrived?", page=page)
+    request = dict(surface=dict(surface_id=surface), message=step["message"], owner_scope=dict(world_id="world"),
+                   turn_id="client", client_thread_id="client")
+    turn = dict(turn_id="saved", user_text=step["message"],
+                lifecycle_status="interrupted", assistant_text=None)
+    save(d, "request", request)
+    from evals.think_with_me.journey import PAGES
+    save(tmp_path, "fixture", dict(steps=[step], record=dict(world="world", active="run-id",
+         plan=dict(document_id="doc"), build=dict(document_id="doc"))))
+    params = dict(world="world")
+    if surface in ("plan", "build"):
+        params.update(documentId="doc")
+    if surface == "play":
+        params.update(mode="run", run="run-id")
+    location = dict(name=page, path=PAGES[page][0], params=params)
+    save(d, "arrival", dict(location=location))
+    save(d, "browser", dict(status=200, submission=request, location=location,
+                            visible_ms=None, visibleTurn=None))
+    save(d, "delivery-failure", dict(status=503, turn_id="saved"))
+
+    def check(code):
+        detail = dict(code=code)
+        event = dict(schema="dmb_build_turn_stream_v1", client_turn_id="client",
+                     kind="error", status=503, detail=detail)
+        raw = ("data: " + json.dumps(event) + "\n\n").encode()
+        wire = dict(raw_body_hex=raw.hex(), status=200, complete=True,
+                    content_type="text/event-stream")
+        (d / "plan-wire-response.json").write_text(json.dumps(wire))
+        (d / "answer-http.json").write_text(json.dumps(dict(status=503, body=dict(detail=detail))))
+        interrupted.terminal(d, turn, step=step)
+
+    for other in {"workspace", "plan", "play", "build", "unknown"} - {surface}:
+        with pytest.raises(ValueError, match="Unrecognized"):
+            check(other + "_jev_delivery_failure")
+    check(surface + "_jev_delivery_failure")
+    if page == "Home":
+        with pytest.raises(ValueError, match="Unrecognized"):
+            interrupted.terminal(d, turn, step=dict(step, page="Graph"))
+    with pytest.raises(ValueError):
+        interrupted.terminal(d, dict(turn, assistant_text="answer"), step=step)
+    with pytest.raises(ValueError):
+        interrupted.terminal(d, turn, step=dict(step, message="Different"))
+    with pytest.raises(ValueError):
+        interrupted.terminal(d, turn, step=dict(step, id="R03"))
+    with pytest.raises(ValueError):
+        interrupted.terminal(d, turn, step=step, campaign=True)
+    with pytest.raises(ValueError):
+        interrupted.delivery_code(False, step=step, request=dict(request, client_thread_id="other"))
+    with pytest.raises(ValueError):
+        interrupted.delivery_code(False, step=step, request=dict(request, surface=dict(surface_id="other")))
+
+
+def test_supplemental_verify_original_page(tmp_path, monkeypatch):
+    simulate(tmp_path, monkeypatch)
+    d = tmp_path / "candidate" / "group-05" / "B06"
+    turn = load(d, "history-after")["turns"][0]
+    req = dict(load(d, "request"), surface=dict(surface_id="plan"))
+    (d / "request.json").write_text(json.dumps(req))
+    step = dict(id=d.name, message=req["message"], page="Adventure Prep")
+    save(d.parent, "fixture", dict(steps=[step], record=dict(world="world", plan=dict(document_id="doc"))))
+    location = dict(name=step["page"], path="/adventure", params=dict(world="world", documentId="doc"))
+    save(d, "arrival", dict(location=location))
+    browser = dict(load(d, "browser"), location=location, submission=req)
+    path = d / "browser.json"
+    path.write_text(json.dumps(browser))
+    assert interrupted.verify(d, turn, step=step)
+    with pytest.raises(ValueError, match="Ambiguous"):
+        interrupted.verify(d, turn, step=step, creative_partner=True)
+    for change in (dict(submission=dict(req, message="other")), dict(location=dict(name="Home"))):
+        path.write_text(json.dumps(dict(browser, **change)))
+        with pytest.raises(ValueError, match="Unrecognized"):
+            interrupted.verify(d, turn, step=step)
+    for wrong in (dict(location, path="/graph"), dict(location, params=dict(world="world", documentId="doc", mode="run")),
+                  dict(location, params=dict(world="world", documentId="other")),
+                  dict(location, params=dict(world="world"))):
+        path.write_text(json.dumps(dict(browser, location=wrong)))
+        (d / "arrival.json").write_text(json.dumps(dict(location=wrong)))
+        with pytest.raises(ValueError, match="location"):
+            interrupted.verify(d, turn, step=step)
+    # The last location lacks documentId. A return via navigation permits that.
+    fixture = load(d.parent, "fixture")
+    fixture["steps"] = [dict(step, id="first"), dict(step, id="away", page="Home"), step]
+    (d.parent / "fixture.json").write_text(json.dumps(fixture))
+    assert interrupted.verify(d, turn, step=step)
