@@ -99,6 +99,12 @@ Deliver these changes serially, keeping each contract and its readers compatible
 
 ### 1B. Research the question the GM asked
 
+The [focused-document diagnostic](../../evals/think_with_me/campaign-opening-selection.md#focused-document-scope)
+selected World research for both Adventure starts while preserving a
+card-only request. Hold at 11/12 changed routes. The follow-up asking how
+the crew could help still offered optional research. Five unchanged menus
+stayed offline. Preserve the T04 attribution miss and prior scores.
+
 Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Inspect the existing multi-session questions and their cited passages. Score each part separately.
 
 ### 1C. Reconcile the records
