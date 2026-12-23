@@ -280,6 +280,25 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 **[H4 · Poison Spray](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)** — Revision 13 constructed 8/339 offline. One new attack came from typed Gold relationships with the other 338 outcomes unchanged. Runtime admission remains separate.
 
+### Standing H4/H5 goal · Deterministic projection of all SRD spells
+
+[Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
+· [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)
+
+**Current decision.** Revision 13 constructs 8/339, with four live generated
+attacks. Full coverage remains unmeasured. The audit flags 72 roots for
+both damage and saves. Three already construct offline. Start with the
+save-damage path using Acid Splash, a slotless area cast. Prove shared dice
+and distinct save results. Circle of Death tests half damage and payment
+boundaries. Inflict Wounds rejects a second recipient. Require no change
+to existing attack outcomes. Keep unsupported grants inspectable until
+their prerequisites are qualified.
+
+Reuse direct tracker targeting. Each area member appears once. Ask for
+one shared roll and individual saves, apply one atomic encounter change,
+and verify undo. Keep the GM responsible for area membership.
+
 ### Statblock casting · Target on the tracker
 
 Goal — after a statblock attack requests targets, show the tracker in
