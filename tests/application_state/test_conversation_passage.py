@@ -1019,3 +1019,26 @@ def test_successive_document_undo(chat, mode, monkeypatch):
     chat.edit = dict(target="previous", title="Mirathorn", operation="replace", original="dusk", replacement="night")
     chat.post("build", "Change that to night.", previous=previous)
     assert chat.read().markdown == OLD.replace("dusk", "night")
+
+
+def test_successive_document_undo_stops_after_creation(chat):
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    older = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+    created = chat.post("workspace", "Create Sundial. " + OLD, previous=older)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Sundial", operation="replace", original="dusk", replacement="noon")
+    changed = chat.post("build", "Change dusk to noon in that page.", previous=created)
+    assert len(pages.list_pages(world_id=WORLD)) == 3
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="previous", title=None)
+    latest = changed
+    for original in [changed, created]:
+        latest = chat.post("play", "Undo that.", previous=latest)
+        assert latest["document_reversal"]["original"] == original["turn_id"]
+        assert chat.post(repeat=True)["document_reversal"] == latest["document_reversal"]
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+    refused = chat.post("workspace", "Undo one more.", previous=latest)
+    assert not refused.get("document_reversal") and chat.read().markdown == NEW
