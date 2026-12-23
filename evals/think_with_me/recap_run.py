@@ -110,6 +110,8 @@ def replay_group(directory, case, arm):
     row["pages"] = recap_replay.audit(
         path, case, arm, record, evidence["capture"]["saved"]
     )
+    if case.key in ("D01", "D04"):
+        row["account_reopened"] = recap_replay.account_reopened(case, row["pages"])
     return json.loads(json.dumps(row, allow_nan=False))
 
 

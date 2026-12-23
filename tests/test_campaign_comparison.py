@@ -48,3 +48,17 @@ def test_preparation_read_is_exact_even_when_empty():
                      [dict(roster, template=dict(revision=3))]):
             with pytest.raises(ValueError, match="Different preparation"):
                 verify(case, rows)
+
+
+def test_reopening_is_separate_from_attribution():
+    from evals.think_with_me.recap_replay import account_reopened
+
+    for case in (CASES[0], CASES[3]):
+        title = case.documents[0].title
+        pages = dict(forwarded=[title], cited=[], display_failures=[])
+        assert not account_reopened(case, pages)
+        assert not account_reopened(case, dict(pages, cited=["Other"]))
+        pages["cited"] = [title]
+        assert account_reopened(case, pages)
+        for phase in ("before", "after"):
+            assert not account_reopened(case, dict(pages, display_failures=[(phase, 0)]))

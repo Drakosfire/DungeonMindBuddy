@@ -180,3 +180,9 @@ def audit(path, case, arm, record, saved):
     )
     result.update(recap_readback.verify(path, record, saved))
     return result
+
+
+def account_reopened(case, pages):
+    """Mechanical witness only, after audit binds claim, API and both displays."""
+    document, = case.documents
+    return document.title in pages["cited"] and not pages["display_failures"]

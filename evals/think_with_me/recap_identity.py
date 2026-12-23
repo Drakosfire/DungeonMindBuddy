@@ -12,14 +12,14 @@ from . import admission as a, observed, supplemental_run as run
 from .campaign_comparison import CASES
 from .full_replay import require
 
-FAMILY = "buddy-campaign-page-authority-v1"
-EVIDENCE = Path(__file__).with_name("campaign_page_authority.md")
+FAMILY = "buddy-campaign-cited-attribution-v1"
+EVIDENCE = Path(__file__).with_name("campaign_cited_attribution.md")
 PRODUCTS = dict(
-    control="2dc65bd4b73757825e6d9356b14a78e2347b20da",
-    candidate="dd68560ea85731c441059a48e5f21582f63d3b93",
+    control="880d8cd81fc03000a1a2ae5aacae292c35156cd1",
+    candidate="e853498f2f9941b300783b9864e9751858a20f7e",
 )
 BUNDLES = dict.fromkeys(
-    PRODUCTS, "64e03309f264249d78a7fe49d04d72a868f569f4be9e61a941bc03c5ed073187"
+    PRODUCTS, "66ec1f8ab28cdbc6412f44d1561f635e6411d51154aeab2b8b462c0f2f4a77ac"
 )
 
 
@@ -150,16 +150,16 @@ def registration(gate, pins):
         baseline=record["baseline"],
         evidence_sha256=record["evidence_sha256"],
         mode="ablation",
-        question="Does explicit page attribution prevent inferring a verified recap from a page title?",
-        prior_work="Original D comparison 10/12 vs 9/12. Scoped uncertainty 9/12 each, both missed D04. Preserve historical scores.",
-        repeat_reason="Matched current control is needed for a new D04 instruction and corrected blind labels. Prior candidate did not expose D04 to that instruction.",
-        decision="Assess ordinary-page attribution for development only. No promotion claim.",
-        success="Net gain, D04 improves, D01 D02 D03 D09 D10 pass, no new unsupported events, delivery failures, access violations or unintended effects.",
+        question="Can a writer distinguish ordinary page attribution from verified play while retaining a clickable source?",
+        prior_work="Ordinary page study 11/12 to 12/12. Only D04 gained, but it lost the source link. Keep those grades.",
+        repeat_reason="A new instruction requests a cited account separate from discussion. The original D04 candidate was discussion only.",
+        decision="Assess development transfer only. Preserve the independent text grade and the reopening result.",
+        success="Net gain, D04 improves, D01 and D04 reopen supporting quotes, D01 D02 D03 D09 D10 pass, no new unsupported events, delivery failures, access violations or unintended effects.",
         inherit=sorted(k for k in base if base[k] == actual[k]),
         changes={
             "src": dict(
                 to=actual["src"],
-                why="Add ordinary page attribution to World answers with non-recap page guidance.",
+                why="Request cited ordinary page accounts and state outstanding play uncertainty separately.",
             )
         },
         freeze=frozen,
