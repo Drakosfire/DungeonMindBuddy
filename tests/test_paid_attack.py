@@ -702,3 +702,82 @@ def test_hold_missing_or_changed_consequence_before_targeting(monkeypatch, retur
             {"dc": 15},
             [],
         )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="release binary")
+@pytest.mark.parametrize("level", [7, 8, 9])
+def test_linked_union_fixed_pool(monkeypatch, level):
+    saved, a, pair, sheet = wizard()
+    sheet.update(classes="Cleric 17", level=17, abilities={"wis": 18}, attacks="")
+    fields = pair[1].evidence.spans
+    for span in fields:
+        span.text = {
+            "spellName1": "Fire Storm",
+            "spellCastingClass0": "Cleric",
+            "spellCastingAbility0": "WIS",
+            "spellSource1": "Cleric",
+            "spellPage1": "SRD 5.2.1 132",
+        }.get(span.id, span.text)
+    slot = str(level)
+    for field, text in [("spellSaveDC0", "18"), ("spellSlotHeader" + slot, "1 Slot O")]:
+        fields.append(
+            NS(id=field, page=5, text=text, locator=Widget(field=field, occurrence=1))
+        )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {slot: 0}
+    a.adjust = {slot: 1}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {slot: 1}
+    a.slot = level
+    q = run()["decision"]
+    assert (q["shape"], q["maximum_cubes"], q["extent"], q["range_feet"]) == (
+        "adjacent_cubes",
+        10,
+        10,
+        150,
+    )
+    assert q["area_effect"]["condition"] == "burning"
+    a.targets = ["b", "a"]
+    a.rulings = {key: c.Ruling(scope="character", modifier=2) for key in a.targets}
+    a.requirements_checked = True
+    r = run()
+    assert r["decision"]["count"] == 7 and r["decision"]["sides"] == 10
+    a.answers.append({"request": r["request"], "value": {"faces": [3] * 7}})
+    for _ in range(2):
+        r = run()
+        assert current[0].revision == 2
+        face = 16 if r["decision"]["target"] == "a" else 15
+        a.answers.append(
+            {"request": r["request"], "value": {"d20": [face], "dice": {}}}
+        )
+    assert run()["status"] == run()["status"] == "saved"
+    assert [e.hp for e in current[0].draft.entities] == [30, 19]
+    assert latest(None, None, None, None, "slot:" + slot) == (2, 0)
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert latest(None, None, None, None, "slot:" + slot) == (3, 1)
+
+
+@pytest.mark.parametrize("key", ["maximum_cubes", "range_feet"])
+def test_hold_missing_union_dimensions(monkeypatch, key):
+    from apps.live_control_server.services import save_cast
+
+    save = {
+        "ability": "dexterity",
+        "shape": "adjacent_cubes",
+        "extent": 5,
+        "range_feet": 60,
+        "maximum_cubes": 3,
+    }
+    quote = {**save, "status": "quoted", "program": "same"}
+    del quote[key]
+    monkeypatch.setattr(save_cast.attack_worker, "ask", lambda _: quote)
+    with pytest.raises(save_cast.Conflict, match="Mismatched"):
+        save_cast.resolve(
+            {},
+            NS(targets=[], slot=7),
+            {"save": save, "program": "same"},
+            {"dc": 18},
+            [],
+        )
