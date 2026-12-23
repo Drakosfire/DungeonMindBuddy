@@ -207,7 +207,7 @@ execution_state:
       **`llm_enabled`** **False**, **`retrieval_only`** **True**; caveat in PR narrative preserves **possible gold-quality** explanation for **`unchanged_fail`**
       rows pending hierarchy-content audit — not framed as verified retrieval regressions alone. Final review: APPROVE requested, posted **`COMMENTED`**
       (self-review fallback, review id **`4268385088`**); cost **`$0`**. Separate lane unchanged: PR #12 combined payload still **`promotion_gate_candidate.status:none_found`**.
-      **`github-pr-13`** judgment + tightened rubrics recorded below; **`HANDOFF-pr13`** + addendum archived under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
+      **`github-pr-13`** judgment + tightened rubrics recorded below; PR #13 delivery evidence + addendum archived under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
       Promotion remains blocked (**`none_found`** **plus** holdout **`unchanged_fail`** saturation); **`execution_state`** narrative points **next gate** toward
       deciding **gold-audit** vs **promotion-rule / acceptance-criteria revision** vs **wider falsification cohorts**.
     - >-
@@ -403,7 +403,7 @@ changelog:
     version: 33
     summary: >-
       **C1S4 PR #65–#67 doc-sync:** CHECKLIST Reanchor block + Step 2C/2D/PR milestone rows closed; Step 6 scaffold noted;
-      scaffold handoff archived ``2026-05-22``; integration_notes prepend PR65–67 merge lines; artifact commit ``e4a2495``
+      scaffold delivery evidence recorded ``2026-05-22``; integration_notes prepend PR65–67 merge lines; artifact commit ``e4a2495``
       (PR67 canvas diagnostics + last Step 2C/canvas JSON) landed on main. Cost **$0**.
   - at: "2026-05-14T12:00:00Z"
     version: 32
@@ -429,21 +429,21 @@ changelog:
   - at: "2026-05-13T16:43:34Z"
     version: 29
     summary: >-
-      PR #22 merged (64b7546dbf72bed6feb911408c7f28cec2d008fd): query-text-gated compact route-equivalence aliases in `breadcrumb_query_run.py`; structural-token guard + direct test; refreshed committed baselines + L3 deltas/question-deltas + README; thirteen-path allowlist; §7 on `1de5524e08b2f3b697794c6162a3b7a37e957c86` (20 breadcrumb harness tests; 29 cohort tests; cohort check trio). Cost $0. Added `github-pr-22`; next_gate narrative + integration note + verdict table + judgment rubric + snapshot + workstream checklist; handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/pull/3040`.
+      PR #22 merged (64b7546dbf72bed6feb911408c7f28cec2d008fd): query-text-gated compact route-equivalence aliases in `breadcrumb_query_run.py`; structural-token guard + direct test; refreshed committed baselines + L3 deltas/question-deltas + README; thirteen-path allowlist; §7 on `1de5524e08b2f3b697794c6162a3b7a37e957c86` (20 breadcrumb harness tests; 29 cohort tests; cohort check trio). Cost $0. Added `github-pr-22`; next_gate narrative + integration note + verdict table + judgment rubric + snapshot + workstream checklist; delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/pull/3040`.
   - at: "2026-05-13T15:23:54Z"
     version: 28
     summary: >-
-      PR #21 merged (eabd3a83024b9cabe4a07cc22e4f072512730096): `_effective_delta_for_args` for question-delta write/check; regenerated C1S13 + natural committed `cohort_l3_ab_question_delta_*.json` pointers; four-path allowlist; §7 on `075ced328c59de89dfc47eeac7fe2ee7402fa93c` (29 cohort tests; question-delta checks). Cost $0. Added `github-pr-21`; next_gate narrative + integration note + verdict table + judgment rubric reference; handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. Updated `github-pr-20` judgment note (PR #21 no longer “pending follow-up”).
+      PR #21 merged (eabd3a83024b9cabe4a07cc22e4f072512730096): `_effective_delta_for_args` for question-delta write/check; regenerated C1S13 + natural committed `cohort_l3_ab_question_delta_*.json` pointers; four-path allowlist; §7 on `075ced328c59de89dfc47eeac7fe2ee7402fa93c` (29 cohort tests; question-delta checks). Cost $0. Added `github-pr-21`; next_gate narrative + integration note + verdict table + judgment rubric reference; delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. Updated `github-pr-20` judgment note (PR #21 no longer “pending follow-up”).
   - at: "2026-05-13T14:11:45Z"
     version: 27
     summary: >-
-      PR #20 merged (bb19d22910c4fb8720704ad6469d35165620936e): L3 question deep-dive canvas presentation — cohort title + summary/failure_diagnostic_summary header, per-card bucket/reasons/support_ratio_delta, compact baseline-vs-default must-hit grid for regressed/unchanged_fail, open unchanged_fail by default; five-path allowlist (`cohort_l3_question_deep_dive_canvas_emit.py`, tests, three generated canvases). §7 green on PR head (emitter tests 3; cursor_canvas_paths 5; manual C1S13 smoke via `python -c` because `review_external_pr.py verify` line-splits heredocs). Cost $0. Added `github-pr-20`; integration note; verdict table + judgment rubric reference; handoff archived under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
+      PR #20 merged (bb19d22910c4fb8720704ad6469d35165620936e): L3 question deep-dive canvas presentation — cohort title + summary/failure_diagnostic_summary header, per-card bucket/reasons/support_ratio_delta, compact baseline-vs-default must-hit grid for regressed/unchanged_fail, open unchanged_fail by default; five-path allowlist (`cohort_l3_question_deep_dive_canvas_emit.py`, tests, three generated canvases). §7 green on PR head (emitter tests 3; cursor_canvas_paths 5; manual C1S13 smoke via `python -c` because `review_external_pr.py verify` line-splits heredocs). Cost $0. Added `github-pr-20`; integration note; verdict table + judgment rubric reference; delivery evidence recorded under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
   - at: "2026-05-13T03:20:11Z"
     version: 26
     summary: >-
       PR #19 merged (75996c52cb074f8c46d8e8615a422605e566c963): promote equivalence-augmented cohort summary as default --write/--check lane; legacy baseline behind --mode baseline; refresh committed cohort_baseline_* + C1S13 scenario report pair; c1s13_holdout deep-dive emitter labels; nine-path allowlist; §7 passed on head 010898348
       (test_cohort_baseline_run 25; test_c1s13_holdout_l3_deep_dive_canvas_emit 2; cohort --check / --check-delta / --check-question-delta OK; legacy /tmp smoke OK; c1s13_holdout_l3_deep_dive_canvas_emit OK). Cost $0. Added github-pr-19; next_gate_command + integration note + workstream checklist + verdict table + judgment rubric reference + primary-files bullets updated;
-      atomic doc-sync archived HANDOFF-pr19 under https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46 + checklist session log + Reanchor + PR header line.
+      atomic doc-sync archived PR #19 delivery evidence under https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46 + checklist session log + Reanchor + PR header line.
   - at: "2026-05-13T01:40:16Z"
     version: 25
     summary: >-
@@ -451,7 +451,7 @@ changelog:
       (session-memory + harness + cohort pytest slices; corpus --all-blessed --check; cohort --check + C1S13 --check-question-delta OK; temp packet question-delta smoke shows
       scene_beat_packet_summary with questions_with_packet_units_added 21, total_packet_units_added 90, packet_beat_ids populated). Default retrieval and committed cohort_l3_ab_* unchanged;
       promotion still blocked (PR #12 none_found). Added github-pr-18; execution_state + integration note + workstream checklist + verdict table + judgment rubric reference updated;
-      atomic doc-sync archived HANDOFF-pr18 under https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46 + checklist session log + Reanchor + PR header lines.
+      atomic doc-sync archived PR #18 delivery evidence under https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46 + checklist session log + Reanchor + PR header lines.
   - at: "2026-05-12T22:14:57Z"
     version: 24
     summary: >-
@@ -459,7 +459,7 @@ changelog:
       (scene-beat + session-memory tests 12; breadcrumb harness 13; cohort tests 23; corpus memory --all-blessed --check OK; cohort --check + C1S13 --check-question-delta OK;
       temp scene-beat question-delta smoke OK). Temp C1S13 readout improved 0 / regressed 0 / unchanged_pass 16 / unchanged_fail 9; beat meta record_count 63,
       records_with_beat_id 62, beat_count 12; live annotation smoke ~$0.15. Default retrieval and committed cohort_l3_ab_* artifacts unchanged; promotion still blocked
-      (PR #12 none_found). Added github-pr-17; execution_state + integration note updated; atomic doc-sync archived HANDOFF-pr17 under https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46 +
+      (PR #12 none_found). Added github-pr-17; execution_state + integration note updated; atomic doc-sync archived PR #17 delivery evidence under https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46 +
       checklist session log + Reanchor.
   - at: "2026-05-12T20:24:05Z"
     version: 23
@@ -467,7 +467,7 @@ changelog:
       PR #16 merged (7978cd06151e6104fe064eba2e4c0fed1bb9a8f3): L3 question-delta failure diagnostics — strict allowlist 6/6; §7 passed on head e110be8
       (cohort tests 22; canvas compatibility 6; lexicon+breadcrumb 37; question-delta regenerate + check trio OK); committed tight/natural/C1S13 question-delta
       JSON now include failure_diagnostic + failure_diagnostic_summary; ranking/default retrieval unchanged; promotion still blocked (PR #12 none_found). Added
-      github-pr-16; execution_state + integration note + current-state snapshot + workstream checklist updated; atomic doc-sync archived HANDOFF-pr16 under
+      github-pr-16; execution_state + integration note + current-state snapshot + workstream checklist updated; atomic doc-sync archived PR #16 delivery evidence under
       https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46 + checklist session log + Reanchor.
   - at: "2026-05-12T01:40:00Z"
     version: 22
@@ -475,7 +475,7 @@ changelog:
       PR #15 merged (27b3eea7dd87331758ddd07e5919c5094f6702bd): C1S13 hierarchy gold audit — strict allowlist 1/1; §7 passed; temp holdout rerun question_count 25 with
       regressed 0 / improved 0 / unchanged_pass 0 / unchanged_fail 25; retrieval-only cost $0; Wolf/Mossglade mappings corrected; unchanged_fail saturation unchanged;
       promotion still blocked pending broader judgment path (PR #12 none_found holds). Added `github-pr-15`; `execution_state.next_gate_command` + `flagged_followups` + integration note
-      updated; atomic doc-sync moved HANDOFF-pr15 to archive + checklist session log + Reanchor.
+      updated; atomic doc-sync moved PR #15 delivery evidence to archive + checklist session log + Reanchor.
   - at: "2026-05-12T00:48:43Z"
     version: 21
     summary: >-
@@ -484,7 +484,7 @@ changelog:
       `retrieval_only` true; question_delta readout question_count 25 with regressed 0 / improved 0 / unchanged_pass 0 / unchanged_fail 25; gold-quality caveat
       retained vs retrieval-only causal claims; alias-saturation `promotion_gate_candidate` still none_found — promotion blocked. Added `github-pr-13`; integration note +
       `execution_state.next_gate_command` extended with holdout invariant bundle + narrative toward gold-audit vs promotion-rule vs broader cohorts.
-      Atomic doc-sync archived HANDOFF-pr13 holdout + addendum; checklist fifteenth session log + Reanchor updated.
+      Atomic doc-sync archived PR #13 delivery evidence holdout + addendum; checklist fifteenth session log + Reanchor updated.
   - at: "2026-05-12T00:22:14Z"
     version: 20
     summary: >-
@@ -492,7 +492,7 @@ changelog:
       (`c1s13_norm_smoke.records_meta.jsonl` + `.json`; rows/unit_count 68; records_with_routes 0; size_bytes 31286;
       no code/gold/frozen cohort outputs). Clears PR #13 missing-file blocker while PR #13 stays open/request-changes
       until regenerated holdout cohort artifacts verify. Added `github-pr-14` judgment + rubric; integration note +
-      `execution_state.next_gate_command` reanchor pointing external loop back to HANDOFF-pr13 §7 / `verify 13`; checklist
+      `execution_state.next_gate_command` pointed to the then-pending PR #13 holdout verification; checklist
       Reanchor + session log + delivery record synced.
   - at: "2026-05-11T20:37:15Z"
     version: 19
@@ -504,7 +504,7 @@ changelog:
       `promotion_gate_candidate.status: none_found`. `external_pull_requests` gains `github-pr-12` with
       judgment record + rubric (threshold evidence before default flip; read-only question-delta inputs;
       schema/markers; legacy lanes green; retrieval-only lane). Execution narrative: promotion still blocked,
-      now with explicit threshold-scan negative. Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. Checklist
+      now with explicit threshold-scan negative. delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. Checklist
       Reanchor + session log synced.
   - at: "2026-05-11T19:42:00Z"
     version: 18
@@ -514,7 +514,7 @@ changelog:
       now forwards `--manifest` through `--check-delta` / `--check-question-delta` reruns and writes
       active-lane `scenario_level_delta_path`; emitter now supports `--input` / `--output` while preserving
       default behavior. `external_pull_requests` gains `github-pr-11` with rubric bullets for manifest-aware
-      boundary checks and wider-cohort deterministic contracts. Handoff archived under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
+      boundary checks and wider-cohort deterministic contracts. delivery evidence recorded under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
       Checklist Reanchor + Phase C evidence + session log synced.
   - at: "2026-05-11T14:58:00Z"
     version: 17
@@ -527,7 +527,7 @@ changelog:
       now includes emitter tests + `--check-question-delta` + emitter run. `external_pull_requests`
       gains `github-pr-10` with rubric bullets for per-question determinism, route-vs-support
       distinction, generated-marker contract, allowlist lock, and retrieval-only cost lane.
-      Handoff archived under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. Checklist Reanchor + Phase C evidence +
+      delivery evidence recorded under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. Checklist Reanchor + Phase C evidence +
       session log synced.
   - at: "2026-05-11T04:25:00Z"
     version: 16
@@ -569,7 +569,7 @@ changelog:
       canvas skip flags from manifest before widening cohort). PLAN narrative renumber:
       former PR 6.5 L2 slice is **PR #7**; producer `manifest_hash` lane is **PR #8**.
       Re-sequencing: L2 on tight cohort shows null signal — wider cohort or PR #8 next.
-      Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/5d276eb72df157f339c1fc8d609e4d5ed5e3d52b`.
+      delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/5d276eb72df157f339c1fc8d609e4d5ed5e3d52b`.
       Checklist Reanchor + session log + PR header synced.
   - at: "2026-05-11T02:05:00Z"
     version: 13
@@ -749,7 +749,7 @@ external_pull_requests:
       Merged to main on 2026-05-13T15:23:54Z (merge commit eabd3a83024b9cabe4a07cc22e4f072512730096).
       Verified PR head 075ced328c59de89dfc47eeac7fe2ee7402fa93c: four-path allowlist; §7 green on non-heredoc commands
       (`uv run pytest tests/test_cohort_baseline_run.py -q` -> 29 passed; C1S13 + natural + default `--check-question-delta` OK).
-      `review_external_pr.py verify` still line-splits handoff heredoc smoke; parent-owned one-line `python -c` pointer asserts OK.
+      `review_external_pr.py verify` still line-splits PR heredoc smoke; parent-owned one-line `python -c` pointer asserts OK.
       Operator merge after re-review round addressing natural committed regeneration. Cost $0.
     judgment_record:
       verdict: accepted
@@ -783,7 +783,7 @@ external_pull_requests:
       Verified PR head 0f7d93cf26dcbfc71f6bdf771aa6bf543af84673: strict §4 allowlist 5/5; §7 green on non-heredoc commands
       (`uv run pytest tests/test_cohort_l3_question_deep_dive_canvas_emit.py -q` -> 3 passed;
       `uv run pytest tests/test_cursor_canvas_paths.py -q` -> 4 passed; three canvas regeneration module runs exit 0).
-      `review_external_pr.py verify` line-split the handoff heredoc smoke block; parent reran equivalent `python -c` smoke on PR head (pass).
+      `review_external_pr.py verify` line-split the PR heredoc smoke block; parent reran equivalent `python -c` smoke on PR head (pass).
       Verdict APPROVE expressed as COMMENTED under self-review fallback (review id 4282442311). Cost $0.
     judgment_record:
       verdict: accepted
@@ -882,7 +882,7 @@ external_pull_requests:
         clear PR #12 promotion_gate_candidate none_found or authorize default flip.
     rubric_when_we_judge:
       - >-
-        **Strict eleven-path scene-beat allowlist:** worker PR touches only the HANDOFF-pr17 §4 table paths; any corpus, gold,
+        **Strict eleven-path scene-beat allowlist:** worker PR touches only the eleven paths in [PR #17's merged diff](https://github.com/Drakosfire/DungeonMindBuddy/commit/28e98a89e591e7203d0b163d2ab445ac11509995); any corpus, gold,
         canvas, planner, prompt, or committed `cohort_l3_ab_*` JSON edit ⇒ scope creep revert.
       - >-
         **Default retrieval byte-identity:** scene-beat flags off must preserve legacy harness outputs; same-beat expansion only
@@ -921,7 +921,7 @@ external_pull_requests:
         Does not clear PR #12 promotion_gate_candidate none_found for alias-saturation production promotion; does not change breadcrumb harness default ranking flags or committed L3 question-delta JSON beyond coherence with refreshed baselines.
     rubric_when_we_judge:
       - >-
-        **Strict nine-path baseline-promotion allowlist:** worker PR touches only HANDOFF-pr19 §4 paths (`cohort_baseline_run.py`, `tests/test_cohort_baseline_run.py`, `c1s13_holdout_l3_deep_dive_canvas_emit.py`, `tests/test_c1s13_holdout_l3_deep_dive_canvas_emit.py`, eval README, three committed `cohort_baseline_*.json`, two `cohort_l3_ab_scenario_report_c1s13_v1_*.json`);
+        **Strict nine-path baseline-promotion allowlist:** worker PR touches only the nine listed paths (`cohort_baseline_run.py`, `tests/test_cohort_baseline_run.py`, `c1s13_holdout_l3_deep_dive_canvas_emit.py`, `tests/test_c1s13_holdout_l3_deep_dive_canvas_emit.py`, eval README, three committed `cohort_baseline_*.json`, two `cohort_l3_ab_scenario_report_c1s13_v1_*.json`);
         any corpus, gold, producer JSONL, planner prompt, harness default-flag, or `Cursor-managed runtime canvas outputs` runtime output edit ⇒ scope creep revert.
       - >-
         **Default `--check` must validate promoted artifacts:** after merge, `cohort_baseline_run --check` with no explicit `--mode` must byte-validate the refreshed committed `cohort_baseline_*` files; forgetting regeneration while flipping argparse defaults is merge-blocking.
@@ -930,7 +930,7 @@ external_pull_requests:
       - >-
         **Folded §7 heredocs are parent-owned:** when §7 uses `python - <<'PY'` blocks, `review_external_pr.py verify` line-splits may not execute them — parent reruns folded blocks before accept when rubric depends on them (carry-forward from PR #18).
       - >-
-        **Retrieval-only economics:** slice stays `llm_enabled: false` / `retrieval_only: true` on cohort summaries unless handoff budgets LLM steps; cost $0 on deterministic §7 unless quoted otherwise.
+        **Retrieval-only economics:** slice stays `llm_enabled: false` / `retrieval_only: true` on cohort summaries unless PR budgets LLM steps; cost $0 on deterministic §7 unless quoted otherwise.
       - >-
         **Do not conflate cohort default with production promotion:** PR #12 `promotion_gate_candidate:none_found` can remain true while cohort default lane promotes — record which fork each PR addresses to avoid stale blocker language.
   - id: github-pr-18
@@ -962,7 +962,7 @@ external_pull_requests:
         promotion_gate_candidate none_found or authorize default-equivalence flip; promotion fork unchanged.
     rubric_when_we_judge:
       - >-
-        **Strict eight-path scene-packet allowlist:** worker PR touches only HANDOFF-pr18 §4 paths (`session_memory_query.py`,
+        **Strict eight-path scene-packet allowlist:** worker PR touches only the eight listed paths (`session_memory_query.py`,
         `breadcrumb_query_grader.py`, `breadcrumb_query_run.py`, `cohort_baseline_run.py`, eval README, three named test modules);
         any corpus, gold, canvas, planner prompt, or committed `cohort_l3_ab_*` JSON edit ⇒ scope creep revert.
       - >-
@@ -973,7 +973,7 @@ external_pull_requests:
         **Folded §7 heredocs are parent-owned:** `review_external_pr.py verify` line-splits multi-line `python - <<'PY'` scripts — automation-green
         without executing the full heredoc block is insufficient; parent reruns folded blocks manually (or one-shot shell) before accept when §7 depends on them.
       - >-
-        **Default lanes frozen:** flags off preserves harness byte-identity and existing cohort `--check*` committed paths; no LLM calls in slice; cost $0 unless handoff budgets annotation.
+        **Default lanes frozen:** flags off preserves harness byte-identity and existing cohort `--check*` committed paths; no LLM calls in slice; cost $0 unless PR budgets annotation.
   - id: github-pr-15
     url: https://github.com/Drakosfire/DungeonMindBuddy/pull/15
     plan_phase_primary: "5"
@@ -1015,7 +1015,7 @@ external_pull_requests:
         / L3 JSON / canvas regeneration belong to a separate scoped PR if readout materially moves.
       - >-
         **Retrieval-only falsification lane:** temp + committed cohort summaries used for invariants stay **`llm_enabled: false`**, **`retrieval_only: true`**, **`$0`**
-        unless the handoff budgets LLM steps.
+        unless the PR budgets LLM steps.
       - >-
         **Do not conflate rubric repair with promotion:** **`unchanged_fail:25`** persistence after PR #15 is **not** a retrieval regression claim — record explicitly in judgment notes when promotion narratives are discussed.
   - id: github-pr-13
@@ -1046,7 +1046,7 @@ external_pull_requests:
         default-equivalence ranking is still blocked without criterion or corpus follow-up noted in PLAN **`execution_state`**, not absent verification.
     rubric_when_we_judge:
       - >-
-        **Strict five-path holdout artifact allowlist:** any PR billing `c1s13_v1` must match `HANDOFF-pr13` §4 exactly (manifest + three frozen JSON summaries + generated deep-dive canvas under the named paths);
+        **Strict five-path holdout artifact allowlist:** any PR billing `c1s13_v1` must match [PR #13's merged diff](https://github.com/Drakosfire/DungeonMindBuddy/commit/761bd007af6e47210dc69a1a60b8afc42c751822) exactly (manifest + three frozen JSON summaries + generated deep-dive canvas under the named paths);
         extras ⇒ scope creep revert; prerequisite-only inputs belong in prerequisite PR slices, not silently folded into artifact generation PR diff stats.
       - >-
         **`cohort_baseline_run` check trio owns the falsification artifacts:** rerun `--baseline … --check`, `--delta … --check-delta`, and **`--check-question-delta …`** bound to **`--manifest`** for **`c1s13_v1.json`** —
@@ -1054,7 +1054,7 @@ external_pull_requests:
       - >-
         **`test_cohort_baseline_run`** + **`test_cohort_l3_question_deep_dive_canvas_emit`** pass counts anchored to PR head (**19 / 3** at merge verification) alongside legacy tight + natural **`--check*`** regressions unchanged.
       - >-
-        **`llm_enabled: false`** and **`retrieval_only: true`** on the frozen holdout baseline JSON must survive the Python smoke one-liners in authoritative handoffs — cost lane stays **`$0`** absent new LLM calls.
+        **`llm_enabled: false`** and **`retrieval_only: true`** on the frozen holdout baseline JSON must survive the Python smoke one-liners in the scoped PR verification — cost lane stays **`$0`** absent new LLM calls.
       - >-
         **`unchanged_fail` interpretation:** for **`c1s13_v1`** PR narratives **must** carry the Backlog-aligned caveat that **`unchanged_fail`** rows **may reflect gold/content-quality** hypotheses (hierarchy duplication smell),
         not asserted retrieval regressions absent an audit — identical rubrics from PR #14 prerequisite notes but now binding on merged holdout judgments.
@@ -1286,7 +1286,7 @@ external_pull_requests:
         Lands the first gated retrieval change: ranking sees extra alias tokens only when the new flag is set.
         Cohort runner can emit a byte-stable delta between baseline and with-equivalence modes; committed delta
         shows two scenarios regress on the tight cohort when the flag is on — that readout is the intended
-        falsification surface, not a merge blocker. Follow-ups captured in rubric: align handoff §7 commands with
+        falsification surface, not a merge blocker. Follow-ups captured in rubric: align verification commands with
         worker CLI; strengthen argv/CWD harness tests; investigate alias saturation before any default flip.
     rubric_when_we_judge:
       - >-
@@ -1296,9 +1296,9 @@ external_pull_requests:
         record's `route_equivalence_manifest_hash` before `write_route_equivalence_manifest`. Emission order
         remains `sorted(records, key=lambda r: r.record_id)`.
       - >-
-        **Handoff §7 commands must mirror worker CLI:** When the worker implements split flags (e.g. boolean `--write`
-        plus `--baseline <path>`), the handoff's verbatim §7 block MUST use that exact argv shape — `review_external_pr.py verify`
-        treats extracted lines as law; a handoff/implementation mismatch fails green on the wrong surface.
+        **Verification commands must mirror the implemented CLI:** When the worker implements split flags (e.g. boolean
+        `--write` plus `--baseline <path>`), declare the exact argument sequence in the PR verification plan and run it
+        on the submitted head.
       - >-
         **Derived-argv tests need multi-value discrimination:** A unit test that only asserts `--skip-c1s1-canvas-refresh`
         appears for `scenario_id == "c1s1"` cannot distinguish parameterization from a hardcoded literal; add a second
@@ -1720,11 +1720,11 @@ Build a stepwise, benchmark-first path from current Phase A state to a **fully a
 ## Current state snapshot
 
 - Active phase is **B**; **M1 complete**, **M2 in progress** (route-equivalence **sub-lane landed**; broader M2: entity-candidate + lexical-handle surfaces still open), **M3 complete** (Phase C entry via PR #4–#5; **exit** gated wiring + true A/B deltas landed via **PR #9/#10/#11**; **failure-mode diagnostics on committed question-delta JSON** landed via **PR #16** — default retrieval unchanged; **PR #19** promotes equivalence-augmented cohort summaries as default `--write`/`--check`; **PR #22** adds **query-text-gated** compact equivalence aliases at the harness so the default lane does not inject structural or manifest-wide aliases; **PR #12** ships alias-saturation threshold evidence (`promotion_gate_candidate: none_found`) as an **open promotion-decision artifact** (packaged alias-count rule had no threshold candidate — not a committed benchmark `--check` failure); promotion/fallback-only criteria remain open), **M4 not started**.
-- **Route-equivalence default-lane alias safety baseline is merged:** **PR #22** (`main` merge commit `64b7546dbf72bed6feb911408c7f28cec2d008fd`, 2026-05-13T16:43:34Z) tightens `breadcrumb_query_run.py` ranking-alias activation to **compact**, **query-text-gated**, **gold-free** aliases with an explicit **structural-token** guard on route-id compaction; refreshes committed **`cohort_baseline_*`**, **`cohort_l3_ab_delta_*`**, and **`cohort_l3_ab_question_delta_*`** for tight, natural, and C1S13; **`evals/sentence_routing_retrieval_falsification/README.md`**. Verified on **`1de5524e08b2f3b697794c6162a3b7a37e957c86`**: harness tests **20**, cohort tests **29**, producer **`--check`** OK, cohort **`--check`** / **`--check-delta`** / **`--check-question-delta`** OK on all three manifests; question-delta summaries **0 regressed / 0 improved** each; retrieval-only / **$0**. **PR #12** measurement artifact **`promotion_gate_candidate: none_found`** unchanged (no candidate under packaged alias-threshold rule). Handoff archived at `https://github.com/Drakosfire/DungeonMindBuddy/pull/3040`.
-- **L3 question-delta failure diagnostics are merged:** **PR #16** (`main` merge commit `7978cd06151e6104fe064eba2e4c0fed1bb9a8f3`, 2026-05-12T20:24:05Z) adds deterministic per-question `failure_diagnostic` + top-level `failure_diagnostic_summary` on committed tight/natural/C1S13 `cohort_l3_ab_question_delta_*` JSON via `cohort_baseline_run.py` (six-path allowlist; round 2 fixes route-loss regression classification with explicit lost-route set). Verification on head `e110be8`: cohort tests **22**; canvas compatibility **6**; lexicon + breadcrumb harness **37**; question-delta regenerate + `--check-question-delta` trio OK; retrieval-only / **$0**. Default ranking unchanged; **PR #12** alias-threshold **`none_found`** unchanged — leaves **alias-saturation / production-default** promotion narrative undecided; does **not** mean committed cohort checks are red. Handoff archived at `https://github.com/Drakosfire/DungeonMindBuddy/commit/7fe5445651b1fd7cc488ad66049425c8d9862bfa`.
-- **Alias-saturation + promotion-gate evidence is merged:** **PR #12** (`main` merge commit `7eface014b3d5824a11d29ad1e91ed67c153711f`, 2026-05-11T20:37:15Z) adds deterministic emitter `evals/sentence_routing_retrieval_falsification/cohort_l3_alias_saturation_canvas_emit.py`, `tests/test_cohort_l3_alias_saturation_canvas_emit.py`, README documentation, and generated `cohort-l3-alias-saturation.canvas.tsx` (strict four-file allowlist). Combined tight+natural question-delta readout in one run: `question_count` **56**, `verdict_counts` regressed **2** / improved **1** / unchanged_pass **49** / unchanged_fail **4**; `promotion_gate_candidate.status` **none_found** under the packaged rule — explicit evidence that no candidate alias-count threshold clears the current gate. Retrieval-only invariants confirmed on both committed cohort summaries. Handoff archived at `https://github.com/Drakosfire/DungeonMindBuddy/commit/7c3aab25a1462eb9db2370a6f930cdb0766ecda7`.
-- **Wider-cohort `natural_v1` A/B baselines are merged:** **PR #11** (`main` merge commit `eec38807ea1866e63b5997e21558968d7559ea16`, 2026-05-11T19:39:14Z) adds committed `cohorts/natural_v1.json`, `cohort_baseline_natural_v1.json`, `cohort_l3_ab_delta_natural_v1.json`, `cohort_l3_ab_question_delta_natural_v1.json`, and natural deep-dive canvas `cohort-l3-ab-question-deep-dive-natural-v1.canvas.tsx`. `cohort_baseline_run.py` now forwards caller `--manifest` through `--check-delta`/`--check-question-delta`, and question-delta metadata reflects the active delta lane path. Wider-cohort readout: `question_count 12`, summary `regressed 0 / improved 1 / unchanged_pass 7 / unchanged_fail 4`; retrieval/default behavior remains unchanged. Handoff archived at `https://github.com/Drakosfire/DungeonMindBuddy/commit/d69c3adef4fbefcadf8a4feea4095ac5cf9de87d`.
-- **L3 per-question deep-dive diagnostics are merged:** **PR #10** (`main` merge commit `c75c3f6b622b35658eafd0a5b1641421b791357e`, 2026-05-11T14:54:48Z) adds deterministic question-level artifact `artifacts/baselines/cohort_l3_ab_question_delta_c1s1_to_c1s3_v1.json` (`schema_id` `dmb_breadcrumb_query_cohort_l3_question_delta_v1`, `question_count` 44, summary `regressed` 2 / `improved` 0 / `unchanged_pass` 42 / `unchanged_fail` 0) and emitter `cohort_l3_question_deep_dive_canvas_emit.py` for `cohort-l3-ab-question-deep-dive.canvas.tsx`. This resolves the review-surface gap from scenario-level-only L3 deltas; retrieval/default behavior remains unchanged. Handoff archived at `https://github.com/Drakosfire/DungeonMindBuddy/commit/b6126edaa5d9d30d37fe456054e2cb58ec61785f`.
+- **Route-equivalence default-lane alias safety baseline is merged:** **PR #22** (`main` merge commit `64b7546dbf72bed6feb911408c7f28cec2d008fd`, 2026-05-13T16:43:34Z) tightens `breadcrumb_query_run.py` ranking-alias activation to **compact**, **query-text-gated**, **gold-free** aliases with an explicit **structural-token** guard on route-id compaction; refreshes committed **`cohort_baseline_*`**, **`cohort_l3_ab_delta_*`**, and **`cohort_l3_ab_question_delta_*`** for tight, natural, and C1S13; **`evals/sentence_routing_retrieval_falsification/README.md`**. Verified on **`1de5524e08b2f3b697794c6162a3b7a37e957c86`**: harness tests **20**, cohort tests **29**, producer **`--check`** OK, cohort **`--check`** / **`--check-delta`** / **`--check-question-delta`** OK on all three manifests; question-delta summaries **0 regressed / 0 improved** each; retrieval-only / **$0**. **PR #12** measurement artifact **`promotion_gate_candidate: none_found`** unchanged (no candidate under packaged alias-threshold rule). delivery evidence recorded at `https://github.com/Drakosfire/DungeonMindBuddy/pull/3040`.
+- **L3 question-delta failure diagnostics are merged:** **PR #16** (`main` merge commit `7978cd06151e6104fe064eba2e4c0fed1bb9a8f3`, 2026-05-12T20:24:05Z) adds deterministic per-question `failure_diagnostic` + top-level `failure_diagnostic_summary` on committed tight/natural/C1S13 `cohort_l3_ab_question_delta_*` JSON via `cohort_baseline_run.py` (six-path allowlist; round 2 fixes route-loss regression classification with explicit lost-route set). Verification on head `e110be8`: cohort tests **22**; canvas compatibility **6**; lexicon + breadcrumb harness **37**; question-delta regenerate + `--check-question-delta` trio OK; retrieval-only / **$0**. Default ranking unchanged; **PR #12** alias-threshold **`none_found`** unchanged — leaves **alias-saturation / production-default** promotion narrative undecided; does **not** mean committed cohort checks are red. delivery evidence recorded at `https://github.com/Drakosfire/DungeonMindBuddy/commit/7fe5445651b1fd7cc488ad66049425c8d9862bfa`.
+- **Alias-saturation + promotion-gate evidence is merged:** **PR #12** (`main` merge commit `7eface014b3d5824a11d29ad1e91ed67c153711f`, 2026-05-11T20:37:15Z) adds deterministic emitter `evals/sentence_routing_retrieval_falsification/cohort_l3_alias_saturation_canvas_emit.py`, `tests/test_cohort_l3_alias_saturation_canvas_emit.py`, README documentation, and generated `cohort-l3-alias-saturation.canvas.tsx` (strict four-file allowlist). Combined tight+natural question-delta readout in one run: `question_count` **56**, `verdict_counts` regressed **2** / improved **1** / unchanged_pass **49** / unchanged_fail **4**; `promotion_gate_candidate.status` **none_found** under the packaged rule — explicit evidence that no candidate alias-count threshold clears the current gate. Retrieval-only invariants confirmed on both committed cohort summaries. delivery evidence recorded at `https://github.com/Drakosfire/DungeonMindBuddy/commit/7c3aab25a1462eb9db2370a6f930cdb0766ecda7`.
+- **Wider-cohort `natural_v1` A/B baselines are merged:** **PR #11** (`main` merge commit `eec38807ea1866e63b5997e21558968d7559ea16`, 2026-05-11T19:39:14Z) adds committed `cohorts/natural_v1.json`, `cohort_baseline_natural_v1.json`, `cohort_l3_ab_delta_natural_v1.json`, `cohort_l3_ab_question_delta_natural_v1.json`, and natural deep-dive canvas `cohort-l3-ab-question-deep-dive-natural-v1.canvas.tsx`. `cohort_baseline_run.py` now forwards caller `--manifest` through `--check-delta`/`--check-question-delta`, and question-delta metadata reflects the active delta lane path. Wider-cohort readout: `question_count 12`, summary `regressed 0 / improved 1 / unchanged_pass 7 / unchanged_fail 4`; retrieval/default behavior remains unchanged. delivery evidence recorded at `https://github.com/Drakosfire/DungeonMindBuddy/commit/d69c3adef4fbefcadf8a4feea4095ac5cf9de87d`.
+- **L3 per-question deep-dive diagnostics are merged:** **PR #10** (`main` merge commit `c75c3f6b622b35658eafd0a5b1641421b791357e`, 2026-05-11T14:54:48Z) adds deterministic question-level artifact `artifacts/baselines/cohort_l3_ab_question_delta_c1s1_to_c1s3_v1.json` (`schema_id` `dmb_breadcrumb_query_cohort_l3_question_delta_v1`, `question_count` 44, summary `regressed` 2 / `improved` 0 / `unchanged_pass` 42 / `unchanged_fail` 0) and emitter `cohort_l3_question_deep_dive_canvas_emit.py` for `cohort-l3-ab-question-deep-dive.canvas.tsx`. This resolves the review-surface gap from scenario-level-only L3 deltas; retrieval/default behavior remains unchanged. delivery evidence recorded at `https://github.com/Drakosfire/DungeonMindBuddy/commit/b6126edaa5d9d30d37fe456054e2cb58ec61785f`.
 - No Phase A structural blockers on a machine that has the alignment audit inputs. `scripts/audit_world_campaign_alignment.py` is **PASS** when `out/evals/corpus_remote/normalization_manifest.json` exists at the default path; see `flagged_followups` for clean-checkout caveat.
 - **A/B sprint L2 recall metric is merged:** **PR #7** (`main` merge commit `0036df30e5f53abd7ba76ab510483a9e1df0d3fa`, 2026-05-11T02:59:47Z) bumps the frozen cohort summary to `dmb_breadcrumb_query_cohort_summary_v2` at `artifacts/baselines/cohort_baseline_c1s1_to_c1s3_v2.json`, adds per-row `expected_route_substring_breakdown` + per-scenario `recall_via_equivalence` / aggregate on `cohort_baseline_run.py`, and extends `breadcrumb_query_run.py` + tests (47-pass regression bundle). No retrieval flip; grader unchanged; shadow module and producer JSONL untouched. Tight cohort: all three scenarios `recall_via_equivalence: null` (denominator zero). Handoff `https://github.com/Drakosfire/DungeonMindBuddy/commit/5d276eb72df157f339c1fc8d609e4d5ed5e3d52b`.
 - **A/B sprint L1 cohort baseline is merged:** **PR #6** (`main` merge commit `9af4741a635125d3403d66a9f266564f25bad746`, 2026-05-11T01:49:53Z) adds `evals/sentence_routing_retrieval_falsification/cohort_baseline_run.py`, committed manifest `cohorts/c1s1_to_c1s3_v1.json`, frozen curated summary `artifacts/baselines/cohort_baseline_c1s1_to_c1s3_v1.json` (superseded as regression anchor by PR #7's v2 file), and `tests/test_cohort_baseline_run.py`. `--check` mirrors PR #3's producer UX. L1 shipped with no harness / shadow / producer / gold edits (PR #7 later touched `breadcrumb_query_run.py` additively for L2 only). Handoff `https://github.com/Drakosfire/DungeonMindBuddy/commit/ad5ddf24c342dffea6fe348f83dfe5211ef49128` is the historical context.
@@ -2017,18 +2017,18 @@ Track detailed todos in [CHECKLIST-dynamic-lexical-retrieval-rollout.md](CHECKLI
 | Date (UTC) | Version | Summary |
 |------------|---------|---------|
 | 2026-05-13 | 30 | Doc sync: CHECKLIST Reanchor relabels PR #12 `promotion_gate_candidate:none_found` as **Open promotion-decision artifact** (alias-threshold scan had no candidate — measurement evidence, not a failing committed `--check`). Session log twenty-fourth entry; PLAN Current state snapshot (PR #12 / PR #16 bullets) aligned. Cost $0. |
-| 2026-05-13 | 29 | PR #22 merged (`64b7546dbf72bed6feb911408c7f28cec2d008fd`): query-text-gated compact equivalence aliases in `breadcrumb_query_run.py`; structural-token guard + direct test; refreshed committed baselines + L3 deltas/question-deltas + README; thirteen-path allowlist; §7 on `1de5524e08b2f3b697794c6162a3b7a37e957c86` (20 harness + 29 cohort tests; cohort check trio). Cost $0. Added `github-pr-22` rubric; next_gate + integration + verdict table + snapshot + checklist; handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/pull/3040`. |
-| 2026-05-13 | 28 | PR #21 merged (`eabd3a83024b9cabe4a07cc22e4f072512730096`): `_effective_delta_for_args` for question-delta write/check; regenerated C1S13 + natural `cohort_l3_ab_question_delta_*.json` pointers; four-path allowlist; §7 on `075ced328c59de89dfc47eeac7fe2ee7402fa93c` (29 cohort tests; question-delta checks). Cost $0. Added `github-pr-21` rubric; updated `github-pr-20` judgment note; handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-13 | 27 | PR #20 merged (`bb19d22910c4fb8720704ad6469d35165620936e`): L3 question deep-dive canvas presentation refresh (emitter + three canvases + tests); five-path allowlist; §7 on `0f7d93cf26dcbfc71f6bdf771aa6bf543af84673` (3 + 5 tests; emitter runs; manual smoke); cost $0. Added `github-pr-20` rubric; PR #12 still blocks alias-saturation production promotion. Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-13 | 26 | PR #19 merged (`75996c52cb074f8c46d8e8615a422605e566c963`): cohort default baseline lane promotes equivalence-augmented summaries; legacy `--mode baseline`; refreshed committed `cohort_baseline_*` + C1S13 scenario reports; holdout deep-dive emitter labels; nine-path allowlist; §7 on `010898348b9905b3917f56dc6a2235c3ec119411` (25 + 2 tests; CLI + legacy smoke); cost $0. Added `github-pr-19` rubric; PR #12 still blocks alias-saturation production promotion. Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-13 | 25 | PR #18 merged (`545bd08892481ef2169deabaa4b1739ea77d46ba`): opt-in scene-beat packet retrieval — first-pass packet scoring/surfacing, harness row telemetry, cohort `scene_beat_packet_summary` + per-question packets; eight-path allowlist; temp C1S13 smoke shows packet unit counts and `packet_beat_ids`; default retrieval unchanged; cost $0. Added `github-pr-18` judgment + rubric (eight-path allowlist; JSON telemetry contract; folded-heredoc verify discipline; default frozen). Promotion still blocked (`promotion_gate_candidate: none_found`). Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-12 | 24 | PR #17 merged (`28e98a89e591e7203d0b163d2ab445ac11509995`): candidate scene-beat rebenchmark wiring — beat-enriched session-memory JSONL, opt-in same-beat expansion, C1S13 scene-beat question-delta schema; eleven-path allowlist; temp readout improved 0 / regressed 0 / unchanged_pass 16 / unchanged_fail 9; default retrieval unchanged. Added `github-pr-17` judgment + rubric. Promotion still blocked (`promotion_gate_candidate: none_found`). Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-12 | 23 | PR #16 merged (`7978cd06151e6104fe064eba2e4c0fed1bb9a8f3`): L3 question-delta failure diagnostics — `failure_diagnostic` + `failure_diagnostic_summary` on committed tight/natural/C1S13 question-delta JSON; six-path allowlist; round 2 fixes route-loss regression via explicit lost-route set + helper test. Added `github-pr-16` judgment + rubric (six-path allowlist; closed buckets; lost-route set; check trio; consumer compatibility; retrieval-only). Promotion still blocked (`promotion_gate_candidate: none_found`). Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-11 | 19 | PR #12 merged (`7eface014b3d5824a11d29ad1e91ed67c153711f`): alias-saturation emitter + tests + README + `cohort-l3-alias-saturation.canvas.tsx` (four paths). Combined `question_count` 56, `verdict_counts` regressed 2 / improved 1 / unchanged_pass 49 / unchanged_fail 4; `promotion_gate_candidate.status: none_found`. Added `github-pr-12` judgment + rubric (threshold evidence before default flip; read-only question-delta inputs; schema/markers + payload smoke; legacy lanes; retrieval-only). Promotion narrative: blocked with explicit negative threshold scan. Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-11 | 18 | PR #11 merged (`eec38807ea1866e63b5997e21558968d7559ea16`): wider-cohort `natural_v1` baseline + L3 scenario/question deltas + generated natural deep-dive canvas committed. `cohort_baseline_run.py` now forwards `--manifest` through `--check-delta` / `--check-question-delta` and writes active-lane `scenario_level_delta_path`; emitter gains `--input` / `--output` while preserving defaults. Added `github-pr-11` judgment record + rubric bullets for manifest-aware boundary checks and deterministic wider-cohort anchors. Handoff archived under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-11 | 17 | PR #10 merged (`c75c3f6b622b35658eafd0a5b1641421b791357e`): diagnostics-only L3 per-question surface — committed `cohort_l3_ab_question_delta_c1s1_to_c1s3_v1.json` (`dmb_breadcrumb_query_cohort_l3_question_delta_v1`) + emitter `cohort_l3_question_deep_dive_canvas_emit.py` + generated `cohort-l3-ab-question-deep-dive.canvas.tsx`. Added `github-pr-10` judgment record + rubric bullets; regression bundle now includes `tests/test_cohort_l3_question_deep_dive_canvas_emit.py`, `--check-question-delta`, and emitter run. Handoff archived under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
-| 2026-05-11 | 15 | PR #8 merged (`adeb060911be35f4f477cb15eaf701ab7d409fbf`): producer JSONL **`0.3.0`** — `route_equivalence_manifest_hash` + `producer_registry_path` + `producer_registry_sha256`; §6.2 preimage in `route_equivalence_manifest.py`; lexicon **25** passed on verified head. `github-pr-8` + five rubric bullets (canvas skip carry-forward; preimage; constancy; path+sha256 tie; sensitivity-test discipline). Handoff archived `https://github.com/Drakosfire/DungeonMindBuddy/commit/458b53e564c0d21795b66d8ef09bb8913503d1ee`. Next: wider cohort + canvas argv derivation. |
-| 2026-05-11 | 14 | PR #7 merged (`0036df30`): A/B sprint **L2** — `expected_route_substring_breakdown` + `recall_via_equivalence` / aggregate; schema `dmb_breadcrumb_query_cohort_summary_v2`; baseline `cohort_baseline_c1s1_to_c1s3_v2.json`; tests 47-pass bundle. `github-pr-7` + four rubric bullets. PLAN narrative: PR 6.5 → PR #7; producer lane PR #7 → **PR #8**. Handoff archived same date folder. |
+| 2026-05-13 | 29 | PR #22 merged (`64b7546dbf72bed6feb911408c7f28cec2d008fd`): query-text-gated compact equivalence aliases in `breadcrumb_query_run.py`; structural-token guard + direct test; refreshed committed baselines + L3 deltas/question-deltas + README; thirteen-path allowlist; §7 on `1de5524e08b2f3b697794c6162a3b7a37e957c86` (20 harness + 29 cohort tests; cohort check trio). Cost $0. Added `github-pr-22` rubric; next_gate + integration + verdict table + snapshot + checklist; delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/pull/3040`. |
+| 2026-05-13 | 28 | PR #21 merged (`eabd3a83024b9cabe4a07cc22e4f072512730096`): `_effective_delta_for_args` for question-delta write/check; regenerated C1S13 + natural `cohort_l3_ab_question_delta_*.json` pointers; four-path allowlist; §7 on `075ced328c59de89dfc47eeac7fe2ee7402fa93c` (29 cohort tests; question-delta checks). Cost $0. Added `github-pr-21` rubric; updated `github-pr-20` judgment note; delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-13 | 27 | PR #20 merged (`bb19d22910c4fb8720704ad6469d35165620936e`): L3 question deep-dive canvas presentation refresh (emitter + three canvases + tests); five-path allowlist; §7 on `0f7d93cf26dcbfc71f6bdf771aa6bf543af84673` (3 + 5 tests; emitter runs; manual smoke); cost $0. Added `github-pr-20` rubric; PR #12 still blocks alias-saturation production promotion. delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-13 | 26 | PR #19 merged (`75996c52cb074f8c46d8e8615a422605e566c963`): cohort default baseline lane promotes equivalence-augmented summaries; legacy `--mode baseline`; refreshed committed `cohort_baseline_*` + C1S13 scenario reports; holdout deep-dive emitter labels; nine-path allowlist; §7 on `010898348b9905b3917f56dc6a2235c3ec119411` (25 + 2 tests; CLI + legacy smoke); cost $0. Added `github-pr-19` rubric; PR #12 still blocks alias-saturation production promotion. delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-13 | 25 | PR #18 merged (`545bd08892481ef2169deabaa4b1739ea77d46ba`): opt-in scene-beat packet retrieval — first-pass packet scoring/surfacing, harness row telemetry, cohort `scene_beat_packet_summary` + per-question packets; eight-path allowlist; temp C1S13 smoke shows packet unit counts and `packet_beat_ids`; default retrieval unchanged; cost $0. Added `github-pr-18` judgment + rubric (eight-path allowlist; JSON telemetry contract; folded-heredoc verify discipline; default frozen). Promotion still blocked (`promotion_gate_candidate: none_found`). delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-12 | 24 | PR #17 merged (`28e98a89e591e7203d0b163d2ab445ac11509995`): candidate scene-beat rebenchmark wiring — beat-enriched session-memory JSONL, opt-in same-beat expansion, C1S13 scene-beat question-delta schema; eleven-path allowlist; temp readout improved 0 / regressed 0 / unchanged_pass 16 / unchanged_fail 9; default retrieval unchanged. Added `github-pr-17` judgment + rubric. Promotion still blocked (`promotion_gate_candidate: none_found`). delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-12 | 23 | PR #16 merged (`7978cd06151e6104fe064eba2e4c0fed1bb9a8f3`): L3 question-delta failure diagnostics — `failure_diagnostic` + `failure_diagnostic_summary` on committed tight/natural/C1S13 question-delta JSON; six-path allowlist; round 2 fixes route-loss regression via explicit lost-route set + helper test. Added `github-pr-16` judgment + rubric (six-path allowlist; closed buckets; lost-route set; check trio; consumer compatibility; retrieval-only). Promotion still blocked (`promotion_gate_candidate: none_found`). delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-11 | 19 | PR #12 merged (`7eface014b3d5824a11d29ad1e91ed67c153711f`): alias-saturation emitter + tests + README + `cohort-l3-alias-saturation.canvas.tsx` (four paths). Combined `question_count` 56, `verdict_counts` regressed 2 / improved 1 / unchanged_pass 49 / unchanged_fail 4; `promotion_gate_candidate.status: none_found`. Added `github-pr-12` judgment + rubric (threshold evidence before default flip; read-only question-delta inputs; schema/markers + payload smoke; legacy lanes; retrieval-only). Promotion narrative: blocked with explicit negative threshold scan. delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-11 | 18 | PR #11 merged (`eec38807ea1866e63b5997e21558968d7559ea16`): wider-cohort `natural_v1` baseline + L3 scenario/question deltas + generated natural deep-dive canvas committed. `cohort_baseline_run.py` now forwards `--manifest` through `--check-delta` / `--check-question-delta` and writes active-lane `scenario_level_delta_path`; emitter gains `--input` / `--output` while preserving defaults. Added `github-pr-11` judgment record + rubric bullets for manifest-aware boundary checks and deterministic wider-cohort anchors. delivery evidence recorded under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-11 | 17 | PR #10 merged (`c75c3f6b622b35658eafd0a5b1641421b791357e`): diagnostics-only L3 per-question surface — committed `cohort_l3_ab_question_delta_c1s1_to_c1s3_v1.json` (`dmb_breadcrumb_query_cohort_l3_question_delta_v1`) + emitter `cohort_l3_question_deep_dive_canvas_emit.py` + generated `cohort-l3-ab-question-deep-dive.canvas.tsx`. Added `github-pr-10` judgment record + rubric bullets; regression bundle now includes `tests/test_cohort_l3_question_deep_dive_canvas_emit.py`, `--check-question-delta`, and emitter run. delivery evidence recorded under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`. |
+| 2026-05-11 | 15 | PR #8 merged (`adeb060911be35f4f477cb15eaf701ab7d409fbf`): producer JSONL **`0.3.0`** — `route_equivalence_manifest_hash` + `producer_registry_path` + `producer_registry_sha256`; §6.2 preimage in `route_equivalence_manifest.py`; lexicon **25** passed on verified head. `github-pr-8` + five rubric bullets (canvas skip carry-forward; preimage; constancy; path+sha256 tie; sensitivity-test discipline). delivery evidence recorded `https://github.com/Drakosfire/DungeonMindBuddy/commit/458b53e564c0d21795b66d8ef09bb8913503d1ee`. Next: wider cohort + canvas argv derivation. |
+| 2026-05-11 | 14 | PR #7 merged (`0036df30`): A/B sprint **L2** — `expected_route_substring_breakdown` + `recall_via_equivalence` / aggregate; schema `dmb_breadcrumb_query_cohort_summary_v2`; baseline `cohort_baseline_c1s1_to_c1s3_v2.json`; tests 47-pass bundle. `github-pr-7` + four rubric bullets. PLAN narrative: PR 6.5 → PR #7; producer lane PR #7 → **PR #8**. delivery evidence recorded same date folder. |
 | 2026-05-11 | 13 | PR #6 merged (`9af4741a`): A/B sprint **L1** — `cohort_baseline_run.py`, manifest `cohorts/c1s1_to_c1s3_v1.json`, frozen curated baseline `artifacts/baselines/cohort_baseline_c1s1_to_c1s3_v1.json`, `tests/test_cohort_baseline_run.py` (harness-boundary CWD invariance on full curated JSON). `external_pull_requests` gains `github-pr-6` with three NEW rubric bullets (baseline `--check`; cohort subprocess CWD contract; curated-field exclusions + no canvas drift). `next_gate_command` adds cohort pytest + `--check`. Checklist + delivery records `2026-05-11`. Open cohort scope question resolved tight by shipped manifest. |
 | 2026-05-10 | 12 | Capture **A/B Benchmarking Sprint** as the current active workstream — skeptical, intentionally annoying-when-wrong benchmarking surface for this vertical slice that compares the new lexical-artifact architecture against the original ad-hoc retrieval design on the existing `breadcrumb_query_natural_*.json` question artifacts. New `## A/B Benchmarking Sprint (post-PR #5)` section (between Phase 5 and Phase 6) defines three comparison-fidelity levels (L1 baseline at PR 6, L2 leading indicator at PR 6/6.5, L3 true A/B at re-sequenceable PR 7-or-9) and the open scope + re-sequencing questions. `next_gate_command` rewritten to lead with the sprint framing. Workstream checklist gains explicit L1/L2/L3 sub-items. Architectural seed captured separately in `Docs/Design/DESIGN-dungeonbuddy-client-seed.md` (status: SEED) — extracted LLM + benchmarking client absorbing DungeonMindServer lessons; not an active workstream. |
 | 2026-05-10 | 11 | PR #5 merged (`40be747a`): `shadow_route_equivalences.source_paths` is now workspace-relative POSIX strings rendered at the harness boundary. Adds `_workspace_relative_posix(path, workspace_root)` to `route_equivalence_shadow.py`; required `workspace_root: Path` kwarg on `build_route_equivalence_shadow_payload`; harness wires `_HARNESS_WORKSPACE_ROOT = Path(__file__).resolve().parents[2]`. New harness-boundary test asserts full-payload byte-identity across two operator CWDs via subprocess. Closes the PR #4 machine-dependent-`source_paths` follow-up. Producer-side untouched. `external_pull_requests` gains `github-pr-5` with the new rubric bullet "provenance fields in shadow diagnostics rendered at the harness boundary, with CWD-invariance tested by spawning subprocesses from at least two different CWDs and asserting full-payload equality." Workstream checklist: Phase C entry hardening checked off; cohort baseline added as the next open item. |

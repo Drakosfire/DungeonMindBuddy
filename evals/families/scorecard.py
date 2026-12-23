@@ -121,7 +121,7 @@ STUDY_PINS = {
     "families/canon-2026-12-21.md": "475f1e25bb257f3914b5315889dd9a83491229f9455293f51fa747f301c74906",
     "families/mill-2026-12-21.md": "19dc25b1855285b99bbb9feb4f4e03b7e09c1fd485e007592b0594aaf20f34c4",
     "families/planner-2026-12-21.md": "cc1c3524f4e3114daccd7c9f4bc1b7bfd4d7ddfc19158c5c93ea41accf8143fe",
-    "families/ingestion-control-2026-12-21.md": "5b0749831018965e1fe2796d3317cb7c46daaa94686c158428358705b15d83b0",
+    "families/ingestion-control-2026-12-21.md": "e8bcb8643e7d42eebc8b187d98dabef05d7d0cddabb70a86ec7885c9b259fd6f",
     "families/recovery-2026-12-21.md": "eaffedcd4a401b6a7dddc53c86bf4a8deefff200309d8c8deeaf31e46160d290",
     "families/baselines-674202b.md": "ba0b6a79e554b463a7c332c820b59f70dce29536819924968f3e20de2044beb7",
 }

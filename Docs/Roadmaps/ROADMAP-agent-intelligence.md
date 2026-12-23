@@ -78,7 +78,7 @@ Publish the recap contrast matrix, original and changed scores, first divergence
 
 ## How we iterate
 
-Use [Think With Me](ROADMAP-think-with-me.md) for scoring and transfer, the [nine families](../../evals/families/README.md) for coverage and the [runtime contract](../Design/DESIGN-pi-execution-ownership.md#world-runtime-contract) for changes to authority. Preserve the [Conversation First handoff](ROADMAP-conversation-first.md#working-agreement-with-think-with-me).
+Use [Think With Me](ROADMAP-think-with-me.md) for scoring and transfer, the [nine families](../../evals/families/README.md) for coverage and the [runtime contract](../Design/DESIGN-pi-execution-ownership.md#world-runtime-contract) for changes to authority. Preserve the [Conversation First working agreement](ROADMAP-conversation-first.md#working-agreement-with-think-with-me).
 
 Start from retained evidence. Register the unresolved decision, baseline, variant and success criteria before inference. Prefer an isolated [experiment profile](../Guides/GUIDE-world-experiment.md) when the required facts already reach the model. Verify actual requests and outcomes, use independent blind review, test transfer, and publish gains and losses. Keep failures and unknowns. Do not tune to sealed cases. A clean delivery trace alone cannot qualify creative quality.
 

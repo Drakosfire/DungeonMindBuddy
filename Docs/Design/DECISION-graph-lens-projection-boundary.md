@@ -5,7 +5,7 @@
 **Supersedes:** nothing. **Superseded by:** nothing.
 **Authority for:** completed graph-lens hygiene slices (PR #414 / #416 / #423 / #427 handoffs under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`), in-flight PR380B (`https://github.com/Drakosfire/DungeonMindBuddy/commit/e06a23e1a5cbc2a3f4301c6dd91dec35f2d86372`), and any future surface that renders prose beside World Graph nodes.
 
-> **Numbering lesson (2026-07-25):** Do not name successor slices by guessed GitHub PR numbers in authority docs. Use content slugs. Planned `#413` collided with an unrelated open PR; the hoist landed as `#414`. Archive rename to `HANDOFF-pr414-…` completed 2026-07-26.
+> **Numbering lesson (2026-07-25):** Do not name successor slices by guessed GitHub PR numbers in authority docs. Use content slugs. Planned `#413` collided with an unrelated open PR; the hoist landed as `#414`.
 >
 > **Doc-sync (2026-07-26):** PR #416 merged (`6410e047`). Sequencing table and archived handoffs updated in the same batch so re-anchors do not still say “dispatched.”
 >

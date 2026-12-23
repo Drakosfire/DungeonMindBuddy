@@ -268,7 +268,7 @@
 - Review-loop tooling notes: round 1 **REQUEST_CHANGES** on `_compact_aliases_for_route_id` possibly emitting structural final segments for malformed route IDs (COMMENTED self-review fallback). Round 2 added **`_STRUCTURAL_ROUTE_ALIAS_TOKENS`** / **`_is_structural_route_alias`** + **`test_compact_aliases_for_route_id_blocks_structural_segments`**; **APPROVE** posted **COMMENTED** (review id **4283581214**).
 - Pre-merge verification: `test_breadcrumb_query_run_lexicon_records_jsonl` **20** passed; `test_cohort_baseline_run` **29** passed; `build_route_equivalence_manifests.py --check` OK; tight + natural + C1S13 cohort **`--check`** / **`--check-delta`** / **`--check-question-delta`** OK; question-delta readouts **0 regressed / 0 improved** on all three manifests.
 - **Cost:** **`$0`** (deterministic harness + cohort slice).
-- PLAN v29 **`github-pr-22`** + integration note + `next_gate_command` narrative; https://github.com/Drakosfire/DungeonMindBuddy/pull/3040** archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**; Reanchor **Last green** → PR #22; super-plan pointer **version 29**.
+- PLAN v29 **`github-pr-22`** + integration note + `next_gate_command` narrative; delivery evidence archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**; Reanchor **Last green** → PR #22; super-plan pointer **version 29**.
 - What stayed open: **PR #12** **`promotion_gate_candidate:none_found`** unchanged; alias safety removes default-lane ranking regressions but does not assert equivalence **helps** vs neutral.
 - Next single action: same strategic fork — promotion acceptance criteria vs wider falsification cohorts vs further gold audit — with default equivalence lane now **query-text-gated** at the harness.
 
@@ -279,7 +279,7 @@
 - Pre-merge verification: `test_cohort_baseline_run` **29** passed; C1S13 + natural + default **`--check-question-delta`** OK; re-review round added natural committed regeneration after first-round natural **`MISMATCH`**.
 - **Cost:** **`$0`** (deterministic cohort harness slice).
 - **Review:** operator merge after **REQUEST_CHANGES** resolved (natural baseline included).
-- PLAN v28 **`github-pr-21`** + integration note; **`github-pr-20`** judgment note updated (no longer “pending PR #21”); **HANDOFF-pr21** archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**; `next_gate_command` narrative gains PR #21 merge line + cohort test count **29**.
+- PLAN v28 **`github-pr-21`** + integration note; **`github-pr-20`** judgment note updated (no longer “pending PR #21”); PR #21 delivery evidence archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**; `next_gate_command` narrative gains PR #21 merge line + cohort test count **29**.
 - What stayed open: **PR #12** **`promotion_gate_candidate:none_found`** unchanged.
 - Next single action: same strategic fork — promotion acceptance criteria vs wider falsification cohorts vs further gold audit — with question-delta pointers now manifest-consistent on C1S13 and natural.
 
@@ -290,7 +290,7 @@
 - Pre-merge verification: `test_cohort_l3_question_deep_dive_canvas_emit` **3** passed; `test_cursor_canvas_paths` **4** passed; three emitter regeneration module runs exit **0**; C1S13 canvas smoke via one-line **`python -c`** (HANDOFF §7 heredoc line-split in `review_external_pr.py verify`).
 - **Cost:** **`$0`** (presentation-only; no LLM cohort run).
 - **Review:** **APPROVE** posted **`COMMENTED`** (self-review fallback, id **`4282442311`**).
-- PLAN v27 **`github-pr-20`** + integration note; **HANDOFF-pr20** archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**; `next_gate_command` narrative gains PR #20 merge line.
+- PLAN v27 **`github-pr-20`** + integration note; PR #20 delivery evidence archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**; `next_gate_command` narrative gains PR #20 merge line.
 - What stayed open: **PR #12** **`promotion_gate_candidate:none_found`** unchanged; **PR #21** handoff remains for C1S13 **`scenario_level_delta_path`** data fix (separate from canvas presentation).
 - Next single action: same strategic fork — promotion acceptance criteria vs wider falsification cohorts vs further gold audit — with L3 review canvases now carrying headline + diagnostic presentation.
 
@@ -301,7 +301,7 @@
 - Pre-merge verification: `test_cohort_baseline_run` **25** passed; `test_c1s13_holdout_l3_deep_dive_canvas_emit` **2** passed; promoted-default cohort **`--check`** on tight/natural/C1S13 OK; C1S13 **`--check-delta`** / **`--check-question-delta`** OK; legacy **`--mode baseline`** write/check to **`/tmp/cohort_baseline_c1s13_legacy_smoke.json`** OK; **`c1s13_holdout_l3_deep_dive_canvas_emit`** module run OK.
 - **Cost:** **`$0`** (retrieval-only deterministic slice).
 - **Review:** **APPROVE** posted **`COMMENTED`** (self-review fallback).
-- PLAN v26 **`github-pr-19`** + integration note; **HANDOFF-pr19** archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**; `next_gate_command` gains holdout emitter + pytest hook.
+- PLAN v26 **`github-pr-19`** + integration note; PR #19 delivery evidence archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**; `next_gate_command` gains holdout emitter + pytest hook.
 - What stayed open: **PR #12** **`promotion_gate_candidate:none_found`** still blocks **alias-saturation production promotion**; cohort harness default lane is now **equivalence-on by policy** — do not conflate the two forks in narrative.
 - Next single action: same strategic fork — promotion acceptance criteria vs wider falsification cohorts vs further gold audit — with cohort default baseline now encoding equivalence summaries.
 
@@ -312,7 +312,7 @@
 - Pre-merge verification: `test_session_memory_query` OK; `test_breadcrumb_query_run_lexicon_records_jsonl` + `test_cohort_baseline_run` OK; `materialize_session_memory.py --all-blessed --check` OK; cohort `--check` + C1S13 `--check-question-delta` OK; HANDOFF §7 **heredoc** blocks executed manually (automation line-split); temp **`/tmp/cohort_l3_scene_packet_question_delta_c1s13_v1.json`** shows **`scene_beat_packet_summary`** with **`questions_with_packet_units_added` 21**, **`total_packet_units_added` 90**, populated **`packet_beat_ids`**, and **`stormspire_activity_arrival`** packet fields (**`beat_id`**, **`score`**, **`first_pass_unit_ids`**, **`packet_unit_ids`**).
 - **Cost:** **`$0`** (retrieval-only deterministic slice).
 - **Review:** **APPROVE** posted **`COMMENTED`** (self-review fallback).
-- PLAN v25 **`github-pr-18`** + integration note; **HANDOFF-pr18** archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**.
+- PLAN v25 **`github-pr-18`** + integration note; PR #18 delivery evidence archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**.
 - What stayed open: default-equivalence ranking flip still blocked (**PR #12** **`promotion_gate_candidate:none_found`**); packet lane proves telemetry, not promotion by itself.
 - Next single action: same fork as prior — promotion acceptance criteria vs wider falsification cohorts vs further gold audit — now with packet contribution readouts on temp scene-beat question-delta.
 
@@ -324,7 +324,7 @@
 - **Load-bearing readout:** temp C1S13 scene-beat question-delta summary **improved 0 / regressed 0 / unchanged_pass 16 / unchanged_fail 9**; beat-enriched meta **`record_count` 63**, **`records_with_beat_id` 62**, **`beat_count` 12**; failure buckets **`passed` 16**, **`missing_lexical_handle` 2**, **`retriever_support_gap` 7**.
 - **Cost:** live unit-annotation smoke **~$0.15** (within prior C1S13 annotation envelope); default retrieval / committed **`cohort_l3_ab_*`** lanes **$0**.
 - **Review:** final round **REQUEST_CHANGES** on stale PR-body paste only; merged by operator request after verify green; review ids **`4276161552`**, **`4276396966`**, **`4276504774`**, **`4276596681`** (**`COMMENTED`** fallback).
-- PLAN v24 **`github-pr-17`** + integration note; **HANDOFF-pr17** archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**.
+- PLAN v24 **`github-pr-17`** + integration note; PR #17 delivery evidence archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**.
 - What stayed open: default-equivalence ranking flip still blocked (**PR #12** **`promotion_gate_candidate:none_found`**); static-seed fallback-only mode; generated-only retrieval proof test.
 - Next single action: use committed failure buckets + negative scene-beat readout to decide promotion acceptance criteria vs wider falsification cohorts vs further gold audit/normalization.
 
@@ -341,7 +341,7 @@
 - Pre-merge verification: `test_cohort_baseline_run` **22**; canvas compatibility **6**; lexicon + breadcrumb harness **37**; question-delta regenerate + **`--check-question-delta`** trio **OK**; readout covers all three committed artifacts.
 - **Cost:** **`$0`** (retrieval-only + pytest).
 - **Review:** round 1 REQUEST_CHANGES (`4275322528`); round 2 APPROVE posted **`COMMENTED`** (self-review fallback, id **`4275831033`**).
-- PLAN v23 **`github-pr-16`** + integration note; **HANDOFF-pr16** archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**.
+- PLAN v23 **`github-pr-16`** + integration note; PR #16 delivery evidence archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`**.
 - What stayed open: default-equivalence ranking flip still blocked (**PR #12** **`promotion_gate_candidate:none_found`**); static-seed fallback-only mode; generated-only retrieval proof test.
 - Next single action: use committed failure buckets to decide promotion acceptance criteria vs wider falsification cohorts vs further gold audit/normalization.
 
@@ -349,7 +349,7 @@
 
 - Phase moved: **`stayed B`**. `milestone_progress` unchanged (`M2: in_progress`, `M3: complete`).
 - What turned green: [PR #15](https://github.com/Drakosfire/DungeonMindBuddy/pull/15) **MERGED** to `main` (merge commit **`27b3eea7dd87331758ddd07e5919c5094f6702bd`**, **2026-05-12T01:32:31Z**): **single gold file** — **`breadcrumb_query_natural_c1s13_v1.json`**; **`fetch`/§4 allowlist `1/1`**; §7 **passed**; temp holdout question-delta readout **`question_count: 25`**, **`unchanged_fail: 25`** / **`regressed`/`improved`/`unchanged_pass` each `0`**; **`llm_enabled False`**, **`retrieval_only True`**. **Wolf/Mossglade** hierarchy mappings **corrected**; **unchanged_fail saturation unchanged**. **`APPROVE`** **`COMMENTED`** (review id **`4268511628`**). Cost **`$0`**.
-- PLAN v22 **`github-pr-15`** + **`execution_state`**: promotion still **blocked** (PR #12 **`none_found`** + holdout buckets); **HANDOFF-pr15** archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`** with merge/review banner.
+- PLAN v22 **`github-pr-15`** + **`execution_state`**: promotion still **blocked** (PR #12 **`none_found`** + holdout buckets); PR #15 delivery evidence archived **`https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`** with merge/review banner.
 - **Next fork:** **promotion criteria** vs **wider falsification** vs **further gold work** — optional **frozen `c1s13_v1` artifact refresh** only if scoped when readout should move.
 
 ### 2026-05-12 (UTC) — fifteenth entry, PR #13 merged + atomic doc-sync (C1 holdout `c1s13_v1` closed-loop)
@@ -377,7 +377,7 @@
 - **Verification bundle:** deep-dive emitter tests **3**; `test_cohort_baseline_run` **19**; alias-saturation **3**; retrieval-only invariants true on `cohort_baseline_c1s1_to_c1s3_v2.json` + `cohort_baseline_natural_v1.json`.
 - **Cost:** `$0` (retrieval-only + pytest).
 - **Review:** intended `APPROVE`, posted as `COMMENTED` (self-review fallback, id `4267219742`); PR head verified `00659b29d84dbbae57cc8ccd2567d925454a6b9c`.
-- PLAN v19: `github-pr-12` + integration notes + `next_gate_command` extended; handoff archived under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
+- PLAN v19: `github-pr-12` + integration notes + `next_gate_command` extended; delivery evidence recorded under `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46`.
 - **Next decision:** revise promotion rule, widen cohort / evidence, or document acceptance — default flip still unsupported by the packaged gate.
 
 ### 2026-05-11 (UTC) — twelfth entry, PR #11 merged + atomic doc-sync (wider cohort natural_v1)

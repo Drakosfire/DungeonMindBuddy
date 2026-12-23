@@ -2,7 +2,7 @@
 
 Proposed evaluation roadmap · Buddy conversation owner · 2026-12-18
 
-[Conversation first](ROADMAP-conversation-first.md) uses these assessments to qualify the shared conversation module. See the [ownership and handoff agreement](ROADMAP-conversation-first.md#working-agreement-with-think-with-me) before starting a runtime change or scheduling a shared qualification run.
+[Conversation first](ROADMAP-conversation-first.md) uses these assessments to qualify the shared conversation module. See the [working agreement](ROADMAP-conversation-first.md#working-agreement-with-think-with-me) before starting a runtime change or scheduling a shared qualification run.
 
 **Decision.** Can a GM explore ideas, check campaign facts and develop a playable encounter in one Buddy conversation without repeatedly correcting the assistant or leaving the workspace? A good answer should help the GM decide something. Sometimes a short acknowledgment is the entire job.
 

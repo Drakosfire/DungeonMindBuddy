@@ -111,7 +111,7 @@ external_pull_requests:
         Closed in order: document-scoped toolbar, server-resolved run lineage,
         launch bound to a clean snapshot revision and digest, generic exact-run
         GET preserved for recap alongside a Build-context endpoint, launch
-        response bound to the requested snapshot plus handoff-href validation,
+        response bound to the requested snapshot and link validation,
         server-owned allow_llm, and both directions of the launch/refresh race.
     rubric_when_we_judge:
       - "Toolbar state (document, run, handoff) is invalidated by document selection change, including in-flight refresh and launch."
@@ -273,8 +273,7 @@ identity, Surface, profile, and publication decisions.
 
 ```bash
 git diff --check -- Docs/Plans/ROADMAP-build-surface-worldbuilding-ingest.md \
-  Docs/Plans/PLAN-build-surface-worldbuilding-ingest-pr-slices.md \
-  Docs/Plans/HANDOFF-bld*.md
+  Docs/Plans/PLAN-build-surface-worldbuilding-ingest-pr-slices.md
 ```
 
 ---

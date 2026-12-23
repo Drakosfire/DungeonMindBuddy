@@ -10,7 +10,6 @@ Current authority:
 - `Docs/Design/DESIGN-shared-markdown-canvas-surface-composition.md`
 - `Docs/Plans/PLAN-shared-markdown-canvas-build-first.md`
 - `https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad`
-  (a forwarding stub remains at the mistaken `HANDOFF-pr425-…` path)
 
 The parent Surface composition authority remains
 `Docs/Design/ARCHITECTURE-plan-surface-toolbox.md`.
