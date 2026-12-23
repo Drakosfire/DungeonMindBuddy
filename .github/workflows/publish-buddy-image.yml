@@ -363,7 +363,22 @@ jobs:
           if [[ "$GUEST_BUDDY" == 1 ]]; then tag="$tag-buddy"; fi
           if [[ "$GUEST_PLAY_BUDDY" == 1 ]]; then tag="$tag-play-buddy"; fi
           if [[ "$GUEST_BUILD_PROPOSALS" == 1 ]]; then tag="$tag-build-proposals"; fi
-          docker image push "$repository:$tag" | tee "$DOCKER_CONFIG/push.log"
+          # Retry only the checked local image, never the activation.
+          for attempt in 1 2 3 4 5; do
+            if docker image push "$repository:$tag" > "$DOCKER_CONFIG/push.log" 2> "$DOCKER_CONFIG/push.err"; then
+              cat "$DOCKER_CONFIG/push.log"
+              cat "$DOCKER_CONFIG/push.err" >&2
+              break
+            else
+              status=$?
+            fi
+            cat "$DOCKER_CONFIG/push.log"
+            cat "$DOCKER_CONFIG/push.err" >&2
+            if [[ "$attempt" == 5 || "$(cat "$DOCKER_CONFIG/push.err")" != "unknown blob" ]]; then
+              exit "$status"
+            fi
+            sleep "$((attempt * 5))"
+          done
           digest=$(awk '$2 == "digest:" {print $3}' "$DOCKER_CONFIG/push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           candidate=$(docker buildx imagetools inspect --raw "$repository@$digest" |
