@@ -8,14 +8,15 @@ import type {CombatEncounterDraft,CombatEncounterRecord,CombatEntity} from './co
 import './EffectPanel.css';
 import './AttackCast.css';
 
-type Ruling={modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
+type Cover="none"|"half"|"three_quarters";
+type Ruling={cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
 type Attempt={
   roll_mode?:"shared"|"individual";requirements_checked?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -156,7 +157,16 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
           <output>{n}</output>
           <button disabled={input.targets.length>=q.count||!!(q.area&&n)} aria-label={'Target '+row.name} onClick={()=>choose(id,true)}>+</button></>}</div>
           {r&&<>
-            {q.area&&<label>{q.ability} save bonus <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
+            {q.direct&&<div>
+              <small>Visible target · Total cover blocks targeting</small>
+              <div role="group" aria-label="Cover">
+                {(["none","half","three_quarters"] as const).map(degree=><button type="button" key={degree} aria-pressed={r.cover===degree} onClick={()=>rule(id,{cover:degree})}>
+                  {degree==="none"?"No cover":degree==="half"?"Half":"Three-quarters"}{r.cover===degree?' ✓':''}
+                </button>)}
+              </div>
+              {r.cover&&r.cover!=="none"&&<small>{q.direct.save_bonus[r.cover]===0?"Cover gives no bonus to this save.":"Cover adds +"+q.direct.save_bonus[r.cover]+" to this save."}</small>}
+            </div>}
+            {q.area&&<label>{q.ability} save bonus{q.direct?' before cover ':''} <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
             {focus&&!sameSave&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
             <details><summary>Modifiers & defenses</summary>
               {!q.area&&<><label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
@@ -178,9 +188,9 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
           onChange={()=>setInput({...input,reviewed:{...input.reviewed,[e.id]:k}})}/>{k==='neutral'?'No roll modifier':k==='spell_bless'?'Bless':'Bane'}</label>)}</div>)}
       {input.targets.length>0&&<small>{input.targets.map(id=>byId(id).name).join(' → ')}</small>}
       {q.area?<small>{!singleSave&&'Select everyone in the area. For more than four, resolve the entire cast manually. '}Resolve unsupported modifiers or missing facts manually.</small>:<small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>}
-      <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>!Number.isInteger(input.rulings[k]?.modifier)):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&!sameSave&&input.rulings[e.source_id].save===undefined))}
-        onClick={()=>void run(q.area&&input.slot?{...input,requirements_checked:true}:input)}>
-          {q.area&&input.slot?'Confirm range & components · ':''}{q.area?singleSave?'Roll damage':'Roll shared damage':'Roll attacks'} →</button></>}
+      <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>!Number.isInteger(input.rulings[k]?.modifier)||!!q.direct&&!input.rulings[k]?.cover):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&!sameSave&&input.rulings[e.source_id].save===undefined))}
+        onClick={()=>void run(q.area&&(input.slot||q.direct)?{...input,requirements_checked:true}:input)}>
+          {q.direct?'Confirm sight, range & components · ':q.area&&input.slot?'Confirm range & components · ':''}{q.area?singleSave?'Roll damage':'Roll shared damage':'Roll attacks'} →</button></>}
     </>}
     {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&<Roll key={reply.request} q={q} name={q.shared?input.targets.length+' creatures':byId(q.target).name}
         next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
