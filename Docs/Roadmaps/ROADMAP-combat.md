@@ -284,7 +284,38 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/fixed_area)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/hit_duration)
+
+**Revision 21 · Timed consequences on hit.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/297)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/hit_duration)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/159)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/28)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8645)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8646).
+
+Both 339-spell runs retained all 18 previous proofs. Only Ray of Frost gained.
+19 constructed, Hideous Laughter partial, 319 held. Combat admits 18 generated
+actions (5 attacks, 9 saves and 4 heals). Sleep still uses its authored path.
+Full simulation remains unmeasured.
+
+Reuse the effect’s inline level table. Require the hit trigger, Speed change
+and source turn boundary together. A synthetic 15-foot reduction transferred.
+Poison Spray stayed damage only. Compile attacks and saves from the same
+final graph and refresh both release pins together. Roll out the encounter
+reader before the writer. Roll back to that reader if needed.
+
+A hit triggers the reduction even with zero HP loss. Critical hits double
+only damage dice. Overlapping copies retain independent expiries while the
+target displays the strongest once. The GM handles base speeds and movement.
+An accepted sheet grant is required. Class membership alone is insufficient.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51295439856)
+af7188cf passed live, ready and signed-out checks. In the disposable H59
+encounter a miss left 36 HP and no effect (79). A hit for 7 left 29 HP
+and a target-only −10 ft chip after reload (81). Undo restored both (82).
+The same hit against immunity left 36 HP with the reduction (83). It survived
+the new round and target turn (84–85), expired at the caster’s next start
+and stayed expired after reload (96).
 
 **Revision 20 · Linked areas and fixed damage.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/293)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/fixed_area)
