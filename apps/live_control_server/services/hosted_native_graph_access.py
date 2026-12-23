@@ -878,6 +878,14 @@ async def resolve_hosted_combat_encounter(request: Request) -> str:
     return world.world_id
 
 
+async def resolve_hosted_combat_cast(request: Request) -> str:
+    """Only the cast route needs both the encounter and private Players reading."""
+    world_id = await resolve_hosted_combat_encounter(request)
+    await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
+    request.state.hosted_build_pdf_world = world_id
+    return world_id
+
+
 def require_combat_encounter_access(request: Request, world_id: str) -> None:
     if hosted_auth.deployment_environment() in hosted_auth.LOCAL_ENVIRONMENTS:
         enforce_native_graph_gm(request)
