@@ -963,3 +963,12 @@ def test_unavailable_numbered_campaign(known, unknown):
     from apps.live_control_server.services.conversation_document import _campaign_labels
 
     assert _campaign_labels(f"Save the recap for {unknown}.", [known]) == {unknown}
+
+
+def test_explicit_passage_after_broad_discussion(chat):
+    earlier = " ".join(f"topic{n}" for n in range(1050)) + " Keep dawn."
+    prior = chat.discuss(None, earlier)
+    result = chat.post("build", MESSAGE, previous=prior)
+    assert result["saved_passage"]["document_id"] == chat.doc
+    assert chat.read().markdown == NEW
+    assert chat.input["completed_exchanges"][0]["earlier_request"] == earlier
