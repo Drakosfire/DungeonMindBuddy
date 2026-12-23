@@ -441,7 +441,9 @@ def evaluate(saved, attempt, binding):
                     "target": event["target"],
                     "change": rider,
                 }
-            if event.get("timed_effect") != expected:
+            if ("timed_effect" in event) != (expected is not None) or event.get(
+                "timed_effect"
+            ) != expected:
                 raise Conflict("Mismatched hit effect")
             if expected:
                 event["effect_label"] = spec["name"]
