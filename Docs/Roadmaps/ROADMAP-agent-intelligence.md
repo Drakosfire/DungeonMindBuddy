@@ -115,6 +115,11 @@ Break a multi-session question into requested details and sequence them by verif
 
 ### 1C. Reconcile the records
 
+The [follow-up audit](../../evals/think_with_me/campaign-ground-advice.md#follow-up-evidence-audit)
+found the note missing on all three attribution follow-ups. All 30 reuse
+answers received the plan, roster and review. Eight failed despite reopening
+all three. Track evidence continuity separately from recommendation quality.
+
 **Tied end times.** On the existing ambiguous cold question, Slice 8 and both later recall runs each chose the second of two groups with identical end times. The chosen title changed when the order changed. This suggests an ordering problem without isolating its cause. Compare distinct groups at the latest supplied instant. Ask for clarification only when the answer still depends on choosing one. Preserve explicit GM corrections and comparisons. Check the scope against archived writer inputs separately from any future answer scores.
 
 Compare what was planned, prepared, played and left unused. In Slice 8, seven of ten reuse writers received all three relevant record types. Only one answer cited all three and it still listed played threats. The other three lacked a relevant read. Separate source choice, forwarding, citation coverage and answer quality. Do not infer attention from input presence.
