@@ -309,10 +309,15 @@ it.each(['session-records','saved-sections'])('limits the session context select
     const path=root+'/'+kind+'/0/22222222-2222-4222-8222-222222222222?include_context=true';
     await expect(api.authenticatedApiFetch(path+'&world_id=other')).rejects.toMatchObject({status:0});
     expect(fetch).not.toHaveBeenCalled();
+    const linked=path+'&include_related=true';
+    await expect(api.authenticatedApiFetch(linked+'&world_id=other')).rejects.toMatchObject({status:0});
     if(kind==='session-records'){
       await api.authenticatedApiFetch(path);
       expect(fetch).toHaveBeenCalledExactlyOnceWith(path,expect.objectContaining({credentials:'same-origin',cache:'no-store'}));
+      await api.authenticatedApiFetch(linked);
+      expect(fetch).toHaveBeenLastCalledWith(linked,expect.objectContaining({cache:'no-store'}));
     }else{
+      await expect(api.authenticatedApiFetch(linked)).rejects.toMatchObject({status:0});
       await expect(api.authenticatedApiFetch(path)).rejects.toMatchObject({status:0});
       expect(fetch).not.toHaveBeenCalled();
     }

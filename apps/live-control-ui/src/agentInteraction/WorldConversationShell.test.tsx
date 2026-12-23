@@ -3748,3 +3748,48 @@ it("keeps the original Send and correction through Home, Build, both Adventure c
   expect(screen.getByText("Correction. It marks the safe route away.")).toBeVisible();
   expect(requests).toHaveLength(7);
 });
+
+it.each(["open","denied","stale","self","prose","duplicate"])("checks same-session links after reload (%s)",async mode=>{
+  const fixture=await savedCitationPreviewFixture("workspace");
+  const segments=[
+    {kind:"session_record_claim",text:"Scout stayed behind.",source:"scene_note",quote:"Scout stayed behind."},
+    {kind:"discussion",text:"You can reuse the scout."},
+    {kind:"session_record_claim",text:"Scout was prepared.",source:"prepared_roster",quote:"Docks: Scout"},
+  ];
+  const records=segments.map(({source})=>({world_id:"world",read_id:crypto.randomUUID(),record_sha256:"b".repeat(64),
+    title:"River crossing",source,ended_at:"2026-10-16T12:45:00+00:00"}));
+  const answer=segments.map(s=>s.text).join("\n");
+  const answer_segments=await Promise.all(segments.map(async({kind,text,quote},i)=>quote?
+    {...records[i],kind,text,quote_sha256:await nativeTextDigest(quote)}:{kind,text}));
+  cited={...fixture,answer,preview:{...fixture.preview,native_body_citations:[],answer_segments}};
+  const view=render(placed("fourth"));
+  send("Who fought?");
+  await screen.findByText("Reply saved.");
+  view.unmount();
+  render(shell("build"));
+  const open=await screen.findByRole("button",{name:/^Read Session note/});
+  const turn=saved[0].turn_id;
+  const response=(i:number,related_indices:number[])=>({...records[i],turn_id:turn,segment_index:i,
+    quote:segments[i].quote,related_indices});
+  const fetch=vi.mocked(apiFetch);
+  fetch.mockResolvedValueOnce(response(0,mode==="self"?[0]:mode==="prose"?[1]:mode==="duplicate"?[2,2]:[2]));
+  fireEvent.click(open);
+  if(["self","prose","duplicate"].includes(mode)){
+    expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();
+    expect(screen.queryByRole("group",{name:/Also cited/})).toBeNull();
+    return;
+  }
+  const link=await screen.findByRole("button",{name:"Open citation 2, Prepared combat roster"});
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("/session-records/0/"+records[0].read_id+"?include_context=true&include_related=true"));
+  let resolve!:(value:unknown)=>void;
+  fetch.mockReturnValueOnce(new Promise(r=>{resolve=r;}));
+  fireEvent.click(link);
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining("/session-records/2/"+records[2].read_id+"?include_context=true&include_related=true"));
+  if(mode==="stale")fireEvent.click(screen.getByRole("button",{name:"Close passage"}));
+  await act(async()=>resolve(mode==="denied"?null:response(2,[0])));
+  if(mode==="open")expect(await screen.findByText("Docks: Scout")).toBeVisible();
+  else {
+    if(mode==="denied")expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();
+    expect(screen.queryByText("Docks: Scout")).toBeNull();
+  }
+});
