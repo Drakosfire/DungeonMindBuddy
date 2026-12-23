@@ -1365,3 +1365,17 @@ def test_focused_quotes_cannot_recover_private_destinations_or_guess_repeats():
     assert read.locate("Éva") is None
     assert read.locate(" ") is None
     assert source[slice(*read.locate("after."))] == "after."
+
+
+def test_focused_recap_hides_session_citation_identity():
+    from application_state.agent_conversation.native_execution import FocusedRecapRead
+
+    turn = str(uuid4())
+    source = f"[Session](/api/live/agent/worlds/world/conversation/turns/{turn}/session-records/0/{uuid4()})"
+    page = dict(document_id=uuid4(), world_id="world", title=source, registry_revision=4,
+                visibility="internal", content_sha256=sha256(source.encode()).hexdigest(),
+                recap=dict(document_class="recap", campaign_id="east", session=31))
+    read = FocusedRecapRead(page=page, read_id=uuid4(), markdown=source)
+    title, text, _ = read.visible_excerpt()
+    assert "Session" in text and turn not in title + text
+    assert read.locate(turn) is None

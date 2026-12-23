@@ -364,10 +364,10 @@ class FocusedRecapRead(Strict):
         return self
 
     def visible_excerpt(self):
-        from .model_markdown import project_retained_source_markdown
+        from .model_markdown import retained_quote_locator
 
-        title = project_retained_source_markdown(self.page.title)
-        text = project_retained_source_markdown(self.markdown)
+        title, _ = retained_quote_locator(self.page.title, saved_citations=True)
+        text, _ = retained_quote_locator(self.markdown, saved_citations=True)
         # The host strips Playable directives separately. Do not attest an
         # excerpt whose byte mapping we cannot reproduce in this reader.
         if "dmb-playable-element:" in text or not text.strip() or "\x00" in text + title:
@@ -379,7 +379,7 @@ class FocusedRecapRead(Strict):
         from .model_markdown import retained_quote_locator
         from .source_quote_binding import unique_quote_span
 
-        visible, locate = retained_quote_locator(self.markdown)
+        visible, locate = retained_quote_locator(self.markdown, saved_citations=True)
         if not quote.strip():
             return None
         admitted = unique_quote_span(visible[:8000], quote)
