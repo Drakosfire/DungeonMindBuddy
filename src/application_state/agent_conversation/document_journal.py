@@ -36,6 +36,11 @@ class Write:
     presentation: pages.PagePresentation | None
 
 
+def verified_change(turn):
+    link = getattr(turn, "saved_document", None)
+    return link.change if link else None
+
+
 def answer(title, *, created=False):
     verb = "Created" if created else "Updated"
     return f"{verb} “{title}”."

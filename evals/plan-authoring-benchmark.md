@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Create a document from conversation.** [Mounted creation tests](../tests/application_state/test_conversation_passage.py) exercise Home, Build, Adventure and Play. Verify one populated page, saved link, exact replay and Undo. A request to copy the last answer must preserve the full observed reply after navigation. Test duplicates, discussion, invalid content and missing context without writes. Controlled responses establish execution only. Use the [Elderwyld journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md) for actual intent, campaign binding and writing quality.
+
 Exercise the same saved Adventure with a place question, a paraphrase, a pronoun follow-up and a scene question. With editing unavailable, verify one Plan dispatch against the same revision and no edit capture. Check explicit changes separately.
 
 **Source-free Adventure append.** [Verify placement and replay](../tests/test_plan_jev_authoring.py) with conversation-only intent, no offered reads and an explicit finish vote. Expect two controller calls, one writer, one unapplied proposal and no calls on replay. Keep mixed Rules retrieval independent.
