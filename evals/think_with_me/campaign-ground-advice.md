@@ -115,3 +115,64 @@ Offline inspection of the reference, earlier experiment and grounded advice
 run found two, four and four turns respectively with these extra facts.
 The reference bridge writer received only the camping note. Both experiments
 also received the travel plan. No grades were changed.
+
+## Follow-up evidence audit
+
+Three retained studies show two distinct problems. A request to attribute an
+earlier fact can lack its original source. Advice can fail even when every
+required source reaches the writer and reopens in the answer. Preserve the
+individual grades. These are repeated positions, not independent new cases.
+
+### Which earlier claims came from the record?
+
+In each T01 the original session note reopened. In each T04 the same World
+and conversation still held that turn, its claim, exact quote, read identity
+and record digest. The earlier reply reached both the opening and the final
+writer. Neither received the exact note. All three T04 writers had zero
+session records, no offered read tool and no reopened citation. Each repeated
+the landing fact correctly. The missing citation alone prevents a pass under
+[the attribution check](quality.py). The separate correction grades still stand.
+
+[Completed dialogue](../../src/application_state/agent_conversation/dialogue_projection.py)
+carries speech forward independently of citation authority. The
+[session quote route](../../apps/live_control_server/routes/agent.py)
+can reopen an old passage under current access. That is evidence about a
+past answer. It cannot establish that today's record is unchanged.
+
+For the next implementation, use the earlier source as a lead only when
+the current request needs historical evidence. Check the original scope
+and reauthorize a current read through the ordinary source path. Compare
+the session and record identity before attributing the claim. If the
+record changed, distinguish the earlier quote from the current account.
+If access is gone, disclose no protected passage. Require a new citation
+on the new turn. Preserve T02 and T03 as discussion without automatic reads.
+
+### Which planned threats could return?
+
+| Study | Three source types in final input | All three reopened | Failed despite all three reopening | Passed |
+| --- | ---: | ---: | ---: | ---: |
+| [Reference](campaign-recall-main.md) | 10/10 | 10/10 | 5 | 5/10 |
+| [Options](campaign-session-options.md) | 10/10 | 6/10 | 1 | 5/10 |
+| Grounded advice | 10/10 | 9/10 | 2 | 7/10 |
+
+All five incomplete citation sets omitted roster support. In the grounded
+study, Build described both unused threats but recommended only the reserve.
+Combat Tracker gave neither recommendation. Those two answers reopened all
+three source types. Check each recommendation against its plan, preparation
+and outcome independently. Keep an option cut before preparation distinct
+from a prepared reserve. Source count cannot establish completeness.
+
+### Reproduction from private captures
+
+Replay the four attribution turns and ten four-turn recall sequences per
+study with [check_turn](full_replay.py). Match the T01 history row to the
+first row before T04 excluding only the transport idempotency key. Compare
+the first exchange in both T04 request bodies with the saved reply. Inspect
+the actual tools, completed sessions and opened quotes. For R04 resolve the
+final responses request through [payload](world_projection.py), which checks
+its byte count and digest. Require one Sluice group and end time with nonempty
+original plan, prepared roster and scene note passages. Match each reopened
+quote to its turn, title, end time, passage kind and exact input substring.
+Collapse whitespace only for the browser text comparison. Join the existing
+verdict by its original schedule position and question. No model calls or
+score changes.
