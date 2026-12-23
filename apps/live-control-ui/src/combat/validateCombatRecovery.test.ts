@@ -116,3 +116,17 @@ it('checks next attack direction and clock before recovery',()=>{
   expect(valid({...term,until:'end_of_recipients_next_turn'})).toBe(false);
   expect(valid(term,[])).toBe(false);
 });
+
+it('preserves ordered impacts across roster edits and rejects corrupt receipts',()=>{
+  const pin='b'.repeat(64);
+  const before={old:{hp:15,temp_hp:1,conditions:[],defeated:false}};
+  const last={cast:'01234567-1234-1234-1234-123456789abc',revision:2,request:pin,receipt:pin,
+    artifact:pin,before,effects:null,undone:false,hits:2,damage:9};
+  const a={source:'caster',target:'old',index:0,taken:4},b={...a,index:2,taken:5};
+  const valid=(...impacts:unknown[])=>isCombatRecoveryDraft({...draft,last_cast:{...last,impacts}});
+  expect(valid(a,b)).toBe(true);
+  expect(valid(b,a)).toBe(false);
+  for(const patch of [{index:0},{index:7},{taken:4},{source:'other'},{target:'missing'}])
+    expect(valid(a,{...b,...patch})).toBe(false);
+  expect(isCombatRecoveryDraft({...draft,last_cast:{...last,undone:true,impacts:[a,b]}})).toBe(false);
+});

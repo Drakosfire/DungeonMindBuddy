@@ -413,6 +413,7 @@ def undo(saved, cast, refund=None):
         # A generated hit always snapshots an existing clock. Null means it created the first one.
         data.pop("effects")
     last.pop("consequences", None)
+    last.pop("impacts", None)
     last.update(undone=True, revision=saved.revision + 1, before={}, effects=None)
     draft = CombatEncounterDraft.model_validate(data)
     if refund:
