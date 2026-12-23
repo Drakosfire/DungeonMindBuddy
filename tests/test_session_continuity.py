@@ -167,3 +167,107 @@ def test_observe_rejects_missing_preview_and_capture_before_grading(monkeypatch)
     monkeypatch.setattr(replay, "SurfaceNativeExecutionV1", SimpleNamespace(model_validate=lambda data: None))
     with pytest.raises(ValueError, match="Missing or extra citation"):
         replay.observe(None, None, None, None)
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        {"tools": [{}]},
+        {"store": True},
+        {"stream": False},
+        {"parallel_tool_calls": True},
+        {"model": "other"},
+        {"service_tier": "other"},
+        {"reasoning": {"effort": "high"}},
+        {"instructions": "missing"},
+    ],
+)
+def test_synthesis_replaces_only_the_comparison(drift):
+    from evals.think_with_me import session_synthesis as study
+
+    body = dict(
+        model=study.MODEL,
+        tools=[],
+        store=False,
+        stream=True,
+        parallel_tool_calls=False,
+        service_tier="fast",
+        reasoning={"effort": "low"},
+        instructions="before " + study.SESSION_COMPARISON.text + " after",
+        input=[{"content": "unchanged"}],
+    )
+    assert study.change(body) == dict(
+        body, instructions="before " + study.GUIDANCE + " after"
+    )
+    with pytest.raises(ValueError):
+        study.change(body | drift)
+    with pytest.raises(ValueError):
+        study.change(dict(body, instructions=body["instructions"] * 2))
+
+
+def test_synthesis_keeps_distinct_transfers():
+    from evals.think_with_me import session_synthesis as study
+
+    assert len(set(study.ORDER)) == len(study.ORDER) == 16
+    assert sum(k == "R04" for i, k in study.ORDER) == 10
+    assert study.ORDER[-6:] == (
+        (0, "cold"),
+        (1, "R01"),
+        (1, "R02"),
+        (1, "R03"),
+        (5, "R03"),
+        (20, "cold"),
+    )
+
+
+def test_resolution_preserves_original_comparison_verbatim():
+    from evals.think_with_me import session_synthesis as study
+
+    prefix, separator, original = study.RESOLVED.partition("\n\n")
+    assert separator and prefix.startswith("Resolve the session")
+    assert original == study.SESSION_COMPARISON.text
+    assert study.GUIDANCE == study.RESOLVED + "\n\n" + study.SUPPORT
+    assert study.GUIDANCE.count(study.SESSION_COMPARISON.text) == 1
+
+
+def test_session_field_order_is_local_and_reversible():
+    import json
+    from evals.think_with_me import session_synthesis as study
+
+    props = {k: {"type": "string"} for k in study.BEFORE}
+    props["kind"]["const"] = "session_record_claim"
+    claim = dict(properties=props, required=list(props), additionalProperties=False)
+    variants = [{"type": "string"}, claim]
+    body = dict(text=dict(format=dict(schema=dict(properties=dict(
+        answer_segments=dict(items=dict(anyOf=variants)))))))
+    before = json.dumps(body)
+    result = study.reorder(body)
+    assert json.dumps(body) == before
+    assert json.dumps(result) != before
+    assert json.dumps(study.reorder(result, reverse=True)) == before
+    with pytest.raises(ValueError):
+        study.reorder(result)
+    variants.append(claim)
+    with pytest.raises(ValueError):
+        study.reorder(body)
+    variants.pop()
+    claim["required"].pop()
+    with pytest.raises(ValueError):
+        study.reorder(body)
+    variants.pop()
+    with pytest.raises(ValueError):
+        study.reorder(body)
+
+
+def test_advice_is_invertible_without_touching_schema_or_evidence():
+    from evals.think_with_me import session_synthesis as study
+
+    original = dict(instructions="prefix " + study.GUIDANCE + " suffix",
+                    input=[{"content": study.GUIDANCE}], text={"format": "unchanged"})
+    changed = study.advice(original)
+    assert changed["input"] == original["input"] and changed["text"] == original["text"]
+    assert changed["instructions"] == "prefix " + study.GUIDANCE + "\n\n" + study.PREMISES + " suffix"
+    assert study.advice(changed, reverse=True) == original
+    for bad in (changed, dict(instructions=""), dict(instructions=study.GUIDANCE * 2)):
+        with pytest.raises(ValueError):
+            study.advice(bad)
