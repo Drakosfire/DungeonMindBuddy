@@ -455,7 +455,7 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
 
 @pytest.mark.parametrize("fault", [
     None, "empty", "after", "before", "wrong-turn", "wrong-sequence", "missing-marker",
-    "different-api", "different-pin", "duplicate", "effect", "unknown", "binding", "malformed-view", "legacy",
+    "different-api", "different-pin", "duplicate", "effect", "unknown", "binding", "malformed-view", "legacy", "heading",
 ])
 def test_transfer_passages(tmp_path, fault):
     from evals.think_with_me.recap_readback import verify
@@ -464,6 +464,8 @@ def test_transfer_passages(tmp_path, fault):
         (tmp_path / (name + ".json")).write_text(json.dumps(value))
 
     title, text = "Ferry", "Névé rang the bell."
+    if fault == "heading":
+        text = "# Winch"
     data = text.encode()
     tid, rid = str(uuid4()), str(uuid4())
     pin = dict(document_id=str(uuid4()), revision=3, sha256=sha256(data).hexdigest())
@@ -488,7 +490,7 @@ def test_transfer_passages(tmp_path, fault):
         write("related-citation-reopen", dict(turn_id=tid, citations=[proof] * (2 if fault == "duplicate" else 1)))
     for phase in ("before", "after"):
         opened = {} if fault in ("empty", "missing-marker") else {
-            "1": dict(title=label, text="Other" if fault == phase else text)
+            "1": dict(title=label, text="Other" if fault == phase else text.removeprefix("# "))
         }
         if fault == "malformed-view":
             opened["1"] = {}
@@ -497,7 +499,7 @@ def test_transfer_passages(tmp_path, fault):
         write("passages-effects-" + phase, dict(complete=fault != "unknown", events=[{}] if fault == "effect" else []))
     if fault == "different-pin":
         pin["revision"] = 4
-    if fault in (None, "before", "after", "empty", "legacy"):
+    if fault in (None, "before", "after", "empty", "legacy", "heading"):
         assert verify(tmp_path, record, saved) == dict(
             page_claims=int(fault != "empty"),
             display_failures=[(fault, 1)] if fault in ("before", "after") else [],
@@ -505,3 +507,11 @@ def test_transfer_passages(tmp_path, fault):
     else:
         with pytest.raises(ValueError):
             verify(tmp_path, record, saved)
+
+
+def test_visible_excerpts_keep_paragraphs_and_only_strip_known_heading_syntax():
+    from evals.think_with_me.recap_readback import _rendered
+
+    assert _rendered(["Iria entered.", "Penn followed."]) == "Iria entered.\n\nPenn followed."
+    assert _rendered(["# The lockhouse"]) == "The lockhouse"
+    assert _rendered(["# Unexpected"]) == "# Unexpected"

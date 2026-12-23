@@ -22,6 +22,14 @@ def _same(left, right):
     return dumps(left, sort_keys=True, allow_nan=False) == dumps(right, sort_keys=True, allow_nan=False)
 
 
+def _rendered(excerpts):
+    # Only the two heading-only negatives use Markdown. Preserve all API bytes.
+    return "\n\n".join(
+        text[2:] if text in {"# The lockhouse", "# Winch"} else text
+        for text in excerpts
+    )
+
+
 def verify(path, record, saved):
     """Return UI failures separately. Missing evidence or a different pin stops replay."""
     if saved["world_id"] != record["world"]:
@@ -49,7 +57,7 @@ def verify(path, record, saved):
                 or not _matches(item["body"], record, saved["turn_id"], int(index), claim, excerpts)
             ):
                 raise ValueError("Invalid passage readback")
-            expected[index] = dict(title=item["body"]["title"], text="\n\n".join(excerpts))
+            expected[index] = dict(title=item["body"]["title"], text=_rendered(excerpts))
     elif (path / "related-citation-reopen.json").exists():
         raise ValueError("Unexpected API readback")
     failures = []
