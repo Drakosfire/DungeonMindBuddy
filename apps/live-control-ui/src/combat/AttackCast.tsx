@@ -1,3 +1,5 @@
+import {TrackerTargets} from './TrackerTargets';
+import {useContext} from 'react';
 import {SlotChoice,sequences,type Pool} from "./SlotChoice";
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -49,6 +51,7 @@ export function AttackCast(props:Props){
   </>;
 }
 function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear,dismiss}:Props&{storage:string;clear:()=>void;dismiss:()=>void}){
+  const tracker=useContext(TrackerTargets);
   const dialog=useRef<HTMLDialogElement>(null);
   const choiceKey=JSON.stringify(["combat.feature",actor.player_sheet,version,occurrence]);
   const [start]=useState<Attempt>(()=>{
@@ -84,19 +87,14 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     }catch(e){warn(e instanceof Error?e.message:'Could not resolve. Retry or track manually.')}
     finally{wait(false);lock.current=false}
   }
-  useLayoutEffect(()=>{
-    const node=dialog.current!;
-    node.showModal();
-    void run(start);
-    return ()=>node.close();
-  },[]);
+  useLayoutEffect(()=>{void run(start)},[]);
   const q=reply?.status==='ask'?reply.decision:null;
   const counts=new Set(input.targets);
   const effects=draft.effects?.active.filter(e=>counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k)))??[];
   function choose(id:string,add:boolean){
-    const targets=[...input.targets];
+    const targets=add&&q?.count===1?[]:[...input.targets];
     if(add)targets.push(id);else targets.splice(targets.lastIndexOf(id),1);
-    const rulings={...input.rulings};
+    const rulings:Attempt["rulings"]=add&&q?.count===1?{}:{...input.rulings};
     if(!targets.includes(id))delete rulings[id];
     else rulings[id]??={scope:byId(id).team==='enemy'?'monster':'character'};
     setInput({...input,targets,rulings,reviewed:{}});
@@ -105,8 +103,20 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     setInput({...input,rulings:{...input.rulings,[id]:{...input.rulings[id],...change}}});
   }
   function cancel(){if(!lock.current){clear();dismiss()}}
-  return <dialog className="combat-effects attack-wizard" ref={dialog} aria-label={'Cast '+name}
-    onCancel={e=>{e.preventDefault();cancel()}}>
+  const dock=q?.kind==='targets'&&!error?tracker?.host.current:null;
+  const publish=tracker?.set;
+  useLayoutEffect(()=>{
+    if(dock&&publish&&q){
+      publish({eligible:q.eligible,targets:input.targets,limit:q.count,choose,cancel,busy});
+      return ()=>publish(null);
+    }
+    const node=dialog.current!;
+    const sheet=tracker?.sheet.current;
+    if(sheet&&!sheet.open)sheet.showModal();
+    node.showModal();
+    return ()=>node.close();
+  },[dock,publish,q?.kind==='targets'?q:null,dock?input:null,dock?busy:false]);
+  const content=<>
     <header><strong>✧ {name} · {actor.name} <small>SRD 5.2.1</small></strong><button type="button" aria-label="Cancel cast" disabled={busy} onClick={cancel}>×</button></header>
     {error?<div role="alert">{error} <button disabled={busy} onClick={()=>void run(input)}>Retry</button></div>:
     <fieldset disabled={busy}>
@@ -128,15 +138,16 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
         try{sessionStorage.removeItem(choiceKey)}catch{/* no local storage */}
         void run({...input,selected:false,targets:[],rulings:{},reviewed:{}})
       }}>Change feature</button>}
-      {q.eligible.map(id=>{
+      {dock&&<span role="status">{input.targets.length}/{q.count} · {q.eligible.length?'Choose on tracker':'No eligible targets'}</span>}
+      {q.eligible.filter(id=>!dock||counts.has(id)).map(id=>{
         const r=input.rulings[id],n=input.targets.filter(k=>k===id).length;
         const row=byId(id);
         const focus=effects.some(e=>e.source_id===id&&e.concentration);
         return <div className="attack-target" key={id}>
           <div><b>{row.name}</b><small>AC {row.ac??'?'}</small>
-          <button disabled={!n} aria-label={'Remove attack from '+row.name} onClick={()=>choose(id,false)}>−</button>
+          {!dock&&<><button disabled={!n} aria-label={'Remove attack from '+row.name} onClick={()=>choose(id,false)}>−</button>
           <output>{n}</output>
-          <button disabled={input.targets.length>=q.count} aria-label={'Target '+row.name} onClick={()=>choose(id,true)}>+</button></div>
+          <button disabled={input.targets.length>=q.count} aria-label={'Target '+row.name} onClick={()=>choose(id,true)}>+</button></>}</div>
           {r&&<>
             {focus&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
             <details><summary>Modifiers & defenses</summary>
@@ -160,6 +171,11 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
         next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
     </fieldset>}
     {busy&&<small role="status">Resolving…</small>}
+  </>;
+  if(dock)return createPortal(<section aria-label={'Target '+name} className="combat-effects attack-wizard tracker-cast">{content}</section>,dock);
+  return <dialog className="combat-effects attack-wizard" ref={dialog} aria-label={'Cast '+name}
+    onCancel={e=>{e.preventDefault();cancel()}}>
+    {content}
   </dialog>;
 }
 function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
