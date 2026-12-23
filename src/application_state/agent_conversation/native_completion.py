@@ -591,11 +591,17 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
             if execution.policy.action.surface_id != 'build':
                 from .build_related_pages import discussion_page_read_enabled
-                if (row.get('kind') != 'related_page_claim' or not discussion_page_read_enabled(execution)):
+                from .native_execution import FocusedRecapRead
+                if row.get("kind") != "related_page_claim":
                     raise ValueError('Build work output cannot borrow another surface')
                 row = dict(row)
                 from .native_plan_work_view import resolve_related_read_alias
                 row['read_id'] = resolve_related_read_alias(row.get('read_id'),evidence.related_pages)
+                focused = execution.policy.action.surface_id == "world" and any(
+                    isinstance(read, FocusedRecapRead) and str(read.read_id) == row["read_id"]
+                    for read in evidence.related_pages)
+                if not focused and not discussion_page_read_enabled(execution):
+                    raise ValueError("Build work output cannot borrow another surface")
             if evidence.build_local:
                 from .native_build_work_view import resolve_selectors
                 row=resolve_selectors(row,evidence.work_frame)

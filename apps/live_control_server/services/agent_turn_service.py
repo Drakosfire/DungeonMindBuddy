@@ -23,6 +23,7 @@ from application_state.agent_conversation import AgentConversationService
 from application_state.agent_conversation.service import ConversationBaselineConflict, NativeCheckpointHandoff
 from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall, TurnContextTraceV1
 from application_state.build_proposal.types import BuildWriteCapability
+from application_state.agent_conversation.build_related_pages import PageReference
 from application_state.content.page_presentation import PagePresentation
 from application_state.agent_conversation.native_writer import json_container_count as _json_node_count
 from application_state.agent_conversation.surface_source_answer import SOURCE_ATTRIBUTION_INSTRUCTIONS
@@ -1433,6 +1434,8 @@ class BuildSavedSourceBasis:
     visibility_state: str
     markdown: str
     page_presentation: PagePresentation | None = None
+    # Host evidence only. The legacy Build invocation retains its original shape.
+    recap_reference: PageReference | None = None
 
     def invocation_message(self, question: str) -> str:
         # This is source data; runtime capability admission remains the permission boundary.
