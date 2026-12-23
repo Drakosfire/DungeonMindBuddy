@@ -355,3 +355,38 @@ the missing context alone did not fix this example.
 The next contrast keeps that history, model, permissions, work options
 and writer unchanged. Compare a known destination with a source that
 requires discovery. Distinguish deferred instructions from explicit previews.
+
+### Known destination after four discussions
+
+[Registration 359](https://github.com/Drakosfire/DungeonOverMind/pull/359)
+on `30eaee8f98e` changed the descriptions for discussion, preview,
+known-document editing and passage discovery. The original failed receipt
+`a835085816e181234c95001f` stands. The four fixed-history probes chose
+discussion (0.97, 1.00, 0.55, 0.85). The mounted final Send selected document
+editing (1.00) and updated revision 1 to 2 on the same recap. Campaign,
+session and all text below the heading stayed intact. This measures five
+decisions with supplied earlier replies and one actual edit. The third
+decision was close. One example cannot establish general reliability.
+
+The frozen check expected a prefix removal that kept the subtitle. The
+writer removed both. An independent blind reader judged that consistent
+with the GM's later explicit rejection of a subtitle. Preserve both findings.
+The original run stopped before Undo.
+
+[Offline playback 360](https://github.com/Drakosfire/DungeonOverMind/pull/360)
+bound all six request and response pairs and reproduced the mismatch.
+The check reopened the result and reversed the edit, then reversed creation.
+Repeating each inverse preserved the restored state and all 51 originals.
+This check used no provider calls and earned no additional benchmark credit.
+
+Five Jev decisions and one Luna write used 7,964 input and 1,114 output
+tokens. The final Send took 2.838 s including 0.314 s for selection and
+2.070 s for writing. First visible prose and billed cost were unavailable.
+The earlier routing misses did no writing, so comparing elapsed times alone
+would reward skipping the requested work.
+
+[Serving review 8835](https://github.com/Drakosfire/DungeonMindBuddy/pull/8835)
+also passed isolated Chromium verification with controlled replies across
+Build, Home and Adventure. Both inverses survived reopening Home. Under
+forced save failure the conflicting copies view retained the separate
+editor draft after each reversal. This is local recovery evidence.
