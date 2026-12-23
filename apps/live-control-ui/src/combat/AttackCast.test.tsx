@@ -236,6 +236,7 @@ it.each([['Roll once','shared'],['Roll per creature','individual']])('requires a
 it('keeps direct sight confirmation and cover separate from the save bonus',async()=>{
   const send=paidFixture([],balances,true,{ability:"dexterity",count:1,direct:{visible:true,blocked:['total'],save_bonus:{none:0,half:0,three_quarters:0}}},'Direct',false,true);
   fireEvent.click(screen.getByRole('button',{name:'Cast Direct'}));
+  expect(await screen.findByText(/Confirm sight, range .*Roll damage/)).toBeDisabled();
   fireEvent.click(await screen.findByLabelText('Target Wizard'));
   fireEvent.change(screen.getByLabelText('Wizard save bonus'),{target:{value:'2'}});
   const confirm=screen.getByText(/Confirm sight, range/) as HTMLButtonElement;
