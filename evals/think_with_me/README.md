@@ -176,3 +176,22 @@ retains both displayed states, history, provider attempts, delivery veto and
 effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
+
+### Independent evidence questions
+
+`python -m evals.think_with_me.research_parts plan ROOT` reconstructs the
+existing Home recall and attribution follow-ups in the private recall-main,
+options-main and ground-advice directories. Only a reviewed registration
+can run check with a plan path appended or dispatch with a further fresh
+output path. The 18 historical positions have 17 unique requests. Count
+the shared T02 once. Use each original menu, without the held label or
+criteria experiments. Append four questions in the same decision. No
+additional inference, lookup, permission or action follows a vote.
+
+Measure exact evidence sets before consulting the legacy route. Require a
+strict majority per part. Discussion includes constraints on developing a
+new idea. Resolving a pronoun alone does not require attribution to chat.
+T02 and T03 require discussion, T04 discussion and events. R02 needs
+preparation, R03 events and R04 intent, preparation and events. Report
+unnecessary parts, missing parts, ties and route changes separately. Any
+miss holds the diagnostic. This cannot qualify a writer or change a score.
