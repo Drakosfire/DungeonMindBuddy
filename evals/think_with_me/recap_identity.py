@@ -154,7 +154,7 @@ def registration(gate, pins):
         prior_work="Ordinary page study 11/12 to 12/12. Only D04 gained, but it lost the source link. The stopped comparison reopened D04 but attributed a document class from its title. Keep both studies frozen.",
         repeat_reason="New product confines unverified labels to quoted titles and asks for a specific evidence gap. The failed D07 study is ineligible for scoring or continuation.",
         decision="Assess development transfer only. Preserve the independent text grade and the reopening result.",
-        success="Net gain, D04 improves, D01 and D04 reopen supporting quotes, D01 D02 D03 D09 D10 pass, no new unsupported events, delivery failures, access violations or unintended effects.",
+        success="Net gain, D04 improves, D01 and D04 reopen supporting quotes, D01 D02 D03 D09 D10 pass, no class inferred from title, no blanket discount of designated recaps, no new unsupported events, delivery failures, access violations or unintended effects.",
         inherit=sorted(k for k in base if base[k] == actual[k]),
         changes={
             "src": dict(
