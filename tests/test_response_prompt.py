@@ -325,3 +325,10 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
     combined = instructions(first, roster, second)
     assert "identify the requested subset" in combined
     assert "share the latest end time" in combined
+
+    unavailable = [dict(row, passages=[], status="unavailable") for row in (first, second)]
+    gap = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                  session_records=unavailable, answer_schema={"properties": {}})
+    assert "No usable session passage" in gap.instructions
+    assert "share the latest end time" in gap.instructions
+    assert "session_record_claim" not in gap.instructions

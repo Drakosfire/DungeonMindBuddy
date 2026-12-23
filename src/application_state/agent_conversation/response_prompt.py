@@ -466,8 +466,8 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
                 "sources, your conclusion and new ideas distinct."),)
             if comparable_session_records(session_records):
                 components += (SESSION_COMPARISON,)
-            if latest_session_tied(session_records):
-                components += (SESSION_TIME_TIE,)
+        if latest_session_tied(session_records):
+            components += (SESSION_TIME_TIE,)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if plan_discussion and not rules_instructions and task in ("answer", "plan_contextual_discussion"):
