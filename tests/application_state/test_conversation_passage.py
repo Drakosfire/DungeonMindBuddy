@@ -134,7 +134,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
 
             class Discussion(Finish):
                 async def handle_async_request(self, request):
-                    if "response" in json.loads(request.content)["questions"]:
+                    if getattr(scenario, "accent", False) or "response" in json.loads(request.content)["questions"]:
                         return await Wire().handle_async_request(request)
                     return await super().handle_async_request(request)
 
@@ -637,3 +637,39 @@ def test_quoted_title_in_previous_result_edit(chat, case, tmp_path):
         assert "saved_document" not in changed
     assert chat.read(document).markdown == (OLD + " A later change." if case == "stale" else OLD)
     assert chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("mode", ["discussion", "two", "three", "action", "other", "undone", "stale_browser"])
+def test_followup_through_discussion(chat, mode):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    saved = chat.post(message="Save a new page called Crossing. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    topic = "What about Mirathorn?" if mode == "other" else "Discuss the mood of that scene."
+    if mode == "action":
+        chat.accent = True
+        chat.vote = "preview_sky_accent"
+    latest = chat.discuss(saved, topic)
+    if mode == "action":
+        assert latest["accent_preview"] == "sky"
+    if mode in ("two", "three"):
+        latest = chat.discuss(latest)
+    if mode == "three":
+        latest = chat.discuss(latest)
+    assert chat.read(doc).markdown == OLD
+    if mode == "undone":
+        chat.undo(saved)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Crossing", operation="replace", original="dusk", replacement="dawn")
+    result = chat.post("plan", "Change dusk to dawn in that saved page.",
+                       previous=saved if mode == "stale_browser" else latest)
+    if mode in ("discussion", "two"):
+        assert result["saved_document"]["document_id"] == doc
+        assert chat.read(doc).markdown == NEW
+        assert chat.post(repeat=True)["turn_id"] == result["turn_id"]
+        chat.undo(result)
+        assert chat.read(doc).markdown == OLD
+    else:
+        assert "saved_document" not in result
+        if mode != "undone":
+            assert chat.read(doc).markdown == OLD
