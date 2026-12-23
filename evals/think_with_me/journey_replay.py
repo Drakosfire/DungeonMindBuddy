@@ -176,12 +176,62 @@ def audit_loop(path, events):
     )
 
 
-def observe(path, record, step, fixtures):
-    _, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
+def verify_context(opened, execution, segments, *, legacy=False):
+    """Bind optional context to the precise original claim, never a sibling read."""
+    from application_state.agent_conversation import world_session_answers as answers
+
+    expected = {str(i) for i, segment in enumerate(segments)
+                if segment["kind"] == "session_record_claim"}
+    require(set(opened) == expected, "Missing or extra citation")
+    for index, item in opened.items():
+        data = item.get("data", {})
+        if legacy:
+            require("contextRequested" not in item and "passage_context" not in data
+                    and "visibleContext" not in item,
+                    "Unexpected legacy context")
+            continue
+        require(item.get("contextRequested") is True, "Invalid context request")
+        claim = answers.SessionClaim.model_validate(segments[int(index)])
+        projected = answers.claim_projector(execution)
+        slot, = [i for i, event in enumerate(answers.selected_records(execution))
+                 if event.event_id == claim.read_event_id]
+        require(projected(dict(kind=claim.kind, text=claim.text,
+                               selection_id=f"record{slot}.{claim.support.passage}",
+                               supporting_quote=claim.support.quote)) == claim,
+                "Unbound original quote")
+        row = answers.writer_records(execution)["records"][slot]
+        passage, = [p for p in row["passages"]
+                    if p["selection_id"] == f"record{slot}.{claim.support.passage}"]
+        text = passage["text"]
+        quote = claim.support.quote
+        require(data.get("quote") == quote and data.get("source") == claim.source
+                and data.get("read_id") == str(claim.read_event_id)
+                and data.get("record_sha256") == claim.support.record_sha256,
+                "Context detached from original record")
+        eligible = (not row["truncated"] and len(text) <= 256 and text != quote
+                    and quote in text and claim.source in ("scene_note", "prepared_roster"))
+        if not eligible:
+            require("passage_context" not in data and "visibleContext" not in item,
+                    "Unexpected passage context")
+        else:
+            require(data.get("passage_context") == item.get("visibleContext") == text
+                    and item.get("visibleQuote") == quote,
+                    "Changed passage context")
+
+
+def observe(path, record, step, fixtures, *, legacy=False):
+    history, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
     capture = load(path, "reloaded-world")
     browser = load(path, "browser")
     ledger = load(path, "session-ledger")
-    SurfaceNativeExecutionV1.model_validate(ledger)
+    execution = SurfaceNativeExecutionV1.model_validate(ledger)
+    opened = load(path, "session-sources")
+    segments = history["turns"][-1]["plan_context"]["completion"]["answer_segments"]
+    verify_context(opened, execution, segments, legacy=legacy)
+    preview = (saved.get("citation_preview") or {}).get("answer_segments", [])
+    require(set(opened) == {str(i) for i, item in enumerate(preview)
+                            if item["kind"] == "session_record_claim"},
+            "Missing or extra session preview")
     events = ledger["events"]
     loop = audit_loop(path, events)
     pins, reads = source_pins(events, record, fixtures)
@@ -228,7 +278,7 @@ def observe(path, record, step, fixtures):
         review=review,
         capture=capture,
         pins=pins,
-        opened=load(path, "session-sources"),
+        opened=opened,
         origin=origin,
         variant=step["variant"],
         reloadedBefore=arrival["reload"],
@@ -257,7 +307,7 @@ def observe(path, record, step, fixtures):
     return evidence, row
 
 
-def replay(run):
+def replay(run, *, legacy=False):
     groups, fixtures = supplemental_worlds.schedule("node")
     out = {}
     rows = []
@@ -283,6 +333,7 @@ def replay(run):
                 fixture["record"],
                 step,
                 fixtures.get(step["variant"]),
+                legacy=legacy,
             )
             out[step["key"]] = evidence
             rows.append(row)
