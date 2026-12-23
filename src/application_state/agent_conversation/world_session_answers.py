@@ -111,7 +111,25 @@ def validate_claims(completion, execution):
             raise ValueError("Session claim changed its authorized record or quotation")
 
 
-def open_quote(turn, world_id, turn_id, segment_index, read_id):
+def _short_context(execution, claim):
+    """Use only the original writer projection, never raw or adjacent passages."""
+    if claim.source not in ("scene_note", "prepared_roster"):
+        return None
+    packet, references = _project(execution)
+    for index, row in enumerate(packet["records"]):
+        key = f"record{index}.{claim.support.passage}"
+        match = references.get(key)
+        if match is None or match[0].event_id != claim.read_event_id:
+            continue
+        text = match[2]
+        quote = claim.support.quote
+        if (not row["truncated"] and len(text) == claim.support.visible_chars
+                and len(text) <= 256 and text != quote and quote in text):
+            return text
+    return None
+
+
+def open_quote(turn, world_id, turn_id, segment_index, read_id, *, include_context=False):
     from .native_completion import SurfaceNativeCompletionV1
     from .types import Turn
 
@@ -123,6 +141,11 @@ def open_quote(turn, world_id, turn_id, segment_index, read_id):
     if type(claim) is not SessionClaim or claim.read_event_id != read_id or claim.world_id != world_id:
         raise ValueError("Session citation differs from its original answer")
     validate_claims(turn.completion, turn.graph_context_execution)
-    return dict(world_id=world_id, turn_id=str(turn_id), segment_index=segment_index,
+    result = dict(world_id=world_id, turn_id=str(turn_id), segment_index=segment_index,
                 read_id=str(read_id), source=claim.source, title=claim.title, ended_at=claim.ended_at,
                 quote=claim.support.quote, record_sha256=claim.support.record_sha256)
+    if include_context:
+        context = _short_context(turn.graph_context_execution, claim)
+        if context is not None:
+            result["passage_context"] = context
+    return result

@@ -42,6 +42,8 @@ For completed sessions, record descriptions guide selection of complementary evi
 
 When one session has passages from multiple record types, the writer receives comparison guidance. It should cite intent, preparation and play separately, answer the requested subset first and avoid inferring a reason from silence.
 
+Opening a session citation rechecks World access and preserves the saved quote. With `include_context=true` the response may add `passage_context` for the same writer-visible scene note or prepared roster, up to 256 characters, when the record was untruncated and the passage adds context. Never include adjacent notes, private Markdown destinations or a fresh record. A roster describes preparation for that encounter only.
+
 Jev determines whether the question needs evidence in the ordinary opening. The shared service discovers permitted session records regardless of the current page. Resolve the session from actual play and the GM’s corrections. A newer plan, a recently edited page or the currently open session cannot by itself establish the last session played.
 
 | Available record | What Buddy can say |
