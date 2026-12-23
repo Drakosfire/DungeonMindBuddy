@@ -288,3 +288,18 @@ it('uses the linked area limits and counts each creature once',async()=>{
   expect(screen.getByText(/Select each creature once/)).toBeTruthy();
   expect(screen.queryByText(/origin on a face/)).toBeNull();
 });
+
+it('offers a condition save with independent immunity and no damage choice',async()=>{
+  const row=saveCatalog.rows.find(r=>r.name==='Color Spray')!;
+  const send=paidFixture([2],balances,true,row.save,row.name,true);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Color Spray'}));
+  fireEvent.click(await screen.findByLabelText('Target Ally'));
+  expect(screen.getByText(/Blinded until the end of your next turn/)).toBeVisible();
+  expect(screen.queryByText('Modifiers & defenses')).toBeNull();
+  const roll=screen.getByText(/Roll saves/);
+  expect(roll).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Ally save bonus'),{target:{value:'0'}});
+  fireEvent.click(screen.getByLabelText('Immune to Blinded'));
+  fireEvent.click(roll);
+  await waitFor(()=>expect(send.mock.calls.at(-1)![0].rulings.ally.defense).toBe('immunity'));
+});

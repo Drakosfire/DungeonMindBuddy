@@ -16,7 +16,7 @@ type Attempt={
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={on_hit?:{feet:number};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={mode?:string;on_failure?:{name:string;until:string};on_hit?:{feet:number};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -94,7 +94,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
   const singleSave=q?.area&&q.count===1;
   const sameSave=q?.area&&q.ability==='constitution';
   const counts=new Set(input.targets);
-  const effects=draft.effects?.active.filter(e=>counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k)))??[];
+  const effects=draft.effects?.active.filter(e=>!e.condition&&(counts.has(e.source_id)||e.target_ids.some(k=>k===actor.id||counts.has(k))))??[];
   function choose(id:string,add:boolean){
     const targets=add&&q?.count===1?[]:[...input.targets];
     if(add)targets.push(id);else targets.splice(targets.lastIndexOf(id),1);
@@ -139,6 +139,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
       {q.healing?<legend>Restore {q.dice_count}d{q.sides} {(q.modifier??0)>=0?'+':''}{q.modifier} HP · {q.casting_time}</legend>:q.area?<legend>{singleSave?'One target':q.shape==='adjacent_cubes'?'Up to '+q.maximum_cubes+' × '+q.extent+' ft cubes':q.shape==='line'?q.extent+' ft long × '+q.width+' ft wide line':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
       {(q.area||q.healing||q.on_hit)&&<small>{q.range}{q.visible?' · Visible creature':q.healing&&q.radius?' · Visible point · '+q.radius+' ft radius':''} · {q.components}</small>}
+      {q.on_failure&&<small>Failed save · {q.on_failure.name} until the end of your next turn. Check immunity and exceptional senses.</small>}
       {q.on_hit&&<small>On hit · Speed and special speeds −{q.on_hit.feet} ft until the start of your next turn.</small>}
       {q.shape==='adjacent_cubes'&&<small>Each cube must touch at least one other cube. Select each creature once.</small>}
       {q.shape==='cube'&&<small>Place the origin on a face. Include yourself only if you choose.</small>}
@@ -175,13 +176,13 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
               {r.cover&&r.cover!=="none"&&<small>{q.direct.save_bonus[r.cover]===0?"Cover gives no bonus to this save.":"Cover adds +"+q.direct.save_bonus[r.cover]+" to this save."}</small>}
             </div>}
             {q.area&&<label>{q.ability} save bonus{q.direct?' before cover ':''} <input aria-label={row.name+' save bonus'} type="number" min="-100" max="100" value={r.modifier??''} onChange={e=>rule(id,{modifier:e.target.value===''?undefined:+e.target.value})}/></label>}
-            {focus&&!sameSave&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
-            <details><summary>Modifiers & defenses</summary>
+            {!q.on_failure&&focus&&!sameSave&&<label>Constitution save bonus <input type="number" min="-100" max="100" value={r.save??''} onChange={e=>rule(id,{save:e.target.value===''?undefined:+e.target.value})}/></label>}
+            {q.on_failure?<label><input type="checkbox" checked={r.defense==='immunity'} onChange={e=>rule(id,{defense:e.target.checked?'immunity':'normal'})}/> Immune to {q.on_failure.name}</label>:<details><summary>Modifiers & defenses</summary>
               {!q.area&&<><label><input type="checkbox" checked={!!r.advantage} onChange={e=>rule(id,{advantage:e.target.checked})}/> Advantage</label>
               <label><input type="checkbox" checked={!!r.disadvantage} onChange={e=>rule(id,{disadvantage:e.target.checked})}/> Disadvantage</label></>}
               <label><input type="checkbox" checked={r.scope==='monster'} onChange={e=>rule(id,{scope:e.target.checked?'monster':'character'})}/> Monster</label>
               <div>{['normal','resistance','immunity','vulnerability'].map(d=><label key={d}><input type="radio" name={id} checked={(r.defense??'normal')===d} onChange={()=>rule(id,{defense:d})}/>{d}</label>)}</div>
-            </details>
+            </details>}
           </>}</>}
         </div>
       })}
@@ -198,7 +199,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
       {q.area?<small>{!singleSave&&'Select everyone in the area. For more than four, resolve the entire cast manually. '}Resolve unsupported modifiers or missing facts manually.</small>:<small>Use SRD 5.2.1 in the order shown. Check range, defenses and modifiers. Resolve other rules manually.</small>}
       <button className="primary" disabled={(q.area?!input.targets.length||input.targets.some(k=>!Number.isInteger(input.rulings[k]?.modifier)||!!q.direct&&!input.rulings[k]?.cover):input.targets.length!==q.count)||effects.some(e=>!input.reviewed[e.id]||(e.concentration&&counts.has(e.source_id)&&!sameSave&&input.rulings[e.source_id].save===undefined))}
         onClick={()=>void run(q.on_hit||q.area&&(input.slot||q.direct)?{...input,requirements_checked:true}:input)}>
-          {q.direct?'Confirm sight, range & components · ':q.on_hit||q.area&&input.slot?'Confirm range & components · ':''}{q.area?input.targets.length>1?'Roll shared damage':'Roll damage':'Roll attacks'} →</button></>}
+          {q.direct?'Confirm sight, range & components · ':q.on_hit||q.area&&input.slot?'Confirm range & components · ':''}{q.on_failure?'Roll saves':q.area?input.targets.length>1?'Roll shared damage':'Roll damage':'Roll attacks'} →</button></>}
     </>}
     {reply?.status==='ask'&&q&&q.kind!=='targets'&&q.kind!=='slot'&&<Roll key={reply.request} q={q} name={q.shared?input.targets.length+' creatures':byId(q.target).name}
         next={value=>void run({...input,answers:[...input.answers,{request:reply.request,value}]})}/>}
@@ -222,6 +223,8 @@ function Roll({q,name,next}:{q:Decision;name:string;next:(v:unknown)=>void}){
     next(damage?{faces,apply:form.has('apply')}:{d20:faces,dice:Object.fromEntries(Object.keys(q.dice).map(k=>[k,Number(form.get('die'+k))]))});
   }}>
     <b>{healing?q.shared?'Shared healing':'Healing':damage?q.area?q.shared?'Shared damage':'Damage':'Hit · Damage':q.kind==='save'?q.ability+' save':q.kind==='attack'?'Attack '+(q.index+1):'Concentration'} · {name}</b>
+    {q.mode==='advantage'&&<span>Advantage · Keep the higher roll</span>}
+    {q.mode==='disadvantage'&&<span>Disadvantage · Keep the lower roll</span>}
     {healing&&<span>{(q.modifier??0)>=0?'+':''}{q.modifier} from casting ability · capped at max HP</span>}
     {!damage&&<span>{q.bonus>=0?'+':''}{q.bonus} vs {q.kind==='attack'?'AC':'DC'} {q.dc}</span>}
     <div>{Array.from({length:q.count},(_,i)=><label key={i}>d{sides} <input type="number" required name="face" autoFocus={!i} min={1} max={sides}/></label>)}</div>

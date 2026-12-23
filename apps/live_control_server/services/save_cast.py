@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "5c5f48e12015a47cfe35bd06dc4f68c630393a7ca412aed9f054c3a64400467a"
+        != "0fd5b08e024d4673b392756627028d81c3b3c392617456fbfbd3c302cc94e3c2"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -41,6 +41,7 @@ def resolve(base, attempt, spec, grant, eligible):
         any(
             quote.get(field) != save.get(field)
             for field in (
+                "on_failure",
                 "shape",
                 "radius",
                 "extent",
@@ -55,6 +56,9 @@ def resolve(base, attempt, spec, grant, eligible):
         or quote["program"] != spec["program"]
     ):
         raise Conflict("Mismatched area consequence.")
+    condition = save.get("on_failure")
+    if condition and quote.get("ability") != ability:
+        raise Conflict("Check the save ability.")
     direct = quote.get("direct")
     single = save.get("radius") is None and "shape" not in save
     if not ids:
@@ -62,11 +66,12 @@ def resolve(base, attempt, spec, grant, eligible):
             raise Conflict("Choose targets again.")
         return {
             "status": "ask",
-            "damage_type": spec["type"],
+            "damage_type": condition["name"] if condition else spec["type"],
             "bonus": 0,
             "request": "area",
             "decision": {
                 "kind": "targets",
+                **({"on_failure": condition} if condition else {}),
                 "area": True,
                 "count": 1 if single else 4,
                 "range": save["range"],
@@ -113,7 +118,7 @@ def resolve(base, attempt, spec, grant, eligible):
     token = digest(
         [base, grant, attempt.model_dump(mode="json", exclude={"answers", "commit"})]
     )
-    if not attempt.answers:
+    if not condition and not attempt.answers:
         return {
             "status": "ask",
             "request": token,
@@ -127,8 +132,11 @@ def resolve(base, attempt, spec, grant, eligible):
                 "sides": quote["sides"],
             },
         }
-    first, *rest = attempt.answers
-    if first.get("request") != token or not isinstance(first.get("value"), dict):
+    rest = list(attempt.answers)
+    first = {} if condition else rest.pop(0)
+    if not condition and (
+        first.get("request") != token or not isinstance(first.get("value"), dict)
+    ):
         raise Conflict("Restart this cast.")
     trial = {
         "snapshot": base,
@@ -146,11 +154,24 @@ def resolve(base, attempt, spec, grant, eligible):
             "ruleset": "srd-5.2.1",
             "id": str(attempt.cast),
             "level": quote["level"],
-            "faces": first["value"].get("faces"),
+            "faces": first.get("value", {}).get("faces"),
         },
     }
+    if condition:
+        trial["cast"] = {
+            "id": str(attempt.cast),
+            "grant": {
+                **grant,
+                "actor": attempt.actor,
+                "caps": spec["caps"],
+                "slot": attempt.slot,
+            },
+            "immune": {k: r.defense == "immunity" for k, r in attempt.rulings.items()},
+        }
     while True:
-        result = attack_worker.ask({"save_damage": trial})
+        result = attack_worker.ask(
+            {"save_condition" if condition else "save_damage": trial}
+        )
         if result.get("missing") or "rolls" not in result:
             raise Conflict(
                 "Check the rolls, defenses and active effects or resolve manually."
@@ -184,6 +205,44 @@ def resolve(base, attempt, spec, grant, eligible):
             "dice": value.get("dice"),
         }
     proposal = result["proposal"]
+    if condition:
+        failed = []
+        for k in sorted(ids):
+            outcome = (
+                result["rolls"]
+                .get(
+                    json.dumps(
+                        ["initial", k], separators=(",", ":"), ensure_ascii=False
+                    ),
+                    {},
+                )
+                .get("success")
+            )
+            if type(outcome) is not bool:
+                raise Conflict("Check each target’s save.")
+            if not outcome and not trial["cast"]["immune"][k]:
+                failed.append(k)
+        expected = {
+            "action": spec["action"],
+            "source": attempt.actor,
+            "cast": str(attempt.cast),
+            "targets": failed,
+            "payment": quote["payment"],
+            "condition": condition,
+            "artifact": quote["program"],
+        }
+        if rest or any(proposal.get(k) != v for k, v in expected.items()):
+            raise Conflict("Check the condition outcome.")
+        return {
+            "status": "proposal",
+            "cast": proposal["cast"],
+            "artifact": proposal["artifact"],
+            "payment": proposal["payment"],
+            "receipt": digest([quote, result]),
+            "ended": [],
+            "events": [{"target": k, "hit": False} for k in ids],
+            "condition_effect": {**expected, "label": spec["name"]},
+        }
     event = proposal["event"]
     if rest or not event["settled"] or event["holds"] or event["pending"]:
         raise Conflict("Resolve outstanding consequences manually.")
