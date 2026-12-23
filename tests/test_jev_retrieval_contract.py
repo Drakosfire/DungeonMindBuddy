@@ -933,7 +933,12 @@ def test_world_followup_separates_current_work_from_prior_requests(origin, versi
     for patch in (dict(dialogue=()), dict(world_opening_version=None), dict(history_format="unknown")):
         with pytest.raises(ValidationError):
             c.NativeRetrievalDecisionInputV2(**(args | dict(history_format="completed_pairs") | patch))
-    old, new = map(prepare_decision, (prior, current))
+    full = c.NativeRetrievalDecisionInputV2(**args, history_format="complete_v2")
+    old, new, complete = map(prepare_decision, (prior, current, full))
+    assert full.digest != current.digest
+    assert complete.state == {"surface": "world", "user_utterance": full.question, "completed_exchanges": [
+        {"earlier_request": user["content"], "earlier_reply": reply["content"]}
+        for user, reply in zip(history[::2], history[1::2], strict=True)]}
     assert old.state["prior_dialogue"] == [dict(row, content=row["content"][:1200]) for row in history[-6:]]
     assert new.state == {"surface":"world", "user_utterance":current.question, "completed_exchanges":[
         {"earlier_request":history[i]["content"][:1200], "earlier_reply":history[i+1]["content"][:1200]}
@@ -943,7 +948,7 @@ def test_world_followup_separates_current_work_from_prior_requests(origin, versi
     assert first.name == second.name == "requested_work" and first.options == second.options
     assert first.option_descriptions == second.option_descriptions
     assert first.question != second.question and "user_utterance" in second.question
-    for parent, request, other in ((prior, old, current), (current, new, prior)):
+    for parent, request, other in ((prior, old, current), (current, new, prior), (full, complete, current), (current, new, full)):
         assert c.parse_native_retrieval_input(parent.model_dump(mode="json", by_alias=True),
                                               surface_id="world") == parent
         choice, = request.questions
@@ -1249,3 +1254,26 @@ def test_local_history_is_a_bounded_projection(representation, order):
     for change in (dict(source_scope=None),dict(reference_kinds=("object",)),dict(world_opening_version="v3")):
         with pytest.raises(ValidationError):
             c.NativeRetrievalDecisionInputV2(**(args | change), presentation=presentation)
+
+
+def test_authoring_criteria_change_only_existing_options():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="Apply the change to that document.", dialogue=[
+            {"role": "user", "content": "A correction for later."}, {"role": "assistant", "content": "Understood."}],
+        candidates=(), source_authority_status="unavailable", source_revision=None, graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"), world_opening_version="v4",
+        history_format="complete_v2", capabilities=("revise_passage", "edit_document"))
+    old = c.NativeRetrievalDecisionInputV2(**args)
+    new = c.NativeRetrievalDecisionInputV2(**args, authoring_intent="destination_v1")
+    assert old.digest != new.digest and "authoring_intent" not in old.model_dump()
+    left, right = map(prepare_decision, (old, new))
+    assert left.state == right.state
+    a, b = left.questions[0], right.questions[0]
+    assert a.options == b.options and a.question == b.question
+    assert {k for k in a.options if a.option_descriptions[k] != b.option_descriptions[k]} == {
+        "edit_document", "revise_passage", "preview_revise_passage", "discuss"}
+    for change in (dict(capabilities=()), dict(history_format="completed_pairs")):
+        with pytest.raises(ValidationError):
+            c.NativeRetrievalDecisionInputV2(**(args | change), authoring_intent="destination_v1")

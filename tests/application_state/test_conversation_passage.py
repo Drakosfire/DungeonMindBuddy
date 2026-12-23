@@ -57,6 +57,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
     class Wire(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, request):
             wire = json.loads(request.content)
+            if "requested_work" in wire["questions"]:
+                scenario.opening = wire["state"]
             fields = wire["questions"]
             calls.append(tuple(fields))
             assert doc not in str(wire) and unrelated not in str(wire)
@@ -946,6 +948,7 @@ def test_develop_then_create(chat, monkeypatch, case):
         if case in ("campaign", "unknown", "bare_unknown", "prior_unknown"):
             assert result["user_question"]["mode"] == "choose"
         return
+    assert chat.opening["completed_exchanges"] == chat.input["completed_exchanges"]
     assert [x["earlier_request"] for x in chat.input["completed_exchanges"]] == topics
     assert chat.input["user_utterance"] == message
     doc = result["saved_document"]["document_id"]

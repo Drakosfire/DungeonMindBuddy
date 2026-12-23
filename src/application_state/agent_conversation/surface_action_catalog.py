@@ -456,7 +456,7 @@ WORLD_RESULTS = MappingProxyType({
 
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
                            capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
-                           suggestion_origin=None, result_format=None, source_scope=None):
+                           suggestion_origin=None, result_format=None, source_scope=None, authoring_intent=False):
     """Ask about the requested work and, when offering a proposal, its intended result together."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
@@ -478,6 +478,27 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Answer from World records or rules. Identify people, check established facts, recall "
             "what actually happened in play or ground a new idea in specific existing material."
         )
+    if authoring_intent and EDIT_DOCUMENT.key in menu:
+        menu["discuss"] += (
+            " Keep corrections and preferences in conversation when the author defers saving. "
+            "A note for later is discussion even when it describes a specific change."
+        )
+        menu[EDIT_DOCUMENT.key] = (
+            "Apply a change now to a known saved document or recap. The author can name it or refer "
+            "to a previous save. Use this for any part of that document, including headings and prose, "
+            "even when the change was described earlier. No change for advice, preview or deferred work."
+        )
+        if PASSAGE.key in menu:
+            menu[PASSAGE.key] = (
+                "The author asks to find and correct the original source of a fact now. "
+                "The source must be discovered from the account. If the destination is already "
+                "identified by name or by a previous save, use edit_document instead."
+            )
+        if PASSAGE.preview_key in menu:
+            menu[PASSAGE.preview_key] = (
+                "The author explicitly requests a preview of a proposed source correction before saving. "
+                "Deferring a change or discussing it does not request a preview."
+            )
     if surface == "world" and state.get("attached_references"):
         menu["read_source"] += (
             " Use this for questions or creative work that depend on the attached references."
