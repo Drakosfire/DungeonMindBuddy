@@ -55,6 +55,7 @@ class Attempt(BaseModel):
     cast: UUID
     targets: list[str] = Field(default_factory=list, max_length=4)
     rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=4)
+    requirements_checked: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     selected: bool = False
     sequential_srd: bool = False
     reviewed: dict[str, Literal["neutral", "spell_bless", "spell_bane"]] = Field(
