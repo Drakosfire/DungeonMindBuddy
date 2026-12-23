@@ -266,3 +266,11 @@ Automatic PDF requests fell from two per phase under development StrictMode to z
 The final application revision passed 105 UI tests covering Players, saved creature pages, both statblock layouts and encounter assembly. Two overlapping Python runs passed 40 focused storage, import, review and hosted authorization cases and 48 evidence, interpretation, structure and correction cases. Counts are per run. The full synthetic scenario spans hosted verification and fixtures. The split Brace passage and Mend’s separate recovery clauses are fixture checks. Hosted tests used a different synthetic sheet with a repeated feature and a partially recovering shared pool. The six private discovery sheets were not a held-out sample.
 
 Keep level-free snapshots readable on rollback. Once a null level is stored, never roll the application back behind 0371ff5f437a without an equivalent reader. Normal roster, PDF and graph identity rules still apply. Level-free saves require a fresh explicit choice on replacement uploads. The owner supplies the name when the PDF lacks a recognized name widget. Support for reading unfamiliar sheets does not establish automatic understanding of every game rule.
+
+### H5 · Accepted cantrip occurrences
+
+Preserve the exact grant, field, accepted version and PHB locator. Use
+the RulesIngestion #130 catalog only with an explicit SRD ruling. A
+matching printed modifier alone cannot grant a selected invocation.
+Combat owns decisions, targets, revision checks and undo. Preserve the
+existing curated slot and summon paths.

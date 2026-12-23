@@ -1,0 +1,24 @@
+{
+  "ruleset": "srd-5.2.1",
+  "pin": "02ee247612b820b781cd9458525428e4157f4c3809f213d6833b7b0f1b555e6d",
+  "rows": [
+    {
+      "action": "spell_eldritch_blast",
+      "name": "Eldritch Blast",
+      "reference": "PHB-2024 267",
+      "type": "Force",
+      "feature": "invocation_agonizing_blast",
+      "ability": "Charisma",
+      "source": "warlock"
+    },
+    {
+      "action": "spell_fire_bolt",
+      "name": "Fire Bolt",
+      "reference": "PHB-2024 274",
+      "type": "Fire",
+      "feature": "invocation_agonizing_blast",
+      "ability": "Charisma",
+      "source": "warlock"
+    }
+  ]
+}
