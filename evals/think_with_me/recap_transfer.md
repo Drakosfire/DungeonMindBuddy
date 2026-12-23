@@ -39,3 +39,7 @@ The browser reads the visible panel twice, including after reload. It does not d
 Use `synthetic.templates(..., paired=False)` on the pinned Core migrations. For each registered case, `recap_lab.matched` populates a new App template once. Both arms clone those same rows through `isolated_arm`. Separate Core clones admit only the neutral Build origin. The selected recap must be discovered as a saved page, without an indexed duplicate. The active Adventure and the unrelated encounter exist only where needed to open their surfaces. Only C13 has an ended session.
 
 The integration check requires `TEST_CONVERSATION_CORE_CHECKOUT` at the locked Core revision and Docker. Run `pytest tests/test_conversation_lab.py::test_recap_transfer_matched_clones` to exercise the full setup without any provider requests.
+
+## Page evidence replay
+
+Run `recap_replay.audit` after validating the original World execution, provider attempts and saved turn. Supply the registered case and product arm independently of the receipt. Compare the catalog, actual decision offers, approved reads, final writer input and saved citations separately. Record absent page input as a gap even when the read succeeded. A citation without corresponding input fails verification. Passage readback remains mandatory on both browser views. Presence in a writer request does not establish that the answer used the evidence correctly.

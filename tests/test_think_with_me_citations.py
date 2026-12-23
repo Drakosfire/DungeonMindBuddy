@@ -515,3 +515,72 @@ def test_visible_excerpts_keep_paragraphs_and_only_strip_heading_syntax():
     assert _rendered(["Iria entered.", "Penn followed."]) == "Iria entered.\n\nPenn followed."
     assert _rendered(["# The lockhouse"]) == "The lockhouse"
     assert _rendered(["Winch # 31"]) == "Winch # 31"
+
+
+@pytest.mark.parametrize("arm", ["candidate", "control"])
+@pytest.mark.parametrize("index", [1, 2, 6])
+def test_recap_replay_stages(arm, index):
+    from evals.think_with_me import recap_lab, recap_replay as replay, recap_transfer
+
+    case = recap_transfer.CASES[index]
+
+    def pin(doc):
+        return dict(document_id=str(uuid4()), revision=3, sha256=sha256(doc.text.encode()).hexdigest())
+
+    neutral = recap_lab.NEUTRAL
+    build = pin(neutral)
+    record = recap_lab.sources(case, dict(
+        variant=case.key, world="w", build=build, sources={neutral.title: build},
+        source_text={neutral.title: neutral.text},
+        documents=[dict(world="w", pin=pin(d)) for d in case.documents],
+    ), arm)
+    replay.inventory(case, arm, record)
+    with pytest.raises(ValueError, match="fixture evidence"):
+        replay.inventory(case, arm, dict(record, source_text={}))
+    catalog, offers, reads, pages, claims = [], [], [], [], []
+    typed = arm == "candidate" and index != 2
+    for i, doc in enumerate(case.documents):
+        identity = record["documents"][i]["pin"]
+        pointer = dict(world_id="w", title=doc.title, registry_revision=3,
+                       document_id=identity["document_id"], visibility="internal")
+        page = dict(read_id=f"page{i}", title=doc.title, markdown=doc.text)
+        if typed:
+            pointer["recap"] = dict(document_class="recap", session=31, campaign_id=doc.campaign)
+            page.update(role=replay.RECAP, campaign_group=i+1, scope=replay.SCOPE, session=31)
+        catalog.append(pointer)
+        offers.append(dict(label=doc.title, kind="Saved recap page for session 31." if typed
+                           else "Saved authored Worldbuilding page"))
+        ref = dict(pointer, content_sha256=identity["sha256"])
+        key = str(uuid4())
+        reads.append(dict(kind="build_related_page_read_v1", page=ref, read_id=key,
+                          markdown=doc.text, role=replay.RECAP if typed else replay.ORDINARY))
+        pages.append(page)
+        claims.append(dict(kind="related_page_claim", page=ref, read_id=key))
+
+    events = [dict(kind="plan_page_catalog_observed_v1", pages=catalog), *reads]
+    frame = dict(related_authored_pages=dict(role="see_each_page" if typed else replay.ORDINARY, pages=pages))
+
+    def observed(body, citations):
+        prompts = [("decision", dict(state=dict(candidates=offers))),
+                   ("writer", dict(input=[dict(content=json.dumps(body))]))]
+        saved = dict(world_id="w", citation_preview=dict(answer_segments=citations))
+        return replay.stages(record, events, prompts, ["writer"], saved)
+
+    assert observed(frame, claims)["cited"] == [d.title for d in case.documents]
+    gap = observed({}, [])
+    assert gap["approved"] and not gap["forwarded"]
+    with pytest.raises(ValueError, match="Unbound cited"):
+        observed({}, claims)
+    with pytest.raises(ValueError, match="Unbound cited"):
+        observed(frame, [dict(claims[0], page={})])
+    if typed:
+        pages[-1]["campaign_group"] = True
+        with pytest.raises(ValueError, match="writer evidence"):
+            observed(frame, [])
+        pages[-1]["campaign_group"] = len(pages)
+    offers.clear()
+    with pytest.raises(ValueError, match="without provider offer"):
+        observed(frame, [])
+    catalog[0]["registry_revision"] += 1
+    with pytest.raises(ValueError, match="catalog pointer"):
+        observed(frame, [])
