@@ -1232,7 +1232,7 @@ def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, requ
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
-                      session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
+                      session_kind=None, expect_plan_body=False, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
                       inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
@@ -1756,7 +1756,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     claim("original_plan", "Send a diver, pilot and scout."),
                     claim("prepared_roster", "Pilot\nScout"),
                 ]
-                expected = request.node.callspec.params.get("short_plan") is True
+                expected = expect_plan_body
                 fmt = packet["text"]["format"]
                 assert fmt["name"] == f"surface_native_evidence_selectors_v{14 if expected else 2}"
                 choices = [item["properties"]["selection_id"]["enum"]
@@ -4210,7 +4210,7 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
         with hosted_discussion(monkeypatch) as boundary:
             turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
                 message_override="Which crew were planned, prepared and actually sent out on the water?",
-                hosted=boundary, session_kind="compare_records" if with_notes else "without_notes")
+                hosted=boundary, expect_plan_body=short_plan is True, session_kind="compare_records" if with_notes else "without_notes")
     reopened = AgentConversationService().inspect_turn(world_id="managed", turn_id=turn.turn_id)
     assert reopened.completion == turn.completion
     *claims, summary = turn.completion.answer_segments
