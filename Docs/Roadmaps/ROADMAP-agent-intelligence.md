@@ -117,6 +117,13 @@ that label alone. Test whether the research decision separates a request
 for independent attribution from a request to restate the conversation.
 Keep permission, fresh evidence and a reopened citation as separate checks.
 
+[Independent evidence decisions](../../evals/think_with_me/campaign-ground-advice.md#independent-evidence-decisions)
+identified the need for both discussion and records on all three T04 inputs
+while the work choice stayed in discussion. Hold at 4/17 exact sets. A
+correction also attracted an events vote. Distinguish what identifies the
+subject from what establishes the claim. Never use a vote to override
+a source limit or grant access.
+
 Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Inspect the existing multi-session questions and their cited passages. Score each part separately.
 
 ### 1C. Reconcile the records
