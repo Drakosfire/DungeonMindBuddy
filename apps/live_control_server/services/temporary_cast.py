@@ -23,7 +23,8 @@ def resolve(saved, attempt, spec, grant, actor):
             and (
                 state.pending
                 or any(
-                    actor.id in e.target_ids or e.source_id == actor.id
+                    not e.prevention
+                    and (actor.id in e.target_ids or e.source_id == actor.id)
                     for e in state.active
                 )
             )

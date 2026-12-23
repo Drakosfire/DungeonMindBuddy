@@ -6,7 +6,7 @@ from scripts.combat_attacks import digest
 from . import attack_worker
 
 
-def resolve(saved, attempt, spec, grant, rows):
+def resolve(saved, attempt, spec, grant, rows, blocked):
     state = saved.draft.effects
     actor = rows[attempt.actor]
     if (
@@ -21,6 +21,7 @@ def resolve(saved, attempt, spec, grant, rows):
     affected = {
         k
         for effect in (state.active if state else [])
+        if not effect.prevention
         for k in [effect.source_id, *effect.target_ids]
     }
     if actor.id in affected:
@@ -32,6 +33,7 @@ def resolve(saved, attempt, spec, grant, rows):
         and not r.conditions
         and not r.waiting_to_enter
         and k not in affected
+        and k not in blocked
         and type(r.hp) is int
         and type(r.max_hp) is int
         and 0 < r.hp < r.max_hp <= 999999

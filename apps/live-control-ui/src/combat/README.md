@@ -68,3 +68,11 @@ then the faces. Never submit a total or edit a shared pool outside the
 existing transaction. Use the receipt before-image to display the actual HP
 regained after capping. Leave zero HP, uncertain HP, competing conditions,
 affected actors and multiple recipients manual. Healing does not cause a hit.
+
+A timed hit prohibition names an operation and a turn boundary. Only
+the recipient shows the restriction. Apply it on a hit even if defense
+absorbs all damage. Do not treat it as a general condition or a roll
+modifier. HP prevention excludes pure healing and leaves independent
+condition removal and temporary HP available. Opportunity Attacks are
+adjudicated by the GM. Never suppress other reactions. Activate a compatible
+reader before writing new effect terms and retain that reader for rollback.
