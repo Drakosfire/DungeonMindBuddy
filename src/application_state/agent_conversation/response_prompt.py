@@ -227,11 +227,12 @@ the confirmed options and explain how their histories differ. Leave already used
 entries out unless the GM asks for them. Keep proposed next steps optional.""")
 
 
-SESSION_TIME_TIE = ResponsePromptComponent("session_time_tie", "1", """Several session groups share the latest end time in the supplied records.
+SESSION_TIME_TIE = ResponsePromptComponent("session_time_tie", "2", """Several session groups share the latest end time in the supplied records.
 Neither record order nor group number establishes which came last. Follow any
-session name or correction the GM supplied. If the answer still depends on
-choosing one of the tied sessions, ask which they mean before attributing events.
-Use distinguishing titles if available. For a comparison keep each account separate.""")
+session name or correction the GM supplied. For a comparison keep each account
+separate. If the answer still depends on choosing one of the tied sessions,
+ask only which session the GM means and stop. Use distinguishing titles if
+available. Wait for the answer before listing participants, events or options.""")
 
 
 def latest_session_tied(records):

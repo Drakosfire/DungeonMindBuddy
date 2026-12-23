@@ -320,7 +320,14 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
     assert tied == instructions(second, first, first)
     assert tied == instructions(first, dict(second, passages=[], status="unavailable"))
     assert tied.count("share the latest end time") == 1
-    assert "session name or correction" in tied and "ask which" in tied
+    assert "session name or correction" in tied and "For a comparison" in tied
+    assert "ask only which session the GM means and stop" in tied
+    assert "Wait for the answer before listing participants" in tied
+    prompt = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                     session_records=[first, second], answer_schema=schema)
+    component, = [c for c in prompt.manifest()["components"] if c["name"] == "session_time_tie"]
+    assert component["version"] == "2"
+    assert tied == ordinary + "\n\n" + component["text"]
     assert "private" not in tied.replace(ordinary, "")
     combined = instructions(first, roster, second)
     assert "identify the requested subset" in combined
