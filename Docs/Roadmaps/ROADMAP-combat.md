@@ -284,7 +284,65 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/component_pools)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/next_attack)
+
+**Revision 32 · Next-attack modifiers.** [Selection](https://github.com/Drakosfire/DungeonOverMind/pull/332)
+and [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/333)
+→ [339 comparison and reproduction instructions](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/next_attack)
+→ [evidence join](https://github.com/Drakosfire/RulesIngestion/pull/182),
+[compiler and qualification](https://github.com/Drakosfire/RulesIngestion/pull/183),
+[release](https://github.com/Drakosfire/RulesIngestion/pull/184)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/40)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8736)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8737)
+→ [casting](https://github.com/Drakosfire/DungeonMindBuddy/pull/8740)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8741).
+
+Reproduced revision 31 before selection. Paired comparison
+51c42639a3108469cc457db4 retained 33 constructions and gained only
+Guiding Bolt and Vicious Mockery. Of 339, 35 constructed, Hideous
+Laughter partial and 303 held. Live generated catalog 34 (9 attacks,
+18 saves, 6 recovery, 1 temporary HP). Sleep still authored in Combat.
+Full simulation unmeasured.
+
+Use the five existing Stage B units across pages 171–172 when the joined
+owner omits casting facts. Verify page identities and use the same join
+in both arms. A redundant slot edge masked a missing native edge in the
+first omission test. Require both. Final comparison passed 50 exclusions.
+No new inference or per-spell dispatch.
+
+Keep the attacker's or defender's role independent of whose next turn
+expires the effect. Determine roll mode before consuming all matching
+sources, even on a miss or a neutralized roll. Keep these grants out of
+removable condition lookup. Review caught a malformed condition that
+could otherwise cause a server error. Release controls included 27 paid
+attacks, 16 saves and six two-beam replays. Both Buddy branches passed
+155 server and 186 UI tests plus type checking. Two PostgreSQL controls
+passed. Reader aa661d0bfe40 deployed first.
+
+[Writer](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51362577450)
+6551dc2edfc7. Vicious Mockery rolled 5 psychic and Wisdom 4 vs DC 15.
+Reload retained 31/36 HP and disadvantage on the recipient's next
+attack. Undo restored 36 and cleared it. Guiding Bolt initially reached
+5d6 but payment failed safely. The engine skips a sole choice. The
+client therefore missed the slot level and balance sequences. Keep the
+client's automatic selection and omit the implicit answer in engine
+replay. Always test both one printed level and one funded level.
+[Correction](https://github.com/Drakosfire/DungeonMindBuddy/pull/8746)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8747)
+passed 156 server tests each and two PostgreSQL controls.
+
+[Corrected release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51365857112)
+9f081dce076a. Level 2 auto-selected. A 15 + 7 vs AC 15 and 5d6
+totaling 15 left 21/36 HP after reload with a single slot spent and
+advantage against the Wizard. Poison Spray from another sheet asked
+for two d20s and the higher roll. Cancel preserved the modifier.
+Undo restored HP, removed advantage and made the sole slot available
+again. Consumption on misses and expiry were verified in isolation.
+The original actor was restored at test revision 214. The disposable
+Cleric and Bard remain. Players timed out during roster saves and briefly
+returned 502 during reader activation. Recheck persistence from another
+tab before retrying. Repeat the full audit before choosing the next slice.
 
 **Revision 31 · Independent damage pools and timed ground.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/329)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/component_pools)
