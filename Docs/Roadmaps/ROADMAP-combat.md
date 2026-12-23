@@ -284,7 +284,49 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/next_attack)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/delayed_damage)
+
+**Revision 33 · Delayed damage.** [Gold and selection](https://github.com/Drakosfire/DungeonOverMind/pull/339)
+→ [339 comparison and reproduction instructions](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/delayed_damage)
+→ [compiler](https://github.com/Drakosfire/RulesIngestion/pull/186)
+and [export](https://github.com/Drakosfire/RulesIngestion/pull/187)
+→ [engine](https://github.com/Drakosfire/RulesEngine/pull/41)
+and [settlement](https://github.com/Drakosfire/RulesEngine/pull/42)
+→ [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8754)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8755)
+→ [writer](https://github.com/Drakosfire/DungeonMindBuddy/pull/8759)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8760).
+
+Reproduced revision 32 before selection. Comparison 1a6b687faa01011c200aef96
+retained 35 constructions unchanged. Only Acid Arrow and Vitriolic
+Sphere gained routes. Both needed spell-specific Gold facts. Zero
+untouched spells gained routes. The shared later event transfers between
+an attack and a failed save. Separate that evidence from coverage without
+authoring. Report both counts in subsequent comparisons. Of 339, 37
+constructed, Hideous Laughter partial, 301 held. Generated catalog 36
+(10 attacks, 19 saves, 6 recovery, 1 temporary HP). Sleep remains authored
+in Combat. Full simulation unmeasured.
+
+A hit or failed save establishes a later obligation even if no HP is
+lost. Recompute defenses at the recipient's next turn end. Never spend
+a second slot. On critical hits ask whether to double the later pool.
+The release replay exercised 24 attacks and 18 paired saves. Keep new
+casts blocked by pending decisions. Let only the first pending roll
+read the current saved snapshot. Preserve the GM fallback for prior
+zero HP, unresolved conditions and stages that end on damage. Review
+caught a misleading hit label on misses and added rejection of altered
+dice counts before payment.
+
+[Production run](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51376681490)
+activated 58defd9fe126. Signed-in disposable Wizard in Elderwyld,
+[TEST] H59 Poison Spray, revisions 214–228. Level 2 attack took 36 to
+26 with 2d4 pending after reload. Undo restored HP and the slot.
+Level 4 area roll of 10 with opposite saves left 26 and 31. Only the
+failed save carried 5d4. Next turn held, survived reload and resolved
+26 to 21 before advancing once. Undo restored 26 and the pending turn.
+Removed the test effect and restored HP, slot counts and original actor.
+The disposable sheet and encounter history remain in round 5.
+
 
 **Revision 32 · Next-attack modifiers.** [Selection](https://github.com/Drakosfire/DungeonOverMind/pull/332)
 and [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/333)
