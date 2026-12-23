@@ -1085,13 +1085,14 @@ def _world_contracts(keys):
 # Keep historical Build openings replayable. Today a saved Build page can
 # offer the Graph operations together without a World editor or card.
 from itertools import combinations
-from .surface_action_catalog import PRIOR_BUILD_OFFER, SAVED_BUILD_OFFER, PRE_DOCUMENT, DOCUMENT
+from .surface_action_catalog import PRIOR_BUILD_OFFER, SAVED_BUILD_OFFER, PRE_DOCUMENT, DOCUMENT, EDIT_DOCUMENT
 _WORLD_CONTRACTS = MappingProxyType({
     **_world_contracts(PRIOR_BUILD_OFFER),
     **_world_contracts(SAVED_BUILD_OFFER),
     **{offer: _world_contract(offer) for offer in combinations(SAVED_BUILD_OFFER, 2)},
     **_world_contracts(tuple(item.key for item in PRE_DOCUMENT)),
     **_world_contracts(tuple(item.key for item in (*PRE_DOCUMENT, DOCUMENT))),
+    **_world_contracts(tuple(item.key for item in (*PRE_DOCUMENT, DOCUMENT, EDIT_DOCUMENT))),
     **_world_contracts(CAPABILITIES),
 })
 _WORLD_DIGESTS = frozenset(menu for menu, _, _ in _WORLD_CONTRACTS.values())
