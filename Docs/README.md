@@ -15,6 +15,8 @@ describes is implemented or deployed.
 | Write and run a one-shot on desktop | [Desktop one-shot guide](Guides/GUIDE-desktop-one-shot.md) |
 | Plan first-World onboarding and teaching | [Onboarding roadmap](Roadmaps/ROADMAP-first-world-onboarding.md) and [first World design](Design/DESIGN-first-world-onboarding.md) |
 | Understand World knowledge and product boundaries | [Campaign and World architecture](Design/ARCHITECTURE-campaign-supergraph.md) |
+| Trace a Buddy API request | [API contributor guide](../apps/live_control_server/README.md) |
+| Change Buddy persistence or migrations | [Application-state contributor guide](../src/application_state/README.md) |
 | Understand local World storage and recovery | [Local managed-World storage](Guides/GUIDE-local-world-storage.md) |
 | Understand source ingestion, evidence and publication | [Source ingestion contributor map](Guides/GUIDE-source-ingestion-and-evidence.md) and [source-to-World authoring contract](Design/DESIGN-source-to-world-authoring-interaction-contract.md) |
 | Find the shipped Toolbox and parked Precision work | [Global Rules Lawyer](Roadmaps/ROADMAP-global-rules-lawyer.md) |
