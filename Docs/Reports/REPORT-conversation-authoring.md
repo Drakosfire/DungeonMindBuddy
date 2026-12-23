@@ -119,3 +119,33 @@ The run used simulated owner authentication and real providers. It did not
 exercise live sign-in, browser navigation, the full native graph, independent
 editing of another named page or any other route. The original campaign was
 untouched. Verify the link through Build and the signed-in journey separately.
+
+## Build link and cross-tab recovery
+
+The saved document link opened Build in a new tab. Undo in the original tab
+restored the saved revision, but the open editor kept showing the correction
+until reload. Reproduced at 1366 and 390 pixels. The notification had reached
+only listeners in the same tab.
+
+[Main #8793](https://github.com/Drakosfire/DungeonMindBuddy/pull/8793) and
+[serving #8796](https://github.com/Drakosfire/DungeonMindBuddy/pull/8796)
+added a World- and document-scoped BroadcastChannel hint. No body is transmitted.
+Build uses its existing clean-editor checks before adopting a newer snapshot.
+Without channel support, reopening still reads the saved state. TypeScript and
+508 focused main tests passed. The serving tree passed 498 focused tests.
+An isolated browser check held autosave preparation pending during Undo and
+retained the local draft at both widths. It did not verify a subsequent save.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51406433513)
+of `f3ce7480137e` succeeded. Public requests timed out during the switch.
+Afterward Home, Build, live and ready returned 200 and signed-out identity
+returned 401. Chromium loaded public bundle `index-BkKtJPep.js` with API
+traffic intercepted. At both widths the link opened the corrected text,
+reload preserved it, Undo restored the earlier heading in the other tab
+without reload, and a further reload confirmed it.
+
+This browser replay used a separate controlled Elderwyld run with mounted
+document, inventory, campaign and history responses. The ancillary graph
+processing receipt was unavailable. This proves the editor display path only.
+Signed-in writes, the complete route matrix and behavior in an open editor
+when creation itself is reversed remain unverified.
