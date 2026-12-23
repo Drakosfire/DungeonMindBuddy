@@ -1761,6 +1761,14 @@ export interface ConversationGraphWriteReceipt {
   assertion_id: string | null;
 }
 
+export interface SavedDocumentLink {
+  turn_id: string;
+  document_id: string;
+  work_revision_id: string;
+  title: string;
+  change: VerifiedChange;
+}
+
 export interface SavedPassageLink {
   change?: VerifiedChange;
   turn_id: string;
@@ -1770,6 +1778,7 @@ export interface SavedPassageLink {
 
 export interface WorldAgentConversationHistoryTurnV1 {
   saved_plan_reply?: true;
+  saved_document?: SavedDocumentLink;
   saved_passage?: SavedPassageLink;
   graph_write_receipt?: ConversationGraphWriteReceipt;
   lore_save_review?: LoreSaveReviewReference;
