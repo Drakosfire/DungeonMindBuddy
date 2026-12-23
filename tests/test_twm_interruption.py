@@ -451,3 +451,67 @@ def test_supplemental_verify_original_page(tmp_path, monkeypatch):
     fixture["steps"] = [dict(step, id="first"), dict(step, id="away", page="Home"), step]
     (d.parent / "fixture.json").write_text(json.dumps(fixture))
     assert interrupted.verify(d, turn, step=step)
+
+
+def test_play_interruption_closes_with_next_send(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from evals.think_with_me.reload_evidence import delivery_rows
+
+    seed = setup_lab(tmp_path, monkeypatch)
+    lab = Lab("candidate", "play-thread", seed)
+    directory = tmp_path / "play"
+    steps = [dict(id=f"A{n}", message=f"Question {n}", page="Adventure Run") for n in (1, 2, 3)]
+    group = [(s["id"], s["message"]) for s in steps]
+    location = dict(name="Adventure Run", path="/adventure",
+                    params=dict(world="world", mode="run", run="active"))
+    lab.record.update(active="active")
+    lab.journey = SimpleNamespace(
+        steps={s["id"]: s for s in steps},
+        arrive=lambda process, dest, *args: save(dest, "arrival", dict(location=location)),
+    )
+    save(directory, "thread", lab.history)
+    save(directory, "fixture", dict(record=lab.record, steps=steps))
+
+    def send(self, cmd):
+        result = Lab.command(self, cmd)
+        if "message" not in cmd:
+            return result
+        path = directory / self.rows[-1]["id"]
+        request = dict(load(path, "request"), surface=dict(surface_id="play"))
+        (path / "request.json").write_text(json.dumps(request))
+        result.update(submission=request, location=location)
+        if result["status"] == 503:
+            wire = load(path, "plan-wire-response")
+            body = dict(detail=dict(code="play_jev_delivery_failure"))
+            wire.update(raw_body_hex=json.dumps(body).encode().hex())
+            (path / "plan-wire-response.json").write_text(json.dumps(wire))
+        return result
+
+    monkeypatch.setattr(turns, "exchange", send)
+    args = directory, group, "candidate"
+    mounted = lab.journey.steps
+    lab.journey.steps = dict(reversed(list(mounted.items())))
+    with pytest.raises(ValueError, match="mount"):
+        turns.record_group((lab, lab, "/history", lab), group, directory, supplemental_steps=steps)
+    assert lab.rows == []
+    lab.journey.steps = mounted
+    turns.record_group((lab, lab, "/history", lab), group, directory, supplemental_steps=steps)
+    rows = delivery_rows(*args, world_host=True, supplemental_steps=steps)
+    assert rows == load(directory, "delivery")
+    assert [r["hard"] for r in rows] == [[], ["delivery_failure"], []]
+    assert [r["message"] for r in lab.rows] == [s["message"] for s in steps]
+    assert load(directory / "A3", "history-before")["turns"][-1]["assistant_text"] is None
+    with pytest.raises(ValueError, match="schedule"):
+        delivery_rows(*args, world_host=True, supplemental_steps=steps[::-1])
+    with pytest.raises(ValueError):
+        delivery_rows(*args, world_host=True)
+    final = load(directory, "final-browser")
+    for bad in (None, dict(complete=True, events=[{"kind": "document"}])):
+        changed = dict(final, priorEffects=bad)
+        (directory / "final-browser.json").write_text(json.dumps(changed))
+        with pytest.raises(ValueError, match="pre-reload effects"):
+            delivery_rows(*args, world_host=True, supplemental_steps=steps)
+    final["turns"][1]["reply"] = "Invented answer"
+    (directory / "final-browser.json").write_text(json.dumps(final))
+    with pytest.raises(ValueError, match="interruption display"):
+        delivery_rows(*args, world_host=True, supplemental_steps=steps)

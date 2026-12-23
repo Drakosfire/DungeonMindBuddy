@@ -220,3 +220,31 @@ def world_history(active, history, turn):
         or "retry_lineage" in row
     ):
         raise ValueError("Unbound World interruption")
+
+def scheduled_steps(directory, cases, steps, *, world_host, creative_partner, campaign):
+    """Only a separately supplied, ordered supplemental schedule can opt in."""
+    if steps is None:
+        return {}
+    indexed = {step["id"]: step for step in steps}
+    if (
+        not world_host or creative_partner or campaign
+        or not indexed or len(indexed) != len(steps)
+        or [(s["id"], s["message"]) for s in steps] != list(cases)
+        or load(directory, "fixture")["steps"] != steps
+    ):
+        raise ValueError("Different supplemental interruption schedule")
+    return indexed
+
+
+def verify_displays(path, turn, event):
+    """Replay both views, including the saved active-history witnesses."""
+    history = load(path, "history-after")
+    for name in ("interrupted-world", "interrupted-world-reloaded"):
+        world_history(load(path, name), history, turn)
+    for key, root, name in (
+        ("before", path, "browser"),
+        ("after", path.parent, "final-browser"),
+    ):
+        view = projection(load(root, name), turn, event["arm"], world_host=True)
+        if view != event[key]:
+            raise ValueError("Changed interruption display")
