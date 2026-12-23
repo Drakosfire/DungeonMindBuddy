@@ -8,11 +8,11 @@ import pytest
 from apps.live_control_server.services import combat_cast as c
 from apps.live_control_server.services import paid_slots
 from contracts.character_interpretation import Widget
-from tests.test_live_attack import UID, fixture
+from tests.test_live_attack import UID, active, fixture
 
 
-def wizard():
-    saved, a, pair, sheet = fixture(False)
+def wizard(effects=()):
+    saved, a, pair, sheet = fixture(False, effects)
     sheet.update(
         classes="Wizard 5",
         abilities={"int": 18},
@@ -230,7 +230,8 @@ def test_two_encounters_same_count_after_other_spend_and_refund(monkeypatch):
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
 @pytest.mark.parametrize("single,tier", [(True, 1), (True, 2), (False, 6), (False, 7)])
 def test_paid_save(monkeypatch, single, tier):
-    saved, a, pair, sheet = wizard()
+    focus = tier == 7
+    saved, a, pair, sheet = wizard([active("focus", "b", ["b"])] if focus else [])
     cls, ability, name, page, levels = (
         ("Cleric", "WIS", "Inflict Wounds", 288, [1, 2])
         if single
@@ -267,6 +268,9 @@ def test_paid_save(monkeypatch, single, tier):
     assert run()["decision"]["count"] == (1 if single else 4)
     a.targets = ["a", "b"]
     a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
+    if focus:
+        a.reviewed = {"focus": "neutral"}
+        a.rulings["b"].modifier = 3
     with pytest.raises(
         c.Conflict, match="components" if not single else "one recipient"
     ):
@@ -295,6 +299,13 @@ def test_paid_save(monkeypatch, single, tier):
                 },
             }
         )
+    if focus:
+        pending = run()
+        assert pending["decision"]["kind"] == "concentration"
+        assert pending["decision"]["bonus"] == 3 and current[0].revision == 2
+        a.answers.append(
+            {"request": pending["request"], "value": {"d20": [1], "dice": {}}}
+        )
     result = run()
     assert result["status"] == "saved" and result == run()
     after = current[0].draft
@@ -306,6 +317,7 @@ def test_paid_save(monkeypatch, single, tier):
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
     assert current[0].draft.entities == saved.draft.entities
+    assert current[0].draft.effects == saved.draft.effects
 
 
 def test_unused_higher_slot_header():
