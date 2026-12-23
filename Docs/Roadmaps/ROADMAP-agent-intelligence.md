@@ -252,6 +252,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Latest supplied group experiment](../../evals/think_with_me/campaign-context-recall.md#latest-supplied-group-experiment) held.** Recall reached 47/52 and reuse stayed at 8/10. Ingest gained four turns. Players lost preparation and reuse, Statblock lost reuse. Both Adventure openings still read saved work alone. Prioritize obtaining session evidence while preserving genuine document requests.
 
+**[Mounted document and evidence profile](../../evals/think_with_me/campaign-context-recall.md#mounted-document-and-evidence-profile) held.** Both Adventure starts searched campaign records and passed. Overall recall stayed at 45/52 and reuse fell to 6/10. Build chose the older session on the same writer payload that passed both Adventure starts. All four missed reuse answers had all three relevant records. Preserve focused-document controls and measure session choice and claim support separately.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
