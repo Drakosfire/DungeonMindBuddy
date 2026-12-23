@@ -78,6 +78,7 @@ export interface EffectInstruction {
 }
 
 export interface OngoingEffect extends EffectLinks {
+  speed?: {action:string;kind:"reduce_speed";feet:number;include_special:true;expires:"source_next_start"};
   stages?: {phase:"first"|"repeat"|"final";initial:string;final:string;ends_on_damage:boolean};
   end_queued_for?: string;
   round_queued?: boolean;
@@ -185,6 +186,8 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
   if (state.cursor > state.processed || new Set(state.review_summons).size !== state.review_summons.length
       || state.review_summons.some(id => !actors.has(id))) return false;
   for (const effect of state.active) {
+    if(effect.speed&&(effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
+      effect.summon_ids.length||effect.rounds_left!==null||effect.target_ids.length!==1))return false;
     if(effect.stages&&(!effect.owner_id||effect.target_ids.length!==1||effect.instructions.length!==1||
       effect.instructions[0].action!=="save"||!state.active.some(owner=>owner.id===effect.owner_id&&owner.concentration)))return false;
     if (effect.instructions.length && !effect.target_ids.length) return false;
@@ -202,4 +205,17 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
     return row.instruction_index < parent.instructions.length
       && parent.target_ids.includes(row.actor_id) && row.damage === null;
   });
+}
+
+
+// Preserve independent lifetimes. Only the strongest instance of the same change applies.
+export function rowEffects(active:OngoingEffect[],id:string) {
+  const strongest=new Map<string,OngoingEffect>();
+  for(const effect of active){
+    const change=effect.speed;
+    if(change&&effect.target_ids.includes(id)&&change.feet>(strongest.get(change.action)?.speed?.feet??0))
+      strongest.set(change.action,effect);
+  }
+  return active.filter(a=>a.speed ? strongest.get(a.speed.action)===a :
+    (!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
 }
