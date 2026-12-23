@@ -310,5 +310,44 @@
         "flammable"
       ]
     }
+  },
+  {
+    "program": "2d43d7c539c93fbf5760fb3374b1a091e7a09c52549ba4399cc8a6c7bfc3c7bf",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "5fc519ef4f2b33cbc1a19fd251a2f5266d26ec6210c109cab2c65dc7a0e5ac58",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
+  },
+  {
+    "program": "adea059672e886201ba870808adbe4e68e49b4ae4d6084afad41486cb6cc5035",
+    "effect": {
+      "condition": "burning",
+      "exclude": [
+        "worn",
+        "carried"
+      ],
+      "requires": [
+        "flammable"
+      ]
+    }
   }
 ]
