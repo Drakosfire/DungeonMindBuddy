@@ -468,3 +468,14 @@ it('describes each original damage occurrence independently on Undo',()=>{
   expect(damageBreakdown(draft)).toBeUndefined();
   expect(damageBreakdown({...draft,last_cast:undefined})).toBeUndefined();
 });
+
+it("confirms touch once for the selected creatures without a roll",async()=>{
+  const send=paidFixture([2,3],balances,true,{area:false,timed:true,count:2,seconds:3600,change:{feet:10}},"Longstrider",true);
+  await screen.findByText(/L2 · 2\/3/);
+  fireEvent.click(screen.getByRole("button",{name:"Cast Longstrider"}));
+  fireEvent.click(await screen.findByRole("button",{name:/Level 2 ·/}));
+  await screen.findByText(/Speed \+10 ft · 1 hr/);
+  for(const name of ["Wizard","Ally"])fireEvent.click(screen.getByRole("button",{name:"Target "+name}));
+  fireEvent.click(screen.getByRole("button",{name:"Cast · Level 2 · 2/2"}));
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:2,targets:[expect.any(String),"ally"],requirements_checked:true,rulings:{},answers:[]}));
+});

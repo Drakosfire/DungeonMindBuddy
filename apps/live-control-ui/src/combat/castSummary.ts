@@ -5,6 +5,8 @@ import type {CombatEncounterDraft} from './combatTypes';
 // Compare the same revision as Undo. Old receipts survive catalog rotation.
 export function castSummary(draft:CombatEncounterDraft){
   const last=draft.last_cast!;
+  const timed=catalog.timed.find(row=>row.program===last.artifact);
+  if(timed)return timed.name;
   if(catalog.temporary.some(row=>row.program===last.artifact)){
     const caster=draft.entities.find(row=>last.before?.[row.id]);
     return caster?caster.temp_hp+' temporary HP':'Temporary HP';

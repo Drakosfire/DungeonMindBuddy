@@ -27,6 +27,7 @@ def resolve(saved, attempt, spec, grant, actor):
                     and not e.terrain
                     and not e.next_attack
                     and not e.delayed
+                    and not (e.speed and e.speed.kind == "increase_speed")
                     and (actor.id in e.target_ids or e.source_id == actor.id)
                     for e in state.active
                 )
