@@ -106,3 +106,46 @@ def test_same_evidence_needs_original_writer_and_exact_payload():
     ):
         with pytest.raises(ValueError, match="writer authorization"):
             verify_writer(other, prompt)
+
+
+def test_context_must_match_the_cited_passage_even_with_identical_quotes():
+    from datetime import datetime, timezone
+    from application_state.agent_conversation import world_session_answers as answers
+    from application_state.agent_conversation import world_session_records as records
+    from application_state.agent_conversation.world_session_selection import WorldSessionRead
+    from evals.think_with_me.journey_replay import verify_context
+
+    text = "The crew left. Fox stayed."
+    sibling = "The crew returned. Fox stayed."
+    source = records.Review(review_sha256=OLD.sha, passages=tuple(
+        records.ReviewText(kind="scene_note", element_id=str(i), text=t, sha256=digest(t))
+        for i, t in enumerate([text, sibling])
+    ))
+    pointer = records.WorldSessionPointer(run_id=uuid4(), review_revision=1, title="Dock",
+                                         ended_at=datetime.now(timezone.utc), source_count=2)
+    record = records.SessionRecord(world_id="one", session=pointer, source=source)
+    event = WorldSessionRead(event_id=uuid4(), sequence=1, selection_event_id=uuid4(),
+                             handle="test", record=record)
+    execution = SimpleNamespace(events=(event,), policy=SimpleNamespace(action=SimpleNamespace(surface_id="world")))
+    claim = answers.claim_projector(execution)(dict(kind="session_record_claim", text="Fox stayed.",
+        selection_id="record0.0", supporting_quote="Fox stayed."))
+    data = dict(quote=claim.support.quote, read_id=str(event.event_id), source="scene_note",
+                record_sha256=claim.support.record_sha256)
+    legacy = dict(data=data, visibleQuote=data["quote"])
+    current = dict(legacy, contextRequested=True, visibleContext=text, data=dict(data, passage_context=text))
+
+    def check(row):
+        verify_context({"0": row}, execution, [claim.model_dump(mode="json")])
+
+    check(legacy)
+    check(current)
+    for changed in (
+        dict(legacy, contextRequested=True),
+        dict(legacy, data=current["data"]),
+        dict(current, visibleQuote="Fox"),
+        dict(current, visibleContext=sibling),
+        dict(current, visibleContext=sibling, data=dict(data, passage_context=sibling)),
+        dict(current, data=dict(current["data"], read_id=str(uuid4()))),
+    ):
+        with pytest.raises(ValueError):
+            check(changed)

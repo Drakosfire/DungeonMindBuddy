@@ -15,7 +15,7 @@ from application_state.agent_conversation.rules_authority_types import canonical
 from application_state.agent_conversation.revision_output import producing_writer
 
 from .full_replay import check_turn, require
-from .journey_replay import audit_loop, digest
+from .journey_replay import audit_loop, digest, verify_context
 from .reload_evidence import load
 from .supplemental_run import OPTIONS
 from .world_projection import payload
@@ -74,6 +74,11 @@ def verify_quote(claim, preview, opened, index, saved):
         read_id=str(claim.read_event_id),
         record_sha256=claim.support.record_sha256,
     )
+    extra = {}
+    if "passage_context" in opened["data"]:
+        extra["passage_context"] = opened["data"]["passage_context"]
+        require(opened.get("contextRequested") is True
+                and opened.get("visibleContext") == extra["passage_context"], "Changed visible context")
     require(
         preview
         == dict(
@@ -88,6 +93,7 @@ def verify_quote(claim, preview, opened, index, saved):
             turn_id=saved["turn_id"],
             segment_index=index,
             quote=claim.support.quote,
+            **extra,
         )
         and opened["visibleQuote"].split() == claim.support.quote.split(),
         "Changed session citation",
@@ -139,6 +145,7 @@ def records(path, saved, turn, trace):
     events = answers.selected_records(execution)
     project = answers.claim_projector(execution)
     opened = load(path, "session-sources")
+    verify_context(opened, execution, completion["answer_segments"])
     cited = set()
     positions = set()
     for i, item in enumerate(completion["answer_segments"]):

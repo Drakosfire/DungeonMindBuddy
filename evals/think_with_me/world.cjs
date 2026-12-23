@@ -485,6 +485,8 @@ async function reopen(page, saved, index, timeout = 5000) {
     index +
     "/" +
     encodeURIComponent(read_id);
+  const original = new URL(path, page.url()).href;
+  const contextual = original + "?include_context=true";
   const row = completed(page, saved.sequence);
   const label =
     "Read " + labels[source] + " · " + title + " · " + ended_at.slice(0, 10);
@@ -505,7 +507,7 @@ async function reopen(page, saved, index, timeout = 5000) {
     page.waitForResponse(
       (r) =>
         r.request().method() === "GET" &&
-        r.url() === new URL(path, page.url()).href,
+        (r.url() === original || r.url() === contextual),
       { timeout },
     ),
     button.click({ timeout }),
@@ -516,15 +518,19 @@ async function reopen(page, saved, index, timeout = 5000) {
     name: "Opened source passage",
     exact: true,
   });
-  await panel
-    .getByText(data.quote, { exact: true })
-    .waitFor({ state: "visible", timeout });
-  return {
-    data,
-    visibleQuote: await panel
-      .getByText(data.quote, { exact: true })
-      .innerText(),
-  };
+  const contextRequested = response.url() === contextual;
+  const extra = Object.hasOwn(data, "passage_context");
+  const target = extra ? panel.locator("p > mark") : panel.getByText(data.quote, {exact:true});
+  await target.waitFor({ state: "visible", timeout });
+  const result = {data, visibleQuote: await target.innerText()};
+  if (contextRequested) result.contextRequested = true;
+  if (extra) {
+    assert(contextRequested && await target.textContent() === data.quote);
+    result.visibleContext = await target.locator("..").innerText();
+    assert.equal(result.visibleQuote, data.quote);
+    assert.equal(result.visibleContext, data.passage_context);
+  }
+  return result;
 }
 
 // Trusted pins come from the fixture/read ledger, never from the answer.
@@ -561,6 +567,14 @@ function verifySources(saved, opened, pins) {
         ].every((k) => p[k] === data[k]) && p.text.includes(data.quote),
     );
     assert(matches.length && /^[a-f0-9]{64}$/.test(data.record_sha256));
+    if (Object.hasOwn(data, "passage_context")) {
+      const context = data.passage_context;
+      assert.equal(opened[index].contextRequested, true);
+      assert.equal(opened[index].visibleContext, context);
+      assert(["scene_note", "prepared_roster"].includes(data.source));
+      assert(typeof context === "string" && Array.from(context).length <= 256);
+      assert(context.includes(data.quote) && matches.some(p => p.text === context));
+    } else assert(!Object.hasOwn(opened[index], "visibleContext"));
     sources.push(data.source);
   }
   assert.equal(Object.keys(opened).length, sources.length);

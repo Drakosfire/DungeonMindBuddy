@@ -176,12 +176,54 @@ def audit_loop(path, events):
     )
 
 
+def verify_context(opened, execution, segments):
+    """Bind optional context to the precise original claim, never a sibling read."""
+    from application_state.agent_conversation import world_session_answers as answers
+
+    for index, item in opened.items():
+        data = item.get("data", {})
+        if "contextRequested" not in item:
+            require("passage_context" not in data and "visibleContext" not in item,
+                    "Unexpected legacy context")
+            continue
+        require(item["contextRequested"] is True, "Invalid context request")
+        claim = answers.SessionClaim.model_validate(segments[int(index)])
+        projected = answers.claim_projector(execution)
+        slot, = [i for i, event in enumerate(answers.selected_records(execution))
+                 if event.event_id == claim.read_event_id]
+        require(projected(dict(kind=claim.kind, text=claim.text,
+                               selection_id=f"record{slot}.{claim.support.passage}",
+                               supporting_quote=claim.support.quote)) == claim,
+                "Unbound original quote")
+        row = answers.writer_records(execution)["records"][slot]
+        passage, = [p for p in row["passages"]
+                    if p["selection_id"] == f"record{slot}.{claim.support.passage}"]
+        text = passage["text"]
+        quote = claim.support.quote
+        require(data.get("quote") == quote and data.get("source") == claim.source
+                and data.get("read_id") == str(claim.read_event_id)
+                and data.get("record_sha256") == claim.support.record_sha256,
+                "Context detached from original record")
+        eligible = (not row["truncated"] and len(text) <= 256 and text != quote
+                    and quote in text and claim.source in ("scene_note", "prepared_roster"))
+        if not eligible:
+            require("passage_context" not in data and "visibleContext" not in item,
+                    "Unexpected passage context")
+        else:
+            require(data.get("passage_context") == item.get("visibleContext") == text
+                    and item.get("visibleQuote") == quote,
+                    "Changed passage context")
+
+
 def observe(path, record, step, fixtures):
-    _, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
+    history, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
     capture = load(path, "reloaded-world")
     browser = load(path, "browser")
     ledger = load(path, "session-ledger")
-    SurfaceNativeExecutionV1.model_validate(ledger)
+    execution = SurfaceNativeExecutionV1.model_validate(ledger)
+    opened = load(path, "session-sources")
+    if opened:
+        verify_context(opened, execution, history["turns"][-1]["plan_context"]["completion"]["answer_segments"])
     events = ledger["events"]
     loop = audit_loop(path, events)
     pins, reads = source_pins(events, record, fixtures)
@@ -228,7 +270,7 @@ def observe(path, record, step, fixtures):
         review=review,
         capture=capture,
         pins=pins,
-        opened=load(path, "session-sources"),
+        opened=opened,
         origin=origin,
         variant=step["variant"],
         reloadedBefore=arrival["reload"],
