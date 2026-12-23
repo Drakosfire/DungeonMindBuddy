@@ -1768,11 +1768,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert ("No usable session passage" in packet["instructions"]) == (not selected["passages"])
                 if session_kind == "review":
                     note, reflection = selected["passages"]
-                    assert note["text"] == "The ferryman joined." and reflection["kind"] == "closing_reflections"
+                    assert note["text"] == "The ferryman joined. The boat left." and reflection["kind"] == "closing_reflections"
                     assert "Each factual segment" in packet["instructions"]
                     assert "session_record_claim" in json.dumps(packet["text"]["format"])
                     segment = dict(kind="session_record_claim", text="The notes say the ferryman joined.",
-                                   selection_id=note["selection_id"], supporting_quote=note["text"])
+                                   selection_id=note["selection_id"], supporting_quote="The ferryman joined.")
                 else:
                     if session_kind == "stale":
                         assert selected["status"] == "unavailable"
@@ -3735,7 +3735,7 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
     thought = "The Watcher stayed home."
     if reasoning:
         thought += " [prior](/adventure?documentId=22222222-2222-4222-8222-222222222222)"
-    run = sessions.ended_session("The ferryman joined.", thought)
+    run = sessions.ended_session("The ferryman joined. The boat left.", thought)
     actual = campaign_session.read_campaign_session
     opened = []
 
@@ -4195,6 +4195,11 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
     for index, claim in enumerate(claims):
         opened = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id)
         assert opened["quote"] == claim.support.quote and opened["source"] == claim.source
+        context = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id, include_context=True)
+        if claim.source == "prepared_roster":
+            assert context == dict(opened, passage_context="Docks\nPilot\nScout")
+        else:
+            assert context == opened
         with pytest.raises(ValueError):
             answers.open_quote(turn, "managed", turn.turn_id, index, claims[index-1].read_event_id)
 
