@@ -1,6 +1,7 @@
+import {observeDocumentReceipt} from "./documentReceipt";
 import { observeGraphReceipt } from "../graphReceipt";
 import { useEffect, useRef, useState } from "react";
-import type { ConversationGraphWriteReceipt, SavedPassageLink } from "../api/types";
+import type { ConversationGraphWriteReceipt, SavedDocumentLink, SavedPassageLink } from "../api/types";
 import { undoSavedAction } from "../api/conversationLibraryApi";
 import "./SavedAction.css";
 
@@ -10,16 +11,21 @@ interface Props {
   turn: string;
   summary: string | null;
   graph?: ConversationGraphWriteReceipt | null;
+  documentLink?: SavedDocumentLink;
   passage?: SavedPassageLink | null;
   refresh?: () => void;
 }
 
-export function SavedAction({world, conversation, turn, summary, graph, passage, refresh}: Props) {
-  const change = graph?.change ?? passage?.change;
+export function SavedAction({world, conversation, turn, summary, graph, passage, documentLink, refresh}: Props) {
+  const change = graph?.change ?? passage?.change ?? documentLink?.change;
   const [state, setState] = useState<"ready" | "checking" | "unknown" | "denied" | "conflict" | "done">("ready");
   const busy = useRef(false);
   const undone = Boolean(change?.undo) || state === "done";
   const hasGraph = Boolean(graph);
+  const documentId = documentLink?.document_id;
+  useEffect(() => {
+    if (documentId) observeDocumentReceipt({world, documentId, turn, undone});
+  }, [world, documentId, turn, undone]);
   useEffect(() => {
     if (hasGraph) observeGraphReceipt(world, turn, undone);
   }, [hasGraph, world, turn, undone]);
@@ -32,6 +38,7 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
       await undoSavedAction(world, conversation, turn);
       // Navigation can unmount the receipt while Undo is being committed.
       if (graph) observeGraphReceipt(world, turn, true);
+      if (documentId) observeDocumentReceipt({world, documentId, turn, undone:true});
       setState("done");
       refresh?.();
     } catch (error) {
@@ -53,13 +60,16 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
             Open saved relationship{graph.additional_assertion_id ? " " + (i + 1) : ""}
           </a>)}
       </>}
+      {documentLink && <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
+        world, documentId: documentLink.document_id,
+      })}>Open {documentLink.title} ↗</a>}
       {passage && <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
         world, documentId: passage.document_id, savedPassage: passage.turn_id,
       })}>Open saved passage in {passage.title || "untitled page"} ↗</a>}
     </div>}
     {change && <div className="buddy-saved-action__controls">
       {state !== "denied" && <details>
-        <summary>View changes</summary>
+        <summary>{documentLink ? "View revisions" : "View changes"}</summary>
         <dl>
           {change.before !== null && <><dt>Before</dt><dd>{change.before}</dd></>}
           <dt>{change.before === null ? "Added" : "After"}</dt>

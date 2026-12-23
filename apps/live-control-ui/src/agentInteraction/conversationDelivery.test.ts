@@ -631,3 +631,16 @@ it("retires a draft awaiting session authorization before the first preview", as
   expect(delayed).toBeDefined();
   expect(dispatched).toBe(false);
 });
+
+it("binds the document to a single completed owner result",()=>{
+  const s=fixture().saved_turn;
+  const link={turn_id:turn,document_id:conversation,work_revision_id:key,title:"Session 32",
+    change:{before:null,after:"Session 32 · revision 1"}};
+  const saved={...s,provenance:{...s.provenance,capability_reply:true},saved_document:link};
+  expect(decodeDiscussion(delivery,saved).saved_document).toEqual(link);
+  for(const patch of [{turn_id:key},{document_id:"bad"},{work_revision_id:null},{title:" "},{change:{}},{url:"other"}])
+    expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
+  for(const patch of [{provenance:s.provenance},{status:"failed"},{saved_passage:{}},{prepared_roster:{}},
+    {user_question:{}},{graph_write_receipt:{}}])
+    expect(()=>decodeDiscussion(delivery,{...saved,...patch})).toThrow();
+});

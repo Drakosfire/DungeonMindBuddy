@@ -28,7 +28,7 @@ import { SavedStatblockPdfEvidence } from './SavedStatblockPdfEvidence';
 import { savedStatblockHref } from '../../statblocks/savedStatblockLocation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
-import { ownerResultKeys, isSavedPassage, isConversationGraphWriteReceipt, readActiveConversationMessages, warmIdleConversation, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
+import { ownerResultKeys, isSavedDocument, isSavedPassage, isConversationGraphWriteReceipt, readActiveConversationMessages, warmIdleConversation, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { BrowserReplyDiagnostics, ConversationReplyDetails, type TraceTab, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
 import {isWorldPlanGraphExecution,isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
@@ -1863,6 +1863,11 @@ function isHistoryTurn(
   worldId: string,
 ): boolean {
   if (!isRecord(value)) return false;
+  if (Object.hasOwn(value, 'saved_document')) {
+    const {saved_document: link, ...envelope} = value;
+    return value.lifecycle_status === 'completed' && isSavedDocument(link, value)
+      && isHistoryTurn(envelope, schema, worldId);
+  }
   if (Object.hasOwn(value, 'saved_passage')) {
     const {saved_passage: passage, ...envelope} = value;
     return value.lifecycle_status === 'completed' && isSavedPassage(passage, value)
@@ -2108,6 +2113,7 @@ function sameSavedMessage(a: WorldAgentConversationHistoryTurn, b: WorldAgentCon
     && a.assistant_text === b.assistant_text && 'idempotency_key' in a && 'idempotency_key' in b && a.idempotency_key === b.idempotency_key
     && a.conversation_draft_available === b.conversation_draft_available
     && canonicalJson(a.graph_write_receipt ?? null) === canonicalJson(b.graph_write_receipt ?? null)
+    && canonicalJson(a.saved_document ?? null) === canonicalJson(b.saved_document ?? null)
     && canonicalJson(a.saved_passage ?? null) === canonicalJson(b.saved_passage ?? null)
     && canonicalJson(a.provenance) === canonicalJson(b.provenance);
 }
@@ -7862,11 +7868,12 @@ export function WorldPlanAgentConversation({
     const retryUnavailableNotice = <p role="status">Retry is unavailable for this reply. Open Trace for details.</p>;
     const passage = turn.saved_passage ?? savedMessage?.saved_passage;
     const graph = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;
-    const result = graph || passage?.change;
+    const documentLink = turn.saved_document ?? savedMessage?.saved_document;
+    const result = graph || passage?.change || documentLink;
     const savedReply = result ? <SavedAction
       key={turn.turn_id} world={turn.provenance.world_id}
       conversation={verifiedWorldId === turn.provenance.world_id ? history?.conversation_id : null}
-      turn={turn.turn_id} summary={turn.assistant_text} graph={graph} passage={passage}
+      turn={turn.turn_id} summary={turn.assistant_text} graph={graph} passage={passage} documentLink={documentLink}
       refresh={refreshWorldHistory}/> : null;
     const passageLink = passage && !result && <SavedAction
       world={turn.provenance.world_id} turn={turn.turn_id} summary={null} passage={passage}/>;
