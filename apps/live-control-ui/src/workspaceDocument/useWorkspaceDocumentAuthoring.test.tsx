@@ -1630,7 +1630,9 @@ describe("saved passage refresh", () => {
     original.record.require_processing_intent = true;
     archived.record.require_processing_intent = true;
     archived.record.status = "discarded";
-    const readSnapshot = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(first).mockResolvedValue(archived);
+    const readSnapshot = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(first);
+    if (status==="active") readSnapshot.mockResolvedValueOnce(archived);
+    readSnapshot.mockRejectedValue(new Error("offline"));
     const prepareWrite = vi.fn().mockRejectedValue(new Error("stale"));
     const {result}=renderHook(()=>useWorkspaceDocumentAuthoring({
       documentId:BUILD_DOC_ID,surface:"build",kind:"worldbuilding_source",readSnapshot,prepareWrite,
@@ -1649,7 +1651,7 @@ describe("saved passage refresh", () => {
     expect(localStorage.getItem(workspaceDocumentStorageKey(BUILD_DOC_ID))).toContain("Unsaved text");
     await act(async()=>{await result.current.saveMarkdown();});
     expect(prepareWrite).toHaveBeenCalledTimes(1);
-    expect(readSnapshot).toHaveBeenCalledTimes(3);
+    expect(readSnapshot).toHaveBeenCalledTimes(status==="active"?3:2);
   });
 
   it.each(["clean", "dirty", "switched", "wrong world", "wrong page", "stale", "inconsistent"] as const)(
