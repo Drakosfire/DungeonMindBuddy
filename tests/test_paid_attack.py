@@ -1152,6 +1152,13 @@ def test_saved_lethal_marker(monkeypatch):
         k: c.Ruling(scope="monster" if k == "b" else "character", modifier=0)
         for k in a.targets
     }
+    linked, *_ = wizard([dict(active("summon", "a", ["b"]), summon_ids=["b"])])
+    with pytest.raises(c.Conflict, match="summoned creatures"):
+        c.evaluate(
+            linked,
+            a.model_copy(update={"targets": ["b"], "rulings": {"b": a.rulings["b"]}}),
+            c.bind(pair, sheet, a),
+        )
     r = run()
     a.answers.append({"request": r["request"], "value": {"faces": [5] * 8}})
     for _ in a.targets:

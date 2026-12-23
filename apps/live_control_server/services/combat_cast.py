@@ -296,6 +296,14 @@ def evaluate(saved, attempt, binding):
         k not in rows or rows[k].defeated for k in targets
     ):
         raise Conflict("Check targets")
+    if spec.get("save", {}).get("on_death") and (
+        any(rows[k].companion_card for k in targets)
+        or any(
+            targets.intersection(effect.summon_ids)
+            for effect in (saved.draft.effects.active if saved.draft.effects else [])
+        )
+    ):
+        raise Conflict("Resolve summoned creatures manually for this cast.")
     if not attempt.sequential_srd:
         raise Conflict("Choose the sequential SRD ruling.")
     if spec.get("temporary"):
@@ -420,8 +428,6 @@ def evaluate(saved, attempt, binding):
         for effect in base["base"]["effects"].values():
             if effect["rule"] == "reviewed:maintenance-only":
                 effect["targets"] = []
-        if save.get("on_death") and any(rows[k].companion_card for k in targets):
-            raise Conflict("Resolve summoned creatures manually for this cast.")
         return save_cast.resolve(
             base,
             attempt,
