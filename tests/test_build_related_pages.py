@@ -1254,3 +1254,49 @@ def test_missing_historical_capture_remains_unavailable_without_substitution(com
     monkeypatch.setattr(retry.repo,"get_turn",lambda conn,world,tid:historical if tid == turn.turn_id else original(conn,world,tid))
     with pytest.raises(retry.RetryUnavailableError,match="original working draft"):
         retry.read_discussion_retry_input(turn.world_id,turn.conversation_id,turn.turn_id,turn.revision)
+
+
+def test_recap_authority_is_per_read_with_local_campaign_groups():
+    from hashlib import sha256
+    from uuid import uuid4
+    from application_state.agent_conversation.build_related_pages import (
+        ROLE, RECAP_ROLE, RelatedPageRead, evidence_roles,
+    )
+
+    def snapshot(campaign=None, session=31, role=RECAP_ROLE):
+        page = dict(world_id="test", document_id=uuid4(), registry_revision=1,
+                    title="Session 31 recap", visibility="internal",
+                    content_sha256=sha256(b"Heading").hexdigest())
+        if campaign:
+            page["recap"] = dict(document_class="recap", campaign_id=campaign, session=session)
+        return RelatedPageRead(event_id=uuid4(), sequence=1, read_id=uuid4(), selection_event_id=uuid4(),
+                               page=page, markdown="Heading", role=role)
+
+    with pytest.raises(ValueError, match="saved recap binding"):
+        snapshot()
+    reads = [snapshot("north"), snapshot("south"), snapshot("north", 32),
+             snapshot("north", role=ROLE), snapshot(role=ROLE)]
+    roles = list(evidence_roles(reads))
+    assert [(r["campaign_group"], r["session"]) for r in roles[:3]] == [(1, 31), (2, 31), (1, 32)]
+    assert roles[3:] == [{"role": ROLE}, {"role": ROLE}]
+    assert "north" not in str(roles) and "south" not in str(roles)
+
+
+def test_recover_unselected_recap_offer_before_any_page_read():
+    from uuid import uuid4
+    from application_state.agent_conversation.native_play_source_settlement import NativePlaySourceSettledV1
+
+    offer = dict(world_id="elderwyld", document_id=uuid4(), registry_revision=3,
+                 title="Session 31", visibility="internal")
+    settlement = dict(
+        event_id=uuid4(), sequence=2, started_event_id=uuid4(),
+        authority=dict(managed_world_id="elderwyld", failure_code="native_source_head_unavailable"),
+        query=dict(managed_world_id="elderwyld", reason="native_graph_head_unavailable"),
+    )
+    for binding in ({}, {"recap": dict(document_class="recap", campaign_id="longmont-c2", session=31)}):
+        pointer = {**offer, **binding}
+        event = NativePlaySourceSettledV1(**settlement, world_pages=(pointer,))
+        stored = event.model_dump_json(by_alias=True)
+        restored = NativePlaySourceSettledV1.model_validate_json(stored)
+        assert restored.world_pages[0].model_dump() == pointer
+        assert restored.model_dump_json(by_alias=True) == stored

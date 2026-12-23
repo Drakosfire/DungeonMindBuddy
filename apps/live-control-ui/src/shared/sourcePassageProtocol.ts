@@ -27,7 +27,15 @@ export function isRelatedPageClaim(v:unknown,worldId?:string):v is Extract<impor
     &&Number.isSafeInteger(p.end_byte)&&Number(p.start_byte)>=0&&Number(p.end_byte)>Number(p.start_byte)
     &&digest(p.content_sha256))))return false;
   const p=v.page;
-  return exact(p,['world_id','document_id','registry_revision','title','visibility','content_sha256'])&&typeof p.world_id==='string'&&!!p.world_id&&p.world_id===worldId&&uuid(p.document_id)
+  const keys=['world_id','document_id','registry_revision','title','visibility','content_sha256'];
+  if(record(p) && 'recap' in p) {
+    const r=p.recap;
+    if(!exact(r,['document_class','campaign_id','session']) || r.document_class!=='recap'
+      || typeof r.campaign_id!=='string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(r.campaign_id)
+      || !Number.isSafeInteger(r.session) || Number(r.session)<1 || Number(r.session)>2147483647)return false;
+    keys.push('recap');
+  }
+  return exact(p,keys)&&typeof p.world_id==='string'&&!!p.world_id&&p.world_id===worldId&&uuid(p.document_id)
     &&Number.isSafeInteger(p.registry_revision)&&Number(p.registry_revision)>=1&&typeof p.title==='string'&&!!p.title.trim()&&['internal','player_safe'].includes(String(p.visibility))&&digest(p.content_sha256);
 }
 export function isSavedSourceClaim(v:unknown,sourceHash?:string):boolean {

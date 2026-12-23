@@ -7,9 +7,11 @@ from application_state.agent_conversation.build_related_pages import (
     POLICY as POLICY,
     PagePointer,
     PageReference,
+    SavedRecap,
     RelatedPagesSelection,
     RelatedPageRead,
     RelatedPageClaim,
+    read_role,
     should_read_page,
 )
 from apps.live_control_server.config import (
@@ -26,6 +28,20 @@ def root():
     return managed_world_data_root(repo_root())
 
 
+def _recap(record):
+    # A legacy page can carry a session association without being a recap.
+    # Never upgrade an ambiguous or incomplete binding based on its title.
+    if record.document_class != "recap" or not record.recap_campaign_id or record.recap_session is None:
+        return None
+    if record.campaign_id not in (None, record.world_id, record.recap_campaign_id):
+        return None
+    return SavedRecap(
+        document_class=record.document_class,
+        campaign_id=record.recap_campaign_id,
+        session=record.recap_session,
+    )
+
+
 def discover(request):
     """Use the admitted World and exclude a primary document only where one is required."""
     world_id = request.owner_scope.world_id
@@ -37,6 +53,7 @@ def discover(request):
             registry_revision=r.revision,
             title=r.title,
             visibility=r.visibility_state,
+            recap=_recap(r) if getattr(request, "world_question", False) else None,
         ).model_dump(mode="json")
         for r in sorted(
             list_workspace_documents(root(), world_id=world_id, kind="worldbuilding_source"),
@@ -78,12 +95,19 @@ def navigation_matches(request, catalog):
         return re.findall(r"\w+", text)
 
     world = request.owner_scope.world_id
+    catalog = tuple(catalog)
     revisions = {p.document_id: p.registry_revision for p in catalog if p.world_id == world}
     words = {word for word in tokenize(request.message)[:96] if 3 <= len(word) <= 48}
     if len(revisions) > 128:
         return {}
     try:
-        matches = saved_paragraph_matches(world, revisions, words)
+        recaps = {
+            p.document_id: (p.recap.campaign_id, p.recap.session)
+            for p in catalog if p.world_id == world and p.recap is not None
+        } if getattr(request, "world_question", False) else {}
+        matches = saved_paragraph_matches(world, revisions, words, recaps=recaps) if recaps else (
+            saved_paragraph_matches(world, revisions, words)
+        )
     except (ApplicationStateError, psycopg.Error):
         logging.getLogger(__name__).warning("Saved paragraph navigation unavailable")
         return {}
@@ -106,6 +130,7 @@ def materialize(pointer):
         or r.visibility_state != page.visibility
         or r.source_domain != "worldbuilding"
         or not r.document_class
+        or (page.recap is not None and page.recap != _recap(r))
         or r.authority_state not in {"draft", "reviewed", "canonical"}
         or snapshot.content_sha256 != sha256(snapshot.markdown.encode()).hexdigest()
     ):
@@ -338,7 +363,7 @@ def acquire_plan_page(adapter, pointer, selection):
     markdown = actual.pop('markdown')
     read = RelatedPageRead(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
         read_id=uuid4(), selection_event_id=current.event_id,
-        page=PageReference.model_validate(actual), markdown=markdown)
+        page=PageReference.model_validate(actual), markdown=markdown, role=read_role(pointer))
     adapter.turn = _require_fresh_execution_append(adapter.fence.append('record_build_related_pages',
         'event', read, materializer=snapshot))
     return read

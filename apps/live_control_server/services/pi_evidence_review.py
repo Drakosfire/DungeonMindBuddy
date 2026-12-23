@@ -61,14 +61,16 @@ def _identity(turn):
 
 
 def _state(execution, parent):
-    from application_state.agent_conversation.build_related_pages import records, ROLE
+    from application_state.agent_conversation.build_related_pages import records, evidence_roles
     from application_state.agent_conversation.model_markdown import retained_quote_locator
     from application_state.agent_conversation.world_session_answers import writer_records
 
     def visible(text):
         return retained_quote_locator(text, saved_citations=True)[0]
 
-    pages = [dict(role=ROLE, title=visible(r.page.title), text=visible(r.markdown)) for r in records(execution)]
+    reads = records(execution)
+    pages = [dict(**authority, title=visible(r.page.title), text=visible(r.markdown))
+             for r, authority in zip(reads, evidence_roles(reads), strict=True)]
     sessions = writer_records(execution)
     if (not pages and not sessions["records"]) or sessions["truncated"]:
         return None

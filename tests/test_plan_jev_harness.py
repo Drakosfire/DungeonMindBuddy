@@ -518,8 +518,33 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     assert events.count("world") == 1 and "handoff" not in events
 
 
-@pytest.mark.parametrize("move", ["finish", "clarify", "read_source", "second", "third_read", "timeout", "invalid", "revoked"])
-def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_path, request, move):
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+def test_world_saved_recap_reopens_on_original_revision(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    from application_state.content import pages
+    from tests.page_fixtures import create_page_fixture, save_page
+    from tests.hosted_world_discussion import hosted_discussion
+
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    saved = save_page(tmp_path, page.document_id,
+        "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    updated = pages.update_page(page.document_id, world_id="managed", expected_revision=saved.revision,
+        recap_campaign_id="east", recap_session=31)
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
+                                 message_override="What did Névé hide?", hosted=boundary, recap=True)
+    claim, = turn.completion.answer_segments
+    assert claim.page.registry_revision == updated.page.object_revision
+    assert claim.page.recap.model_dump() == dict(document_class="recap", campaign_id="east", session=31)
+
+
+@pytest.mark.parametrize("move,recap", [
+    *((move, False) for move in ("finish", "clarify", "read_source", "second", "third_read", "timeout", "invalid", "revoked")),
+    ("finish", True), ("read_source", True),
+])
+def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_path, request, move, recap):
+    from application_state.content import pages
     from tests.page_fixtures import create_page_fixture, save_page
     from apps.live_control_server.services import pi_world_loop as pi
 
@@ -537,9 +562,12 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
     for title, text in [("Canals", f"Névé hid the [silver bell](/{destination}?documentId=22222222-2222-4222-8222-222222222222)."),
                         ("Forest", "The unhelpful first read.")]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
-            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
-            authority_state="draft", visibility_state="internal")
-        save_page(tmp_path, page.document_id, text)
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class=None if recap and title == "Canals" else "lore",
+            require_processing_intent=recap and title == "Canals", authority_state="draft", visibility_state="internal")
+        saved = save_page(tmp_path, page.document_id, text)
+        if recap and title == "Canals":
+            pages.update_page(page.document_id, world_id="managed", expected_revision=saved.revision,
+                              recap_campaign_id="east", recap_session=31)
     events = []
     exchange = pi._Worker.exchange
 
@@ -593,7 +621,7 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
 
     monkeypatch.setattr(EvidenceReview, "decide", witnessed)
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "world_page", request,
-                      message_override="What did Névé hide?", review_move=move)
+                      message_override="What did Névé hide?", review_move=move, recap=recap)
     if move == "timeout":
         assert events.count("review") == 2 and len(reviews) == 1
         assert events.count("world") == 2 and events.count("write") == 1
@@ -1123,7 +1151,7 @@ def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, requ
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
-                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
+                      recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
                       inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
@@ -1459,6 +1487,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                             continue
                         if candidate["label"].startswith("Canals") or candidate["label"] == "Harbor":
                             assert "névé" in candidate["kind"]
+                            if recap:
+                                assert "Saved recap page for session 31" in candidate["kind"]
+                                assert "verified text" in body["state"]["writer_passage_guidance"]
+                                assert "cannot prove" not in candidate["kind"]
+                                assert "east" not in candidate["kind"]
                             item.update(choice="include", probabilities={"include": 1., "exclude": 0.})
                         else:
                             item.update(choice="exclude", probabilities={"include": 0., "exclude": 1.})
@@ -1502,6 +1535,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         text="".join("data: "+json.dumps(chunk)+"\n\n" for chunk in chunks))
             if packet["text"]["format"]["name"] == "world_evidence_review":
                 assert review_move and not self.calls
+                if recap:
+                    observed, = json.loads(packet["input"][0]["content"])["saved_pages"]
+                    if review_move == "finish":
+                        assert observed["role"] == "saved_session_recap_v1" and observed["session"] == 31
+                        assert observed["campaign_group"] == 1 and "sole account" in observed["scope"]
+                    else:
+                        assert observed["role"] == "saved_authored_reference_not_world_or_played_truth"
                 assert packet["parallel_tool_calls"] is False and packet["store"] is False
                 assert [t["name"] for t in packet["tools"]] == ["read_source"]
                 assert packet["text"]["format"]["schema"]["properties"]["move"]["enum"] == ["finish","clarify"]
@@ -1666,7 +1706,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 else:
                     assert len(pages) == 1
                 page = pages[-1]
-                assert set(page) == {"title", "read_id", "markdown"} and page["title"].startswith("Canals")
+                assert page["title"].startswith("Canals")
+                if recap:
+                    assert "A designated session recap can establish" in packet["instructions"]
+                    assert "not played truth" not in packet["instructions"]
+                    assert "Other pages support authored statements only" in packet["instructions"]
+                    assert work["related_authored_pages"]["role"] == "see_each_page"
+                    assert page["role"] == "saved_session_recap_v1"
+                    assert page["session"] == 31 and page["campaign_group"] == 1
+                    assert "sole account" in page["scope"] and "east" not in json.dumps(page)
+                    if len(pages) > 1:
+                        assert pages[0]["role"] == "saved_authored_reference_not_world_or_played_truth"
+                else:
+                    assert "A designated session recap can establish" not in packet["instructions"]
+                    assert "Saved authored pages describe authored material" in packet["instructions"]
+                    assert set(page) == {"title", "read_id", "markdown"}
                 assert "private red herring" not in req.content.decode()
                 assert "early ferry" not in req.content.decode() and "somewhere else" not in req.content.decode()
                 segment = dict(kind="related_page_claim", text="Névé hid the silver bell.",

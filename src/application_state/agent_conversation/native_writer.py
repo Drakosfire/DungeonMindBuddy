@@ -404,7 +404,7 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
                 frame["current_draft"] = draft.model_dump()
             else:
                 raise ValueError("Discussion draft must be read-only")
-        from .build_related_pages import ROLE, records
+        from .build_related_pages import ROLE, RECAP_ROLE, evidence_roles, records
         from .world_session_answers import selected_records, writer_records
         from .world_statblock_selection import writer_records as sheet_records
         from .authored_graph_references import model_reference_choices
@@ -419,11 +419,17 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         reads = records(execution)
         if reads:
             from .model_markdown import project_retained_source_markdown
-            frame["related_authored_pages"] = {"role": ROLE, "pages": [
+            pages = [
                 {"read_id": f"page{i}", "title": project_retained_source_markdown(read.page.title),
                  "markdown": project_retained_source_markdown(read.markdown)}
                 for i, read in enumerate(reads)
-            ]}
+            ]
+            if any(read.role == RECAP_ROLE for read in reads):
+                for page, authority in zip(pages, evidence_roles(reads), strict=True):
+                    page.update(authority)
+                frame["related_authored_pages"] = {"role": "see_each_page", "pages": pages}
+            else:
+                frame["related_authored_pages"] = {"role": ROLE, "pages": pages}
         return frame
     if isinstance(receipt.work_context,BuildWorkContextV1):
         from .build_primary_context import _native_work_frame_from_validated_execution

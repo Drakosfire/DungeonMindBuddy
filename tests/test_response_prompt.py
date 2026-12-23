@@ -241,3 +241,32 @@ def test_rules_answer_preserves_the_base_session_contract(has_passage):
     assert ("session_record_claim" in prompt.instructions) == has_passage
     assert ("No usable session passage" in prompt.instructions) != has_passage
     assert "Each factual segment" in prompt.instructions
+
+
+def test_mixed_play_records_respect_both_citation_contracts():
+    claims = [{"properties": {"kind": {"const": kind}}}
+              for kind in ("session_record_claim", "related_page_claim")]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": claims}}}}
+    prompt = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                     recap_pages=True, answer_schema=schema)
+    assert "Only notes" not in prompt.instructions
+    assert "distinct from played truth" not in prompt.instructions
+    for phrase in ("designated recaps", "session_record_claim", "related_page_claim",
+                   "Silence leaves participation unknown", "cite each",
+                   "different campaigns", "only when they concern the same event"):
+        assert phrase in prompt.instructions
+    for options in ({}, dict(world_discussion=True, direct_dialogue=True),
+                    dict(world_discussion=True, related_page_instructions="other")):
+        with pytest.raises(ValueError, match="single World"):
+            compose_response_prompt(recap_pages=True, **options)
+
+
+def test_empty_adventure_record_does_not_disqualify_saved_recap():
+    page = {"properties": {"kind": {"const": "related_page_claim"}}}
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": [page]}}}}
+    prompt = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                     recap_pages=True, answer_schema=schema)
+    assert "No usable session passage" not in prompt.instructions
+    assert "Use the saved recap independently" in prompt.instructions
+    assert "related_page_claim" in prompt.instructions
+    assert "session_record_claim" not in prompt.instructions

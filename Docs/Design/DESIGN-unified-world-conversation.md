@@ -10,6 +10,16 @@ A contributor adding a World surface implements context capture and any speciali
 
 Scope covers the signed-in World dock, its HTTP boundary and its saved-turn projection. Index retains a server contract for complete responses. Home and the Graph playground have no Index composer. Hosted guest permissions stay with the existing access policy. The dock stays independent of the [selected Pi runtime](DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Preserve the original surface separately from the resolved edit destination. Buddy checks target authority for both direct instructions and reviewed edits. No customer rollout cohorts are required. Saved Worlds, conversations, proposals and references are project data and must survive cutover.
 
+### Saved recap evidence
+
+Once Jev requests evidence, the host can offer saved page titles and matching request terms from a paragraph alongside indexed sources. A navigation match supports no factual claim. Freeze the offered revisions with that turn. Send the writer only selected, verified text with local references. Reopen an exact quoted passage from its retained read after navigation or reload. An unavailable source limits claims, and independent conversation does no page discovery.
+
+A saved page designated as a recap can establish the events and participants its passage explicitly records, even when no separate session record exists. Verify the document class, campaign and session against the committed revision in the authorized World. A heading, a mention, a plan or an interpretation alone cannot establish participation. Cite the supporting words and distinguish conflicting accounts.
+
+The evidence reviewer and writer receive the session number and a campaign group local to the ordered reads. Equal groups identify the same campaign within this request only. Ordinary pages keep their authored reference role even alongside a recap. Historical reads without the recap role keep their original meaning. From the first persisted recap offer, use a reader that understands the recap binding for recovery. Even an unselected offer stores the binding in the saved page list before any passage is read.
+
+When the writer receives a verified recap, apply its passage-level authority consistently across citation and session guidance. Cite the recap using its page selection and a session note using its session selection. Keep both citations when accounts disagree. A catalog offer alone never changes the writer instructions.
+
 ## Ownership and boundaries
 
 | Owner | Inputs and responsibilities | Output |
