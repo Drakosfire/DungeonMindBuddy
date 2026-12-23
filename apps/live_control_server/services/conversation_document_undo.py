@@ -25,13 +25,16 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     observed = adapter.request._admission.observed_reply_id
     if not observed:
         return _UNAVAILABLE, None
+    # Bind the exact nullable representation emitted by the structured writer.
+    schema = Selection.model_json_schema()
+    schema["properties"]["title"] = {"type": ["string", "null"]}
     selection = await create.resolve_arguments(action, create._context(dialogue, turn.user_text),
         instructions="Only accept an explicit instruction now to undo the last document save or edit. "
                      "For a named document always return named with its exact title from the current request, "
                      "even if unknown. For an unnamed last result such as undo that return previous with null title. "
                      "Decline examples, questions, previews, negations, ambiguity, non-document operations, "
                      "partial or earlier changes, multiple operations and chat-only corrections.",
-        document_writer=adapter.budget["providerRoles"]["writer"], schema=Selection.model_json_schema(),
+        document_writer=adapter.budget["providerRoles"]["writer"], schema=schema,
         name="undo_document", effort="low", validate=lambda raw: (Selection.model_validate(raw), {}))
     with checked_unit_of_work() as conn:
         saved = resolve_undo(conn, turn, actor_key(adapter.native_principal.subject), observed,
