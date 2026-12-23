@@ -499,6 +499,11 @@ Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 O
 [Elderwyld authoring journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#phase-4--turn-conversation-into-work),
 record whether the World menu offered and selected `write_document` for a new
 page and `edit_document` for an immediate correction by title or last saved result.
+For a previous-result edit, interpose one or two discussion-only exchanges
+before the request. Verify the last observed reply separately from the original
+save. An intervening action, conflicting page mention, stale observation or
+reversed receipt must not silently redirect the edit. Keep cases outside the
+three-exchange editor window separate. No historical score changes.
 Verify the same document ID from a different surface, only the requested body
 change, stable campaign and session, both inverses after reload and no duplicate
 on replay. A changed campaign or stale page must prevent the edit. Controlled
