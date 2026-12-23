@@ -237,7 +237,9 @@ def test_two_encounters_same_count_after_other_spend_and_refund(monkeypatch):
 
 
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
-@pytest.mark.parametrize("single,tier", [(True, 1), (True, 2), (False, 6), (False, 7), (False, 9)])
+@pytest.mark.parametrize(
+    "single,tier", [(True, 1), (True, 2), (False, 6), (False, 7), (False, 9)]
+)
 def test_paid_save(monkeypatch, single, tier):
     selected = tier == 9
     focus = tier == 7
@@ -251,7 +253,11 @@ def test_paid_save(monkeypatch, single, tier):
         name, page, levels = "Chain Lightning", 249, [6, 9]
         other = saved.draft.entities[1]
         for i in range(5):
-            saved.draft.entities.append(other.model_copy(update={"id": f"t{i}", "name": f"T{i}", "order": i+3}))
+            saved.draft.entities.append(
+                other.model_copy(
+                    update={"id": f"t{i}", "name": f"T{i}", "order": i + 3}
+                )
+            )
     sheet.update(classes=cls + (" 17" if selected else " 13"), attacks="")
     spans = pair[1].evidence.spans
     spans[:] = [v for v in spans if "SlotHeader" not in v.id]
@@ -284,7 +290,9 @@ def test_paid_save(monkeypatch, single, tier):
         a.slot = 6
         assert run()["decision"]["count"] == 4
         a.targets = [e.id for e in saved.draft.entities]
-        a.rulings = {k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets}
+        a.rulings = {
+            k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets
+        }
         with pytest.raises(c.Conflict, match="recipient count"):
             run()
         a.targets, a.rulings, a.slot = [], {}, tier
@@ -293,7 +301,9 @@ def test_paid_save(monkeypatch, single, tier):
     a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
     if selected:
         a.targets = [e.id for e in reversed(saved.draft.entities)]
-        a.rulings = {k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets}
+        a.rulings = {
+            k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets
+        }
     if focus:
         a.reviewed = {"focus": "neutral"}
         a.rulings["b"].modifier = 3
@@ -914,9 +924,15 @@ def test_condition_save_payment_and_later_attack(
         if "a" in failed:
             with pytest.raises(c.Conflict, match="cannot see"):
                 c.evaluate(current[0], sight, binding)
-            linked = next(r for r in c.save_cast.catalog() if r.get("save", {}).get("selection"))
+            linked = next(
+                r for r in c.save_cast.catalog() if r.get("save", {}).get("selection")
+            )
             with pytest.raises(c.Conflict, match="cannot see"):
-                c.evaluate(current[0], sight, (linked, "Wizard", dict(binding[2], action=linked["action"])))
+                c.evaluate(
+                    current[0],
+                    sight,
+                    (linked, "Wizard", dict(binding[2], action=linked["action"])),
+                )
         else:
             assert (
                 c.evaluate(current[0], sight, binding)["decision"]["kind"] == "damage"
@@ -1109,6 +1125,7 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
     assert current[0].draft.entities == saved.draft.entities
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
 
+
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
 def test_saved_lethal_marker(monkeypatch):
     saved, a, pair, sheet = wizard([])
@@ -1241,6 +1258,19 @@ def test_condition_removal_transaction(monkeypatch, heal, multiple):
         with pytest.raises(c.Conflict):
             run()
         a.rulings["b"].remove = "Blinded"
+    original = c.attack_worker.ask
+
+    def changed(payload):
+        response = original(payload)
+        if response.get("status") == "proposal":
+            response["removed"] = ["Blinded"] if heal else ["Prone"]
+        return response
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(c.attack_worker, "ask", changed)
+        with pytest.raises(c.Conflict, match="removals changed"):
+            run()
+    assert latest(None, None, None, None, f"slot:{slot}") == (1, 1)
     assert current[0].revision == 2
     result = run()
     assert result["status"] == "saved" and run() == result
@@ -1253,7 +1283,10 @@ def test_condition_removal_transaction(monkeypatch, heal, multiple):
     assert after.last_cast.payment.remaining == 0
     if multiple:
         assert after.effects.active[0].target_ids == ["other"]
-        assert after.effects.history.intervals[0].targets == ["other"]
+        live, past = after.effects.history.intervals
+        assert live.targets == ["other"] and live.ended is None
+        assert past.targets == ["b"] and past.ended is not None
+        assert past.began == live.began and past.effect != live.effect
     else:
         assert (
             not after.effects.active

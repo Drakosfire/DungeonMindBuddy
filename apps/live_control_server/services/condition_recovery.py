@@ -124,6 +124,14 @@ def resolve(saved, attempt, spec, grant, rows, policies):
         or result.get("hp") != rows[key].hp + options[key]["restored"]
     ):
         raise Conflict("Check the current condition choice.")
+    choices = options[key]["choices"]
+    expected = choices
+    if quote["removal"]["mode"] == "one":
+        if ruling.remove not in choices:
+            raise Conflict("Check the current condition choice.")
+        expected = [ruling.remove]
+    if result.get("removed") != expected:
+        raise Conflict("Condition removals changed.")
     removed = {name.casefold() for name in result["removed"]}
     labels = [v for v in rows[key].conditions if v.casefold() in removed]
     links = [i for i, n in timed.get(key, []) if n.casefold() in removed]
