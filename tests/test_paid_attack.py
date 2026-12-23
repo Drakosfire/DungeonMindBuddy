@@ -122,6 +122,15 @@ def test_paid_worker_transaction(monkeypatch, tier, miss):
     a.targets = ["b"] * (tier + 1)
     a.targets[-1] = "a"
     a.rulings = {key: c.Ruling(scope="character") for key in a.targets}
+    if tier == 3:
+        a.targets.append("b")
+        with pytest.raises(c.Conflict, match="Check targets"):
+            run()
+        a.targets.pop()
+        a.roll_mode = "shared"
+        with pytest.raises(c.Conflict, match="Check targets"):
+            run()
+        a.roll_mode = None
     for i in range(10):
         r = run()
         if r["status"] == "saved":
@@ -552,3 +561,54 @@ def test_group_cast(monkeypatch, mode):
     assert (
         current[0].draft.entities[-1].hp == 10 and current[0].draft.entities[1].hp == 35
     )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="release binary")
+def test_group_one_recipient(monkeypatch):
+    name, page = "Mass Cure Wounds", 147
+    saved, a, pair, sheet = wizard()
+    sheet.update(classes="Cleric 9", level=9, abilities={"wis": 18}, attacks="")
+    for span in pair[1].evidence.spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": "Cleric",
+            "spellCastingAbility0": "WIS",
+            "spellSource1": "Cleric",
+            "spellPage1": f"SRD 5.2.1 {page}",
+        }.get(span.id, span.text)
+    target = saved.draft.entities[1]
+
+    target.hp = 35
+
+    pair[1].evidence.spans.append(
+        NS(
+            id="spellSlotHeader5",
+            page=5,
+            text="1 Slot O",
+            locator=Widget(field="spellSlotHeader5", occurrence=1),
+        )
+    )
+    current, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {"5": 0}
+    a.adjust = {"5": 1}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {"5": 1}
+    a.slot = 5
+    q = run()["decision"]
+    assert q["radius"] == 30 and not q["visible"]
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        type(a).model_validate({**a.model_dump(), "targets": ["b"] * 7})
+    a.requirements_checked = True
+    a.rulings = {"b": c.Ruling(scope="character")}
+    a.roll_mode = "shared"
+    for targets in [["b", "b"], ["b"]]:
+        a.targets = targets
+        with pytest.raises(c.Conflict):
+            run()
+    a.roll_mode = None
+    a.answers = [{"request": run()["request"], "value": {"faces": [2] * 5}}]
+    assert run()["status"] == "saved" and current[0].draft.entities[1].hp == 40
