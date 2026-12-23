@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict
 from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_question import DocumentQuestion, DocumentReply
 from application_state.agent_conversation.surface_action_catalog import DOCUMENT
-from application_state.agent_conversation.offer_lineage import WORLD_HISTORY_LIMIT
 from application_state.content import pages
 
 from . import conversation_passage as owner
@@ -112,13 +111,12 @@ def _materialize(raw, state):
     return (output, body), {}
 
 
-def _context(dialogue, message, *, limit=3):
-
+def _context(dialogue, message):
     # Never copy a shortened excerpt from the opening decision.
     pairs = [dict(earlier_request=user["content"], earlier_reply=reply["content"])
              for user, reply in zip(dialogue, dialogue[1:])
              if user["role"] == "user" and reply["role"] == "assistant"]
-    return dict(completed_exchanges=pairs[-limit:], user_utterance=message)
+    return dict(completed_exchanges=pairs, user_utterance=message)
 
 
 async def _prepare(adapter, turn, decision, state, dialogue, action):
@@ -137,7 +135,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             if token != target.binding_token or target.recap_campaign_id not in campaigns:
                 return "That campaign is no longer available. Nothing was saved.", None
         return journal.answer(target.title, created=True), (target, pending.markdown)
-    context = _context(dialogue, turn.user_text, limit=WORLD_HISTORY_LIMIT)
+    context = _context(dialogue, turn.user_text)
     history = _discussion(turn, adapter.request._admission.observed_reply_id, context)
     if history is None:
         return "This conversation changed. Check the latest reply before saving.", None
