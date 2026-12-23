@@ -98,6 +98,10 @@ def test_worker(blast):
 
     draft = cast_commit.change(saved, a, r)
     assert draft.last_cast.damage == (14 if blast else 6) and not draft.effects.active
+    assert [i.model_dump() for i in draft.last_cast.impacts] == [
+        dict(index=j, source="a", target="b", taken=n)
+        for j,n in enumerate([7,7] if blast else [6])
+    ]
     prior = cast_commit.undo(
         saved.model_copy(update={"revision": 2, "draft": draft}), a.cast
     )
@@ -188,6 +192,7 @@ def test_atomic_undo(legacy):
             {
                 "target": "b",
                 "hit": True,
+                "allocation": {"taken": 7},
                 "life": {
                     "hp": hp,
                     "temporary": 0,
@@ -323,6 +328,7 @@ def test_cast_ends_linked_summon():
             "events": [
                 {
                     "hit": True,
+                    "allocation": {"taken": 40},
                     "target": "b",
                     "life": {
                         "hp": 0,
@@ -725,3 +731,48 @@ def test_rollback_reader_can_undo_a_future_damage_receipt():
     draft = cast_commit.undo(saved, attempt.cast)
     assert draft.last_cast.undone and not draft.last_cast.impacts
     assert draft.entities[1].temp_hp == 7
+
+
+@pytest.mark.parametrize(
+    "defense,expected", [("normal", 6), ("immunity", 0), ("resistance", 3)]
+)
+def test_absorption_and_immunity_use_taken(defense, expected):
+    from apps.live_control_server.services import cast_commit
+
+    saved, a, pair, sheet = fixture(False)
+    saved.draft.entities[1].temp_hp = 12
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character", defense=defense)}
+    for _ in range(3):
+        result = c.evaluate(saved, a, c.bind(pair, sheet, a))
+        if result["status"] == "proposal":
+            break
+        q = result["decision"]
+        value = (
+            {"d20": [15], "dice": {}}
+            if q["kind"] == "attack"
+            else {"faces": [3] * q["count"], "apply": False}
+        )
+        a.answers.append({"request": result["request"], "value": value})
+    draft = cast_commit.change(saved, a, result)
+    assert draft.entities[1].hp == 40
+    assert draft.entities[1].temp_hp == 12 - expected
+    assert draft.last_cast.damage == expected
+    assert [i.taken for i in draft.last_cast.impacts] == (
+        [expected] if expected else []
+    )
+    wire = draft.model_dump(mode="json", by_alias=True)
+    assert ("impacts" in wire["last_cast"]) == bool(expected)
+    after = CombatEncounterRecord.model_validate(
+        {
+            **saved.model_dump(mode="json", by_alias=True),
+            "revision": saved.revision + 1,
+            "draft": wire,
+        }
+    )
+    assert after.draft.last_cast.impacts == draft.last_cast.impacts
+    undone = cast_commit.undo(after, a.cast)
+    assert not undone.last_cast.impacts and undone.entities[1].temp_hp == 12
+    result["events"][0]["allocation"]["taken"] = True
+    with pytest.raises(c.Conflict):
+        cast_commit.change(saved, a, result)

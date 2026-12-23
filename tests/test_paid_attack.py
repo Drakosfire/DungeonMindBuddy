@@ -127,8 +127,8 @@ def transaction(monkeypatch, saved, a, pair, sheet):
 
 
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
-@pytest.mark.parametrize("tier,miss", [(2, False), (3, False), (3, True)])
-def test_paid_worker_transaction(monkeypatch, tier, miss):
+@pytest.mark.parametrize("tier,hit_index", [(2, 0), (3, 0), (3, None), (3, 2)])
+def test_paid_worker_transaction(monkeypatch, tier, hit_index):
     saved, a, pair, sheet = wizard()
     current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
     assert run()["status"] == "hold"
@@ -155,22 +155,38 @@ def test_paid_worker_transaction(monkeypatch, tier, miss):
         with pytest.raises(c.Conflict, match="Check targets"):
             run()
         a.roll_mode = None
+    worker = c.attack_worker.ask
+
+    def without_allocation(data):
+        result = worker(data)
+        if result.get("status") == "proposal":
+            result["events"][0].pop("allocation")
+        return result
+
     for i in range(10):
+        if hit_index == 0 and i == tier + 2:  # all ray rolls plus one damage roll
+            with monkeypatch.context() as patch:
+                patch.setattr(c.attack_worker, "ask", without_allocation)
+                with pytest.raises(c.Conflict, match="Missing damage allocation"):
+                    run()
+                assert current[0].revision == 2
+                assert latest(None, None, None, None, f"slot:{tier}") == (1, 4 - tier)
         r = run()
         if r["status"] == "saved":
             break
         assert r == run() and current[0].revision == 2
         q = r["decision"]
         value = (
-            {"d20": [1 if miss or i else 20], "dice": {}}
+            {"d20": [20 if q["index"] == hit_index else 1], "dice": {}}
             if q["kind"] == "attack"
             else {"faces": [2] * q["count"], "apply": False}
         )
         a.answers.append({"request": r["request"], "value": value})
     assert r["status"] == "saved" and run() == r and current[0].revision == 3
     after = current[0].draft
-    assert after.entities[1].hp == (40 if miss else 32)
+    assert after.entities[1].hp == (40 if hit_index is None else 32)
     assert after.last_cast.payment.remaining == 3 - tier
+    assert [i.index for i in after.last_cast.impacts] == ([] if hit_index is None else [hit_index])
     other = a.model_copy(
         update={
             "cast": uuid4(),
@@ -399,6 +415,10 @@ def test_paid_save(monkeypatch, single, tier):
     assert result["status"] == "saved" and result == run()
     after = current[0].draft
     assert after.last_cast.payment.remaining == 0
+    assert [(i.index, i.source, i.target, i.taken) for i in after.last_cast.impacts] == [
+        (j, a.actor, key, 40 - next(e.hp for e in after.entities if e.id == key))
+        for j, key in enumerate(a.targets)
+    ]
     assert [e.hp for e in after.entities] == [
         38 if tier == 3 else 40 if single else 39 - count,
         39 - count if tier in (3, 4) else 40 - (count + 1) // 2,
@@ -1756,6 +1776,7 @@ def test_delayed_transaction(monkeypatch, attack, face):
     assert draft.entities[1].hp == 40 - (
         {1: 2, 15: 4, 20: 8}[face] if attack else 10 if face == 1 else 5
     )
+    assert [i.taken for i in draft.last_cast.impacts] == [40 - draft.entities[1].hp]
     if face != 1 if attack else face == 1:
         (effect,) = draft.effects.active
         assert effect.delayed.count == (2 if attack else 5)
