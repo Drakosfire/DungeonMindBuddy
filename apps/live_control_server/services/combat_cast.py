@@ -53,8 +53,11 @@ class Attempt(BaseModel):
     version: str = Field(pattern=r"^[a-f0-9]{64}$")
     occurrence: str = Field(min_length=1, max_length=256)
     cast: UUID
-    targets: list[str] = Field(default_factory=list, max_length=4)
-    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=4)
+    roll_mode: Literal["shared", "individual"] | None = Field(
+        None, exclude_if=lambda v: v is None
+    )
+    targets: list[str] = Field(default_factory=list, max_length=6)
+    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=6)
     requirements_checked: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     selected: bool = False
     sequential_srd: bool = False
@@ -246,6 +249,10 @@ def evaluate(saved, attempt, binding):
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
+    if not spec.get("recovery") and (
+        len(attempt.targets) > 4 or attempt.roll_mode is not None
+    ):
+        raise Conflict("Check targets")
     targets = set(attempt.targets)
     if targets != set(attempt.rulings) or any(
         k not in rows or rows[k].defeated for k in targets
