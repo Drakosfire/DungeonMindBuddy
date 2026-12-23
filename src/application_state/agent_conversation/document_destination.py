@@ -9,6 +9,30 @@ from .revision_destination import named_original
 EDIT_HISTORY = 3
 
 
+def _plain_discussion(conn, world, key):
+    from . import repository, types
+    from .native_retrieval import NativeRetrievalSelectedV1
+    from .saved_outcome import project_saved_turn
+
+    prior = repository.get_turn(conn, world, key)
+    if not isinstance(prior, types.Turn) or not prior.graph_context_execution:
+        return False
+    execution = prior.graph_context_execution
+    if not isinstance(getattr(execution.policy.action, "intent", None), types.WorldQuestionIntentV1):
+        return False
+    choices = [e for e in execution.events if isinstance(e, NativeRetrievalSelectedV1)]
+    if len(choices) != 1 or type(choices[0]) is not NativeRetrievalSelectedV1:
+        return False
+    choice = choices[0]
+    if (choice.operation != "finish_retrieval" or choice.world_action or choice.preview_capability
+            or choice.saved_origin or choice.draft_origin or choice.graph_guidance or choice.revision_destination):
+        return False
+    outcome = project_saved_turn(prior, client_turn_id=None, retry_context=None, retry_lineage=None)
+    return (not any(outcome.get(k) for k in ("accent_preview", "saved_statblocks", "saved_passage",
+                                             "saved_document", "prepared_roster", "graph_write_receipt"))
+            and [item["kind"] for item in outcome["attachments"]] == ["completion"])
+
+
 def _recent_save(conn, turn, observed):
     rows = conn.execute("""SELECT t.turn_id, t.status, t.user_text, t.assistant_text,
             t.completion->>'answer_context_status', t.completion->'answer_segments',
@@ -26,7 +50,8 @@ def _recent_save(conn, turn, observed):
             # The caller must prove this exact claim has a live document receipt.
             return key, discussion
         if (context != "discussion" or not segments
-                or any(segment.get("kind") != "discussion" for segment in segments)):
+                or any(segment.get("kind") != "discussion" for segment in segments)
+                or not _plain_discussion(conn, turn.world_id, key)):
             break
         discussion.extend((user, reply))
     raise Conflict("No recent document receipt")
