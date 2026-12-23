@@ -307,7 +307,7 @@ def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(applicat
         patch.setattr(psycopg.Connection, "execute", check_terminal_reads)
         if terminal == "completed":
             final = service.complete_turn(TurnResult(world_id=turn.world_id, conversation_id=turn.conversation_id,
-                turn_id=turn.turn_id, expected_revision=turn.revision, assistant_text="answer"))
+                turn_id=turn.turn_id, expected_revision=turn.revision, assistant_text="answer" * 1000))
         else:
             final = service.fail_turn(TurnFailure(world_id=turn.world_id, conversation_id=turn.conversation_id,
                 turn_id=turn.turn_id, expected_revision=turn.revision, failure_code="synthetic_failure"),
@@ -317,7 +317,10 @@ def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(applicat
     assert closed.exchange is None
     inspected, = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id, include_exchange=True)
     assert inspected.exchange.user_text == turn.user_text == "question"
-    assert inspected.exchange.assistant_text == ("answer" if terminal == "completed" else None)
+    assert inspected.exchange.assistant_text == ("answer" * 1000 if terminal == "completed" else None)
+    from apps.live_control_server.models.agent_turn import AgentTurnContextTraceResponseV1
+    response = AgentTurnContextTraceResponseV1(world_id=turn.world_id, turn_id=turn.turn_id, attempts=[inspected])
+    assert response.model_dump()["attempts"][0]["exchange"] == inspected.exchange.model_dump()
     assert closed.terminal_status == terminal
     assert closed.closed_at == final.completed_at
     assert closed.observations[0].materials[0].text == text
