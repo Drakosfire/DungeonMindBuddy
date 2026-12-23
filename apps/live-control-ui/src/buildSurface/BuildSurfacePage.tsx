@@ -162,6 +162,13 @@ export function BuildSurfacePage() {
       ) : (
         <>
           <BuildSurfaceContext {...controller} draftActionsRef={setDraftActionsHost} />
+          {controller.archivedCopy && !guestBuildActive() && (
+            <section aria-label="Archived page recovery">
+              <p>This page was archived. Copy your browser draft into a new page to keep editing.</p>
+              <textarea aria-label="Unsaved browser draft" readOnly rows={8} style={{width:"100%"}}
+                value={controller.archivedCopy} onFocus={event => event.currentTarget.select()} />
+            </section>
+          )}
           {selectedWorld.kind !== "loading" && selectedWorld.kind !== "error" && <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={worldId} authenticated={auth.status === "authenticated" && !!auth.subject && !guestBuildActive()} unassignedKey={unassignedKey} focusTitle={Boolean(localDraftId)} actionsHost={draftActionsHost}
             loadStatus={controller.loadStatus} saveError={controller.createError ?? controller.activationError} saving={controller.creating || controller.switching} />}
         </>

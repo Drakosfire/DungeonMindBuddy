@@ -1,3 +1,4 @@
+import { archivedBuildDraft } from "./archivedBuildDraft";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { graphTagFromFragment } from "../documentReference/documentReference";
 import {useTourNavigationRegistry} from '../guidedTour/Navigation';
@@ -246,6 +247,7 @@ async function applyImportTitleIfNeeded(
 export interface BuildWorkspaceDocumentController {
   activeRecord: WorkspaceDocumentRecord | null;
   activeDocumentId: string | null;
+  archivedCopy?: string | null;
   initialEditorSnapshot: WorkspaceDocumentSnapshot | null;
   documents: WorkspaceDocumentRecord[] | null;
   listStatus: BuildDocumentListStatus;
@@ -291,6 +293,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     () => (typeof window !== "undefined" ? window.location.search : ""),
   );
   const [activeRecord, setActiveRecord] = useState<WorkspaceDocumentRecord | null>(null);
+  const [recovery, setRecovery] = useState<{ scope: string; id: string; text: string } | null>(null);
   const [initialEditorSnapshot, setInitialEditorSnapshot] = useState<WorkspaceDocumentSnapshot | null>(null);
   const [loadStatus, setLoadStatus] = useState<BuildDocumentLoadStatus>(() =>
     (readDocumentIdFromSearch(locationSearch) || rememberedArticle(new URLSearchParams(locationSearch)))
@@ -400,6 +403,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     ): Promise<boolean> => {
       if(!isCurrent())return false;
       const generation = ++documentLoadGenerationRef.current;
+      setRecovery(null);
       const requestedId = readDocumentIdFromSearch(search);
       const switchingNow =
         activeRecordRef.current != null &&
@@ -434,6 +438,13 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         const snapshot = await (useEditorSnapshot
           ? getWorkspaceDocumentSnapshot(requestedId)
           : getCommittedPageSnapshot(requestedId));
+        if (generation !== documentLoadGenerationRef.current) return false;
+        if (purpose === "default" && !switchingNow && !expected && selectedWorldId && !guestBuildActive()
+            && (authStatus === "local_operator" || (authStatus === "authenticated" && subject))) {
+          const scope = buildDraftScope(authStatus, subject, selectedWorldId);
+          const text = archivedBuildDraft(snapshot, requestedId, selectedWorldId, authStatus === "authenticated" ? scope : null);
+          if (text) setRecovery({scope, id: requestedId, text});
+        }
         const record = validateBuildSourceRecord(snapshot.record, requestedId, selectedWorldId);
         if (generation !== documentLoadGenerationRef.current) return false;
 
@@ -523,7 +534,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         return false;
       }
     },
-    [persistPendingImportDocumentId, selectedWorldId, tourNavigation],
+    [persistPendingImportDocumentId, selectedWorldId, tourNavigation, authStatus, subject],
   );
 
   useEffect(() => {
@@ -1159,6 +1170,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   return {
     activeRecord,
     activeDocumentId,
+    archivedCopy: recovery && loadStatus === "error" && recovery.scope === buildDraftScope(authStatus, subject, selectedWorldId)
+      && readDocumentIdFromSearch(window.location.search) === recovery.id ? recovery.text : null,
     initialEditorSnapshot,
     documents,
     listStatus,
