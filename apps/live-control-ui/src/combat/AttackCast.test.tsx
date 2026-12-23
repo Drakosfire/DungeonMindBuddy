@@ -152,3 +152,15 @@ it('confirms touch range and components with a funded single-target save',async(
   fireEvent.click(screen.getByText(/Confirm range & components/));
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:2,requirements_checked:true}));
 });
+
+import {SavedAreaConsequence} from './AreaConsequence';
+import saveCatalog from './saveCatalog.json';
+it('restores an object consequence by program independently of creature saves',()=>{
+  const program=(name:string)=>saveCatalog.rows.find(r=>r.name===name)!.program;
+  const view=render(<SavedAreaConsequence artifact={program('Circle of Death')}/>);
+  expect(screen.queryByRole('status')).toBeNull();
+  for(const name of ['Burning Hands','Fireball']){
+    view.rerender(<SavedAreaConsequence artifact={program(name)}/>);
+    expect(screen.getByRole('status')).toHaveTextContent('Flammable objects in the area start burning unless worn or carried.');
+  }
+});

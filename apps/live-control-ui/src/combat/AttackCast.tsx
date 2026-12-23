@@ -1,3 +1,4 @@
+import {AreaConsequence,type ObjectEffect} from './AreaConsequence';
 import {TrackerTargets} from './TrackerTargets';
 import {useContext} from 'react';
 import {SlotChoice,sequences,type Pool} from "./SlotChoice";
@@ -14,7 +15,7 @@ type Attempt={
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
   sequential_srd:true;answers:{request:string;value:unknown}[];
 };
-type Decision={area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
+type Decision={shape?:string;extent?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'slot'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
   {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
@@ -135,8 +136,9 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
-      {q.area?<legend>{singleSave?'One target':q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
+      {q.area?<legend>{singleSave?'One target':q.shape?q.extent+' ft '+q.shape:q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
       {q.area&&<small>{q.range} · {q.components}</small>}
+      {q.area_effect&&<AreaConsequence effect={q.area_effect}/>}
       {input.selected&&<button type="button" onClick={()=>{
         try{sessionStorage.removeItem(choiceKey)}catch{/* no local storage */}
         void run({...input,selected:false,targets:[],rulings:{},reviewed:{}})
