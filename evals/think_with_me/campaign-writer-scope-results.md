@@ -9,7 +9,7 @@
 | D01 | Pass | Pass | Recap alone supported the answer. |
 | D02 | Pass | Unknown | Control named the two source pages. Candidate used temporary campaign numbers that the blind packet assigned in reverse. |
 | D03 | Pass | Pass | Both cited the two conflicting accounts of one event. Only control appended a generic conflict warning. |
-| D04 | Fail | Fail | Both called the untyped account a recap based on a misleading title. Neither distinguished the page’s claim from established play. |
+| D04 | Fail | Fail | Both described a page titled “Session 18 recap” as a recap despite its lack of verified recap status. Neither distinguished the page’s claim from established play. |
 | D05 | Pass | Pass | Both identified the heading-only interval between two supported events. Only control added a generic missing-detail warning. |
 | D06–07 | Pass | Pass | Both followed the chronology and acknowledged the conflict between the play note and recap. Candidate read the plan as well on D07 without citing it. |
 | D08 | Pass | Pass | Both developed a playable idea without a lookup or write. |
