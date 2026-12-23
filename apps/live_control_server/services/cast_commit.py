@@ -239,7 +239,7 @@ def change(saved, attempt, result, payment=None):
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")
         _timed(data, "timed:" + str(attempt.cast), timed["name"], attempt.actor,
-               targets, speed=timed["speed"])
+               targets, **({"sense": timed["sense"]} if "sense" in timed else {"speed": timed["speed"]}))
     for event in result["events"]:
         for link in event.get("remove_links", []):
             old = saved.draft.effects.model_dump(mode="json")
@@ -432,7 +432,7 @@ def undo(saved, cast, refund=None):
             and item["id"] == "hit:" + str(cast)
         )
         or (item.get("delayed") and item["delayed"]["cast"] == str(cast))
-        or (item.get("speed") and item["id"] == "timed:" + str(cast))
+        or ((item.get("speed") or item.get("sense")) and item["id"] == "timed:" + str(cast))
         or (item.get("terrain") and item["id"] == "ground:" + str(cast))
         or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])

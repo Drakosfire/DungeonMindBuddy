@@ -13,7 +13,7 @@ def _terms(spec):
     raw = (attack_worker.BUNDLE / "factory.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "807013adf3ccf7851f4c17540cbc9e61e414ad32921178e73d69e2b367f81b80"
+        != "3c03fd608f408c068e764622ef70dd1a5603e14aa349ceb959b76964fc660f82"
     ):
         raise Conflict("Changed action factory.")
     (step,) = (
@@ -29,12 +29,21 @@ def _terms(spec):
 def resolve(saved, attempt, spec, grant, rows):
     actor = rows[attempt.actor]
     state = saved.draft.effects
-    if state and (state.pending or any(
-        actor.id in effect.target_ids
-        and not (effect.speed or effect.terrain or effect.prevention
-                 or effect.delayed or effect.next_attack)
-        for effect in state.active
-    )):
+    if state and (
+        state.pending
+        or any(
+            actor.id in effect.target_ids
+            and not (
+                effect.sense
+                or effect.speed
+                or effect.terrain
+                or effect.prevention
+                or effect.delayed
+                or effect.next_attack
+            )
+            for effect in state.active
+        )
+    ):
         raise Conflict("Resolve active caster effects before casting.")
     if (
         actor.waiting_to_enter
@@ -66,6 +75,17 @@ def resolve(saved, attempt, spec, grant, rows):
         "confirmed": attempt.requirements_checked,
     }
     step = _terms(spec)
+    sense = step["change"]["kind"] == "grant_sense"
+    if attempt.willing != (
+        sense and attempt.requirements_checked
+    ) or attempt.consume_material != (
+        sense and attempt.requirements_checked and bool(step.get("material"))
+    ):
+        raise Conflict("Confirm willingness and material use for this cast.")
+    if sense:
+        payload.update(
+            willing=attempt.willing, consume_material=attempt.consume_material
+        )
     result = attack_worker.ask({"save_quote": payload})
     if result.get("status") == "hold":
         return result
@@ -87,6 +107,8 @@ def resolve(saved, attempt, spec, grant, rows):
             or decision.get("eligible") != eligible
             or not 1 <= decision.get("count", 0) <= 9
             or decision.get("change") != step["change"]
+            or decision.get("requires_willing", False) is not sense
+            or decision.get("material") != step.get("material")
             or decision.get("components") != step["components"]
             or decision.get("seconds") != step["seconds"]
         ):
@@ -103,6 +125,20 @@ def resolve(saved, attempt, spec, grant, rows):
         or result.get("change") != step["change"]
     ):
         raise Conflict("Check the timed spell proposal.")
+    if sense:
+        interval = {
+            "sense": {
+                "action": spec["action"],
+                "program": spec["program"],
+                "feet": step["change"]["feet"],
+                "remaining_cycles": step["change"]["remaining_cycles"],
+                "awaiting_source": False,
+            }
+        }
+    else:
+        interval = {
+            "speed": dict(step["change"], action=spec["action"], awaiting_source=False)
+        }
     return {
         "status": "proposal",
         "cast": result["cast"],
@@ -113,6 +149,36 @@ def resolve(saved, attempt, spec, grant, rows):
         "events": [{"target": k, "hit": False} for k in attempt.targets],
         "timed": {
             "name": spec["name"],
-            "speed": dict(step["change"], action=spec["action"], awaiting_source=False),
+            **interval,
         },
     }
+
+
+def sight(saved, request):
+    if request.revision != saved.revision or not saved.draft.effects:
+        raise Conflict("Refresh the encounter before checking sight.")
+    grants = [
+        dict(
+            id=effect.id,
+            recipient=request.sight,
+            action=effect.sense.action,
+            program=effect.sense.program,
+            remaining_cycles=effect.sense.remaining_cycles,
+        )
+        for effect in saved.draft.effects.active
+        if effect.sense and request.sight in effect.target_ids
+    ]
+    if not grants:
+        raise Conflict("No active sight grants for this creature.")
+    result = attack_worker.ask(
+        {
+            "sight": dict(
+                recipient=request.sight,
+                distance_feet=request.distance_feet,
+                grants=grants,
+            )
+        }
+    )
+    if not isinstance(result.get("within_range"), dict):
+        raise Conflict("Review these senses at the table.")
+    return {"senses": list(result["within_range"].values())}
