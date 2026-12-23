@@ -621,8 +621,7 @@ def test_world_saved_recap_reopens_on_original_revision(application_state_dsn, m
     # This status describes grounding. It does not certify every part was answered.
     assert turn.completion.answer_context_status == "authored_grounded"
     assert [(part.kind, part.text) for part in rest] == ([("discussion", gap)] if partial else [])
-    if partial:
-        assert turn.assistant_text.count(gap) == 1
+    assert turn.assistant_text == (f"{claim.text}\n{gap}" if partial else claim.text)
     assert claim.page.registry_revision == updated.page.object_revision
     assert claim.page.recap.model_dump() == dict(document_class="recap", campaign_id="east", session=31)
 
