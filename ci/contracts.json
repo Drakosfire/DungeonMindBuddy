@@ -344,6 +344,7 @@
         "src/agentInteraction/WorldConversationSession.test.tsx",
         "src/agentInteraction/conversationController.test.tsx",
         "src/agentInteraction/conversationComposerDrafts.test.tsx",
+        "src/agentInteraction/documentReceipt.test.ts",
         "src/agentInteraction/conversationDelivery.test.ts"
       ]
     },
