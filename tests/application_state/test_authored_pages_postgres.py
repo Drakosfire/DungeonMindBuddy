@@ -1712,28 +1712,28 @@ def test_focused_recap_writer_requires_current_designation(world):
 
     conflict = "no longer matches"
     with pages.world_read_transaction() as conn, pytest.raises(ApplicationStateConflictError, match=conflict):
-        _verify_focused_recap(conn, world, excerpt(committed.page.object_revision), replay=False)
+        _verify_focused_recap(conn, world, excerpt(committed.page.object_revision))
 
     updated = pages.update_page(key, world_id=world, expected_revision=committed.page.object_revision,
                                 recap_campaign_id="east", recap_session=31)
     revision = updated.page.object_revision
     exact = excerpt(revision)
     with pages.world_read_transaction() as conn:
-        _verify_focused_recap(conn, world, exact, replay=False)
+        _verify_focused_recap(conn, world, exact)
         for change in (dict(campaign="west"), dict(session=30), dict(title="Session 31"),
                        dict(visibility="player_safe"), dict(text="Invented"), dict(document=uuid4())):
             with pytest.raises(ApplicationStateConflictError, match=conflict):
-                _verify_focused_recap(conn, world, excerpt(revision, **change), replay=False)
+                _verify_focused_recap(conn, world, excerpt(revision, **change))
         with pytest.raises(ApplicationStateValidationError, match="another World"):
-            _verify_focused_recap(conn, "other", exact, replay=False)
+            _verify_focused_recap(conn, "other", exact)
         with pytest.raises(ApplicationStateValidationError, match="projection"):
-            _verify_focused_recap(conn, world, exact.model_copy(update={"text": "Invented"}), replay=False)
+            _verify_focused_recap(conn, world, exact.model_copy(update={"text": "Invented"}))
 
     pages.update_page(key, world_id=world, expected_revision=revision,
                       recap_campaign_id="east", recap_session=32)
     with pages.world_read_transaction() as conn, pytest.raises(ApplicationStateConflictError, match=conflict):
-        _verify_focused_recap(conn, world, exact, replay=False)
-    # Replay already requires the identical stored writer event. No fresh read.
-    _verify_focused_recap(None, world, exact, replay=True)
-    _verify_focused_recap(None, world, exact.model_copy(update={"focused_recap": None}), replay=False)
-    _verify_focused_recap(None, world, "unavailable", replay=False)
+        _verify_focused_recap(conn, world, exact)
+    with pytest.raises(ApplicationStateValidationError, match="parsed"):
+        _verify_focused_recap(None, world, exact.model_dump())
+    _verify_focused_recap(None, world, exact.model_copy(update={"focused_recap": None}))
+    _verify_focused_recap(None, world, "unavailable")

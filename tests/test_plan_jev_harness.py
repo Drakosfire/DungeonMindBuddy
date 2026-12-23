@@ -422,7 +422,9 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
         saved_origin=origin, saved_markdown=markdown)
 
 
-def test_world_rejects_false_focused_recap_before_writing(application_state_dsn, monkeypatch, tmp_path, request):
+@pytest.mark.parametrize("serialized", [False, True])
+def test_world_rejects_false_focused_recap_before_writing(
+        application_state_dsn, monkeypatch, tmp_path, request, serialized):
     from hashlib import sha256
     from uuid import uuid4
     from application_state.agent_conversation.native_execution import SavedDiscussionExcerpt
@@ -458,6 +460,17 @@ def test_world_rejects_false_focused_recap_before_writing(application_state_dsn,
         except ApplicationStateConflictError as exc:
             failures.append(str(exc))
             raise
+
+    if serialized:
+        admit = rules_authority_store.admit_native_writer_input_locked
+
+        def serialized_authorization(conn, turn, authorization, **kwargs):
+            proof = kwargs["work_proof"]["discussion_saved"]
+            assert isinstance(proof, SavedDiscussionExcerpt) and proof == authorization.discussion_saved
+            changed = authorization.model_copy(update={"discussion_saved": proof.model_dump(mode="json")})
+            return admit(conn, turn, changed, **kwargs)
+
+        monkeypatch.setattr(rules_authority_store, "admit_native_writer_input_locked", serialized_authorization)
 
     monkeypatch.setattr(discussion_origin_read, "_excerpt", forge)
     monkeypatch.setattr(rules_authority_store, "_verify_focused_recap", observed)
