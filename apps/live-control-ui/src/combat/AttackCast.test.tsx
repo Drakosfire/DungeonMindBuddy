@@ -333,3 +333,16 @@ it('offers the current buffer and the rolled value without target selection',asy
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({targets:[],requirements_checked:true,answers:[
     {request:'r0',value:{faces:[1,2]}},{request:'r1',value:'take_new'}]}));
 });
+
+it('keeps the first pick as anchor even when the roster orders it last',async()=>{
+  paidFixture([],balances,true,{count:7,selection:{first_range_feet:150,secondary_from_first_feet:30,first_visible_required:true},
+    direct:{visible:false,blocked:['total'],save_bonus:{none:0,half:2,three_quarters:5}}},'Linked',true,true);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Linked'}));
+  fireEvent.click(await screen.findByLabelText('Target Ally'));
+  fireEvent.click(screen.getByLabelText('Target Wizard'));
+  expect(screen.getByText(/First · Ally.*30 ft/)).toBeTruthy();
+  expect(screen.queryByText(/more than four/)).toBeNull();
+  fireEvent.click(screen.getByLabelText('Remove attack from Ally'));
+  expect(screen.getByText(/visible first target within 150 ft/)).toBeTruthy();
+  expect(screen.queryByLabelText('Wizard save bonus')).toBeNull();
+});

@@ -60,8 +60,8 @@ class Attempt(BaseModel):
     roll_mode: Literal["shared", "individual"] | None = Field(
         None, exclude_if=lambda v: v is None
     )
-    targets: list[str] = Field(default_factory=list, max_length=6)
-    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=6)
+    targets: list[str] = Field(default_factory=list, max_length=7)
+    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=7)
     requirements_checked: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     selected: bool = False
     sequential_srd: bool = False
@@ -75,7 +75,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "488341767a01623291df17c1e8508bc0b23b4cdc78220bae06914e78ef5f4ea1"
+        != "4857ec80475963feae64e86d2fb738a0dc8fd7da175663ccc6291a3e1b0b0f87"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -271,8 +271,11 @@ def evaluate(saved, attempt, binding):
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
+    if spec.get("recovery") and len(attempt.targets) > 6:
+        raise Conflict("Check healing recipients")
     if not spec.get("recovery") and (
-        len(attempt.targets) > 4 or attempt.roll_mode is not None
+        (len(attempt.targets) > 4 and not spec.get("save", {}).get("selection"))
+        or attempt.roll_mode is not None
     ):
         raise Conflict("Check targets")
     if not spec.get("save", {}).get("direct") and any(
@@ -388,7 +391,11 @@ def evaluate(saved, attempt, binding):
         raise Conflict(
             "Resolve relevant conditions or check active effects before casting."
         )
-    if actor in sight_blocked and spec.get("save", {}).get("direct", {}).get("visible"):
+    save = spec.get("save", {})
+    if actor in sight_blocked and (
+        save.get("direct", {}).get("visible")
+        or save.get("selection", {}).get("first_visible_required")
+    ):
         raise Conflict("The caster cannot see. Check sight before targeting.")
     if "save" in spec and state:
         # The simultaneous resolver requires a rule identity for every active
