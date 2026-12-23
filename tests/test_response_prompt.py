@@ -359,3 +359,17 @@ def test_ordinary_page_attribution_only_for_world_answers():
     ):
         other = compose_response_prompt(**args)
         assert "A page title alone cannot establish" not in other.instructions
+
+
+def test_ordinary_page_does_not_displace_session_evidence():
+    claims = [{"properties": {"kind": {"const": kind}}}
+              for kind in ("session_record_claim", "related_page_claim")]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": claims}}}}
+    prompt = compose_response_prompt(
+        world_discussion=True, completed_sessions=True, answer_schema=schema,
+        related_page_instructions="Cite the supplied page.",
+    )
+    assert "session_record_claim" in prompt.instructions
+    assert "When only these pages support a claim about play" in prompt.instructions
+    assert "First, use related_page_claim" in prompt.instructions
+    assert "No usable session passage" not in prompt.instructions
