@@ -284,7 +284,39 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cover)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/wave)
+
+**Revision 19 · Area consequences on a shared roll.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/289)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/wave)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/154)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/26)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8625)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8626).
+
+Thunderwave already had an initial save and an area shape. Reusing both
+removed a partial result without introducing a new spell registration.
+Two independent runs over all 339 preserved the prior 16 programs.
+17 now construct, Hideous Laughter remains partial and 321 are held.
+16 generated paths in Combat comprise four attacks, eight saves and four
+heals. Sleep still uses authored controls. Full simulation remains unmeasured.
+
+A failed save drives the push even if immunity absorbs every point.
+Unsecured objects entirely inside the cube move and the boom carries
+300 feet once per cast even if everyone saves. The worker checked levels
+1–9 (2d8–10d8). Combat supports rolled saves for one to four living
+targets with a Wizard. The GM handles voluntary failures, cube membership
+and actual positioning. Notices describe the latest unchanged cast only.
+Deploy the compatible reader first (Buddy #8621 and #8622, run 51281384399)
+and keep that reader as the rollback target for persisted consequences.
+
+[Release 51283371309](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51283371309)
+activated 3dac0fcf46b. Signed-in disposable encounter revisions 65–69
+confirmed DC 15. Level one rolled 11. The immune Wizard failed at 14,
+stayed at 36 HP and received the push. The Warlock saved at 15 and lost
+5 HP. Level three rolled 15. Both saved and lost 7 each without a push.
+Both receipts survived reload with one object and sound notice and one
+slot spent. Undo restored 36 HP each and 4/4 and 2/2 slots, clearing notices.
+The sheet save timed out in Players but persisted. Check the roster before retrying.
 
 **Revision 18 · Direct saves, visibility and cover.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/285)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/cover)
