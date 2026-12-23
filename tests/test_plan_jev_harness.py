@@ -1709,6 +1709,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert page["title"].startswith("Canals")
                 if recap:
                     assert "A designated session recap can establish" in packet["instructions"]
+                    assert "Use the passage to date events" in packet["instructions"]
                     assert "not played truth" not in packet["instructions"]
                     assert "Other pages support authored statements only" in packet["instructions"]
                     assert work["related_authored_pages"]["role"] == "see_each_page"
@@ -1719,6 +1720,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         assert pages[0]["role"] == "saved_authored_reference_not_world_or_played_truth"
                 else:
                     assert "A designated session recap can establish" not in packet["instructions"]
+                    assert "Use the passage to date events" not in packet["instructions"]
                     assert "Saved authored pages describe authored material" in packet["instructions"]
                     assert set(page) == {"title", "read_id", "markdown"}
                 assert "private red herring" not in req.content.decode()
