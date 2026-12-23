@@ -270,3 +270,25 @@ submitted transcript. Undo needs the exact resulting revision and restores
 the affected fields and prior lifetime history together. Later edits close
 the undo window. A pre-receipt reader cannot open a changed draft. Deploy
 a compatible reader before enabling writes and keep it for recovery.
+### H5.4–H5.6 · Levelled attacks from the statblock
+
+Goal — A GM opens an accepted Wizard sheet in saved standard Combat and
+casts the reviewed SRD Scorching Ray occurrence with level 2 or 3. Share
+remaining slots across encounters. Complete these together.
+
+1. H5.4 binds separate level pools to a single-class Wizard reading.
+   Initialize balances explicitly, support correction and long rest,
+   and track slot expenditure against the caster's mechanical turn.
+2. H5.5 uses the pinned attack worker for payment choices and targeting.
+   Offer only funded, supported levels. Auto-select a sole choice visibly.
+   Verify three and four independent attacks, split or repeated targets,
+   individual hits, misses, criticals and concentration interruptions.
+3. H5.6 spends once even on all misses. Save the slot and consequences
+   together, recover interrupted rolls, reject stale balances, and undo
+   only when both the encounter and pool still match. Verify recovery,
+   duplicate delivery, cross-encounter contention and prior spell paths.
+
+Release a compatible reader before writing. Verify both tiers signed in
+with disposable data. Preserve manual rulings, Sleep and cantrips.
+Higher slots, multiclass pools, reactions and spatial eligibility stay
+outside the qualified cohort. No inference or changes to the H4 evaluator.
