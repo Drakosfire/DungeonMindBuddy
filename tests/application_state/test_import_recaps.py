@@ -19,6 +19,8 @@ def row(text):
 def test_import_recaps():
     world = create_world(name=f"Transfer {uuid4().hex[:8]}").record.world_id
     first = row("The café closed.\n")
+    source = "srev:" + "a" * 64
+    first = first.model_copy(update={"document_id": pages.imported_recap_id(world, source)})
     other = row("Day two.\n")
 
     def transfer(*rows):
@@ -65,3 +67,16 @@ def test_import_recaps():
     commit(str(other.document_id), other.markdown)
     with pytest.raises(ValueError, match="reconciliation"):
         transfer(other)
+
+    link = pages.cited_recap(world, source, first.digest)
+    assert link["page"] == doc and link["body"] == first.markdown
+    assert link["revision"] == 1 and link["current"] == 3
+    assert pages.cited_recap(world, source, sha256_utf8("Amended")) is None
+    assert pages.cited_recap("another-world", source, first.digest) is None
+    duplicate = pages.create_page(
+        world_id=world, title="Duplicate", campaign_id=world,
+        metadata=saved.metadata, require_processing_intent=True,
+    )
+    commit(str(duplicate.page.work_object_id), first.markdown)
+    assert pages.cited_recap(world, source, first.digest)["page"] == doc
+    assert pages.cited_recap(world, "srev:" + "b" * 64, first.digest) is None

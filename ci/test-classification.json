@@ -161,6 +161,7 @@
       "apps/live-control-ui/src/api/liveApi.sceneTemplates.test.ts",
       "apps/live-control-ui/src/api/liveApi.sessionEncounters.test.ts",
       "apps/live-control-ui/src/api/liveApi.test.ts",
+      "apps/live-control-ui/src/api/citedPage.test.ts",
       "apps/live-control-ui/src/api/liveApi.worldConversation.test.ts",
       "apps/live-control-ui/src/api/nativeRecapSourceApi.test.ts",
       "apps/live-control-ui/src/api/nativeThreatCreation.test.ts",
