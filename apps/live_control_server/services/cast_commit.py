@@ -125,6 +125,7 @@ def undo(saved, cast, refund=None):
             row.update(last["before"][row["id"]])
     if last["effects"] is not None:
         data["effects"] = last["effects"]
+    last.pop("consequences", None)
     last.update(undone=True, revision=saved.revision + 1, before={}, effects=None)
     draft = CombatEncounterDraft.model_validate(data)
     if refund:

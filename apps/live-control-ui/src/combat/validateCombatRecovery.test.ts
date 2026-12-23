@@ -67,3 +67,14 @@ it.each([0,4,5,6,7])('checks saved cast recovery with %i before-images',count=>{
   const last_cast={cast:'01234567-1234-1234-1234-123456789abc',revision:2,request:pin,receipt:pin,artifact:pin,before,effects:null,undone:false,hits:0,damage:0};
   expect(isCombatRecoveryDraft({...draft,last_cast})).toBe(count<=6);
 });
+
+it('bounds saved consequences independently of HP changes',()=>{
+  const pin='a'.repeat(64);
+  const last_cast={cast:'01234567-1234-1234-1234-123456789abc',revision:2,request:pin,receipt:pin,artifact:pin,before:{},effects:null,undone:false,hits:0,damage:0};
+  const valid=(...consequences:unknown[])=>isCombatRecoveryDraft({...draft,last_cast:{...last_cast,consequences}});
+  const move={kind:'push_away',target:'actor',feet:10};
+  expect(valid(move,{kind:'audible',feet:300},{kind:'push_unsecured_inside_away',feet:10})).toBe(true);
+  expect(valid({...move,feet:0})).toBe(false);
+  expect(valid({kind:'push_away',feet:10})).toBe(false);
+  expect(valid(...Array(9).fill(move))).toBe(false);
+});
