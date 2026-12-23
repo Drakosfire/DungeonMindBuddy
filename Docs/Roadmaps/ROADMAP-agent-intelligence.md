@@ -2,11 +2,17 @@
 
 **Deliver document creation, editing and Undo through conversation on every Buddy page.** A GM can ask for a populated document, follow its link, correct it from another page and reverse either change after reload. A clear request authorizes the reversible change. Buddy should report success only when the saved result exists.
 
-**Status at b0af4951872 · Open.** The retained Elderwyld Session 32 request produced prose and no document. The [World action menu](../../src/application_state/agent_conversation/surface_action_catalog.py) offers chat drafts and editor-specific suggestions. It lacks general document creation. No route has passed the complete journey. THINK WITH ME owns this delivery and its independent assessment through the shared conversation runtime.
+**Delivery status at f2a51d78bcc · Open.** No Buddy route has passed the complete journey. THINK WITH ME owns implementation, assessment and production verification. Phase 4 is the active release. The phase numbers below identify capabilities, not a queue of prerequisites.
+
+**Next user-visible milestone · 4C.** From Home with no editor open, ask Buddy to save the Session 32 recap. Follow the returned link, reload the populated document in Build and undo creation from the original conversation. Then verify correction from a different page (4D) and the full route and layout matrix (4E).
+
+| Checkpoint | Evidence on main | Remaining gap |
+| --- | --- | --- |
+| 4A · [Baseline](../Reports/REPORT-conversation-authoring.md) | The retained Elderwyld request returned prose. The [World menu](../../src/application_state/agent_conversation/surface_action_catalog.py) lacked a general document write. | Replay the journey on an isolated, populated Elderwyld copy. Record each unmeasured route. |
+| 4B · Recovery | [Revision checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/8763), [edit journal](https://github.com/Drakosfire/DungeonMindBuddy/pull/8765) and [conversation controls](https://github.com/Drakosfire/DungeonMindBuddy/pull/8767) merged. | Verify a real Send reaches the journal and a reloaded conversation can reverse it. |
+| 4C–4E · Delivery | Creation, cross-page editing and release verification remain open. | Connect the shared conversation action, verify both inverses and publish signed-in results against the deployed revision. |
 
 [Overnight experiment results, latency and citation findings](../Reports/REPORT-agent-intelligence-campaign-evidence.md#overnight-results--december-23-2026) · [Current delivery gates](#what-counts-as-delivered)
-
-**Next delivery · [4A baseline](../Reports/REPORT-conversation-authoring.md) and 4B.** Reproduce that failure on a protected copy of Elderwyld using the existing authoring cases. Then make a saved change reversible from its conversation receipt. The first release ends at 4E. Later tools and historical campaign targets do not expand that release.
 
 ## Phase 4 — Turn conversation into work
 
