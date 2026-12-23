@@ -256,3 +256,21 @@ The browser carried the route through to the original request. Play was a route 
 During an in-flight autosave, Undo of an edit preserved both the browser draft and the restored recap in the conflict comparison before and after reload. Undo of creation left the dirty text visible after save failure but inaccessible after reload on both widths. [Main #8806](https://github.com/Drakosfire/DungeonMindBuddy/pull/8806) and [serving #8807](https://github.com/Drakosfire/DungeonMindBuddy/pull/8807) added read-only text recovery for a matching dirty draft based on the immediately preceding revision. Build keeps the archived page closed.
 
 Type checks and 113 focused tests passed on both branches. An intermittent Home World-selection assertion failed on hosted CI and passed on the unchanged rerun. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51417881148) activated `d2dd8dfc7262`. Chromium verified the exact pending text in a noneditable field after reload at both widths with simulated owner responses. The GM can copy the text into a new page. This does not restore the archived page or guarantee recovery if browser storage is cleared.
+
+## Document decisions across menus
+
+The [mounted route matrix](#mounted-route-matrix) produced **six distinct Jev request hashes across 72 turns**. Each of three tasks had two menus. Workspace and Play without an active session shared one. Build and planning without editor context shared the other, which added six Graph choices. Comparing decoded provider requests found no other differences within a task. The three Luna request objects matched their earlier live equivalents across both menus.
+
+[Registration 355](https://github.com/Drakosfire/DungeonOverMind/pull/355) tested the three previously unobserved requests once each with Jev 1.14.0. Offline reconstruction on the serving tree of `d2dd8dfc7262` matched the original decision bytes by SHA-256. The other three decisions came from the existing live runs registered under OverMind 353 and 354.
+
+| Task | Workspace or Play | Build or planning | Fresh decision seconds | Fresh input / output tokens |
+| --- | --- | --- | ---: | ---: |
+| Create supplied recap | 99% historical | 97% fresh | 0.643 | 1255 / 184 |
+| Correct prior heading | 54% fresh | 66% historical | 0.181 | 1096 / 132 |
+| Append by exact title | 99% historical | 100% fresh | 0.260 | 1156 / 184 |
+
+Percentages are the returned probability for the chosen action, not measured success rates. All six selected the intended action and cleared the strict majority threshold. All six also selected include for source scope. That vote alone does not show an actual read. The correction had the smallest margin. The historical and fresh observations were collected separately and cannot establish a causal effect of the Graph menu.
+
+The fresh diagnostic used raw SDK request bodies, three calls, no retries, no writer, no effects and no dollar cost data. Receipt `d803feb6db00e5579afff91b` completed with three verified requests. In separate offline replay on four Elderwyld restores, both menus executed each task using recorded Jev responses and the earlier Luna responses after checking the writer request objects for equality. The two paired journeys saved and corrected the same document within each restore. Both independent title edits reached the intended existing page. All six writes passed saved-state, history and repeated Undo checks.
+
+This covers the menu variants observed for these exact tasks. It does not give 72 live trials, fresh end-to-end reliability, active editor or session coverage, or signed-in production credit.
