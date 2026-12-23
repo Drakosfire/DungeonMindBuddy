@@ -274,6 +274,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Grouped evidence](../../evals/think_with_me/campaign-session-layout-results.md) held.** Grouping admitted records by session and stage gave five reuse passes, three failures and two split judgments. Six factual controls passed. All quotes matched, but no reuse answer had independent support for every cited claim. Preserve the mounted reference.
 
+**[Ordered premises](../../evals/think_with_me/campaign-ordered-premises-results.md) held.** Nine reuse answers cited all three source classes. Seven passed, including one gain against two losses. All six factual controls passed. Only nine of 28 exact quotes independently supported the attached statement. The change added 7,135 input tokens over 16 calls.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
