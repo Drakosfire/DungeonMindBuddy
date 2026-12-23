@@ -1,16 +1,32 @@
+.spell-heading {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  column-gap:.35rem; overflow-wrap:anywhere;
+}
+.spell-heading .spell-balances {grid-column:1/-1;padding:.15rem .35rem}
+.spell-heading button.spell-cast[type=button] {
+  cursor:pointer; white-space:nowrap; margin:2px 0; padding:0 .65rem;
+  min-height:26px; border-radius:6px; border:1px solid #68251f;
+  background:#87372a; color:#fff5da; box-shadow:inset 0 0 0 1px #edbf784d;
+  font:700 .74rem/1.2 system-ui; letter-spacing:.055em; text-transform:uppercase;
+}
+.spell-heading button.spell-cast[type=button]:is(:hover,[aria-expanded=true]) {background:#68251f}
+.spell-heading button.spell-cast[type=button]:focus-visible {outline:2px solid #65231c;outline-offset:2px}
+@media (pointer:coarse) {
+  .spell-heading button.spell-cast[type=button] {min-height:36px}
+}
 .spell-entry button.spell-name[type=button] {
   display:flex; align-items:baseline; gap:.4em; justify-content:flex-start;
   text-align:left; width:100%; padding:.23em .35em; background:transparent;
   border:0; border-radius:4px; color:inherit; font:inherit; cursor:pointer;
 }
 .spell-entry button.spell-name:hover,.spell-entry button.spell-name[aria-expanded=true] {background:color-mix(in srgb,currentColor 9%,transparent)}
-.spell-name span {color:var(--accent,#dca74a)}
+
 .spell-name small {margin-left:auto;opacity:.8;text-align:right}
 .spell-inspection {margin:.15em .35em .6em;padding:.3em .7em;border-left:2px solid currentColor;overflow-wrap:anywhere}
 
 /* The player sheet is parchment, even inside the dark combat dialog. */
 .pc .pc-paper .sheet-spells small {color:inherit}
-.pc .pc-paper .spell-name span {color:#812f27}
+
 .pc .pc-paper .spell-inspection a {color:#812f27;text-decoration:underline}
 .pc .pc-paper .spell-name small {opacity:1;font-size:.88em}
 
@@ -44,8 +60,23 @@
   color:var(--rubric);cursor:pointer;font:600 .83rem/1.5 system-ui;
 }
 .spell-open :is(button.spell-name,summary,a):focus-visible {outline:2px solid #792e24}
-.spell-open .summon-panel input:not([type]) {min-width:0;max-width:100%}
+.spell-entry .summon-panel input:not([type]) {min-width:0;max-width:100%}
 @media (prefers-reduced-motion:no-preference) {
   .spell-open .spell-prose {animation:spell-ink 180ms ease-out}
   @keyframes spell-ink {from {opacity:.35;transform:translateY(-2px)}}
+}
+
+/* Keep names intact beside the action in narrow tracker panes. */
+.spell-entry:has(.spell-cast) {container-type:inline-size}
+@container (max-width: 330px) {
+  .spell-entry .spell-heading button.spell-name[type=button] {
+    display:grid;grid-template-columns:auto 1fr;gap:.08rem .3rem;
+  }
+  .spell-heading .spell-name svg {grid-column:1;grid-row:1}
+  .spell-heading .spell-name span {grid-column:1/-1;grid-row:1}
+  .spell-heading .spell-name svg + span {grid-column:2}
+  .spell-entry .spell-heading button.spell-name small {
+    grid-column:1/-1;text-align:left;max-width:none;margin-left:0;
+  }
+  .spell-heading .spell-name small:empty {display:none}
 }

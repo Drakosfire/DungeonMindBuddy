@@ -132,8 +132,9 @@ describe("CombatRosterModule", () => {
     };
   }
 
-  it.each(['cantrip','paid attack'])('handles undo of a nonlethal %s from the turn rail without an empty prompt',async(kind)=>{
-    const paid=kind==='paid attack';
+  it.each(['cantrip','paid attack','paid attack from collapsed row'])('handles undo of a nonlethal %s from the turn rail without an empty prompt',async(kind)=>{
+    const paid=kind!=='cantrip';
+    const inspect=kind==='paid attack';
     const spell=paid?'Scorching Ray':'Fire Bolt';
     const sheet={pc_id:'p',operation_id:crypto.randomUUID(),revision:1,digest:'a'.repeat(64),
       created_at:'',sheet:fromFields([{CharacterName:'Pilot','CLASS  LEVEL':'Pilot 6'}])};
@@ -166,8 +167,10 @@ describe("CombatRosterModule", () => {
     });
     mount(undefined,true);
     fireEvent.click(await screen.findByLabelText('Open player sheet for Pilot'));
-    fireEvent.click(await screen.findByRole('button',{name:spell}));
-    fireEvent.click(await screen.findByText(/Cast · SRD/));
+    const launch=await screen.findByRole('button',{name:'Cast '+spell});
+    expect(cast).not.toHaveBeenCalled();
+    if(inspect)fireEvent.click(screen.getByRole('button',{name:spell}));
+    fireEvent.click(launch);
     for(let i=0;i<(paid?3:1);i++)fireEvent.click(await screen.findByLabelText('Target '+entity.name));
     fireEvent.click(screen.getByText(/Roll attacks/));
     for(const [step,n] of (paid?[20,6,20,20]:[20,10]).entries()){
@@ -178,7 +181,7 @@ describe("CombatRosterModule", () => {
     const undo=await screen.findByRole('button',{name:/Undo cast/});
     expect(screen.queryByRole('dialog')).toBeNull();
     if(paid){
-      expect(cast.mock.calls[0][3]).toMatchObject({commit:false});
+      expect(cast.mock.calls[0][3]).toMatchObject({commit:!inspect});
       expect(undo.textContent).toContain('Spent 1 level 2 slot');
       fireEvent.click(undo);
       await screen.findByText(/Slots changed after this cast/);
@@ -211,7 +214,7 @@ describe("CombatRosterModule", () => {
       final:'Unconscious',description:'Choose targets.',guidance:'Check immunity',ends_on_damage:true,concentration:true,repeat:'target.end'});
     mount(undefined,true);
     fireEvent.click(await screen.findByLabelText('Open player sheet for Pilot'));
-    fireEvent.click(await screen.findByRole('button',{name:'Sleep'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Cast Sleep'}));
     fireEvent.click(await screen.findByRole('checkbox',{name:entity.name}));
     fireEvent.click(screen.getByRole('button',{name:/Cast · Level 3/}));
     const dialog=await screen.findByRole('dialog',{name:'Ongoing effects'});

@@ -3,7 +3,9 @@
 ## What the player sees
 
 Open a saved standard encounter. Use the document icon on a player row,
-expand the spell and choose **Cast · SRD 5.2.1**. Confirm a selected
+choose **Cast** beside a supported spell, or **Resume** for an interrupted attack.
+The spell name independently opens its description. Sleep and Summon Fey
+open their setup inline. Opening setup does not commit a cast. Confirm a selected
 feature only if it applies. Assign attacks in order with + and −. Use
 Modifiers & defenses for situational rolls or an adjudicated damage
 interaction. Enter individual die faces. A miss skips damage. An
@@ -139,7 +141,7 @@ PHB title anchor for this spell. Keep unsupported occurrences manual.
 
 Use a saved standard encounter. A single-class Wizard's attack line must
 show a matching attack bonus and 2d6 Fire. Printed tier headers on the
-spell page supply capacity. The initial balance is unknown. Open the spell
+spell page supply capacity. The initial balance is unknown. Find the spell
 and choose Cast. Check through the last available slot per tier or choose
 None left. Save counts, then reopen to cast. Long rest fills the controls
 for both supported pools. Save counts confirms the correction. No automatic
