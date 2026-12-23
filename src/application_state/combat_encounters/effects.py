@@ -59,6 +59,14 @@ class ElapsedSpeed(_State):
     awaiting_source: bool
 
 
+class ElapsedSense(_State):
+    action: Identity
+    program: str = Field(pattern=r"^[0-9a-f]{64}$")
+    feet: int = Field(ge=1, le=2_147_483_647)
+    remaining_cycles: int = Field(ge=1, le=2_147_483_647)
+    awaiting_source: bool
+
+
 class TimedCondition(_State):
     action: Identity
     program: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -144,6 +152,7 @@ class OngoingEffect(_State):
     condition: TimedCondition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    sense: ElapsedSense | None = Field(default=None, exclude_if=lambda value: value is None)
     speed: SpeedChange | ElapsedSpeed | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -205,6 +214,14 @@ class OngoingEffect(_State):
             raise ValueError("A timed condition needs recipients and its own source turn")
         if self.prevention and (self.speed or self.condition):
             raise ValueError("A hit restriction has its own lifetime")
+        if self.sense and (
+            len(self.target_ids) != 1 or self.end_queued_for or self.round_queued
+            or self.speed or self.prevention or self.condition or self.next_attack
+            or self.terrain or self.delayed or self.stages or self.owner_id
+            or self.concentration or self.instructions or self.summon_ids
+            or self.rounds_left is not None
+        ):
+            raise ValueError("A sense requires one recipient and a separate clock")
         elapsed = isinstance(self.speed, ElapsedSpeed)
         if elapsed and (self.end_queued_for or self.round_queued or not self.target_ids):
             raise ValueError("Elapsed speed needs recipients and a separate clock")
