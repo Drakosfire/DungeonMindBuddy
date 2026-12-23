@@ -2,15 +2,19 @@
 
 **Deliver document creation, editing and Undo through conversation on every Buddy page.** A GM can ask for a populated document, follow its link, correct it from another page and reverse either change after reload. A clear request authorizes the reversible change. Buddy should report success only when the saved result exists.
 
-**Delivery status at f2a51d78bcc · Open.** No Buddy route has passed the complete journey. THINK WITH ME owns implementation, assessment and production verification. Phase 4 is the active release. The phase numbers below identify capabilities, not a queue of prerequisites.
+**Delivery status at 91086c966c5 · Open.** Creation and Undo are on main. No route has a verified signed-in create → correct → undo both journey. THINK WITH ME owns implementation, assessment and production verification. Phase 4 is the active release. The phase numbers below identify capabilities, not a queue of prerequisites.
 
-**Next user-visible milestone · 4C.** From Home with no editor open, ask Buddy to save the Session 32 recap. Follow the returned link, reload the populated document in Build and undo creation from the original conversation. Then verify correction from a different page (4D) and the full route and layout matrix (4E).
+**Next milestone · Correct the recap from another page (4D).** Start at Home with no editor open. Save the Session 32 recap, then switch to Adventure and correct that same recap by name or by referring to the saved result. Reopen it in Build after reload. Undo the correction and verify the original body, then undo creation and verify that the other recaps are untouched. A clear request should require no confirmation.
 
 | Checkpoint | Evidence on main | Remaining gap |
 | --- | --- | --- |
 | 4A · [Baseline](../Reports/REPORT-conversation-authoring.md) | The retained Elderwyld request returned prose. The [World menu](../../src/application_state/agent_conversation/surface_action_catalog.py) lacked a general document write. | Replay the journey on an isolated, populated Elderwyld copy. Record each unmeasured route. |
 | 4B · Recovery | [Revision checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/8763), [edit journal](https://github.com/Drakosfire/DungeonMindBuddy/pull/8765) and [conversation controls](https://github.com/Drakosfire/DungeonMindBuddy/pull/8767) merged. | Verify a real Send reaches the journal and a reloaded conversation can reverse it. |
-| 4C–4E · Delivery | Creation, cross-page editing and release verification remain open. | Connect the shared conversation action, verify both inverses and publish signed-in results against the deployed revision. |
+| 4C · Create and populate | [Saving a populated page](https://github.com/Drakosfire/DungeonMindBuddy/pull/8773), [the conversation action](https://github.com/Drakosfire/DungeonMindBuddy/pull/8776) and [campaign and duplicate choices](https://github.com/Drakosfire/DungeonMindBuddy/pull/8778) merged. | Verify Buddy selects the action itself and saves the correct Session 32 content and campaign in an isolated Elderwyld copy. |
+| 4D · Correct and restore | The existing passage tool can correct an original paragraph. | Resolve a named or recently saved document across pages, edit it immediately and prove both reversals after reload. |
+| 4E · Release | No complete route verified. | Publish route and layout results with the deployed revision, signed-in evidence, elapsed times, cost and failures. |
+
+**Evidence boundary.** The [creation test](../../tests/application_state/test_conversation_passage.py) supplies the action and content for workspace, Build, Adventure planning and Play. It checks persisted text, replay, conversation history and repeated Undo. These four controlled cases cannot establish real model selection, browser navigation or production coverage. Track those separately for each route.
 
 [Overnight experiment results, latency and citation findings](../Reports/REPORT-agent-intelligence-campaign-evidence.md#overnight-results--december-23-2026) · [Current delivery gates](#what-counts-as-delivered)
 
