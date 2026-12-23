@@ -2,6 +2,14 @@
 
 **Surface roadmap · December 22, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. See [ongoing effects](#ongoing-effects) for the shipped lifecycle. Open [release evidence](#mechanical-time-verification) for measured latency and scope.
 
+## H5 resume
+
+- **Workstream** — H5.1–H5.3, live casting from the pinned Combat sheet.
+- **Settled decisions** — Use a reviewed occurrence, an explicit SRD ruling and the pinned RulesEngine worker. Buddy owns the encounter revision, commit, retry and undo. Keep manual play available.
+- **Verified result** — [Signed-in verification](../Reports/REPORT-H5-casting.md#signed-in-verification) on serving commit `729d6fbc9abc` covered Eldritch Blast resuming at beam two after reload and Fire Bolt using a single attack with two damage dice. Each cast committed once and Undo restored the starting HP. This proof covers two cantrips in a disposable standard encounter.
+- **Open acceptance** — The two-cantrip live gate is closed. A future expansion needs its own signed-in proof for the supported occurrence, rules edition and encounter mode.
+- **Next action** — Park this H5 slice. Use the [release and recovery evidence](../Reports/REPORT-H5-casting.md#release-and-recovery) for regressions and [outstanding and sequencing](#outstanding-and-sequencing) for other Combat work.
+
 **[Mechanical time deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50712246855)** — Combat now records fictional boundaries. Add a recurring step to preview its first check. Use **Began now** for a correction and **World history** in the global Effects panel for a GM-only view of the saved revision.
 
 **Sleep and concentration** · [Rust matched 14 SRD Sleep cases and transferred to Hideous Laughter offline](https://github.com/Drakosfire/RulesIngestion/pull/104). The live self-target bug is still open.

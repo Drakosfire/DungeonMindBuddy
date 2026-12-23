@@ -1,0 +1,25 @@
+# Combat contributor guide
+
+Start at the [H5 resume record](../../../../Docs/Roadmaps/ROADMAP-combat.md#h5-resume)
+for live statblock casting. The [Combat roadmap](../../../../Docs/Roadmaps/ROADMAP-combat.md)
+owns delivery across standalone Combat, Adventure preparation and Play.
+[Encounter links](../../../../Docs/Guides/GUIDE-combat-encounter-links.md) explain
+how those surfaces reopen their respective saved state.
+
+## Live cast path
+
+1. [AttackCast](AttackCast.tsx) shows the next decision for an accepted
+   occurrence and submits the GM's answers.
+2. The [Combat API](../../../live_control_server/routes/combat_encounters.py)
+   routes cast and undo through [hosted access](../../../live_control_server/services/hosted_native_graph_access.py)
+   and the [cast service](../../../live_control_server/services/combat_cast.py).
+3. [Cast commit](../../../live_control_server/services/cast_commit.py) prepares
+   the resulting changes and receipt. The [encounter state service](../../../../src/application_state/combat_encounters/service.py)
+   owns the saved revision. [Cast recovery](../../../../Docs/Roadmaps/ROADMAP-combat.md#h5--cast-recovery)
+   describes retry, undo and reader compatibility.
+
+Use the [cast UI tests](AttackCast.test.tsx), [live attack tests](../../../../tests/test_live_attack.py)
+and [hosted access tests](../../../../tests/test_hosted_native_graph_access.py)
+for focused checks. Follow the [local Play runbook](../../../../Docs/Runbooks/RUNBOOK-local-play-dogfood.md)
+for a disposable encounter. The [H4 attack replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/attacks/README.md)
+owns the offline rules proof.
