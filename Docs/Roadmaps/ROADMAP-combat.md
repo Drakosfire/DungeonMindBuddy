@@ -284,7 +284,51 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/secondary)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/lethal)
+
+**Revision 26 · Consequences of death from damage.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/315)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/lethal)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/170)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/33)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8688)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8689).
+
+Both 339-root comparisons retained 23 programs and gained only Cone of Cold.
+24 constructed, Hideous Laughter partial, 314 held. Combat admits
+23 generated actions (6 attacks, 12 saves, 4 heals, 1 temporary grant).
+Sleep still uses its authored path. Complete simulation remains unmeasured.
+
+Follow the damage owner to the dead state. Use the reviewed half-save
+policy for rounding and check the native reference as shared context.
+Reading fraction_round_down as an independent proof failed because its
+evidence mixes joined IDs and PDF locators. Keep evidence checks strict.
+Slot growth uses an existing operation under another native spelling.
+
+A successful save can still kill. Zero HP alone can leave a character
+alive. Require a living recipient, damage from this cast, a drop and
+a settled death. The worker verified both cases, massive damage,
+resistance, a prior-zero hold and five funded tiers. Disintegrate
+needs its own trigger analysis. No automatic geometry or revival.
+
+The existing row condition and before-image suffice. Keep the frozen
+statue until the GM removes it on thaw. Reopening after removal must
+preserve defeat and zero HP. Summoned bodies need manual resolution.
+Check both companion cards and active summon IDs before rolling.
+Review caught the second ownership path. Supported live grants are
+Wizard, with the existing limit of four area recipients.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51323058040)
+c4090f24 passed readiness and signed-out checks. Signed-in H59,
+Rime Test Wizard, DC 18. At level 5 both 36 HP recipients failed
+against 40 Cold. Buffer under monster rules was defeated with a
+removable frozen statue marker. Arc under character rules was
+unconscious and prone. Reload preserved both (150). Undo restored
+both to 36 (151). Level 7 gave 10d8. Arc failed against 80 and died
+by massive damage with the marker (152). Undo restored 36 HP and both
+slot levels to 1/1 (153). Restored H59 Wizard in round 4 (154).
+The disposable sheet remains. Thaw was tested in the remount suite.
+Roster saves can time out and still commit. Check the refreshed party
+before retrying and reuse the same request.
 
 **Revision 25 · First target and additional recipients.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/312)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/secondary)
