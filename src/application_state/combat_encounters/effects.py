@@ -56,7 +56,26 @@ class TimedCondition(_State):
     source_turn_started: bool
 
 
+class HitPrevention(_State):
+    action: Identity
+    program: str = Field(pattern=r"^[0-9a-f]{64}$")
+    kind: Literal["prevent"]
+    operation: Literal["regain_hp", "opportunity_attack"]
+    expires: Literal["source_next_end", "target_next_start"]
+    source_turn_started: bool
+
+    @model_validator(mode="after")
+    def check_clock(self):
+        source = self.expires == "source_next_end"
+        if (self.operation == "regain_hp") != source or (self.source_turn_started and not source):
+            raise ValueError("Incompatible prevention clock")
+        return self
+
+
 class OngoingEffect(_State):
+    prevention: HitPrevention | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     condition: TimedCondition | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -90,7 +109,9 @@ class OngoingEffect(_State):
             or not self.target_ids
         ):
             raise ValueError("A timed condition needs recipients and its own source turn")
-        if self.speed and (
+        if self.prevention and (self.speed or self.condition):
+            raise ValueError("A hit restriction has its own lifetime")
+        if (self.speed or self.prevention) and (
             self.concentration
             or self.stages
             or self.owner_id
@@ -100,7 +121,7 @@ class OngoingEffect(_State):
             or len(self.target_ids) != 1
         ):
             raise ValueError(
-                "A timed Speed change needs one recipient and its own source turn"
+                "A timed hit needs one recipient and its own source turn"
             )
         return self
 
