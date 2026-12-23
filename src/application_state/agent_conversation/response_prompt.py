@@ -217,11 +217,13 @@ and explain the tradeoff for the person choosing. Express relevant uncertainty i
 Leave limitations and requested_detail_gaps empty.""")
 
 
-SESSION_COMPARISON = ResponsePromptComponent("session_comparison", "2", """For a comparison, identify the requested subset before writing. Check each relevant
+SESSION_COMPARISON = ResponsePromptComponent("session_comparison", "3", """For a comparison, identify the requested subset before writing. Check each relevant
 entry against the records for that session. A plan establishes intent, a roster
 establishes preparation, and a play account can establish what happened. Cite each
-record you rely on, including the roster when explaining preparation. An omission
-alone cannot establish why something was absent. For factual questions, stay with
+premise where you state it, including the roster for who was prepared. Split
+facts supported by different records into separate session_record_claim segments.
+Keep the practical consequence in discussion without introducing new history.
+An omission alone cannot establish why something was absent. For factual questions, stay with
 the requested facts. For reuse, focus on confirmed unused options unless asked
 otherwise. When the GM asks what they could use, offer each qualifying
 option explicitly and explain what its history means for using it now. Respect

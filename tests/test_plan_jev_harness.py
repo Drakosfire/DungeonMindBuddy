@@ -1666,7 +1666,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "Cite each" in packet["instructions"]
                 assert packet["instructions"].count("offer each qualifying") == 1
                 assert "For factual questions" in packet["instructions"]
-                assert "cut from the roster." not in req.content.decode()
+                assert "including the roster for who was prepared" in packet["instructions"]
+                assert "without introducing new history" in packet["instructions"]
+                assert "You could send the scout" not in req.content.decode()
+                question = json.loads(packet["input"][2]["content"])["user_question"]
+                assert question == message_override
                 passages = {p["kind"]: p for r in records for p in r["passages"]}
                 assert ("scene_note" in passages) == (session_kind == "compare_records")
                 assert ("stayed behind" in req.content.decode()) == (session_kind == "compare_records")
@@ -1679,8 +1683,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 ]
                 if session_kind == "compare_records":
                     writer_claims.append(claim("scene_note", "Pilot went out. Scout stayed behind."))
-                segment = dict(kind="discussion", text="Scout was held back. Diver was cut from the roster."
-                               if session_kind == "compare_records" else "Participation is unknown.")
+                summary = "Participation is unknown."
+                if session_kind == "compare_records":
+                    summary = ("You could send the scout next time." if question == CREW_ADVICE
+                               else "The diver’s participation is unknown.")
+                segment = dict(kind="discussion", text=summary)
             elif session_kind and not world_page:
                 work = json.loads(packet["input"][0]["content"])
                 selected, = work["completed_sessions"]["records"]
@@ -4002,10 +4009,13 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
         assert a["data"]["provider_attempt_id"] == b["data"]["provider_attempt_id"]
 
 
+CREW_ADVICE = "Which of the crew could I send next time who didn't go out?"
+
+
 @pytest.mark.parametrize("with_notes", [True, False])
 @pytest.mark.parametrize("question", [
     "Which crew were planned, prepared and actually sent out on the water?",
-    "Which of the crew could I send next time who didn't go out?",
+    CREW_ADVICE,
 ])
 def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes, question):
     """Inspect an actual writer request and reopen each scripted claim against its own read."""
@@ -4041,8 +4051,12 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
             hosted=boundary, session_kind="compare_records" if with_notes else "without_notes")
     *claims, summary = turn.completion.answer_segments
     assert [c.source for c in claims] == ["original_plan", "prepared_roster"] + (["scene_note"] if with_notes else [])
-    assert summary.text == ("Scout was held back. Diver was cut from the roster." if with_notes
-                            else "Participation is unknown.")
+    if not with_notes:
+        assert summary.text == "Participation is unknown."
+    elif question == CREW_ADVICE:
+        assert summary.text == "You could send the scout next time."
+    else:
+        assert summary.text == "The diver’s participation is unknown."
     for index, claim in enumerate(claims):
         opened = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id)
         assert opened["quote"] == claim.support.quote and opened["source"] == claim.source
