@@ -27,6 +27,8 @@ Targets guide experiments. Keep original qualification criteria and holds. Remea
 
 ### 1A. Recognize a GM-designated recap
 
+[First paired results](../../evals/think_with_me/recap-transfer-results.md) — 7/13 to 12/13 across nine local origins. Five gains, no losses, one shared failure distinguishing campaigns. Hold remains. [Writer instruction correction](https://github.com/Drakosfire/DungeonMindBuddy/pull/8506) is outside these results. Next verify campaign scope, missing detail and disagreement on fresh cases, then compare multi-source recall and unused threats. Signed-in verification remains open.
+
 A saved recap can establish who participated and what happened, even when the GM never started an Adventure session. If it records that two characters searched a warehouse, answer directly and cite that passage. A mention in backstory, a heading or a plan to search does not establish participation.
 
 At the starting revision b0ab0cba8df, [saved page discovery](../../apps/live_control_server/services/build_related_pages.py) checks for a document class but drops it from the [page pointer](../../src/application_state/agent_conversation/build_related_pages.py). [Candidate descriptions](../../apps/live_control_server/services/plan_jev_driver.py) warn against using every authored page for play. A change to writer tone alone cannot recover missing metadata.
