@@ -14,5 +14,7 @@ export function castSummary(draft:CombatEncounterDraft){
     const prior=last.before?.[row.id]?.hp;
     return sum+(typeof prior==='number'&&typeof row.hp==='number'?Math.max(0,row.hp-prior):0);
   },0);
+  const cleared=catalog.recovery.find(row=>row.program===last.artifact&&row.removal);
+  if(cleared)return cleared.name+(restored?' · '+restored+' HP restored':'');
   return restored>0||catalog.recovery.some(row=>row.program===last.artifact)?restored+' HP restored':last.damage+' damage';
 }
