@@ -377,3 +377,18 @@ def test_session_binding_precedes_legacy_class(recap, monkeypatch, legacy_class)
         attempt.commit()
     only, = pages.list_pages(world_id=recap.world_id)
     assert only.page.work_object_id == legacy.page.work_object_id
+
+
+def test_existing_automatic_processing_follows_current_revision(edit):
+    def active_revision():
+        with unit_of_work() as conn:
+            return conn.execute("""SELECT revision_id,require_processing_intent
+                FROM ingest.current_document_ingest_input WHERE source_id=%s""",
+                (edit.original.document_id,)).fetchone()
+
+    assert active_revision() == (edit.original.work_revision_id, False)
+    edit.commit()
+    assert active_revision() == (edit.current().committed_revision.work_revision_id, False)
+    edit.undo()
+    assert active_revision() == (edit.current().committed_revision.work_revision_id, False)
+    assert active_revision()[0] != edit.original.work_revision_id

@@ -1,4 +1,6 @@
 """One bounded body edit under the existing Page transaction."""
+import re
+
 from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import campaign, locate
 from application_state.agent_conversation.document_patch import Patch
@@ -38,6 +40,14 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         token = campaign(conn, page)
         working = repository.get_working_copy_revision(conn, page.document_id)
         source, layout = page.history(conn)
+    if token:
+        actual, campaigns = create.list_recap_campaigns(turn.world_id)
+        selected = {key for key in campaigns if create._mentioned(turn.user_text.casefold(), key.casefold())}
+        sessions = re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", turn.user_text)
+        if (token != actual or page.metadata.recap_campaign_id not in campaigns
+                or selected - {page.metadata.recap_campaign_id}
+                or set(sessions) - {str(page.metadata.recap_session)}):
+            return "That recap doesn’t match the campaign or session. I left it unchanged.", None
     context = create._context(dialogue, turn.user_text)
     context["document"] = dict(title=page.title, markdown=source.markdown)
     owner._authorize(adapter, turn.world_id)
