@@ -448,6 +448,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert changed["saved_document"]["document_id"] == saved["saved_document"]["document_id"]
     assert len(wires) == 2 and wires[1]["text"]["format"]["name"] == "edit_document"
     assert wires[1]["model"] == model
+    assert "latest saved page in this conversation" in wires[1]["instructions"]
     assert json.loads(wires[1]["input"][0]["content"])["document"] == dict(title="River", markdown=page.markdown)
     updated = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert updated.markdown == page.markdown.replace("Dawn.", "Sunrise.")
