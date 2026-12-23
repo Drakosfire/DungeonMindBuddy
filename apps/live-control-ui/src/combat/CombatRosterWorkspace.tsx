@@ -121,7 +121,7 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
   </>;
 
   return <div ref={workspace} tabIndex={-1} role="region" aria-label="Combat roster and statblock" className="combat-roster-workspace"
-    onKeyDown={event=>{if(targeting&&event.key==='Escape'){event.stopPropagation();targeting.cancel()}}}>
+    onKeyDownCapture={event=>{if(targeting&&event.key==='Escape'){event.stopPropagation();targeting.cancel()}}}>
     <div ref={host} hidden={!aiming}/>
     <div className={`combat-roster-workspace-layout${aiming ? ' is-targeting' : hasSource && !modal ? ' has-projection' : ''}`}>
       <TrackerTargets.Provider value={{host,sheet:dialog,set:setTargeting}}>{sheet && (modal
