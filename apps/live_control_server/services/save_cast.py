@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "61176bc9d73155553b1bee92d45d18043243b870eaf076837c6d6cb1c77d7346"
+        != "9bf74221eb42dc2cc1c9521f5f29ca3c6bf2470eecf4bb645db7d381e3650fb9"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -40,7 +40,15 @@ def resolve(base, attempt, spec, grant, eligible):
     if (
         any(
             quote.get(field) != save.get(field)
-            for field in ("shape", "radius", "extent", "width", "area_effect", "direct")
+            for field in (
+                "shape",
+                "radius",
+                "extent",
+                "width",
+                "area_effect",
+                "direct",
+                "consequences",
+            )
         )
         or quote["program"] != spec["program"]
     ):
@@ -69,6 +77,7 @@ def resolve(base, attempt, spec, grant, eligible):
                 "extent": save.get("extent"),
                 "width": save.get("width"),
                 "direct": direct,
+                "consequences": quote.get("consequences"),
                 "area_effect": quote.get("area_effect"),
             },
         }
@@ -184,6 +193,7 @@ def resolve(base, attempt, spec, grant, eligible):
         "payment": quote["payment"],
         "receipt": digest([quote, result]),
         "ended": proposal["ended"],
+        "consequences": proposal.get("consequences", []),
         "events": [
             {
                 "target": k,
