@@ -1,0 +1,9 @@
+# Campaign comparisons with scoped uncertainty
+
+Assess [#8522](https://github.com/Drakosfire/DungeonMindBuddy/pull/8522) on the existing [D01–12 cases](campaign_comparison.py). Can Buddy answer each supported part, distinguish different campaigns from conflicting accounts of one event, and name a real gap once? Check for answers that sound more confident while dropping an important limit.
+
+Compare 39459ca7f5ce37d6e0a7f34b83b271c2d944f0f9 with f4228fd0923c16c670067f69b02452bbafa4561a. The only product change is response_prompt.py. World answers with recap or completed session evidence and no rules instructions use the candidate guidance. Keep every scheduled case in the denominator even if that guidance never reaches the writer. Record actual writer exposure and source availability separately from grading.
+
+Use the [frozen comparison protocol and outcome table](campaign_comparison.md) unchanged, including original paired order, inputs, authorized evidence, proof after reopening, independent opposite-order blind grading, unknowns and vetoes. Run 12 fresh pairs once, one Send per clone, no retries. Require a net gain with D02, D03, D09 and D10 passing and no new unsupported events, delivery failures, access violations or unintended effects. Report gains, losses, unresolved judgments, caveats, disclosure of real gaps, reads, calls, latency, tokens and available costs. This is development evidence only. Retain the separate recall and reuse thresholds.
+
+Use recap_run with buddy-campaign-writer-scope-v1 and matching evaluator overlays on both parents. Each overlay is confined to evals/think_with_me. Apps and browser bundles must match. Preserve [prior grades](campaign-comparison-results.md) and use their original pinned evaluators and registrations for historical replay. No pooling or regrading.
