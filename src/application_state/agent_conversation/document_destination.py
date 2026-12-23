@@ -2,11 +2,9 @@
 from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError as Conflict
+from .offer_lineage import WORLD_HISTORY_LIMIT
 from .revision_destination import named_original
 
-
-# Keep the receipt inside the same exchange window as the editing model.
-EDIT_HISTORY = 3
 
 
 def _plain_discussion(conn, world, key):
@@ -39,7 +37,7 @@ def _recent_save(conn, turn, observed):
             EXISTS (SELECT 1 FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
         FROM agent.turn t WHERE t.world_id=%s AND t.conversation_id=%s AND t.sequence < %s
         ORDER BY t.sequence DESC LIMIT %s""",
-        (turn.world_id, turn.conversation_id, turn.sequence, EDIT_HISTORY)).fetchall()
+        (turn.world_id, turn.conversation_id, turn.sequence, WORLD_HISTORY_LIMIT)).fetchall()
     if not rows or rows[0][0] != observed:
         raise Conflict("Previous answer changed")
     discussion = []
@@ -48,16 +46,22 @@ def _recent_save(conn, turn, observed):
             break
         if claimed:
             # The caller must prove this exact claim has a live document receipt.
-            return key, discussion
+            return key, [(user, reply), *reversed(discussion)]
         if (context != "discussion" or not segments
                 or any(segment.get("kind") != "discussion" for segment in segments)
                 or not _plain_discussion(conn, turn.world_id, key)):
             break
-        discussion.extend((user, reply))
+        discussion.append((user, reply))
     raise Conflict("No recent document receipt")
 
 
 def locate(conn, turn, actor, observed: UUID | None, *, selector=None):
+    kind, page, _ = resolve_edit(conn, turn, actor, observed, selector=selector)
+    return kind, page
+
+
+def resolve_edit(conn, turn, actor, observed, *, selector=None):
+    """Return the destination and the contiguous save-to-present exchange proof."""
     from .document_journal import _records
     from .document_receipt import Version
 
@@ -69,18 +73,18 @@ def locate(conn, turn, actor, observed: UUID | None, *, selector=None):
     # result. If the writer used that reference, prove the original receipt
     # even when the title independently identified this Page.
     if named is not None and selector != "previous":
-        return "named", Version.locked(conn, turn.world_id, named)
+        return "named", Version.locked(conn, turn.world_id, named), []
     if not observed or (named is None and any(
             named_original(turn.user_text, {key: title}) for key, title in titles.items())):
         raise Conflict("No unique document")
-    saved, discussion = _recent_save(conn, turn, observed)
+    saved, history = _recent_save(conn, turn, observed)
     choices = list(_records(conn, turn.world_id, turn.conversation_id, turns=[saved]))
     if len(choices) != 1 or choices[0][1] or choices[0][0].actor_key != actor:
         raise Conflict("No active document receipt")
     previous = choices[0][0].after
-    if discussion:
+    if len(history) > 1:
         # Discussion of another page is not authorization to resume this one.
-        for text in discussion:
+        for text in (text for pair in history[1:] for text in pair):
             if any(key != previous.document_id and named_original(text, {key: title})
                    for key, title in titles.items()):
                 raise Conflict("Competing document in discussion")
@@ -88,7 +92,7 @@ def locate(conn, turn, actor, observed: UUID | None, *, selector=None):
         raise Conflict("Named document differs from previous answer")
     if Version.locked(conn, turn.world_id, previous.document_id) != previous:
         raise Conflict("Previous document changed")
-    return "previous", previous
+    return "previous", previous, history
 
 
 def campaign(conn, page):
