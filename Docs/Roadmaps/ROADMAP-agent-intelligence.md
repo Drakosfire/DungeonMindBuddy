@@ -177,6 +177,13 @@ without receiving that plan. Check reader evidence coverage before changing
 the writer again. Preserve all verdicts. The tie case now asks the right
 question after naming both groups. Clarification must come first.
 
+**[Session synthesis diagnostic](../../evals/think_with_me/campaign-ground-advice.md#choosing-the-session-and-the-eligible-options) held.**
+The writer passed six factual checks including correction and a tie, but
+only five reuse checks. All ten reuse answers cited the right three source
+types. Five recommended every threat including those already played.
+Keep the unused-option default and test session resolution separately.
+No new mounted score.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
