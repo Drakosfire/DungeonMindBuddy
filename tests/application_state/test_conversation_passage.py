@@ -455,10 +455,10 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     check_attempt()
     if mismatch == "undo_document":
         assert "document_reversal" not in undone
-        assert chat.read(saved["saved_document"]["document_id"]).markdown == updated.markdown
+        assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == updated.markdown
     else:
         assert undone["assistant_text"].startswith("Restored “River”")
-        assert chat.read(saved["saved_document"]["document_id"]).markdown == page.markdown
+        assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == page.markdown
 
 
 @pytest.mark.parametrize("case", ["save", "edit", "rebind", "wrong_named", "unknown_campaign", "wrong_previous", "processing", "prefix", "other", "wrong_session", "multiple", "omitted", "unavailable", "choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"])
