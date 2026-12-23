@@ -60,14 +60,15 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
     reading.interpretation.version===result.version?result:null;
   const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
   const attacks=reading?.interpretation.review==='accepted'?occurrences(reading.evidence.spans).filter(row=>
-    !!row.context&&catalogActions.rows.some(rule=>rule.name===row.name&&rule.reference===row.source)):[];
+    !!row.context&&!row.ambiguous&&catalogActions.rows.some(rule=>rule.name===row.name&&rule.reference===row.source&&
+      (!rule.slots||rule.source===row.context?.toLowerCase()))):[];
   return <>
     {live&&<div className="pc-line">{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></div>}
     {saved!==undefined&&<Spells reading={reading} raw={record.sheet.spellcasting}
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{
         const row=attacks.find(a=>a.id===id);
-        if(row&&props.casting&&reading)return ()=> <AttackCast key={props.casting!.key} casting={props.casting!}
+        if(row&&props.casting&&reading)return ()=> <AttackCast paid={!!catalogActions.rows.find(r=>r.name===row.name&&r.reference===row.source)?.slots} key={props.casting!.key} casting={props.casting!}
           actor={props.actor} draft={props.draft} close={props.close} name={row.name}
           version={reading.interpretation.version} occurrence={id}/>;
         return live&&live.occurrence===id&&props.spend?dismiss=>

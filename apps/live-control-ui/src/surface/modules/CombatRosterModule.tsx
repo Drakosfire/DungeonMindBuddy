@@ -592,6 +592,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const casting:import('../../combat/AttackCast').Casting|undefined=
     !worldId||!visibleRecord||!visibleDraft||scope?.runScope||scope?.onPreparedState?undefined:{
       key:JSON.stringify([worldId,visibleRecord.encounter_id,visibleRecord.revision]),
+      inspect:body=>castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,{...body,commit:false}),
       async send(body){
         const generation=worldRequestGeneration.current;
         if(dirty||operationsBlocked||pendingSave.current||availableRecovery||resourceLock.current===generation||
@@ -929,7 +930,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {effects.rail}
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
-                      .catch(e=>setError(e.message))}>Undo cast · {visibleDraft.last_cast.hits} hit{visibleDraft.last_cast.hits===1?'':'s'} · {visibleDraft.last_cast.damage} damage</button>}
+                      .catch(e=>setError(e.message))}>Undo cast · {visibleDraft.last_cast.hits} hit{visibleDraft.last_cast.hits===1?'':'s'} · {visibleDraft.last_cast.damage} damage{visibleDraft.last_cast.payment&&` · ${visibleDraft.last_cast.payment.remaining} slots left`}</button>}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
