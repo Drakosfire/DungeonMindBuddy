@@ -1,3 +1,4 @@
+import {actorLabel} from './actorLabel';
 import catalog from './saveCatalog.json';
 import type {CombatEncounterDraft} from './combatTypes';
 
@@ -23,6 +24,6 @@ export function castSummary(draft:CombatEncounterDraft){
 export function damageBreakdown(draft:CombatEncounterDraft){
   const last=draft.last_cast;
   if(!last?.impacts?.length||last.undone)return undefined;
-  const name=(id:string)=>draft.entities.find(actor=>actor.id===id)?.name??'Unknown creature';
+  const name=(id:string)=>actorLabel(draft,id)??'Unknown creature';
   return last.impacts.map(row=>name(row.source)+' → '+name(row.target)+' · '+row.taken+' damage').join('\n');
 }

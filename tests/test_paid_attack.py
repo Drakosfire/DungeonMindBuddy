@@ -155,7 +155,22 @@ def test_paid_worker_transaction(monkeypatch, tier, hit_index):
         with pytest.raises(c.Conflict, match="Check targets"):
             run()
         a.roll_mode = None
+    worker = c.attack_worker.ask
+
+    def without_allocation(data):
+        result = worker(data)
+        if result.get("status") == "proposal":
+            result["events"][0].pop("allocation")
+        return result
+
     for i in range(10):
+        if hit_index == 0 and i == tier + 2:  # all ray rolls plus one damage roll
+            with monkeypatch.context() as patch:
+                patch.setattr(c.attack_worker, "ask", without_allocation)
+                with pytest.raises(c.Conflict, match="Missing damage allocation"):
+                    run()
+                assert current[0].revision == 2
+                assert latest(None, None, None, None, f"slot:{tier}") == (1, 4 - tier)
         r = run()
         if r["status"] == "saved":
             break

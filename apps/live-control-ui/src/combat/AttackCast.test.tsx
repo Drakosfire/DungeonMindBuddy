@@ -462,6 +462,8 @@ it('describes each original damage occurrence independently on Undo',()=>{
   const impacts=[0,2].map(index=>({source:'a',target:'b',index,taken:5}));
   const draft={entities:[{id:'a',name:'Mage'},{id:'b',name:'Knight'}],last_cast:{impacts}} as unknown as CombatEncounterDraft;
   expect(damageBreakdown(draft)).toBe('Mage → Knight · 5 damage\nMage → Knight · 5 damage');
+  draft.entities[1].name='Mage';
+  expect(damageBreakdown(draft)).toContain('Mage · #1 → Mage · #2 · 5 damage');
   draft.last_cast!.undone=true;
   expect(damageBreakdown(draft)).toBeUndefined();
   expect(damageBreakdown({...draft,last_cast:undefined})).toBeUndefined();
