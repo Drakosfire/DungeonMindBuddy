@@ -176,3 +176,20 @@ retains both displayed states, history, provider attempts, delivery veto and
 effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
+
+### Checking a record independently
+
+Use the archived adapter at 1e6367a8360354c5750707b3baa4244e2ba47333
+to reproduce the four-question experiment. Keep its results separate.
+
+Run `python -m evals.think_with_me.research_parts plan ROOT` with the same
+three historical directories. After review use `check ROOT PLAN` before
+`dispatch ROOT PLAN FRESH_OUTPUT`. Only one observation is appended to the
+original opening. The original decoder receives no extra answers. No tools,
+editor, writer or effects. Count the shared T02 once across 18 positions.
+
+Require a strict majority that an independent record is needed for T04
+and R02 through R04 and unneeded for T02 and T03. Report all 17 decisions,
+ties, primary work, scope and effective selections. A miss, tie, primary
+work change or any action, preview or editor selection holds the variant.
+A successful diagnostic cannot establish authorized retrieval or delivery.

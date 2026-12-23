@@ -98,7 +98,9 @@ def test_same_evidence_needs_original_writer_and_exact_payload():
 
     attempt = uuid4()
     prompt = dict(provider_attempt_id=str(attempt), payload_sha256=OLD.sha)
-    verify_writer(SimpleNamespace(provider_attempt_id=attempt, envelope_sha256=OLD.sha), prompt)
+    verify_writer(
+        SimpleNamespace(provider_attempt_id=attempt, envelope_sha256=OLD.sha), prompt
+    )
     for other in (
         None,
         SimpleNamespace(provider_attempt_id=uuid4(), envelope_sha256=OLD.sha),
@@ -106,3 +108,69 @@ def test_same_evidence_needs_original_writer_and_exact_payload():
     ):
         with pytest.raises(ValueError, match="writer authorization"):
             verify_writer(other, prompt)
+
+
+@pytest.mark.parametrize("origin", [None, "plan"])
+def test_independent_questions_cannot_change_legacy_decoding(origin):
+    import asyncio
+    import json
+    from evals.think_with_me import research_parts as parts
+
+    old = parts.old
+    parent = old.c.NativeRetrievalDecisionInputV2(
+        request_id=uuid4(),
+        parent_attempt_id=uuid4(),
+        scope_sha256="a" * 64,
+        question="What did I decide?",
+        candidates=(),
+        source_authority_status="unavailable",
+        source_revision=None,
+        graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v4",
+        source_scope="optional_v1",
+        history_format="completed_pairs",
+        dialogue=[
+            dict(role="user", content="Earlier"),
+            dict(role="assistant", content="Reply"),
+        ],
+        saved_origin=origin,
+        draft_origin=origin,
+        suggestion_origin=origin,
+        result_format="proposal_v1" if origin else None,
+    )
+    base = old.c.prepare_decision(parent)
+    wire = parts.transfer._wire(base)
+    job = parts.variant(parent, old.digest(wire))
+    changed = json.loads(job[2])
+    assert parts.PARTS == ("independent_record",)
+    for name in parts.PARTS:
+        assert list(changed["questions"].pop(name)["criteria"]) == [
+            "needed",
+            "unneeded",
+        ]
+    assert parts.transfer._encode(changed) == wire
+    with pytest.raises(ValueError):
+        parts.variant(parent, "b" * 64)
+    candidate = asyncio.run(parts.decide(job))
+    baseline = asyncio.run(old.decide((parent, base, wire)))
+    assert candidate.pop("parts") == dict.fromkeys(parts.PARTS, "needed")
+    for name in parts.PARTS:
+        candidate["votes"].pop(name)
+    assert candidate == baseline
+
+
+def test_no_majority_is_unknown():
+    from evals.think_with_me.research_parts import classify as vote
+
+    for label, other in (("needed", "unneeded"), ("unneeded", "needed")):
+        for selected, opposite in ((0.5, 0.5), (0.5001, 0.5001), (0.5001, 0.5002)):
+            assert (
+                vote(
+                    dict(choice=label, probabilities={label: selected, other: opposite})
+                )
+                == "unknown"
+            )
+        assert (
+            vote(dict(choice=label, probabilities={label: 0.51, other: 0.49})) == label
+        )
