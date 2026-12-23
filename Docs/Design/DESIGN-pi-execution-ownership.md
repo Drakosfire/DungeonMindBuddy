@@ -204,6 +204,14 @@ the latest correction, compares evidence and makes recommendations. The
 host keeps the ordered original exchanges, validates exact quotes and
 persists the reply. No classifier, summary pass or memory write intervenes.
 
+When two usable kinds of evidence describe the same session, session_comparison
+v2 distinguishes factual recall from choosing among options. For advice,
+connect each eligible option to its practical consequence while respecting
+a request for one choice. The GM retains the decision. This changes writer
+instructions only. The [campaign assessment](../../evals/think_with_me/campaign-recall-main.md)
+records the prior result. A scripted writer verifies delivery and citation
+binding. Only a fresh registered comparison can measure answer quality.
+
 Before a rollout, drain authorized writers on their original worker and
 application versions. An unstarted authorization pins the exact request
 digest. Reconstructing it with changed instructions or session grouping

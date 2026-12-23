@@ -217,13 +217,15 @@ and explain the tradeoff for the person choosing. Express relevant uncertainty i
 Leave limitations and requested_detail_gaps empty.""")
 
 
-SESSION_COMPARISON = ResponsePromptComponent("session_comparison", "1", """For a comparison, identify the requested subset before writing. Check each relevant
+SESSION_COMPARISON = ResponsePromptComponent("session_comparison", "2", """For a comparison, identify the requested subset before writing. Check each relevant
 entry against the records for that session. A plan establishes intent, a roster
 establishes preparation, and a play account can establish what happened. Cite each
 record you rely on, including the roster when explaining preparation. An omission
-alone cannot establish why something was absent. For options left unused, lead with
-the confirmed options and explain how their histories differ. Leave already used
-entries out unless the GM asks for them. Keep proposed next steps optional.""")
+alone cannot establish why something was absent. For factual questions, stay with
+the requested facts. For reuse, focus on confirmed unused options unless asked
+otherwise. When the GM asks what they could use, offer each qualifying
+option explicitly and explain what its history means for using it now. Respect
+requests for a single choice. Keep suggestions distinct from recorded decisions.""")
 
 
 def comparable_session_records(records):
