@@ -198,6 +198,14 @@ titles are clipped or identical. The number conveys neither chronology nor
 permission. Citations still bind one exact passage to a successful read.
 The host never merges records into a derived participation claim.
 
+For the selection-first experiment the World writer lists selection_id and
+supporting_quote before text in the session_record_claim schema. This changes
+the requested generation order only. Accept both JSON member orders on read.
+A model can still omit a claim or choose an irrelevant quote. Count only
+verified citations that support the answer. Drain outstanding writer
+authorizations before changing the schema because the request bytes change.
+Keep the original reader and request builder available for pending work.
+
 The existing composer adds speaker and adoption guidance only with dialogue
 and comparison guidance only with selected session records. Pi interprets
 the latest correction, compares evidence and makes recommendations. The
