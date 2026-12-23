@@ -204,6 +204,33 @@ def change(saved, attempt, result, payment=None):
                 for span in history["intervals"]:
                     if span["effect"] == link:
                         span["targets"] = list(effect["target_ids"])
+                        archived = str(uuid4())
+                        at = len(history["ticks"])
+                        for kind in ("effect.applied", "effect.ended"):
+                            history["ticks"].append(
+                                dict(
+                                    id=str(uuid4()),
+                                    kind=kind,
+                                    actor=effect["source_id"],
+                                    number=data["round"],
+                                )
+                            )
+                        history["intervals"].append(
+                            dict(
+                                span,
+                                effect=archived,
+                                targets=[event["target"]],
+                                applied=at,
+                                ended=at + 1,
+                            )
+                        )
+                        for decision in history["decisions"]:
+                            if (
+                                decision["effect"] == link
+                                and decision["actor"] == event["target"]
+                            ):
+                                decision["effect"] = archived
+                        break
     # Mirror finishSummons inside the same operation, before recording undo.
     for key in prior:
         row = actors[key]
