@@ -1559,3 +1559,70 @@ def test_cast_ground_once_after_success(monkeypatch, tier):
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
     assert current[0].draft.entities == saved.draft.entities
     assert current[0].draft.effects == saved.draft.effects
+
+
+@pytest.mark.skipif(
+    not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker integration"
+)
+@pytest.mark.parametrize("paid,face", [(True, 15), (True, 1), (False, 1), (False, 20)])
+def test_next_roll_transaction(monkeypatch, paid, face):
+    saved, a, pair, sheet = wizard()
+    cls, ability, name, page = (
+        ("Cleric", "WIS", "Guiding Bolt", 138)
+        if paid
+        else ("Bard", "CHA", "Vicious Mockery", 171)
+    )
+    sheet.update(
+        classes=cls + " 5",
+        abilities={ability.lower(): 18},
+        attacks="Guiding Bolt · +7 · 4d6 Radiant" if paid else "",
+    )
+    for span in pair[1].evidence.spans:
+        if not paid and span.id == "spellAtkBonus0":
+            span.locator = Widget(field="spellSaveDC0", occurrence=1)
+        span.text = {
+            "spellCastingClass0": cls,
+            "spellSource1": cls,
+            "spellCastingAbility0": ability,
+            "spellName1": name,
+            "spellPage1": f"SRD 5.2.1 {page}",
+            "spellSaveDC0": "15",
+        }.get(span.locator.field, span.text)
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    if paid:
+        levels = [str(r["level"]) for r in run()["pools"]]
+        a.sequences = dict.fromkeys(levels, 0)
+        a.adjust = dict.fromkeys(levels, 1)
+        assert run()["status"] == "saved"
+        a.adjust = None
+        a.revision = 2
+        a.sequences = dict.fromkeys(levels, 1)
+        a.slot = 2
+    assert (
+        run()["decision"]["on_hit" if paid else "next_attack"]["kind"] == "next_attack"
+    )
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character", modifier=None if paid else 0)}
+    with pytest.raises(c.Conflict):
+        run()
+    a.requirements_checked = True
+
+    def answer(**value):
+        a.answers.append(dict(request=run()["request"], value=value))
+
+    if not paid:
+        answer(faces=[1, 1])
+    answer(d20=[face], dice={})
+    if paid and face != 1:
+        answer(faces=[1] * 5, apply=False)
+    assert run()["status"] == "saved"
+    draft = current[0].draft
+    if paid:
+        assert latest(None, None, None, None, "slot:2") == (2, 0)
+    if (paid and face == 15) or (not paid and face == 1):
+        (effect,) = draft.effects.active
+        assert effect.next_attack.role == ("defender" if paid else "attacker")
+        assert effect.target_ids == ["b"]
+        assert draft.entities[1].hp == 40 - (5 if paid else 2)
+    else:
+        assert not draft.effects or not draft.effects.active

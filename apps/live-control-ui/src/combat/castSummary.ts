@@ -8,7 +8,7 @@ export function castSummary(draft:CombatEncounterDraft){
     const caster=draft.entities.find(row=>last.before?.[row.id]);
     return caster?caster.temp_hp+' temporary HP':'Temporary HP';
   }
-  const saved=catalog.rows.find(row=>row.program===last.artifact&&row.save.on_failure);
+  const saved=catalog.rows.find(row=>row.program===last.artifact&&row.save.on_failure&&!row.type);
   if(saved)return saved.name;
   const restored=draft.entities.reduce((sum,row)=>{
     const prior=last.before?.[row.id]?.hp;
