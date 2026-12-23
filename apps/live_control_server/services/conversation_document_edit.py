@@ -71,12 +71,9 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     if selector == "named":
         # A page name inside the material being replaced or inserted is not
         # independent destination evidence. Require the matching last receipt.
-        from application_state.agent_conversation.revision_destination import named_original
-        remaining = turn.user_text
-        for span in sorted((patch.original, patch.replacement), key=len, reverse=True):
-            if span.strip():
-                remaining = re.sub(re.escape(span), " ", remaining, flags=re.I)
-        if named_original(remaining, {page.document_id: page.title}) is None:
+        title = re.compile(r"(?<!\w)" + re.escape(page.title.strip().casefold()) + r"(?!\w)")
+        shared = any(title.search(span.casefold()) for span in (patch.original, patch.replacement))
+        if shared:
             if not observed:
                 return "Which document should I edit? Please name it separately from the text.", None
             try:

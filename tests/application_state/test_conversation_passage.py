@@ -611,7 +611,7 @@ def test_campaign_word_in_document_title(chat):
     assert chat.read(key).markdown == NEW
 
 
-@pytest.mark.parametrize("case", ["same", "same_named", "different", "different_named", "stale", "stale_named", "duplicate"])
+@pytest.mark.parametrize("case", ["same", "same_named", "different", "different_named", "punctuation_named", "stale", "stale_named", "duplicate"])
 def test_quoted_title_in_previous_result_edit(chat, case, tmp_path):
     selection = "named" if case.endswith("_named") else "previous"
     case = case.removesuffix("_named")
@@ -623,9 +623,11 @@ def test_quoted_title_in_previous_result_edit(chat, case, tmp_path):
         save_page(tmp_path, document, OLD + " A later change.")
     if case == "duplicate":
         chat.add("River", OTHER)
-    title = "Mirathorn" if case == "different" else "River"
+    title = "Mirathorn" if case in ("different", "punctuation") else "River"
     chat.vote = "edit_document"
     chat.edit = dict(target=selection, title=title, operation="replace", original="dusk", replacement=title)
+    if case == "punctuation":
+        chat.edit.update(original="dusk.", replacement=title + ".")
     changed = chat.post("plan", f'In that saved page, replace “dusk” with “{title}”.', previous=first)
     if case == "same":
         assert changed["saved_document"]["document_id"] == document
