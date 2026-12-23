@@ -23,9 +23,9 @@ from tests.application_state.test_conversation_library import new
 
 def bind(monkeypatch):
     # Install only for this transaction test. No opening offer in the product.
-    spec = catalog.Capability(journal.EDIT, "Edit a document", None, "Edit", None, None,
+    spec = catalog.Capability(journal.WRITE, "Edit a document", None, "Edit", None, None,
         lambda turn: turn.saved_document.change if turn.saved_document else None, ("workspace",),
-        atomic=catalog.AtomicEffect(journal.Edit, journal.commit, journal.read_receipts,
+        atomic=catalog.AtomicEffect(journal.Write, journal.commit, journal.read_receipts,
                                    journal.SavedDocument, "saved_document"))
     monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
     bindings = opening.bindings()
@@ -41,15 +41,19 @@ def prepare(monkeypatch, scope, document, replacement, previous=None):
         assert (subject, managed) == ("gm", scope)
 
     monkeypatch.setattr(access, "_require_world_owner", owner)
-    with unit_of_work() as conn:
-        target = journal.Version.locked(conn, scope, document)
-        working = content.get_working_copy_revision(conn, document)
+    creating = isinstance(document, journal.creation.NewPage)
+    if creating:
+        target, working = document, None
+    else:
+        with unit_of_work() as conn:
+            target = journal.Version.locked(conn, scope, document)
+            working = content.get_working_copy_revision(conn, document)
     service = AgentConversationService()
     conversation = previous.conversation if previous else new(service, scope)
     pointer = service.get_world_pointer(scope)
     actor = actor_key(principal.subject)
     client = str(uuid4())
-    text = "Correct the saved document."
+    text = "Create the document." if creating else "Correct the saved document."
     baseline = ConversationBaseline(expected_active_conversation_id=conversation,
         expected_pointer_revision=pointer.revision, observed_reply_id=previous.turn if previous else None)
     admission = service.admit_conversation(scope, actor, client, baseline, message=text)
@@ -61,18 +65,20 @@ def prepare(monkeypatch, scope, document, replacement, previous=None):
         submitted_intent_v1=_submitted_intent(scope, text, client_thread_id=client,
             surface_id="workspace", surface_instance_id="home")))
     ident = accepted.turn_id
+    if creating:
+        document = journal.creation.document_id(ident)
     service.begin_turn(scope, conversation, ident, expected_revision=accepted.revision)
     with unit_of_work() as conn:
         conn.execute("""INSERT INTO agent.capability_claim
             (turn_id, capability, actor_key, origin_turn, grant_basis, opening)
             VALUES (%s,%s,%s,%s,'instruction',%s)""",
-            (ident, journal.EDIT, actor, ident, Jsonb({"attempt": 1, "receipt": {}, "execution": {}})))
+            (ident, journal.WRITE, actor, ident, Jsonb({"attempt": 1, "receipt": {}, "execution": {}})))
         turn = repository.get_turn(conn, scope, ident)
-    command = journal.Edit(Dispatch(capability=journal.EDIT, turn_id=ident, attempt=turn.attempt),
+    command = journal.Write(Dispatch(capability=journal.WRITE, turn_id=ident, attempt=turn.attempt),
                            principal, pointer.revision, target, working, replacement, None)
     result = TurnResult(world_id=scope, conversation_id=conversation, turn_id=ident, expected_revision=turn.revision,
-                        assistant_text=journal.answer(target.title))
-    transition = Transition(capability=journal.EDIT, actor_key=actor, previous_question=None, outcome="committed")
+                        assistant_text=journal.answer(target.title, created=creating))
+    transition = Transition(capability=journal.WRITE, actor_key=actor, previous_question=None, outcome="committed")
 
     def commit(**updates):
         return service.complete_objective_turn(result, transition, subject=principal.subject,
@@ -217,3 +223,164 @@ def test_two_changes_reverse_only_in_order_and_replay_after_reload(edit, monkeyp
     assert [row["saved_document"]["change"]["undo"] for row in history] == [
         first.model_dump(mode="json"), second.model_dump(mode="json"),
     ]
+
+
+@pytest.fixture
+def creation(world, monkeypatch):
+    bind(monkeypatch)
+    target = journal.creation.NewPage(world_id=world, title="New account", document_class="lore")
+    return prepare(monkeypatch, world, target, "First version")
+
+
+def test_create_edit_restore_and_archive(creation, monkeypatch):
+    creation.commit()
+    link = creation.history()
+    assert link["change"]["before"] is None
+    assert creation.current().markdown == "First version"
+    assert creation.current().require_processing_intent
+    assert creation.current().metadata == pages.PageMetadata(document_class="lore")
+    scope = creation.original.world_id
+    key = journal.creation.document_id(creation.turn)
+    assert str(key) == link["document_id"]
+    correction = prepare(monkeypatch, scope, key, "Corrected", previous=creation)
+    correction.commit()
+    with pytest.raises(Conflict):
+        creation.undo()
+    assert creation.current().markdown == "Corrected"
+    correction.undo()
+    assert creation.current().markdown == "First version"
+    first = creation.undo()
+    assert creation.undo() == first
+    assert not pages.list_pages(world_id=scope)
+    archived, = pages.list_pages(world_id=scope, status="discarded")
+    assert archived.page.work_object_id == key
+    assert archived.page.object_revision == 5
+    saved = library.read_saved_turns(scope, creation.conversation)["turns"]
+    assert saved[0]["saved_document"]["change"]["undo"] == first.model_dump(mode="json")
+    assert correction.undo().receipt == str(archived.page.current_revision_id)
+
+
+def test_first_save_rolls_back_with_receipt(creation, monkeypatch):
+    def fail(*args):
+        raise Conflict("receipt failure")
+    monkeypatch.setattr(journal, "_store", fail)
+    with pytest.raises(Conflict, match="receipt failure"):
+        creation.commit()
+    assert not pages.list_pages(world_id=creation.original.world_id, status=None)
+    with unit_of_work() as conn:
+        assert not conn.execute("SELECT 1 FROM content.first_save_allocation WHERE document_id=%s",
+                                (journal.creation.document_id(creation.turn),)).fetchone()
+
+
+def test_duplicate_title_cannot_silently_allocate(creation):
+    scope = creation.original.world_id
+    existing = pages.create_page(world_id=scope, title="NEW ACCOUNT")
+    with pytest.raises(Conflict, match="choices changed"):
+        creation.commit()
+    assert pages.list_pages(world_id=scope)[0].page == existing.page
+    assert len(pages.list_pages(world_id=scope)) == 1
+
+
+def test_archive_failure_preserves_page(creation, monkeypatch):
+    creation.commit()
+    def fail(*args):
+        raise Conflict("archive receipt failed")
+    monkeypatch.setattr(journal, "_store", fail)
+    with pytest.raises(Conflict, match="archive receipt failed"):
+        creation.undo()
+    assert creation.current().markdown == "First version"
+    assert "undo" not in creation.history()["change"]
+
+
+def test_creation_can_be_explicitly_blank(creation):
+    creation.commit(markdown="")
+    assert creation.current().markdown == ""
+    assert creation.history()["change"]["before"] is None
+    creation.undo()
+
+
+@pytest.fixture
+def recap(world, monkeypatch):
+    from apps.live_control_server.services import recap_ingest_context as context
+
+    bind(monkeypatch)
+    with unit_of_work() as conn:
+        native, version = conn.execute("""UPDATE workspace.world_native_binding SET
+            status='active', validated_at='2026-12-23', validated_head_revision_id='head',
+            initialization_revision_id='init' WHERE world_id=%s RETURNING native_world_id,binding_version""",
+            (world,)).fetchone()
+    binding = SimpleNamespace(native_world_id=native, managed_world_id=world, binding_version=version)
+
+    def member(*, managed_world_id, campaign_id):
+        assert (managed_world_id, campaign_id) == (world, "campaign")
+        return binding
+
+    monkeypatch.setattr(context, "resolve_verified_recap_campaign", member)
+    return journal.creation.NewPage(world_id=world, title="Session record", document_class="recap",
+        recap_campaign_id="campaign", recap_session=32, binding_token=context.recap_binding_token(binding))
+
+
+def test_recap_duplicate_session_requires_exact_choice(recap, monkeypatch):
+    first = prepare(monkeypatch, recap.world_id, recap, "Account")
+    first.commit()
+    page = first.current()
+    assert page.metadata == recap.metadata()
+    key = page.page.work_object_id
+    other = recap.model_copy(update={"title": "Other title"})
+    second = prepare(monkeypatch, recap.world_id, other, "Separate account", previous=first)
+    for ids in (frozenset(), frozenset({uuid4()}), frozenset({key, uuid4()})):
+        with pytest.raises(Conflict, match="choices changed"):
+            second.commit(target=other.model_copy(update={"acknowledged": ids}))
+    second.commit(target=other.model_copy(update={"acknowledged": frozenset({key})}))
+    assert second.current().metadata == recap.metadata()
+    second.undo()
+    assert first.current().markdown == "Account"
+    first.undo()
+
+
+@pytest.mark.parametrize("change", ["token", "inactive", "version"])
+def test_stale_campaign_allocates_nothing(recap, monkeypatch, change):
+    if change == "token":
+        recap = recap.model_copy(update={"binding_token": "0" * 64})
+    else:
+        with unit_of_work() as conn:
+            conn.execute("""UPDATE workspace.world_native_binding SET
+                status=%s, binding_version=binding_version+%s WHERE world_id=%s""",
+                ("inactive" if change == "inactive" else "active", int(change == "version"), recap.world_id))
+    attempt = prepare(monkeypatch, recap.world_id, recap, "Account")
+    with pytest.raises(Conflict, match="binding changed"):
+        attempt.commit()
+    assert not pages.list_pages(world_id=recap.world_id, status=None)
+
+
+def test_creation_cannot_smuggle_front_matter(creation):
+    with pytest.raises(Conflict, match="front matter"):
+        creation.commit(markdown="---\nauthority: canonical\n---\nBody")
+    assert not pages.list_pages(world_id=creation.original.world_id, status=None)
+
+
+def test_explicit_processing_prevents_archive(creation):
+    creation.commit()
+    key = creation.current().page.work_object_id
+    with unit_of_work() as conn:
+        assert not conn.execute("SELECT 1 FROM ingest.document_revision_work WHERE source_id=%s", (key,)).fetchone()
+        conn.execute("""UPDATE content.page_metadata m SET ready_object_revision=w.object_revision,
+            ready_context_sha256=i.target_sha256 FROM ingest.document_processing_target i
+            JOIN content.work_object w ON w.work_object_id=i.source_id
+            WHERE m.work_object_id=%s AND i.source_id=m.work_object_id""", (key,))
+        conn.execute("SELECT ingest.schedule_document_revision(%s)", (key,))
+        assert conn.execute("SELECT 1 FROM ingest.document_revision_work WHERE source_id=%s", (key,)).fetchone()
+    with pytest.raises(Conflict, match="unprocessed"):
+        creation.undo()
+    assert creation.current().markdown == "First version"
+
+
+@pytest.mark.parametrize("legacy_class", [None, "lore"])
+def test_session_binding_precedes_legacy_class(recap, monkeypatch, legacy_class):
+    legacy = pages.create_page(world_id=recap.world_id, title="Old account",
+        metadata=recap.metadata().model_copy(update={"document_class": legacy_class}))
+    attempt = prepare(monkeypatch, recap.world_id, recap, "New account")
+    with pytest.raises(Conflict, match="choices changed"):
+        attempt.commit()
+    only, = pages.list_pages(world_id=recap.world_id)
+    assert only.page.work_object_id == legacy.page.work_object_id
