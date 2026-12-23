@@ -149,3 +149,38 @@ document, inventory, campaign and history responses. The ancillary graph
 processing receipt was unavailable. This proves the editor display path only.
 Signed-in writes, the complete route matrix and behavior in an open editor
 when creation itself is reversed remain unverified.
+
+## Creation Undo with Build open
+
+[Clean editor #8800](https://github.com/Drakosfire/DungeonMindBuddy/pull/8800)
+and [draft recovery #8801](https://github.com/Drakosfire/DungeonMindBuddy/pull/8801)
+[shipped together](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51410425125)
+at `58a8f158cdf9`. Home, Build, live and ready returned 200. Signed-out
+identity returned 401. TypeScript passed. Final focused runs passed 517 main
+and 507 serving tests. An earlier main run missed the reconnect catalog
+call count once, consistent with the prior unexplained failure.
+
+Chromium loaded the deployed `index-Bruqnpfh.js` at 1366 and 390 pixels.
+API responses came from a separate controlled Elderwyld rehearsal. Both
+layouts reopened the corrected text and showed the original after edit Undo.
+
+| Creation Undo | Before | Published UI |
+| --- | --- | --- |
+| Clean editor | Archived page stayed editable | Editor closed with a visible archive notice. Reload did not reopen the archived content. |
+| Local edit with save pending | Text disappeared from view after a simulated save failure | Draft stayed visible and available to copy after failure. The guard disabled another save to the archived page in hook tests. |
+
+The browser test interrupted save preparation. It did not establish that
+unsaved edits survive navigation or that the user can save a recovered copy
+automatically. Copy those edits before leaving. The cold URL retained its
+document ID and displayed a different blank editor. No restored document
+or signed-in production mutation is claimed.
+
+## Existing named recap
+
+A separate disposable restore selected the unique Session 31 recap by
+exact title from a new workspace conversation without a prior receipt.
+With controlled model decisions and arguments, the mounted API appended
+one paragraph to the existing document, preserved its metadata and returned
+the same receipt in history. Undo restored the original Markdown and
+metadata. Repeating Undo returned the same result. The configured models
+have yet to select this operation independently on this existing page.
