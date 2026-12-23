@@ -258,6 +258,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Latest supplied group experiment](../../evals/think_with_me/campaign-context-recall.md#latest-supplied-group-experiment) held.** Recall reached 47/52 and reuse stayed at 8/10. Ingest gained four turns. Players lost preparation and reuse, Statblock lost reuse. Both Adventure openings still read saved work alone. Prioritize obtaining session evidence while preserving genuine document requests.
 
+**[Combined chronology and routing](../../evals/think_with_me/campaign-chronology-routing-results.md) stopped.** Both Adventure openings supplied the correct plan. A copied name in the Run citation differed from the record. Preserve the exact rejection and all 17 exposures. No score.
+
 **[Mounted document and evidence profile](../../evals/think_with_me/campaign-context-recall.md#mounted-document-and-evidence-profile) held.** Both Adventure starts searched campaign records and passed. Overall recall stayed at 45/52 and reuse fell to 6/10. Build chose the older session on the same writer payload that passed both Adventure starts. All four missed reuse answers had all three relevant records. Preserve focused-document controls and measure session choice and claim support separately.
 
 **[Historical implications of advice](../../evals/think_with_me/campaign-ground-advice.md#historical-implications-of-advice) held.** Reuse rose from 6 to 8 passes but factual controls fell from 6 to 4. The separate title-aware reading found 37/38 claims supported. Preserve original grades. Require explicit support for each historical premise, including claims introduced by the recommendation, and distinguish roster completeness from a short quotation.
