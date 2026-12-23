@@ -73,7 +73,7 @@ def bind(pair, sheet, attempt):
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "50c4e345c0bee94835d294836297309e2f47ad2d35abd923cea5475967751308"
+        != "c969e575131a2b169b52b8f15d229c87b2a90bc61e80f7988b602a686f302ef4"
     ):
         raise Conflict("Changed rules catalog")
     catalog = json.loads(raw)
@@ -89,12 +89,18 @@ def bind(pair, sheet, attempt):
         name = read("Name" + index[1])
         source = read("Source" + index[1])
         reference = read("Page" + index[1])
-        spec = next(
+        (spec,) = (
             r
             for r in catalog["rows"]
-            if r["name"] == name and r["reference"] == reference
+            if r["name"] == name and reference in r["references"]
         )
         cls = read("CastingClass0")
+        (profile,) = (
+            item
+            for item in spec["grants"]
+            if item["caster"] == cls.lower() and item["source"] == source
+        )
+        spec = {**spec, **profile}
         classes = sheet["classes"].strip()
         match = re.fullmatch(re.escape(cls) + r"\s+(\d+)", classes, re.IGNORECASE)
         if not match:
@@ -103,7 +109,7 @@ def bind(pair, sheet, attempt):
         if sheet.get("level") not in (None, level):
             raise Gap
         if "slots" in spec:
-            if cls.lower() != spec["source"] or source != cls or attempt.selected:
+            if attempt.selected:
                 raise Gap("Review this grant")
             spec = {
                 **spec,
@@ -139,6 +145,8 @@ def bind(pair, sheet, attempt):
         if not attack or int(attack[1]) != bonus:
             raise Gap
         program = json.loads((attack_worker.BUNDLE / "attacks.json").read_bytes())
+        if program["canonical_sha256"] != catalog["pin"]:
+            raise Gap("Mismatched release")
         step = next(
             r["steps"][0]
             for r in program["decision"]["routes"]
@@ -154,13 +162,15 @@ def bind(pair, sheet, attempt):
         if (int(attack[2]), int(attack[3])) != (dice, step["sides"]):
             raise Gap
         fixed = int(attack[4] or 0)
-        if fixed and "slots" in spec:
+        if fixed and (
+            "feature" not in spec or fixed != bonus - prof or level < step["minimum"]
+        ):
             raise Gap("Unexpected attack modifier")
     except (KeyError, TypeError, ValueError, StopIteration) as exc:
         raise Conflict(
             "Check the attack, class, grant and source on the accepted sheet."
         ) from exc
-    if attempt.selected and (source != cls or not fixed):
+    if attempt.selected and ("feature" not in spec or not fixed):
         raise Conflict("Check selected feature.")
     return (
         spec,
@@ -168,7 +178,9 @@ def bind(pair, sheet, attempt):
         {
             "occurrence": digest([attempt.occurrence, attempt.version, source]),
             "action": spec["action"],
-            "source": cls.lower() if source == cls else source,
+            "source": profile["caster"]
+            if source.lower() == profile["caster"]
+            else source,
             "level": level,
             "class_level": level,
             "ability": spec["ability"],
