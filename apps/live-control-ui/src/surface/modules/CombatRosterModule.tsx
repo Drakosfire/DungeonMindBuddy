@@ -930,7 +930,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {effects.rail}
           {casting&&visibleDraft.last_cast?.revision===visibleRecord.revision&&!visibleDraft.last_cast.undone&&!dirty&&
                     <button type="button" disabled={replacingDraft} onClick={()=>void casting.send({undo:visibleDraft.last_cast!.cast})
-                      .catch(e=>setError(e.message))}>Undo cast · {visibleDraft.last_cast.hits} hit{visibleDraft.last_cast.hits===1?'':'s'} · {visibleDraft.last_cast.damage} damage{visibleDraft.last_cast.payment&&` · ${visibleDraft.last_cast.payment.remaining} slots left`}</button>}
+                      .catch(e=>setError(e.message))}>Undo cast · {visibleDraft.last_cast.hits} hit{visibleDraft.last_cast.hits===1?'':'s'} · {visibleDraft.last_cast.damage} damage{visibleDraft.last_cast.payment&&` · Spent 1 level ${visibleDraft.last_cast.payment.pool.split(":")[1]} slot`}</button>}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0} {...effects.cue}>Next turn</button>
         </div>
