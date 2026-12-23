@@ -3,6 +3,19 @@
 DungeonMindBuddy helps tabletop GMs turn campaign sources into material they
 can build with, plan around, and use at the table.
 
+## Start here
+
+Open the DungeonMindBuddy Git checkout or a linked worktree for coding. Run
+`git rev-parse --show-toplevel` to confirm which checkout your shell is using,
+then run project commands from that root.
+
+| Task | Entry point |
+| --- | --- |
+| Inspect or change code | Read [AGENTS.md](AGENTS.md) and find the owner in the [documentation map](Docs/README.md). |
+| Run focused checks | Choose the owning test in the [verification guide](Docs/Guides/GUIDE-development-verification.md#find-the-owning-boundary). Use the [locked setup](#run-locally) if the checkout needs dependencies. |
+| Open Buddy with synthetic data | Follow the [disposable fixture website](Docs/Runbooks/RUNBOOK-local-play-dogfood.md#disposable-fixture-website) from a clean checkout. |
+| Run with DungeonMindServer | Follow the [full local stack](#full-local-stack) for the sibling server and App database. |
+
 - **Build** prepares source documents and reviews extracted material.
 - **Plan** uses campaign context to prepare the next session.
 - **Play** brings prepared material into the live session.
@@ -64,18 +77,26 @@ Python and npm dependencies. Run setup again after dependency or Pi worker
 changes. The setup command shares the checkout's launcher lock with `./run`
 and does not start services or prepare a database.
 
-To exercise the Plan surface with synthetic data, start the
-[disposable fixture website](Docs/Runbooks/RUNBOOK-local-play-dogfood.md#disposable-fixture-website).
-It uses the real Buddy UI and API and an isolated App database.
+The [disposable fixture website](Docs/Runbooks/RUNBOOK-local-play-dogfood.md#disposable-fixture-website)
+uses the real Buddy UI and API with a synthetic Plan and an isolated App
+database. Its runbook covers Docker, launch, status, and shutdown.
 
-Set up a local DungeonMindServer checkout beside Buddy, or point
-`DUNGEONMIND_SERVER_ROOT` at it. The server has its own dependencies and
-configuration, including authentication, trusted hosts, Firebase and enabled
-integrations; consult the [server repository](https://github.com/Drakosfire/DungeonMindServer)
-and its current configuration. Configure Buddy's separate application-state
-database and runtime prerequisites in the
-[local Play runbook](Docs/Runbooks/RUNBOOK-local-play-dogfood.md). Then run
-`./run` and open [the Buddy landing page](http://127.0.0.1:5173/).
+### Full local stack
+
+The launcher looks for DungeonMindServer beside the Buddy checkout by default.
+When a worktree lives elsewhere, export the absolute path to the existing
+server checkout in the shell you will use for diagnosis and startup.
+
+```bash
+export DUNGEONMIND_SERVER_ROOT=/absolute/path/to/DungeonMindServer
+./run doctor
+```
+
+Follow the [server repository](https://github.com/Drakosfire/DungeonMindServer)
+for server setup and the [local Play runbook](Docs/Runbooks/RUNBOOK-local-play-dogfood.md)
+for Buddy's separate application-state database and runtime prerequisites.
+Then run `./run` in the same shell and open the
+[Buddy landing page](http://127.0.0.1:5173/).
 
 In ordinary mode the launcher leaves a service already listening on one of its
 ports in place; it does not establish that listener's checkout or revision. Use ports and
