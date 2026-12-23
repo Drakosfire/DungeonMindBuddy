@@ -284,7 +284,46 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/line)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/restore)
+
+**Revision 16 · Single-creature healing.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/280)
+→ [comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/restore)
+→ [factory export](https://github.com/Drakosfire/RulesIngestion/pull/145)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/23)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8595)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8596).
+
+The four instantaneous healing/scaling entries split into a pair with
+one recipient and a pair with group selection. Two paired runs with the
+frozen 339-root probe retained all 11 earlier proofs and added two recovery
+actions. That gives 13 constructed, two partial and 324 held. The worker
+verified both spells at all nine levels, including stale target rejection.
+Use the accepted grant's casting score once. Reuse the timeline cap.
+Do not restore temporary HP or treat healing as a hit. Verify both class
+and source. Current qualification covers single-class Cleric grants and
+one injured creature above zero with a known maximum and no conflicting
+conditions or active effects. The GM checks reach, visibility, action
+availability and additional modifiers. Zero HP needs a reliable account
+of death, stabilization and the origin of unconsciousness before admission.
+For the mass variants verify roll distribution and the six-target limit
+against the source and the current four-recipient undo contract.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51269024833)
+brings the total to 12 live generated paths (4 attacks, 6 saves, 2 heals).
+The 13th constructed action, Sleep, still uses an authored interaction.
+Full simulation remains unmeasured. On a disposable level-5 Cleric with
+Wisdom 18, Cure Wounds at level 1 rolled 6 + 5 + 4, restored 4 of 15 and
+preserved 5 temporary HP. Healing Word at level 3 rolled 13 on 6d4 and
+restored 17. Both spent one correct slot, survived reload and refunded
+on undo.
+
+Elderwyld test encounter revisions 37–45. Restored the original HP
+and temporary HP after undo and confirmed both pools at 4/4 and 2/2.
+The test records remain. The roster write completed after a failed fetch.
+Check the roster before retrying. [Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51268334520)
+timed out connecting to the host. Verified the predecessor and activated
+the same published image via standalone deploy at c45e40fe59f7. Public
+live and ready returned 200, signed-out current user 401.
 
 **Revision 15 · Line dimensions.** [Paired comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/line)
 confirmed 11 constructed, 2 partial and 326 held across 339. All ten
