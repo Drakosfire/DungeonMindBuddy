@@ -229,6 +229,11 @@ of citations were fully supported, but only five answers also passed
 content review. Check the exact excerpt and the advice together before
 any mounted comparison.
 
+[Short passage context](../../evals/think_with_me/campaign-ground-advice.md#short-passage-context)
+resolved five uncertain citations in a private offline audit. The three
+wrong-source inferences persisted. Test display scope separately from
+source choice and advice quality. No product credit.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.

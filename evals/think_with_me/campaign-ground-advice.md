@@ -562,3 +562,43 @@ prose median was 1.534 seconds and p95 2.476. Billed cost unavailable.
 One observation per writer input with retained controls cannot separate
 sampling variation from instruction effects. No discovery, mounted,
 signed-in or production credit. Historical scores stand.
+
+## Short passage context
+
+**Offline display audit only.** The earlier writer chose excerpts that
+left out details already present in the admitted passage. The saved
+citation route returns the chosen quote. This audit simulated displaying
+the passage alongside that quote. No UI ran and no answer changed.
+
+We matched each of the 79 reuse claims above to its original raw segment,
+selection ID, source kind, title and exact quote in the corresponding
+writer input. For a scene note or prepared roster in an untruncated
+record, we included the same selected passage if at most 256 characters.
+The limit is an exploratory display bound. We added context to 47 claims
+(30 notes and 17 rosters). Three roster quotes already covered the entire
+passage and 29 plan quotes stayed unchanged. We never joined records.
+
+Two fresh readers reviewed the shuffled pool in opposite orders. They
+agreed on all 79. All 71 previously supported claims stayed supported.
+All five previously uncertain claims had support with the surrounding
+text. Three inferences about reserve status still lacked support because
+the attached source established preparation only.
+
+| Retained writer | Supported with context | All citations supported | Also passed content |
+|---|---:|---:|---:|
+| One fact per citation | 41/44 | 7/10 | 7/10 |
+| Roster scope | 35/35 | 9/10 | 8/10 |
+
+The second writer still omitted the Prep answer and contradicted the
+evidence in Graph advice. An empty citation set gets no credit. These
+are diagnostic judgments using a different display and fresh readers.
+Keep both holds and all original scores. This audit leaves longer notes,
+multiple rosters, truncation, private neighboring material and actual
+citation reopening untested.
+
+For any implementation, preserve the exact quote and digest. Bind
+context to the same authorized World, turn, read, revision, passage
+and visible range. Check permissions again at open. Keep historical
+replay and quote-only fallback. A complete passage can still describe
+only one of several encounters. Never infer session-wide absence from
+one such roster.
