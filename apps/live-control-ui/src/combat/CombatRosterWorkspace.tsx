@@ -1,3 +1,4 @@
+import {TrackerTargets,TargetRow,type Targeting} from './TrackerTargets';
 import {Lines} from './SummonAction';
 import type {Commit} from './summon';
 import {CombatPlayerSheet} from "../players/CombatPlayerSheet";
@@ -32,6 +33,9 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
 }) {
   const [selection, setSelection] = useState<{id: string; trigger: HTMLButtonElement} | null>(null);
   const [modal, setModal] = useState(false);
+  const host=useRef<HTMLDivElement>(null);
+  const [targeting,setTargeting]=useState<Targeting|null>(null);
+  const aiming=!!targeting;
   const dialog = useRef<HTMLDialogElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -63,12 +67,18 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
     return () => controller.abort();
   }, [worldId, encounterId, actorId, sourceId, digest, sourceKey]);
   useLayoutEffect(() => {
+    if(aiming){
+      dialog.current?.close();
+      workspace.current?.querySelector<HTMLElement>('.tracker-pick button:enabled')?.focus({preventScroll:true});
+      host.current?.scrollIntoView?.({block:'nearest'});
+      return;
+    }
     if (hasSource && modal && dialog.current && !dialog.current.open) dialog.current.showModal();
     if (hasSource && !modal && panel.current) {
       panel.current.focus({preventScroll: true});
       panel.current.scrollIntoView?.({block: 'nearest'});
     }
-  }, [selection, modal, hasSource]);
+  }, [selection, modal, hasSource, aiming]);
   useEffect(() => {
     if (selection && !hasSource) {
       setSelection(null);
@@ -110,9 +120,11 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
       : <p role="status">Opening the original corpus sheet…</p>}
   </>;
 
-  return <div ref={workspace} tabIndex={-1} role="region" aria-label="Combat roster and statblock" className="combat-roster-workspace">
-    <div className={`combat-roster-workspace-layout${hasSource && !modal ? ' has-projection' : ''}`}>
-      {sheet && (modal
+  return <div ref={workspace} tabIndex={-1} role="region" aria-label="Combat roster and statblock" className="combat-roster-workspace"
+    onKeyDown={event=>{if(targeting&&event.key==='Escape'){event.stopPropagation();targeting.cancel()}}}>
+    <div ref={host} hidden={!aiming}/>
+    <div className={`combat-roster-workspace-layout${aiming ? ' is-targeting' : hasSource && !modal ? ' has-projection' : ''}`}>
+      <TrackerTargets.Provider value={{host,sheet:dialog,set:setTargeting}}>{sheet && (modal
         ? <dialog ref={dialog} id={regionId} className="combat-mechanics-dialog"
             aria-label={`Projected statblock for ${selected?.name}`}
             onKeyDown={event => {if (event.key === "Escape") event.stopPropagation();}}
@@ -122,9 +134,9 @@ export function CombatRosterWorkspace({playerWorld, casting, spend, commit, draf
         : <aside ref={panel} tabIndex={-1} id={regionId} className="combat-statblock-projection"
             aria-label={`Projected statblock for ${selected?.name}`}>
             {sheet}
-          </aside>)}
-      <CombatRosterTable visibilityKey={visibilityKey} undo={undo} footer={footer} draft={draft}
-        renderRow={(entity, hidden) => renderRow(entity, {
+          </aside>)}</TrackerTargets.Provider>
+      <CombatRosterTable visibilityKey={visibilityKey} undo={aiming?null:undo} footer={aiming?null:footer} draft={draft}
+        renderRow={(entity, hidden) => targeting ? <TargetRow key={entity.id} entity={entity} mode={targeting} hidden={hidden}/> : renderRow(entity, {
           hidden,
           available: Boolean(entity.companion_card || (playerWorld && entity.player_sheet) || entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
           selected: entity.id === selected?.id && hasSource, regionId,

@@ -1,3 +1,4 @@
+import {CombatRosterWorkspace} from './CombatRosterWorkspace';
 import {afterEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {CombatPlayerSheet} from '../players/CombatPlayerSheet';
@@ -15,7 +16,7 @@ it.each([['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Wa
   const actor=playerActor(record,'w');
   const draft:CombatEncounterDraft={schema:'dmb_combat_encounter_draft_v1',title:'Session',round:2,
     active_turn_entity_id:actor.id,round_start_entity_id:actor.id,queue_model:'circular_barrel_v1',
-    groups:[],provenance:[],entities:[actor,{...actor,id:'b',name:'Target',ac:15}]};
+    groups:[],provenance:[],entities:[actor,{...actor,id:'b',name:'Target',ac:15},{...actor,id:'c',name:'Other',ac:13}]};
   vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
   vi.spyOn(api,'companion').mockResolvedValue(null);
   vi.spyOn(api,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'a'.repeat(64),review:'accepted'},evidence:{spans:[
@@ -25,9 +26,37 @@ it.each([['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Wa
     {page:1,id:'caster',text:cls,locator:{field:'spellCastingClass0'}},
     {page:1,id:'grant',text:grant,locator:{field:'spellSource1'}}]}}} as api.SavedReading);
   const send=vi.fn(async (x:any)=>x.answers.length?{status:'saved'}:{status:'ask',request:'q',bonus:7,damage_type:'Fire',decision:x.targets.length?
-    {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,eligible:['b']}});
+    {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,eligible:['b','c']}});
   const casting={key:'world-revision',send} as Casting;
   const close=vi.fn();
+  const mount=()=>render(<CombatRosterWorkspace playerWorld="test" casting={casting} draft={draft} renderRow={(e,p)=>
+    <tr key={e.id}><td><button onClick={ev=>p.open(ev.currentTarget)}>Sheet {e.name}</button></td></tr>}/>);
+  mount();
+  fireEvent.click(screen.getByText('Sheet Pilot'));
+  if(cls==='Wizard')fireEvent.click(await screen.findByLabelText('Open as modal'));
+  fireEvent.click(await screen.findByRole('button',{name:'Cast '+name}));
+  const target=await screen.findByLabelText('Target Target');
+  expect(screen.getByLabelText('Target Pilot')).toBeDisabled();
+  fireEvent.click(target.closest('tr')!);
+  expect(target).toHaveAttribute('aria-pressed','true');
+  if(count>1){
+    fireEvent.click(target);
+    expect(target).toHaveTextContent('×2');
+    fireEvent.click(screen.getByLabelText('Remove attack from Target'));
+    expect(target).toHaveTextContent('×1');
+  }
+  fireEvent.keyDown(target,{key:'Escape'});
+  expect(screen.queryByLabelText('Target Target')).toBeNull();
+  expect(send).toHaveBeenCalledTimes(1);
+  fireEvent.click(await screen.findByRole('button',{name:'Cast '+name}));
+  fireEvent.click(await screen.findByLabelText('Target Target'));
+  fireEvent.click(screen.getByLabelText('Target Other'));
+  fireEvent.click(screen.getByText(/Roll attacks/));
+  await screen.findByLabelText('d20');
+  expect(send.mock.lastCall?.[0].targets).toEqual(count===1?['c']:['b','c']);
+  expect(Object.keys(send.mock.lastCall?.[0].rulings)).toEqual(count===1?['c']:['b','c']);
+  fireEvent.click(screen.getByLabelText('Cancel cast'));
+  cleanup();
   const open=()=>render(<CombatPlayerSheet casting={casting} world="test" pin={actor.player_sheet!} actor={actor} draft={draft} close={close}/>);
   open();
   fireEvent.click(await screen.findByRole('button',{name:'Cast '+name}));
