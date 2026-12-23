@@ -79,6 +79,8 @@ export interface EffectInstruction {
 
 export interface OngoingEffect extends EffectLinks {
   condition?: {action:string;program:string;name:string;until:"end_caster_next_turn";source_turn_started:boolean};
+  prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
+    expires:"source_next_end"|"target_next_start";source_turn_started:boolean};
   speed?: {action:string;kind:"reduce_speed";feet:number;include_special:true;expires:"source_next_start"};
   stages?: {phase:"first"|"repeat"|"final";initial:string;final:string;ends_on_damage:boolean};
   end_queued_for?: string;
@@ -189,7 +191,11 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
   for (const effect of state.active) {
     if(effect.condition&&(effect.speed||effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
       effect.summon_ids.length||effect.rounds_left!==null||!effect.target_ids.length))return false;
-    if(effect.speed&&(effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
+    const ban=effect.prevention;
+    if(ban&&(effect.condition||effect.speed||
+      (ban.operation==='regain_hp')!==(ban.expires==='source_next_end')||
+      (ban.source_turn_started&&ban.expires!=='source_next_end')))return false;
+    if((effect.speed||ban)&&(effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
       effect.summon_ids.length||effect.rounds_left!==null||effect.target_ids.length!==1))return false;
     if(effect.stages&&(!effect.owner_id||effect.target_ids.length!==1||effect.instructions.length!==1||
       effect.instructions[0].action!=="save"||!state.active.some(owner=>owner.id===effect.owner_id&&owner.concentration)))return false;
@@ -219,6 +225,6 @@ export function rowEffects(active:OngoingEffect[],id:string) {
     if(change&&effect.target_ids.includes(id)&&change.feet>(strongest.get(change.action)?.speed?.feet??0))
       strongest.set(change.action,effect);
   }
-  return active.filter(a=>a.speed ? strongest.get(a.speed.action)===a :
+  return active.filter(a=>a.prevention ? a.target_ids.includes(id) : a.speed ? strongest.get(a.speed.action)===a :
     (!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
 }
