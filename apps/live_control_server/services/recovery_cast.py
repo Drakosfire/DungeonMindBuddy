@@ -21,7 +21,7 @@ def resolve(saved, attempt, spec, grant, rows, blocked):
     affected = {
         k
         for effect in (state.active if state else [])
-        if not effect.prevention
+        if not effect.prevention and not effect.terrain
         for k in [effect.source_id, *effect.target_ids]
     }
     if actor.id in affected:

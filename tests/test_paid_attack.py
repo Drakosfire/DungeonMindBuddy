@@ -1466,3 +1466,77 @@ def test_mixed_save(monkeypatch, cls, ability, name, page, tier, count, kinds):
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
     assert current[0].draft.entities == saved.draft.entities
     assert current[0].draft.effects == saved.draft.effects
+
+
+@pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
+@pytest.mark.parametrize("tier", [4, 5, 9])
+def test_cast_ground_once_after_success(monkeypatch, tier):
+    saved, a, pair, sheet = wizard()
+    cls, ability, name, page, levels = "Wizard", "INT", "Ice Storm", 287, [4, 5, 9]
+    sheet.update(classes="Wizard 17", attacks="")
+    spans = pair[1].evidence.spans
+    spans[:] = [v for v in spans if "SlotHeader" not in v.id]
+    for span in spans:
+        span.text = {
+            "spellName1": name,
+            "spellCastingClass0": cls,
+            "spellCastingAbility0": ability,
+            "spellSource1": cls,
+            "spellPage1": f"PHB-2024 {page}",
+        }.get(span.id, span.text)
+    for k, value in [
+        ("spellSaveDC0", "15"),
+        *((f"spellSlotHeader{n}", "1 Slot O") for n in levels),
+    ]:
+        spans.append(
+            NS(id=k, page=5, text=value, locator=Widget(field=k, occurrence=1))
+        )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run()["reason"] == "slots"
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.revision = 2
+    a.adjust = None
+    a.sequences = {str(n): 1 for n in levels}
+    assert run()["decision"]["options"] == levels
+    a.slot = tier
+
+    assert run()["decision"]["terrain"]["ends"] == "end_of_casters_next_turn"
+    a.targets = ["a", "b"]
+    a.rulings = {
+        k: c.Ruling(
+            scope="character",
+            modifier=0,
+            defenses={"Cold": "normal", "Bludgeoning": "normal"},
+        )
+        for k in a.targets
+    }
+    a.requirements_checked = True
+    q = run()
+    assert q["decision"]["roll_pools"] == [
+        {"type": "Bludgeoning", "count": tier - 2, "sides": 10},
+        {"type": "Cold", "count": 4, "sides": 6},
+    ]
+    faces = [10] + [1] * (tier - 3) + [6, 1, 1, 1]
+    a.answers.append({"request": q["request"], "value": {"faces": faces}})
+    for _ in a.targets:
+        q = run()
+        assert q["decision"]["kind"] == "save"
+        a.answers.append({"request": q["request"], "value": {"d20": [20], "dice": {}}})
+    result = run()
+    assert result["status"] == "saved" and result == run()
+    after = current[0].draft
+    assert after.last_cast.payment.remaining == 0
+    assert [e.hp for e in after.entities] == [40 - (tier + 7) // 2 - 4] * 2
+    (zone,) = after.effects.active
+    assert (
+        zone.source_id == "a"
+        and zone.target_ids == []
+        and not zone.terrain.source_turn_started
+    )
+    assert zone.terrain.extra_foot_per_foot == 1
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
+    assert current[0].draft.entities == saved.draft.entities
+    assert current[0].draft.effects == saved.draft.effects

@@ -293,6 +293,22 @@ def change(saved, attempt, result, payment=None):
             if saved.draft.effects is not None:
                 old = saved.draft.effects.model_dump(mode="json")
             _activate(data, event, attempt.cast)
+    if ground := result.get("ground"):
+        if saved.draft.effects is not None:
+            old = saved.draft.effects.model_dump(mode="json")
+        _timed(
+            data,
+            "ground:" + str(attempt.cast),
+            ground["label"],
+            ground["source"],
+            [],
+            terrain={
+                **ground["term"],
+                "action": ground["action"],
+                "program": ground["program"],
+                "source_turn_started": False,
+            },
+        )
     if (effect := result.get("condition_effect")) and effect["targets"]:
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")
@@ -341,6 +357,7 @@ def undo(saved, cast, refund=None):
             (item.get("speed") or item.get("prevention"))
             and item["id"] == "hit:" + str(cast)
         )
+        or (item.get("terrain") and item["id"] == "ground:" + str(cast))
         or (item.get("condition") and item["id"] == "save:" + str(cast))
         for item in data.get("effects", {}).get("active", [])
     ):
