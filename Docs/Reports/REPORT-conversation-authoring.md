@@ -1,0 +1,42 @@
+# Conversational document authoring
+
+[Agent intelligence 4A](../Roadmaps/ROADMAP-agent-intelligence.md) · Buddy b66f0c41175 · Baseline open
+
+**The first observed failure is a missing operation.** The Elderwyld Session 32 request returned prose. The World opening did not offer creation of a populated document. Improving the writing alone cannot produce the saved recap.
+
+## Original attempt
+
+The supplied private Elderwyld trace recorded one completed attempt, with discussion selected (0.46) and editable chat drafts next (0.41). Neither saves a document. Retrieval finished with zero selections. The historical user account supplies the intended outcome. The trace references prompts and cannot independently establish the full original utterance or prove database state. Preserve it separately from a fresh mounted run.
+
+| Measure | Evidence |
+|---|---|
+| Recorded start to close | 4.901 seconds, one attempt |
+| Calls | One Jev decision and one Luna writer. Count each provider attempt once across lifecycle and usage updates. |
+| Tokens | 3,323 input and 321 output |
+| First visible text, saved document, Undo | Browser time unknown. No document receipt or reversal to time. |
+| Cost | Total unavailable. Partial list estimates do not establish billed cost. |
+
+## Current capability boundary
+
+At the pinned revision, project all five [registered bindings](../../apps/live_control_server/services/conversation_opening.py) through [opening_action_menu](../../src/application_state/agent_conversation/surface_action_catalog.py) for World with editable chat and accents enabled. Compare no editor, Build, Adventure and Play with both saved and draft reads available. Include suggestions for Build and Adventure. This deliberately checks the widest menus before principal and editor restrictions. No shape includes general page creation. A registered capability does not prove availability to a particular user.
+
+| [Route keys](../../apps/live-control-ui/src/chrome/appChromeConfig.ts) | [Host placement](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx) | Existing path and limit |
+|---|---|---|
+| index, graph, surface, ingest, players, combat, statblock | Workspace when admitted | Chat draft or eligible passage operation. No open editor required for discussion. |
+| build | Build | An eligible suggestion can target the current editor. A suggestion is not a committed page. |
+| plan | Adventure editing | A suggestion targets the adventure. It cannot stand in for a new Build document. |
+| play | Active session | Session context can inform a reply. A document request must leave play unchanged. |
+
+All ten route keys still require individual desktop and narrow runs, including deep links and redirects. No end-to-end credit from menu inspection.
+
+- **Create.** [Lore confirmation](../../src/application_state/agent_conversation/lore_page_confirmation.py) requires an exact review and calls [create_committed_lore_page](../../src/application_state/content/pages.py). That transaction creates reviewed lore without a recap binding. Preserve the review path when requested. General creation needs the intended class, scope, content and first revision together.
+- **Edit.** [Passage execution](../../apps/live_control_server/services/conversation_passage.py) requires a hosted owner. The [passage writer](../../src/application_state/agent_conversation/passage_action.py) excludes dirty and session-bound pages. Do not remove those guards to make a recap test pass.
+- **Undo.** Reuse the [saved turn endpoint](../../apps/live_control_server/routes/conversation_library.py), owner dispatch and [receipt UI](../../apps/live-control-ui/src/agentInteraction/SavedAction.tsx). The server locks the original turn and resolves an inverse from its recorded owner. Existing Graph and passage presentation cannot by itself prove document Undo. Verify the committed revision, later changes and original actor before restoring content or archiving a new document.
+
+## Existing checks and missing evidence
+
+[B04](../../evals/right-action-coverage.md) already distinguishes STANDALONE-PAGE, CONNECTED-PAGE, LONG-CHAT-PAGE and PAGE-EDIT. The [frozen scheduler](../../evals/families/agency_cases.py) registers PAGE-EDIT-3 primary and stale_target for these groups. It does not execute the remaining document rows. Use the [existing readback](../../evals/families/agency_build.py) for proposal identity and neighbor protection. Preserve the original confirmation expectations. Check the authorized direct-save delta separately under those families. Use B05 for history and [ACT](../../evals/plan-authoring-benchmark.md#act-show-and-undo) for execution and reversal.
+
+The existing B03 Elderwyld lab matched the pinned graph head and epoch 1441. Its App schema was 0293 with eight active plans and 15 active authored pages, all lore, zero bound recaps. The [signed-in inventory](REPORT-agent-intelligence-campaign-evidence.md#elderwyld-evidence-continuity) included actual recaps and duplicate sessions. The older lab is insufficient for the current recap workflow. No lab or campaign records changed during inspection.
+
+**Open acceptance.** Verify a protected populated Elderwyld copy against the actual page inventory and campaign bindings. Prove separate writable targets before mutation. Reproduce the original request there, capture the actual offered menu, visible and durable results, and independently inspect the target. Then run the [full document matrix](../Roadmaps/ROADMAP-agent-intelligence.md#tool-benchmark-contract). Do not treat this single historical miss as a suite-wide score.
