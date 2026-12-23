@@ -284,7 +284,42 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/ignition)
+
+**Third delivery · area consequences.** [Gold revision 14](https://github.com/Drakosfire/DungeonOverMind/pull/276)
+→ [paired audit](https://github.com/Drakosfire/RulesIngestion/pull/139)
+→ [release](https://github.com/Drakosfire/RulesIngestion/pull/140)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/21)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8585)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8586).
+
+Five instantaneous spells share the audit's damage, save, scaling and world
+requirements. Burning Hands and Fireball share an ignition rule even though
+one has a sibling clause and the other shares the damage owner. Check both.
+The same revised reader measured 8 → 10 constructed, 2 partial, 327 held
+across 339. All previous proofs survived. The worker accepted both base
+levels and ninth-level slots and rejected swapped damage programs.
+One creature save cannot decide an area consequence. Show it once during
+targeting and on the current saved receipt, including after successful saves.
+The GM selects recipients and tracks objects, including reversing external
+changes after Undo. More than four recipients still require manual resolution.
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51260358506)
+activated acd8a38c3bec. Elderwyld test revisions 26–31 used a disposable
+single-class level-5 Wizard. At DC 15 both targets saved against 15 damage
+in the 15 ft cone and took 7 each. In the 20 ft radius sphere they took
+16 and 33 from one roll of 33. Both notices survived reload alongside
+HP and one slot spent (3/4 at level one, 1/2 at level three respectively).
+Undo cleared each notice and restored HP and balances. The test records
+remain. Nine generated live paths under qualified grants, one additional
+constructed root (Sleep with authored UI), full simulation unmeasured.
+
+Next candidate from the same five is Lightning Bolt (SRD p. 144).
+The audit already lists line length and width. The action factory and
+exporter currently admit a single extent for cone or sphere here.
+Test both line dimensions independently and require the ignition evidence.
+Recheck the full matrix before choosing. Blight and Cone of Cold need
+separate consequence review.
 
 **Second delivery · paid saves.** [Graph release](https://github.com/Drakosfire/RulesIngestion/pull/138)
 → [Resource quotes](https://github.com/Drakosfire/RulesEngine/pull/20)
@@ -321,7 +356,7 @@ Inflict Wounds replaced the selected target, dealt 8 from 17 on a save
 and spent one slot. Both survived reload. Undo restored all HP and the
 respective balances to 1/1 and 4/4. Roster writes again outlasted the
 browser timeout. Check the saved roster before retrying.
-Seven generated spells have live paths under qualified grants. The eighth
+At revision 13 seven generated spells had live paths under qualified grants. The eighth
 constructed root is Sleep. Its existing authored form does not count as
 a generated lifecycle. Check the audit before selecting again.
 
