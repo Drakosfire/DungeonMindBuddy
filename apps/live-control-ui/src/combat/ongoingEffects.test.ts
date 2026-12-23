@@ -421,3 +421,30 @@ it('keeps later checks for other recipients during backdated saves',()=>{
   expect(next.effects!.history!.decisions.filter(d=>d.actor==='wolf')).toHaveLength(1);
   expect(resolvePrompt(next,next.effects!.pending[0].id,{result:'success'}).effects!.active).toEqual([]);
 });
+
+import {rowEffects} from './ongoingEffects';
+import {endEffect as endTimed} from './effectResolution';
+const slow:OngoingEffect={...focus,id:'slow',target_ids:['target'],summon_ids:[],concentration:false,
+  speed:{kind:'reduce_speed',action:'opaque',feet:10,expires:'source_next_start',include_special:true}};
+
+it('expires a restored speed change on a new source start only',()=>{
+  const draft=beginEffect(encounter(),slow);
+  const target=step(step(draft));
+  expect(target.active_turn_entity_id).toBe('target');
+  const restored=JSON.parse(JSON.stringify(target));
+  const replay=step(step(restored,'previous'));
+  expect(replay.effects!.active).toEqual([slow]);
+  const next=step(replay);
+  expect(next.active_turn_entity_id).toBe('caster');
+  expect(next.effects!.active).toEqual([]);
+  expect(next.effects!.history!.ticks.slice(-2).map(t=>t.kind)).toEqual(['turn.start','effect.ended']);
+  expect(endTimed(target,slow.id).effects!.active).toEqual([]);
+});
+
+it('shows one same-action reduction with independent caster clocks',()=>{
+  const second={...slow,id:'other',source_id:'wolf',speed:{...slow.speed!,feet:15}};
+  const both=beginEffect(beginEffect(encounter(),slow),second);
+  expect(rowEffects(both.effects!.active,'caster')).toEqual([]);
+  expect(rowEffects(both.effects!.active,'target')).toEqual([second]);
+  expect(rowEffects(step(both).effects!.active,'target')).toEqual([slow]);
+});

@@ -40,8 +40,21 @@ class SaveStages(_State):
     ends_on_damage: bool
 
 
+class SpeedChange(_State):
+    action: Identity
+    kind: Literal["reduce_speed"]
+    feet: int = Field(ge=1, le=100)
+    include_special: Literal[True]
+    expires: Literal["source_next_start"]
+
+
 class OngoingEffect(_State):
-    stages: SaveStages | None = Field(default=None, exclude_if=lambda value: value is None)
+    speed: SpeedChange | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    stages: SaveStages | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     id: Identity
     name: Label
     source_id: Identity
@@ -53,8 +66,26 @@ class OngoingEffect(_State):
     rounds_left: int | None = Field(ge=0, le=9999)
     instructions: list[EffectInstruction] = Field(max_length=8)
     # Decisions already issued at the current turn boundary, retained across saves.
-    end_queued_for: Identity | None = Field(default=None, exclude_if=lambda value: value is None)
+    end_queued_for: Identity | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     round_queued: bool = Field(default=False, exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def check_speed(self):
+        if self.speed and (
+            self.concentration
+            or self.stages
+            or self.owner_id
+            or self.instructions
+            or self.summon_ids
+            or self.rounds_left is not None
+            or len(self.target_ids) != 1
+        ):
+            raise ValueError(
+                "A timed Speed change needs one recipient and its own source turn"
+            )
+        return self
 
 
 class EffectPrompt(_State):
