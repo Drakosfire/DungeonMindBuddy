@@ -339,3 +339,37 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
     assert "No usable session passage" in gap.instructions
     assert "share the latest end time" in gap.instructions
     assert "session_record_claim" not in gap.instructions
+
+
+def test_ordinary_page_attribution_only_for_world_answers():
+    page = dict(related_page_instructions="Cite the supplied page.")
+    prompt = compose_response_prompt(world_discussion=True, **page)
+    assert prompt.instructions.count("A page title alone cannot establish") == 1
+    assert "For questions about the text itself, answer directly" in prompt.instructions
+    assert "no verified Recap designation in this evidence" in prompt.instructions
+    assert "inside the quoted title" in prompt.instructions
+    assert "only to name the specific gap" in prompt.instructions
+    assert "Cite the supplied page." in prompt.instructions
+    for args in (
+        page,
+        dict(world_discussion=True),
+        dict(world_discussion=True, recap_pages=True),
+        dict(world_discussion=True, task="clarify", **page),
+        dict(world_discussion=True, current_draft={"requested_change": "replace_selection"}, **page),
+    ):
+        other = compose_response_prompt(**args)
+        assert "A page title alone cannot establish" not in other.instructions
+
+
+def test_ordinary_page_does_not_displace_session_evidence():
+    claims = [{"properties": {"kind": {"const": kind}}}
+              for kind in ("session_record_claim", "related_page_claim")]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": claims}}}}
+    prompt = compose_response_prompt(
+        world_discussion=True, completed_sessions=True, answer_schema=schema,
+        related_page_instructions="Cite the supplied page.",
+    )
+    assert "session_record_claim" in prompt.instructions
+    assert "When only these pages support a claim about play" in prompt.instructions
+    assert "First, use related_page_claim" in prompt.instructions
+    assert "No usable session passage" not in prompt.instructions
