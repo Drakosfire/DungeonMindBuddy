@@ -319,9 +319,18 @@ def ledger(directory, record, group):
             immutable_save(path, "session-ledger", row["execution"])
 
 
-def observe_group(session, group, directory, record, steps):
+def observe_group(session, group, directory, record, steps, *, recap=False):
+    if recap and (len(group) != 1 or len(steps) != 1):
+        raise ValueError("Expected one recap Send")
     try:
-        turns.record_group(session, group, directory)
+        if recap:
+            turns.record_group(session, group, directory, supplemental_steps=steps)
+            # Close the original attempt before stopping. No null-answer grading.
+            (row,) = load(directory, "delivery")
+            if "delivery_failure" in row["hard"]:
+                raise ValueError("Interrupted recap delivery")
+        else:
+            turns.record_group(session, group, directory)
         journey.retain(session, directory, steps)
         world_projection.retain(
             directory, group, "candidate", record, pi=True, pi_options=OPTIONS

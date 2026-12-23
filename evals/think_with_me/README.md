@@ -176,3 +176,8 @@ retains both displayed states, history, provider attempts, delivery veto and
 effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
+
+Single-Send recap comparisons pass their frozen page step to the same verifier.
+On interruption they close capture and stop before grading or another Send.
+This does not enable continuation in the 59-Send schedule or recover a
+missing marker in [the stopped D07 comparison](campaign-cited-attribution-results.md).
