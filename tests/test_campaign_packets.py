@@ -60,3 +60,26 @@ def test_only_seeded_sources():
     assert not any(r["document_class"] == "prepared roster" for r in records)
     case = packets.CASES[8]
     assert packets.records(case, [])[-1]["body"] == list(case.roster)
+
+
+def test_retained_display_failure_still_allows_prose_grading(monkeypatch, tmp_path):
+    from evals.think_with_me.recap_replay import account_reopened
+    case = packets.CASES[3]
+    title = case.documents[0].title
+    pages = dict(forwarded=[title], cited=[title], display_failures=[["after", 0]])
+    row = dict(prompt=case.message, answer="account", pages=pages)
+    data = {
+        "assessment": row, "fixture": {"record": {}}, case.key: {},
+        case.key + "-candidate": dict(assessment=packets.digest(row), fixture="pin"),
+        "reloaded-world": dict(saved=dict(user_text=case.message, assistant_text="account")),
+    }
+    monkeypatch.setattr(packets, "load", lambda _, name: data[name])
+    monkeypatch.setattr(packets, "fixture_digest", lambda *args: "pin")
+    fresh = dict(pages, display_failures=[("after", 0)])
+    monkeypatch.setattr(packets, "audit", lambda *args: fresh)
+    assert packets.answer(tmp_path, 3, "candidate")["answer"] == "account"
+    assert not account_reopened(case, fresh)
+    for failures in ([], [("before", 0)], [("after", False)]):
+        fresh["display_failures"] = failures
+        with pytest.raises(ValueError, match="Changed page assessment"):
+            packets.answer(tmp_path, 3, "candidate")

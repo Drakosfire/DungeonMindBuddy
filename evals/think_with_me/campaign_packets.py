@@ -5,6 +5,7 @@ from secrets import randbelow, token_hex
 from .campaign_comparison import CASES
 from .full_replay import require
 from .recap_lab import NEUTRAL
+from .recap_readback import _same
 from .recap_replay import audit
 from .recap_run import PRODUCTS, fixture_digest
 from .reload_evidence import load
@@ -60,7 +61,7 @@ def answer(run, index, arm):
     # Reconstruct forwarded order from the ledger and compare the actual
     # request with it, including every group, session and page body.
     pages = audit(path, case, arm, fixture["record"], saved)
-    require(pages == row["pages"], "Changed page assessment")
+    require(_same(pages, row["pages"]), "Changed page assessment")
     return dict(question=case.message, records=records(case, pages["forwarded"]),
                 answer=row["answer"])
 
