@@ -206,3 +206,34 @@ Chromium opened conversation, loaded two saved results and accepted unsent text 
 - The /play and /plan aliases and the /surface shell
 
 These checks cover composer access only. The browser intercepted APIs. Several underlying page services were unavailable in the fixture, including active play. Aliases and shell access carry no additional workflow credit. Signed-in production mutations still require an isolated Elderwyld copy.
+
+## Mounted route matrix
+
+All 72 controlled writes passed on the exact tree of `58a8f158cdf9`. Chromium submitted a probe against an intercepted owner API on the deployed bundle at 1366 and 390 pixels. All 24 captured requests contained the expected World, surface, matching turn IDs, message and a conversation baseline. No origin_work was attached. We reused each request in disposable databases, substituting the authoring message and the clone's current conversation baseline. This preserves route identity but does not exercise an active editor or a running session.
+
+| Create and independent named edit origin | Follow-up correction origin |
+| --- | --- |
+| Home | Adventure planning |
+| Build | Adventure run mode |
+| Graph | Combat |
+| Adventure planning | Players |
+| Adventure run mode | Statblock |
+| Combat | Ingest |
+| Players | Surface shell |
+| Statblock | /play |
+| Ingest | /plan |
+| Surface shell | Home |
+| /play | Build |
+| /plan | Graph |
+
+Each row passed at both widths. The aliases and shell are URL checks. The 24 create and correct pairs each used one fresh Elderwyld restore. Each named edit used another independent restore. Owner authentication and both provider replies were controlled. The mounted application executed the writes and reversals against PostgreSQL.
+
+| Operation | Passed | Median Send (ms) | Nearest-rank p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Create populated Session 32 recap | 24/24 | 788.5 | 816 |
+| Correct heading by prior receipt from another origin | 24/24 | 397.5 | 417 |
+| Append to existing Session 31 by title | 24/24 | 797 | 826 |
+
+Each saved document ID matched the record and snapshot, and committed Markdown matched independent page reads. Reversing the correction restored the original recap before creation Undo returned the inventory to 51 original IDs. Named edits preserved metadata and Undo restored the original text. All 72 repeated Undo requests returned the same receipts and reloaded history showed the inverses. Private audit index SHA-256 `46fa374275f309cb21dfa15ec7aa908b70be663bcf6ec91572ebd15fb08972df`.
+
+The times measure mounted HTTP only, with zero external inference calls. The browser did not receive the service responses in this test. Live decision quality, navigation during execution, cold browser reopen, populated editor context, negative controls and signed-in production coverage remain separate requirements.
