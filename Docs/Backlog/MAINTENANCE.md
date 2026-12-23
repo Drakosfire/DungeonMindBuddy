@@ -2,6 +2,19 @@
 
 This queue holds the maintenance items explicitly transferred out of the root product backlog. A transfer keeps an item open; it does not imply completion, priority, or authorization to implement. The component owner remains responsible for the technical boundary.
 
+## Existing implementation lanes
+
+The open PR and its owning roadmap or issue own pending changes, review, and
+holds. Recheck the exact head and dependencies before adopting an older draft.
+These paths still have work in review and are outside the document cleanup:
+
+| Boundary | Existing owner |
+| --- | --- |
+| Local pytest and isolated benchmark database admission | [#5252](https://github.com/Drakosfire/DungeonMindBuddy/pull/5252), [#5256](https://github.com/Drakosfire/DungeonMindBuddy/pull/5256), [#5259](https://github.com/Drakosfire/DungeonMindBuddy/pull/5259) |
+| Conversation citation recovery and host-side tool metadata | [#5269](https://github.com/Drakosfire/DungeonMindBuddy/pull/5269), [#5257](https://github.com/Drakosfire/DungeonMindBuddy/pull/5257), [#1764](https://github.com/Drakosfire/DungeonMindBuddy/pull/1764) |
+| Production compatibility and isolated release rehearsals | [#4559](https://github.com/Drakosfire/DungeonMindBuddy/pull/4559), [#4507](https://github.com/Drakosfire/DungeonMindBuddy/pull/4507), [#4359](https://github.com/Drakosfire/DungeonMindBuddy/pull/4359), [#4356](https://github.com/Drakosfire/DungeonMindBuddy/pull/4356) |
+| CI qualification and independent shadow evidence | [CI delivery roadmap](../Roadmaps/ROADMAP-ci-delivery.md), [#2288](https://github.com/Drakosfire/DungeonMindBuddy/pull/2288), [#2298](https://github.com/Drakosfire/DungeonMindBuddy/pull/2298), [#2302](https://github.com/Drakosfire/DungeonMindBuddy/pull/2302) |
+
 ## Open follow-ups
 
 | Candidate | Component owner | Evidence and next check |

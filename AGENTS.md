@@ -9,11 +9,12 @@ conflicts with them.
 
 ## Scope and delivery
 
-The user's request authorizes scoped work. Handoffs are optional. Honor existing
-holds, dependencies and exclusive assignments. On transfer, record the next
-action and unresolved decisions in the existing issue or PR. Check earlier
-[work and evidence](Docs/Guides/GUIDE-handoff-and-evidence-navigation.md) against
-current PRs and exact revisions.
+The user's request authorizes scoped work. Before designing or opening a new
+delivery lane, check the existing roadmap, issue, or PR that owns the outcome.
+Honor recorded holds, dependencies and exclusive assignments. Record the
+next action, verified result, open acceptance and unresolved decisions in that
+owner. Resume from the [current work record](Docs/Guides/GUIDE-work-and-evidence-navigation.md)
+and recheck its PRs and revisions before changing direction.
 
 Before editing, reviewing or merging, fetch origin/main and check overlapping
 PRs and shared resources. Start an isolated branch from fetched main and keep
@@ -40,7 +41,7 @@ Prove the changed behavior and failure cases at their owning boundary. Select
 [focused checks](Docs/Guides/GUIDE-development-verification.md) and use only
 owned disposable test data. Run full backend contracts, frontend suites and
 project suites only in hosted qualification. Preserve branch protections and the
-[hosted CI rollback gate](Docs/Plans/HANDOFF-CI-local-verification-standard.md).
+[hosted CI rollback gate](Docs/Guides/GUIDE-development-verification.md#hosted-ci-rollback).
 
 Use the browser for in-app checks on local and hosted Buddy. Start from the
 normal user entry point and verify the rendered outcome. For chat and dogfood,

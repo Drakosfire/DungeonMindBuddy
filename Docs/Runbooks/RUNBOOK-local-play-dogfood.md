@@ -191,4 +191,3 @@ documented disposable-session workflows.
 
 - Application-state architecture: `Docs/Design/ARCHITECTURE-application-state-layer.md`
 - Current Moment cockpit: `Docs/Design/DESIGN-play-current-moment-cockpit.md`
-- Implementation handoff: `Docs/Plans/HANDOFF-PLAY-SURFACE-local-dogfood-bootstrap.md`

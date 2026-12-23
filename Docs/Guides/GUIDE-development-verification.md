@@ -29,7 +29,7 @@ as missing rather than claiming focused checks qualify it.
 
 Before running or delegating a command, inspect what it selects. If it cannot
 select the relevant cases, use a narrower entry point or record the gap. Apply
-the root policy to handoffs, reviewer requests and inherited commands. Reuse
+the root policy to assignments, reviewer requests and inherited commands. Reuse
 sound evidence when it covers the reviewed revision and behavior. Record the
 owner and outstanding evidence for any separate release gate.
 
@@ -102,3 +102,19 @@ inherited failures from regressions without calling either a pass. For links in
 the maintained entry points and guides, use the opt-in
 [documentation checker](../../scripts/check_docs_links.py) described in the
 [documentation map](../README.md#find-what-you-need).
+
+## Hosted CI rollback
+
+The bounded hosted pause removed automatic pull-request triggers from the
+two long qualification workflows, [hosted validation](../../.github/workflows/hosted-validation.yml)
+and [World ownership](../../.github/workflows/world-ownership-core.yml).
+Preserve manual dispatch, workflow jobs, the short regression workflows, and
+the local verifier guard. Roll back the pause by restoring the exact parent
+trigger blocks from the original cutover. Keep job definitions, branch
+protections, required contexts, and deployment safeguards intact.
+
+Before declaring a verifier cutover or rollback complete, verify the exact
+reviewed head with focused verifier tests, cleanup and lock checks, an isolated
+pinned-source run, and the applicable hosted guards. Local success does not
+qualify release or deployment. Keep backend authorization, isolation, conflict,
+rollback, and history coverage at their owning boundaries.
