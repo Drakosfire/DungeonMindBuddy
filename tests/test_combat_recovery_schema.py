@@ -192,3 +192,20 @@ def test_ground_clock_recovery():
                    {"terrain":{**term,"ends":"end_of_turn"}}):
         with pytest.raises(ValueError):
             OngoingEffect.model_validate({**data, **change})
+
+
+def test_next_roll_recovery():
+    import pytest
+    from application_state.combat_encounters.effects import OngoingEffect
+
+    term = {"kind":"next_attack", "action":"opaque", "program":"c"*64, "turn_started":False,
+            "role":"attacker", "mode":"disadvantage", "until":"end_of_recipients_next_turn"}
+    data = {"id":"roll","name":"Test","source_id":"caster","target_ids":["a"],
+            "owner_id":None,"concentration":False,"notes":"","rounds_left":None,
+            "summon_ids":[],"instructions":[],"next_attack":term}
+    assert OngoingEffect.model_validate(data).model_dump() == data
+    for change in ({"target_ids":[]},{"target_ids":["a","b"]},{"rounds_left":1},
+                   {"concentration":True},{"next_attack":{**term,"mode":"advantage"}},
+                   {"next_attack":{**term,"until":"end_of_casters_next_turn"}}):
+        with pytest.raises(ValueError):
+            OngoingEffect.model_validate({**data, **change})

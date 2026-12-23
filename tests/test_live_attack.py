@@ -471,7 +471,7 @@ def test_area_cantrip(focus):
 @pytest.mark.parametrize("cover", ["none", "half", "three_quarters"])
 @pytest.mark.parametrize("roll,expected", [(12, 29), (13, 40)])
 def test_direct_save(cover, roll, expected):
-    saved, a, pair, sheet = fixture(False, [])
+    saved, a, pair, sheet = fixture(False, [armed()])
     fields = {
         "spellCastingClass0": "Cleric",
         "spellSource1": "Cleric",
@@ -512,3 +512,66 @@ def test_direct_save(cover, roll, expected):
     a.rulings["b"].cover = "none" if cover != "none" else "half"
     with pytest.raises(c.Conflict):
         run()
+
+
+def armed(incoming=True, target="b"):
+    effect = active("armed", "a", [target])
+    effect.update(
+        concentration=False,
+        next_attack={
+            "kind": "next_attack",
+            "action": "opaque",
+            "program": "c" * 64,
+            "turn_started": False,
+            "role": "defender" if incoming else "attacker",
+            "mode": "advantage" if incoming else "disadvantage",
+            "until": "end_of_casters_next_turn"
+            if incoming
+            else "end_of_recipients_next_turn",
+        },
+    )
+    return effect
+
+
+@pytest.mark.parametrize("incoming", [True, False])
+def test_reader_holds_instead_of_ignoring_an_armed_attack(incoming):
+    effect = armed(incoming, "b" if incoming else "a")
+    saved, a, pair, sheet = fixture(False, [effect])
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    with pytest.raises(ApplicationStateConflictError, match="next attack"):
+        c.evaluate(saved, a, c.bind(pair, sheet, a))
+
+
+@pytest.mark.skipif(
+    not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker integration"
+)
+def test_unrelated_attack_keeps_modifier():
+    saved, a, pair, sheet = fixture(False, [armed(False, "b")])
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    result = c.evaluate(saved, a, c.bind(pair, sheet, a))
+    assert result["decision"]["mode"] == "normal"
+    assert saved.draft.effects.active[0].next_attack
+
+
+def test_reader_undo_first_next_roll_effect():
+    from apps.live_control_server.services import cast_commit
+
+    saved, attempt, _, _ = fixture(False, [armed()])
+    raw = saved.model_dump(mode="json", by_alias=True)
+    raw["draft"]["effects"]["active"][0]["id"] = "hit:" + str(attempt.cast)
+    raw["draft"]["last_cast"] = {
+        "cast": str(attempt.cast),
+        "revision": saved.revision,
+        "request": attempt.version,
+        "receipt": attempt.version,
+        "artifact": attempt.version,
+        "before": {},
+        "effects": None,
+        "undone": False,
+        "hits": 0,
+        "damage": 0,
+    }
+    restored = cast_commit.undo(CombatEncounterRecord.model_validate(raw), attempt.cast)
+    assert restored.effects is None and restored.last_cast.undone
