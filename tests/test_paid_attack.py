@@ -168,6 +168,8 @@ def test_turn_identity_survives_checkpoint():
     draft.effects.cursor -= 1
     assert paid_slots.turn(draft, "a") is None
     draft.effects.cursor = draft.effects.processed = draft.effects.processed + 1
+    assert paid_slots.turn(draft, "a") == tick
+    draft.round += 1
     assert paid_slots.turn(draft, "a") != tick
 
 
