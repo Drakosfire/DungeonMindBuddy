@@ -282,6 +282,7 @@ def _timed_policies():
     policies = {
         (r["program"], r["action"]): r.get("save", {}).get("on_failure")
         for r in save_cast.catalog()
+        if r.get("save", {}).get("on_failure", {}).get("kind") != "next_attack"
     }
     for row in _attack_catalog()["rows"]:
         rider = row.get("on_hit", {})
@@ -459,7 +460,6 @@ def evaluate(saved, attempt, binding):
             policy = policies.get((term.program, term.action))
             if (
                 not policy
-                or policy.get("kind") == "next_attack"
                 or policy["name"] != term.name
                 or policy["until"] != term.until
             ):
