@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "4e67c29e5e27bb09bc4660c67341a96a4f1b781a959bf199b29202ddf313d32d"
+        != "4193e35171a377f0084b915b63bd4ae964f19f51924af403d4cd42dd69337919"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -49,6 +49,7 @@ def resolve(base, attempt, spec, grant, eligible):
                 "maximum_cubes",
                 "range_feet",
                 "area_effect",
+                "selection",
                 "direct",
                 "consequences",
             )
@@ -60,7 +61,11 @@ def resolve(base, attempt, spec, grant, eligible):
     if condition and quote.get("ability") != ability:
         raise Conflict("Check the save ability.")
     direct = quote.get("direct")
-    single = save.get("radius") is None and "shape" not in save
+    selection = quote.get("selection")
+    single = not selection and save.get("radius") is None and "shape" not in save
+    limit = quote["target_limit"] if selection else 1 if single else 4
+    if selection and (not 1 <= limit <= 7 or len(ids) > limit):
+        raise Conflict("Check recipient count for this slot.")
     if not ids:
         if attempt.answers:
             raise Conflict("Choose targets again.")
@@ -73,7 +78,8 @@ def resolve(base, attempt, spec, grant, eligible):
                 "kind": "targets",
                 **({"on_failure": condition} if condition else {}),
                 "area": True,
-                "count": 1 if single else 4,
+                "count": limit,
+                **({"selection": selection} if selection else {}),
                 "range": save["range"],
                 "components": save["components"],
                 "eligible": eligible,
@@ -110,9 +116,9 @@ def resolve(base, attempt, spec, grant, eligible):
         facts[key] = {"scope": r.scope, "bonuses": bonuses}
         if direct:
             if r.cover in direct["blocked"] or r.cover not in direct["save_bonus"]:
-                raise Conflict("Choose a visible target with a clear path.")
+                raise Conflict("Choose a target with a clear path.")
             facts[key]["observation"] = {
-                "visible": attempt.requirements_checked,
+                "visible": attempt.requirements_checked and (not selection or key == ids[0]),
                 "cover": r.cover,
             }
     token = digest(

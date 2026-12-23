@@ -237,8 +237,9 @@ def test_two_encounters_same_count_after_other_spend_and_refund(monkeypatch):
 
 
 @pytest.mark.skipif(not os.environ.get("BUDDY_ATTACK_WORKER"), reason="release worker")
-@pytest.mark.parametrize("single,tier", [(True, 1), (True, 2), (False, 6), (False, 7)])
+@pytest.mark.parametrize("single,tier", [(True, 1), (True, 2), (False, 6), (False, 7), (False, 9)])
 def test_paid_save(monkeypatch, single, tier):
+    selected = tier == 9
     focus = tier == 7
     saved, a, pair, sheet = wizard([active("focus", "b", ["b"])] if focus else [])
     cls, ability, name, page, levels = (
@@ -246,7 +247,12 @@ def test_paid_save(monkeypatch, single, tier):
         if single
         else ("Wizard", "INT", "Circle of Death", 250, [6, 7])
     )
-    sheet.update(classes=cls + " 13", attacks="")
+    if selected:
+        name, page, levels = "Chain Lightning", 249, [6, 9]
+        other = saved.draft.entities[1]
+        for i in range(5):
+            saved.draft.entities.append(other.model_copy(update={"id": f"t{i}", "name": f"T{i}", "order": i+3}))
+    sheet.update(classes=cls + (" 17" if selected else " 13"), attacks="")
     spans = pair[1].evidence.spans
     spans[:] = [v for v in spans if "SlotHeader" not in v.id]
     for span in spans:
@@ -274,9 +280,20 @@ def test_paid_save(monkeypatch, single, tier):
     a.sequences = {str(n): 1 for n in levels}
     assert run()["decision"]["options"] == levels
     a.slot = tier
-    assert run()["decision"]["count"] == (1 if single else 4)
+    if selected:
+        a.slot = 6
+        assert run()["decision"]["count"] == 4
+        a.targets = [e.id for e in saved.draft.entities]
+        a.rulings = {k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets}
+        with pytest.raises(c.Conflict, match="recipient count"):
+            run()
+        a.targets, a.rulings, a.slot = [], {}, tier
+    assert run()["decision"]["count"] == (7 if selected else 1 if single else 4)
     a.targets = ["a", "b"]
     a.rulings = {k: c.Ruling(scope="character", modifier=0) for k in a.targets}
+    if selected:
+        a.targets = [e.id for e in reversed(saved.draft.entities)]
+        a.rulings = {k: c.Ruling(scope="character", modifier=0, cover="none") for k in a.targets}
     if focus:
         a.reviewed = {"focus": "neutral"}
         a.rulings["b"].modifier = 3
@@ -291,7 +308,7 @@ def test_paid_save(monkeypatch, single, tier):
         a.targets = ["b"]
         del a.rulings["a"]
     r = run()
-    count = tier + 1 if single else 8 + 2 * (tier - 6)
+    count = 10 if selected else tier + 1 if single else 8 + 2 * (tier - 6)
     assert r["decision"]["count"] == count
     a.answers.append(
         {"request": r["request"], "value": {"faces": [2] + [1] * (count - 1)}}
@@ -322,7 +339,7 @@ def test_paid_save(monkeypatch, single, tier):
     assert [e.hp for e in after.entities] == [
         40 if single else 39 - count,
         40 - (count + 1) // 2,
-    ]
+    ] + ([29] * 5 if selected else [])
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)
     assert current[0].draft.entities == saved.draft.entities
@@ -601,7 +618,7 @@ def test_group_one_recipient(monkeypatch):
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        type(a).model_validate({**a.model_dump(), "targets": ["b"] * 7})
+        type(a).model_validate({**a.model_dump(), "targets": ["b"] * 8})
     a.requirements_checked = True
     a.rulings = {"b": c.Ruling(scope="character")}
     a.roll_mode = "shared"
@@ -897,6 +914,9 @@ def test_condition_save_payment_and_later_attack(
         if "a" in failed:
             with pytest.raises(c.Conflict, match="cannot see"):
                 c.evaluate(current[0], sight, binding)
+            linked = next(r for r in c.save_cast.catalog() if r.get("save", {}).get("selection"))
+            with pytest.raises(c.Conflict, match="cannot see"):
+                c.evaluate(current[0], sight, (linked, "Wizard", dict(binding[2], action=linked["action"])))
         else:
             assert (
                 c.evaluate(current[0], sight, binding)["decision"]["kind"] == "damage"
