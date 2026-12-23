@@ -1,6 +1,6 @@
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import type {EffectInstruction, EffectPrompt, OngoingEffect} from './ongoingEffects';
-import {emptyEffects,expiredIds, settleExpired, withEffects} from './effectResolution';
+import {emptyEffects,endEffect,expiredIds, settleExpired, withEffects} from './effectResolution';
 
 function actor(draft: AnyCombatDraft) {
   return draft.schema === 'dmb_combat_encounter_draft_v1'
@@ -123,5 +123,9 @@ export function effectBoundary<D extends AnyCombatDraft>(
     return next;
   });
   if (movement !== 'round') pending.push(...due(history,roundNumber(after),active, 'start', to));
-  return settleExpired(withEffects(after, {...state, history, active, pending, cursor, processed:Math.max(cursor, state.processed)}));
+  let next=settleExpired(withEffects(after, {...state, history, active, pending, cursor, processed:Math.max(cursor, state.processed)}));
+  if(movement!=='round') for(const item of active) {
+    if(item.speed?.expires==='source_next_start'&&item.source_id===to) next=endEffect(next,item.id);
+  }
+  return next;
 }

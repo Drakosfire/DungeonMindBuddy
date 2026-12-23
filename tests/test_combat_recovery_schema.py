@@ -106,3 +106,36 @@ def test_consequence_recovery_and_undo_without_hp_change():
     for bad in [[move]*9,[{"kind":"push_away","feet":1}],[{**move,"feet":0}],[{**move,"kind":"audible"}]]:
         with pytest.raises(ValidationError):
             CastReceipt(**data,consequences=bad)
+
+
+def test_timed_speed_roundtrip():
+    import pytest
+    from application_state.combat_encounters.effects import OngoingEffect
+
+    data = dict(
+        id="slow",
+        name="Test",
+        source_id="caster",
+        target_ids=["target"],
+        owner_id=None,
+        concentration=False,
+        notes="",
+        rounds_left=None,
+        summon_ids=[],
+        instructions=[],
+        speed=dict(
+            action="opaque",
+            kind="reduce_speed",
+            feet=10,
+            include_special=True,
+            expires="source_next_start",
+        ),
+    )
+    assert OngoingEffect.model_validate(data).model_dump() == data
+    for change in (
+        {"target_ids": []},
+        {"rounds_left": 1},
+        {"speed": dict(data["speed"], feet=0)},
+    ):
+        with pytest.raises(ValueError):
+            OngoingEffect.model_validate({**data, **change})
