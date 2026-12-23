@@ -39,3 +39,13 @@ The [grouped input study](campaign-session-layout-results.md) had 14 consensus s
 First nonblank premise or ordinary segment text appeared at 1.483 s median and 2.104 s p95. Total provider time was 32.465 s. Dollar prices unavailable. Separate runs cannot establish a speedup.
 
 The 9/10 requirement, preservation of passes and independent grounding all failed. Before extending the output schema, check how much of the missing evidence is already available in the short passage. Keep factual support separate from whether the GM receives both options.
+
+## Follow-up audit of the context available to the viewer
+
+**All 15 selected claims were supportable from the same passage.** This is a paired offline diagnostic on the eight scene notes and seven roster excerpts that both original readers found insufficient and for which the existing short-context helper returned more text. It excludes plans. No new provider calls or changed grades.
+
+A fresh pair read the exact quote and expanded passage as separate items in opposite shuffled orders. Each item included the same claim, source class and title. Collapsing identical packets yielded 18 distinct items across 30 positions. Both readers marked all 15 exact excerpts insufficient and all 15 expanded views supported. These are repeated occurrences, not 15 independent comparisons.
+
+Both readers interpreted the titled roster as complete. For each of those seven positions, the original selected preparation record had exactly one roster. The expanded text matched its title and every saved name in order. This establishes absence from that recorded roster only. It cannot establish nonparticipation or explain a cut. A partial list, additional roster or missing capture requires a separate check.
+
+The result narrows the gap between quote-level support and what a GM could inspect. For these positions the needed text was already available to the existing reader. No extra source lookup was necessary. The isolated generation never saved those answers in Buddy or opened them in a browser. Keep the original content misses, quote grades, unresolved plan support and release hold.
