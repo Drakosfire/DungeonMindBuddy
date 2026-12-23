@@ -301,6 +301,30 @@ outside this receipt. It cannot establish visibility, range or an open
 reaction window. Track gains from untouched Gold separately from examples
 edited with the compiler. Shared execution alone cannot prove discovery.
 
+**H5 · Elapsed Speed reader deployed.** [Main](https://github.com/Drakosfire/DungeonMindBuddy/pull/8780),
+[serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8781),
+[activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51393501663).
+No new cast admission. Standard initiative can recover multi-target
+increases alongside legacy hit reductions. The clock approximates a
+complete round by returning to the caster’s initiative position. Count
+a skipped position once, even across the anchor. Back and replay do
+not spend time again. Persist the clock on the effect since 600 cycles
+can outlast the 4,096-tick history. This is not elapsed World time.
+
+181 server tests, 200 UI tests and typecheck passed on both trees.
+Independent review found double ticking at a skipped last position,
+unclear removal scope and a missing solo anchor. Added regression tests.
+The local 360px fixture verified caster and recipient removal and expiry.
+Signed-in production reloaded the unchanged disposable encounter at
+revision 234, round five. No production increase was written.
+
+Next bind the typed touch contribution, slot ceiling, components and
+cost through the factory. Wizard list membership alone cannot prove
+preparation. Check the accepted sheet. The current cast request caps
+targets at seven while this scale reaches nine. Keep save and attack
+limits intact. Use the slot-aware transaction and test Undo with no prior
+effects as well as a populated clock. Preserve underlying base speeds.
+
 **H4 · Elapsed duration and additive Speed.** [Registration](https://github.com/Drakosfire/DungeonOverMind/pull/348),
 [reproduction and failures](https://github.com/Drakosfire/RulesIngestion/tree/3d7206a/evals/semantic_lifting/srd_effects/elapsed_speed),
 [RulesEngine controls](https://github.com/Drakosfire/RulesEngine/pull/44).
