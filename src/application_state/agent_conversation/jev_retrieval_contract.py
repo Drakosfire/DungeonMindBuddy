@@ -117,6 +117,7 @@ class OpeningPresentation(_Frozen):
     representation: Literal["pairs", "roles"] = "pairs"
     order: Literal["before", "after"] = "before"
     optional_lookup: bool = True
+    scope_question: Literal["need_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     focus_scope: Literal["document_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
@@ -126,7 +127,9 @@ class OpeningPresentation(_Frozen):
                 raise ValueError("Invalid opening guidance")
         if self.exchanges == 0 and (self.characters != 1200 or self.representation != "pairs" or self.order != "before"):
             raise ValueError("Inactive opening history settings")
-        if (self.focus_scope is None and self.discussion is None and self.evidence is None
+        if self.scope_question and not self.optional_lookup:
+            raise ValueError("Scope question requires optional lookup")
+        if (self.scope_question is None and self.focus_scope is None and self.discussion is None and self.evidence is None
                 and self.optional_lookup and self.exchanges == 3
                 and self.characters == 1200 and self.representation == "pairs" and self.order == "before"):
             raise ValueError("Unchanged opening presentation")
@@ -461,6 +464,10 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                 if presentation.order == "before":
                     state["user_utterance"] = state.pop("user_utterance")
             work, *rest = decision.questions
+            if presentation.scope_question:
+                from .surface_action_catalog import evidence_need
+                scope, *other = rest
+                rest = [evidence_need(scope), *other]
             descriptions = dict(work.option_descriptions)
             if presentation.focus_scope and request.saved_origin:
                 from .surface_action_catalog import focused_record_criteria

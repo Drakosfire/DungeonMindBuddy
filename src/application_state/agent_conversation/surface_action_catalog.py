@@ -287,6 +287,29 @@ DRAFT_ONLY = "read_current_draft"
 DRAFT_WITH_SOURCE = "read_draft_and_source"
 
 
+def evidence_need(scope):
+    """Local need_v1 wording for the existing optional World research question."""
+    if scope.name != "source_scope" or tuple(scope.options) != ("include", "exclude"):
+        raise ValueError("Unexpected optional research menu")
+    return scope.model_copy(update=dict(
+        question=(
+            "Does this request need independent campaign evidence? Respect any limits "
+            "the user places on sources, including requests to avoid lookup."
+        ),
+        option_descriptions={
+            "include": (
+                "An established fact needs verification or attribution to its original record. "
+                "A conversational summary is insufficient for source attribution."
+            ),
+            "exclude": (
+                "Answer from the conversation alone, including inventing possibilities, "
+                "developing an idea or weighing alternatives. Also use this when the user "
+                "limits the answer to supplied material or rules out lookup."
+            ),
+        },
+    ))
+
+
 def focused_record_criteria(origin):
     """Local document_v1 presentation. Only describe already offered reads."""
     subject = _DRAFT_LABELS[origin]
