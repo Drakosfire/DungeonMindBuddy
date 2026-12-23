@@ -27,7 +27,7 @@ Targets guide experiments. Keep original qualification criteria and holds. Remea
 
 ### 1A. Recognize a GM-designated recap
 
-[First paired results](../../evals/think_with_me/recap-transfer-results.md) — 7/13 to 12/13 across nine local origins. Five gains, no losses, one shared failure distinguishing campaigns. Hold remains. [Writer instruction correction](https://github.com/Drakosfire/DungeonMindBuddy/pull/8506) is outside these results. The [fresh comparison](../../evals/think_with_me/campaign_comparison.md) tests scope and disagreement alongside [writer guidance](https://github.com/Drakosfire/DungeonMindBuddy/pull/8511) and [record selection](https://github.com/Drakosfire/DungeonMindBuddy/pull/8512). Next verify matched construction and register before inference. Signed-in verification remains open.
+[Recap recognition](../../evals/think_with_me/recap-transfer-results.md) improved from 7/13 to 12/13. The separate [comparison study](../../evals/think_with_me/campaign-comparison-results.md) remains on hold. It gained implicit reuse, lost heading accuracy and split on ordinary page attribution. Campaign separation improved but a generic caveat obscured what was known. Next trace uncertainty and attribution through the writer, then measure the unchanged recall schedule. Signed-in verification remains open.
 
 A saved recap can establish who participated and what happened, even when the GM never started an Adventure session. If it records that two characters searched a warehouse, answer directly and cite that passage. A mention in backstory, a heading or a plan to search does not establish participation.
 
