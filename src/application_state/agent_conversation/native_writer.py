@@ -306,6 +306,7 @@ class NativeWriterEvidence:
     build_local: bool = False
     revision_input: dict | None = None
     revision_offers: bool = False
+    plan_body_choices: bool = False
     offer_dialogue: tuple = ()
     variant_format: bool = False
     variant_edits: bool = False
@@ -803,6 +804,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     build_local = semantic_build(work_frame)
     from .revision_offer import FORMAT as OFFER_FORMAT, verified_plan_dialogue
     format_name = body.get("text", {}).get("format", {}).get("name")
+    from .session_plan_spans import FORMAT as PLAN_BODY_FORMAT
     plan_dialogue = verified_plan_dialogue(format_name, expected_work, prefix)
     if plan_dialogue != bool(authorization.plan_dialogue):
         raise ValueError("Plan dialogue format differs from the admitted writer")
@@ -861,6 +863,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
                                if retained is not None or sha256(text.encode()).hexdigest() in pins)
     return NativeWriterEvidence(frame=schema_frame,work_frame=expected_work,output_work_frame=expected_work | expected_wire_work,
         authored=authored,idempotency_key=idempotency_key,
+        plan_body_choices=format_name == PLAN_BODY_FORMAT,
         revision_offers=plan_dialogue or format_name == OFFER_FORMAT, offer_dialogue=offer_dialogue,
         authored_local=authored_local,build_local=build_local,variant_format=variant_format,variant_edits=variant_edits,
         variant_visible_reply=format_name in {VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},

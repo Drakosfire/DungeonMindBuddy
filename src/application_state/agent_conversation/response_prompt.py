@@ -476,6 +476,11 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
                 "For each premise drawn from a session passage, use a separate session_record_claim with "
                 "its selection_id and a short unique supporting_quote copied from that passage. Keep other "
                 "sources, your conclusion and new ideas distinct."),)
+            if "session_plan_body_claim" in _segment_kinds(schema):
+                components += (ResponsePromptComponent("plan_body_choice", "1",
+                    "Exception to the session_record_claim instruction above. Only for selection_ids "
+                    "listed for session_plan_body_claim, use that kind to cite the single plan body line "
+                    "in full. For a narrower quote use session_record_claim. A plan establishes intent only."),)
             if comparable_session_records(session_records):
                 components += (SESSION_COMPARISON,)
         if timing := session_time_component(session_records):
