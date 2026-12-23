@@ -280,6 +280,8 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 **[H4 · Poison Spray](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)** — Revision 13 constructed 8/339 offline. One new attack came from typed Gold relationships with the other 338 outcomes unchanged. Runtime admission remains separate.
 
+**H5.7–H5.9 · Graph-derived attack release.** Generate the complete revision 13 attack cohort and matching catalog from Gold. Admit the reviewed bundle, then bind Wizard and Warlock Poison Spray using the accepted casting class separately from optional damage features. Keep paid attacks and manual inspection intact.
+
 ### H5.4–H5.6 · Levelled attacks from the statblock
 
 Deployed and [verified signed in at both levels](../Reports/REPORT-H5-casting.md#deployment-and-signed-in-verification).

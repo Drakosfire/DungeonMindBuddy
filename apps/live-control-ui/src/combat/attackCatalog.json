@@ -1,35 +1,94 @@
 {
   "ruleset": "srd-5.2.1",
-  "pin": "02ee247612b820b781cd9458525428e4157f4c3809f213d6833b7b0f1b555e6d",
+  "pin": "ff35d442742ef0f6711c8cad567fd20027ad95f553bc727ff018dc1a81882b54",
   "rows": [
     {
       "action": "spell_eldritch_blast",
       "name": "Eldritch Blast",
-      "reference": "PHB-2024 267",
       "type": "Force",
-      "feature": "invocation_agonizing_blast",
-      "ability": "Charisma",
-      "source": "warlock"
+      "references": [
+        "SRD 5.2.1 127",
+        "PHB-2024 267"
+      ],
+      "grants": [
+        {
+          "caster": "warlock",
+          "source": "Eldritch Invocations",
+          "ability": "Charisma"
+        },
+        {
+          "caster": "warlock",
+          "source": "Warlock",
+          "ability": "Charisma",
+          "feature": "invocation_agonizing_blast"
+        }
+      ]
     },
     {
       "action": "spell_fire_bolt",
       "name": "Fire Bolt",
-      "reference": "PHB-2024 274",
       "type": "Fire",
-      "feature": "invocation_agonizing_blast",
-      "ability": "Charisma",
-      "source": "warlock"
+      "references": [
+        "SRD 5.2.1 132",
+        "PHB-2024 274"
+      ],
+      "grants": [
+        {
+          "caster": "warlock",
+          "source": "Eldritch Invocations",
+          "ability": "Charisma"
+        },
+        {
+          "caster": "wizard",
+          "source": "Wizard",
+          "ability": "Intelligence"
+        }
+      ]
+    },
+    {
+      "action": "spell_poison_spray",
+      "name": "Poison Spray",
+      "type": "Poison",
+      "references": [
+        "SRD 5.2.1 153",
+        "PHB-2024 306"
+      ],
+      "grants": [
+        {
+          "caster": "warlock",
+          "source": "Eldritch Invocations",
+          "ability": "Charisma"
+        },
+        {
+          "caster": "warlock",
+          "source": "Warlock",
+          "ability": "Charisma",
+          "feature": "invocation_agonizing_blast"
+        },
+        {
+          "caster": "wizard",
+          "source": "Wizard",
+          "ability": "Intelligence"
+        }
+      ]
     },
     {
       "action": "spell_scorching_ray",
       "name": "Scorching Ray",
       "type": "Fire",
-      "reference": "SRD 5.2.1 159",
-      "source": "wizard",
-      "ability": "Intelligence",
+      "references": [
+        "SRD 5.2.1 159"
+      ],
       "slots": [
         2,
         3
+      ],
+      "grants": [
+        {
+          "caster": "wizard",
+          "source": "Wizard",
+          "ability": "Intelligence"
+        }
       ]
     }
   ]
