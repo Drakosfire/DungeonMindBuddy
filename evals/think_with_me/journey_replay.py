@@ -176,15 +176,34 @@ def audit_loop(path, events):
     )
 
 
-def verify_context(opened, execution, segments, *, legacy=False):
+def verify_context(opened, execution, segments, *, legacy=False, context_only=False):
     """Bind optional context to the precise original claim, never a sibling read."""
     from application_state.agent_conversation import world_session_answers as answers
 
     expected = {str(i) for i, segment in enumerate(segments)
                 if segment["kind"] == "session_record_claim"}
     require(set(opened) == expected, "Missing or extra citation")
+    require(not (legacy and context_only), "Conflicting archived readers")
+    linked = len(expected) > 1 and not (legacy or context_only)
+    if linked:
+        reads = {str(e.event_id): (e.record.world_id, e.record.session.run_id,
+                                   e.record.session.review_revision)
+                 for e in answers.selected_records(execution) if e.record is not None}
+        require(all(segments[int(i)].get("read_event_id") in reads for i in expected),
+                "Unknown related citation read")
+        identities = {i: reads[segments[i]["read_event_id"]] for i in sorted(map(int, expected))}
     for index, item in opened.items():
         data = item.get("data", {})
+        if linked:
+            pos = int(index)
+            others = [i for i, key in identities.items() if key == identities[pos] and i != pos]
+            require(item.get("relatedRequested") is True, "Missing related request")
+            for values in (data.get("related_indices"), item.get("visibleRelated")):
+                require(type(values) is list and all(type(i) is int for i in values)
+                        and values == others, "Changed related citation positions")
+        else:
+            require("related_indices" not in data and "visibleRelated" not in item
+                    and "relatedRequested" not in item, "Unexpected related citation")
         if legacy:
             require("contextRequested" not in item and "passage_context" not in data
                     and "visibleContext" not in item,
@@ -219,7 +238,7 @@ def verify_context(opened, execution, segments, *, legacy=False):
                     "Changed passage context")
 
 
-def observe(path, record, step, fixtures, *, legacy=False):
+def observe(path, record, step, fixtures, *, legacy=False, context_only=False):
     history, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
     capture = load(path, "reloaded-world")
     browser = load(path, "browser")
@@ -227,7 +246,7 @@ def observe(path, record, step, fixtures, *, legacy=False):
     execution = SurfaceNativeExecutionV1.model_validate(ledger)
     opened = load(path, "session-sources")
     segments = history["turns"][-1]["plan_context"]["completion"]["answer_segments"]
-    verify_context(opened, execution, segments, legacy=legacy)
+    verify_context(opened, execution, segments, legacy=legacy, context_only=context_only)
     preview = (saved.get("citation_preview") or {}).get("answer_segments", [])
     require(set(opened) == {str(i) for i, item in enumerate(preview)
                             if item["kind"] == "session_record_claim"},
@@ -307,7 +326,7 @@ def observe(path, record, step, fixtures, *, legacy=False):
     return evidence, row
 
 
-def replay(run, *, legacy=False):
+def replay(run, *, legacy=False, context_only=False):
     groups, fixtures = supplemental_worlds.schedule("node")
     out = {}
     rows = []
@@ -333,7 +352,7 @@ def replay(run, *, legacy=False):
                 fixture["record"],
                 step,
                 fixtures.get(step["variant"]),
-                legacy=legacy,
+                legacy=legacy, context_only=context_only,
             )
             out[step["key"]] = evidence
             rows.append(row)

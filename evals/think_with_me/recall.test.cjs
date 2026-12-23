@@ -334,7 +334,7 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
         await fetch(
           "/api/live/agent/worlds/test/conversation/turns/" +
             encodeURIComponent(s.turn_id) +
-            "/session-records/0/read?include_context=true",
+            "/session-records/0/read?include_context=true&include_related=true",
         )
       ).json();
       list
@@ -390,11 +390,14 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
   });
   await page.locator("button").evaluate((b) => {
     b.before(b.cloneNode(true));
+    b.textContent = "2";
     const original = window.fetch;
     window.fetch = (url) => original(url.replace("/0/read", "/1/read"));
   });
   e.opened[0].data.segment_index = 1;
+  e.opened[0].data.related_indices = [];
   const fallback = await reopen(page, saved, 1);
+  assert.deepEqual(fallback.visibleRelated, []);
   assert.equal(fallback.visibleQuote, quote);
   assert.equal(fallback.contextRequested, true);
   assert.equal((await visible(page, 1)).text, quote);
@@ -402,11 +405,12 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
   // Retain the exact highlighted span separately from its containing note.
   const context = "First. " + quote + " Last.";
   e.opened[0].data.passage_context = context;
+  e.opened[0].data.related_indices = [0];
   await page.evaluate(() => {
     document.querySelector("section section").remove();
     document.querySelectorAll("button")[1].onclick = async () => {
       const data = await (await fetch("/api/live/agent/worlds/test/conversation/turns/" +
-        encodeURIComponent(document.body.dataset.turn) + "/session-records/1/read?include_context=true")).json();
+        encodeURIComponent(document.body.dataset.turn) + "/session-records/1/read?include_context=true&include_related=true")).json();
       const panel = document.createElement("section");
       panel.ariaLabel = "Opened source passage";
       const p = document.createElement("p");
@@ -415,12 +419,19 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
       p.style.whiteSpace = "pre-wrap";
       p.append("First. ",mark," Last.");
       panel.append(p);
+      panel.insertAdjacentHTML("beforeend", '<div role="group" aria-label="Also cited from this session"><label><button aria-label="Open citation 1, Session note">1</button>Session note</label></div>');
       document.querySelector("[data-conversation-reply]").append(panel);
     };
   });
   await page.evaluate(turn => document.body.dataset.turn = turn, saved.turn_id);
   const contextual = await reopen(page, saved, 1);
   assert.equal(contextual.contextRequested,true);
+  assert.equal(contextual.relatedRequested,true);
+  assert.deepEqual(contextual.visibleRelated,[0]);
+  await page.locator("section section").evaluate(n => n.remove());
+  e.opened[0].data.related_indices = [];
+  await assert.rejects(reopen(page,saved,1),{code:"ERR_ASSERTION"});
+  e.opened[0].data.related_indices = [0];
   assert.equal(contextual.visibleContext,context);
   assert.equal(contextual.visibleQuote,quote);
   await page.locator("section section").evaluate(n => n.remove());

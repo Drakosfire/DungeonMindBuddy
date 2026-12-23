@@ -145,8 +145,13 @@ against the original writer projection and the matching selected record
 during replay. Old quote-only receipts retain their original checks. Never
 count extra context as a new read, a second quote or an additional source.
 
-The current browser always requests `?include_context=true`, even for
-quote-only results. Replay requires the corresponding receipt marker.
+The current browser requests `?include_context=true` and appends
+`&include_related=true` only for answers with multiple session citations.
+For each quote retain the server indices and visible numbered source links.
+Verify their positions in answer order against the same World, run and review
+revision in the saved ledger, excluding the clicked citation. Never treat
+a displayed link as a new read or as proof of a claim. Archived context-only
+readers use `context_only=True` on offline replay, selected by product pin. Replay requires the corresponding receipt marker.
 Only archived pre-context builds use `legacy=True` in offline replay or
 continuity inspection, selected from the registered build before reading
 receipts. Never infer legacy status from a missing marker or retry a
