@@ -1047,6 +1047,22 @@ def test_instant_buffer_transaction(monkeypatch, tier, old, choice, expected):
         with pytest.raises(c.Conflict):
             run()
         a.answers[0]["value"]["faces"] = [1, 2]
+    if old and choice == "take_new":
+        original = c.attack_worker.ask
+        for key, bad in [("target", "b"), ("temporary", old + expected)]:
+
+            def tamper(payload, key=key, bad=bad):
+                result = original(payload)
+                assert result["status"] == "proposal"
+                return {**result, key: bad}
+
+            with monkeypatch.context() as scoped:
+                scoped.setattr(c.attack_worker, "ask", tamper)
+                with pytest.raises(c.Conflict, match="temporary HP decision"):
+                    run()
+            assert current[0].revision == 2
+            assert current[0].draft.entities == saved.draft.entities
+            assert latest(None, None, None, None, f"slot:{tier}") == (1, 1)
     result = run()
     assert result["status"] == "saved" and result == run()
     assert latest(None, None, None, None, f"slot:{tier}") == (2, 0)
