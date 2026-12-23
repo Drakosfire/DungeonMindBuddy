@@ -790,7 +790,7 @@ def test_resume_restored_document(chat, mode):
 
 
 @pytest.mark.parametrize("mode", ["created", "edited", "discussion", "other", "named", "stale",
-                                  "wrong_actor", "later_save", "reversed"])
+                                  "wrong_actor", "later_save", "reversed", "known", "unknown", "archived"])
 def test_chat_undo_target(chat, mode):
     from application_state.agent_conversation.conversation_objective import actor_key
     from application_state.agent_conversation.document_destination import resolve_undo
@@ -808,6 +808,8 @@ def test_chat_undo_target(chat, mode):
     saved = latest
     if mode in ("discussion", "other", "stale"):
         latest = chat.discuss(saved, "Why Maelthor?" if mode == "other" else "How would the mood change?")
+    if mode == "archived":
+        chat.undo(first)
     if mode == "reversed":
         chat.undo(saved)
     if mode == "later_save":
@@ -818,12 +820,15 @@ def test_chat_undo_target(chat, mode):
     with unit_of_work() as conn:
         sequence, = conn.execute("SELECT sequence FROM agent.turn WHERE turn_id=%s",
                                  (UUID(latest["turn_id"]),)).fetchone()
+        title = {"named": "Sundial", "known": "Mirathorn", "unknown": "Missing Page",
+                 "archived": "Sundial"}.get(mode)
+        target = "named" if title else "previous"
         turn = SimpleNamespace(world_id=WORLD, conversation_id=UUID(first["conversation_id"]),
-                               sequence=sequence + 1, user_text="Undo Sundial." if mode == "named" else "Undo that.")
-        if mode in ("created", "edited", "discussion"):
-            change = resolve_undo(conn, turn, actor, observed)
+                               sequence=sequence + 1, user_text=f"Undo {title}." if title else "Undo that.")
+        if mode in ("created", "edited", "discussion", "known"):
+            change = resolve_undo(conn, turn, actor, observed, target=target, title=title)
             assert change.turn_id == UUID(saved["turn_id"])
             assert str(change.after.document_id) == saved["saved_document"]["document_id"]
         else:
             with pytest.raises(ApplicationStateConflictError):
-                resolve_undo(conn, turn, actor, observed)
+                resolve_undo(conn, turn, actor, observed, target=target, title=title)

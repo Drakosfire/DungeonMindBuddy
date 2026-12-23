@@ -65,12 +65,16 @@ def resolve_edit(conn, turn, actor, observed, *, selector=None):
     return _resolve(conn, turn, actor, observed, selector=selector, undo=False)
 
 
-def resolve_undo(conn, turn, actor, observed):
+def resolve_undo(conn, turn, actor, observed, *, target, title):
     """Lock the exact active result for reversal within the caller's transaction."""
-    return _resolve(conn, turn, actor, observed, selector="previous", undo=True)
+    if target == "previous" and title is None:
+        return _resolve(conn, turn, actor, observed, selector="previous", undo=True)
+    if target != "named" or not isinstance(title, str) or not title.strip():
+        raise Conflict("Missing Undo destination")
+    return _resolve(conn, turn, actor, observed, selector="previous", undo=True, title_hint=title)
 
 
-def _resolve(conn, turn, actor, observed, *, selector, undo):
+def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None):
     from .document_journal import _intervening, _inverse, _records
     from .document_receipt import Version, prove_restored
 
@@ -78,6 +82,8 @@ def _resolve(conn, turn, actor, observed, *, selector, undo):
         WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
         (turn.world_id,)).fetchall())
     named = named_original(turn.user_text, titles)
+    if title_hint is not None and (named is None or titles[named].casefold() != title_hint.strip().casefold()):
+        raise Conflict("Unknown Undo destination")
     # A quoted title in the requested change can also identify the last
     # result. If the writer used that reference, prove the original receipt
     # even when the title independently identified this Page.
