@@ -79,3 +79,41 @@ Check that activation was skipped before retrying a publish. Preserve the
 reader image ID `sha256:79f5749159ecdd9137d5b0374c3dc02a0aad619d9ab1a01c6b312a7449b58545`.
 [Serving change](https://github.com/Drakosfire/DungeonMindBuddy/pull/8499)
 enables writes and the spellbook controls together.
+
+The [first UI activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51212762186)
+at `78ec81af147` passed readiness after twelve failed registry pushes across
+two runs. The signed-in test caught a real gap. The spell expanded and the
+cast button appeared, then the client refused the request. A mocked
+transport never exercised the production route list. The server also
+needed both the Combat and private Players scopes for this single endpoint.
+[Main fix](https://github.com/Drakosfire/DungeonMindBuddy/pull/8513)
+and [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/8515)
+add that exact POST. Keep a hosted transport test, production registration
+assertion and owner, origin and duplicate-selector tests with every new
+action. Check the actual decision while signed in. A visible button and a
+green health check cannot establish that an action works.
+
+## Signed-in verification
+
+[Hosted deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51217452400)
+activated `729d6fbc9abcdd178a0e4b81b4c9500eb5626564`.
+Liveness and readiness returned 200. Signed-out user and encounter requests
+returned 401. Both public SPA entry points resolved the new asset.
+
+In a disposable saved encounter, both actions came from the same accepted
+sheet against AC 15 and 30 HP. No slots were spent.
+
+- Eldritch Blast asked for the feature ruling. The GM selected Agonizing
+  Blast for this test only. Both beams targeted the same creature. A 12
+  plus 7 hit, then 3 plus 4 gave 7 damage. Reloading before beam two
+  showed unchanged HP and revision. Resume asked for beam two. A natural
+  1 skipped damage. One revision recorded one hit and 23 HP. Both HP and
+  Undo cast survived reload. Undo restored 30 HP.
+- Fire Bolt requested one attack at +7, then two d10 faces on a hit.
+  Faces 3 and 5 yielded 22 HP with no inherited invocation bonus. Undo
+  restored 30 HP. Each cast and each undo advanced the revision once.
+
+[Publisher recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/8517)
+merged separately after this dispatch. It retries the same checked local
+image only for an exact unknown blob error. Release tests exercised the
+retry with a stub. The live dispatch used the previous publisher.
