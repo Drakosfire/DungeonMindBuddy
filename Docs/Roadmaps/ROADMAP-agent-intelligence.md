@@ -140,6 +140,13 @@ and one implied prior preparation for an option cut before preparation.
 Preserve the 41/52 reference. Test factual support through the recommendation
 before adopting any change.
 
+**[Grounded advice assessment](../../evals/think_with_me/campaign-ground-advice.md) held.**
+The whole candidate reached 45/52 and 7/10, with eight gains and four losses
+against the 41/52 reference. Two readers called the travel plan unsupported
+without receiving that plan. Check reader evidence coverage before changing
+the writer again. Preserve all verdicts. The tie case now asks the right
+question after naming both groups. Clarification must come first.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
