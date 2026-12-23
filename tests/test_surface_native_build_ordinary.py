@@ -1440,6 +1440,19 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=spans)
         admission = publish_selected_text(primary)
+        # Additional documents have independent bodies and no primary page origin.
+        # The calling fixture supplies any registered recap spans at publication.
+        for digest, text in native_corpus_sources:
+            assert sha256(text.encode()).hexdigest() == digest
+            publish_selected_text(NativeTextSourceAdmissionV1(
+                space_id=world, admission_id=digest,
+                expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+                created_at=NOW, body_text=text, expected_body_sha256=digest,
+                source_classification='dungeonbuddy.source:session_recap',
+                authority=primary.authority, visibility=primary.visibility,
+                spans=[dict(client_ref='opening', evidence_role='context', start_byte=0,
+                            end_byte=len(text.encode()), expected_slice_sha256=digest)],
+            ))
         if failure == "quoted_competing":
             other = create_page_fixture(tmp_path, world_id=world, campaign_id=world, title="Episode alternate",
                 kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
