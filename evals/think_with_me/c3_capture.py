@@ -290,7 +290,7 @@ def _review_attempt(observations, key, *, interrupted):
 
 
 def calls(
-    trace, world, thread, turn, *, accounting=None, interrupted=False, max_reviews=1, campaign=False
+    trace, world, thread, turn, *, accounting=None, interrupted=False, max_reviews=1, campaign=False, supplemental=False
 ):
     attempts = trace["attempts"]
     if (
@@ -375,7 +375,8 @@ def calls(
         or any(
             not _valid_call(
                 group, prompts.get(key, []),
-                failed_writer=campaign and interrupted and accounting is None
+                failed_writer=(campaign or supplemental) and interrupted and accounting is None
+                and (not supplemental or prompts[key][0].get("api_mode") == "responses")
                 and group[-1]["outcome"] == "failed"
                 and provider_events[-3:] == prompts[key] + group
                 and all(

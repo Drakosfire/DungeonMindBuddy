@@ -115,9 +115,15 @@ def audit_loop(path, events, *, failed=False):
     (trace,) = load(path, "context-trace")["body"]["attempts"]
     pi = load(path, "pi-capture")
     first = identity.get("optional_read",{}).get("first_read")
+    if failed or "optional_read" in identity:
+        (selected,) = [e for e in events if e["kind"] == "native_retrieval_selected_v1"]
+        require(selected["controller_attempt_id"] == identity["opening_provider_attempt_id"],
+                "Changed opening ledger")
+    if failed:
+        from .pi_pair import check_choice
+        check_choice(identity, load(path, "opening-evidence")["vote"], selected, single_loop=True)
     if "optional_read" in identity:
         from .optional_read import ledger
-        selected, = [e for e in events if e["kind"]=="native_retrieval_selected_v1"]
         ledger(identity["optional_read"],dict(events=events),selected)
     writer_inputs = []
     passages = []

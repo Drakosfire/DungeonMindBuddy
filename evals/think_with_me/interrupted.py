@@ -165,7 +165,8 @@ def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False,
         or json.loads(raw) != trace["body"]
     ):
         raise ValueError("Missing interruption trace")
-    return calls(trace["body"], world, thread, tid, interrupted=True, max_reviews=max_reviews, campaign=campaign)
+    return calls(trace["body"], world, thread, tid, interrupted=True, max_reviews=max_reviews,
+                 campaign=campaign, supplemental=step is not None)
 
 
 def projection(browser, turn, arm, *, world_host=False):
