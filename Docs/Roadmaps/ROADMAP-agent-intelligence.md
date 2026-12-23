@@ -270,6 +270,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Advice structure](../../evals/think_with_me/campaign-advice-structure-results.md) held.** All ten opened with discussion, six offered concrete uses for both options, seven passed reuse and all six factual controls passed. Only one of nine roster claims had full support in its own excerpt. Keep the mounted reference.
 
+**[Claim scope](../../evals/think_with_me/campaign-claim-contract-results.md) held.** Source and quote before described text matched 8/10 reuse and 6/6 factual with two losses and two gains. All subjects were identifiable. Three answers passed reuse with every cited claim supported.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
