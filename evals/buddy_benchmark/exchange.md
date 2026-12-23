@@ -15,7 +15,7 @@ current published Session 30 passage in Elderwyld. A Build page alone cannot
 establish a published source revision. Keep all observations private. Collect
 plain JSON with url, document (UUID), title, signed_in and saved booleans,
 release (full SHA), image (sha256 ID), activation_receipt, page_revision,
-published_recap_revision and published_readback. Use immutable private evidence
+published_recap_revision and published_readback (an exact substantive excerpt naming the business, required inside the reopened quotation). Use immutable private evidence
 references. Compare the observations with the actual UI and records, including
 the exact passage. The adapter checks the operator's transcription and pins.
 It cannot attest the browser, verify host state or infer support from raw text.

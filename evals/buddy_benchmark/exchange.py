@@ -65,6 +65,8 @@ def check_observation(row, position, previous, binding):
         raise ValueError("Missing delivery or trace")
     if row["visible"] != row["saved"] or row["saved"] != row["reopened"]:
         raise ValueError("Delivery mismatch")
+    if row["turn_id"] not in row["trace"]:
+        raise ValueError("Trace missing original turn")
     # Operator supplies verbatim excerpts. Human review still judges semantics.
     if row["lookup"] == "supported":
         quote = row["quote"]
@@ -73,7 +75,7 @@ def check_observation(row, position, previous, binding):
             and row["recap_found"] is True
             and row["revision"] == binding["observed"]["published_recap_revision"]
             and text(quote)
-            and "Tower Salvage Exchange" in quote
+            and binding["observed"]["published_readback"] in quote
             and "Tower Salvage Exchange" in row["saved"]
             and text(row["writer_passage"])
             and quote in row["writer_passage"]
@@ -81,7 +83,6 @@ def check_observation(row, position, previous, binding):
             and text(row["revision"])
             and text(row["read_id"])
             and row["read_id"] in row["trace"]
-            and row["turn_id"] in row["trace"]
             and row["writer_passage"] in row["trace"]
             and row["source_opened"] is True
         ):
@@ -191,6 +192,12 @@ def admission(gate, observation):
     ):
         if not text(observation[field]):
             raise ValueError("Incomplete release or source evidence")
+    excerpt = observation["published_readback"]
+    if (
+        "Tower Salvage Exchange" not in excerpt
+        or excerpt.strip() == "Tower Salvage Exchange"
+    ):
+        raise ValueError("Require substantive published text")
     actual = dict(
         surface="signed-in-build",
         product=observation["release"],
@@ -201,6 +208,7 @@ def admission(gate, observation):
         adapter=gate.digest(__file__),
         checkpoint=gate.digest(artifacts.__file__),
         prompts=[sha256(t.encode()).hexdigest() for t in messages().values()],
+        passage=sha256(excerpt.encode()).hexdigest(),
         target=sha256(observation["document"].encode()).hexdigest(),
         page=sha256(observation["page_revision"].encode()).hexdigest(),
         source=sha256(observation["published_recap_revision"].encode()).hexdigest(),

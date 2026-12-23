@@ -6,9 +6,12 @@ import pytest
 from evals.buddy_benchmark.exchange import collect
 
 
+EXCERPT = "The record names Tower Salvage Exchange in this passage."
+
+
 def run(directory, outcomes, mutate=lambda row, history: None):
     history = []
-    observed = {"published_recap_revision": "rev"}
+    observed = {"published_recap_revision": "rev", "published_readback": EXCERPT}
 
     def observe(position, message, parent):
         lookup = outcomes.get(position, "other")
@@ -36,12 +39,12 @@ def run(directory, outcomes, mutate=lambda row, history: None):
             lookup=lookup,
             recap_found=lookup == "supported",
             source_opened=lookup == "supported",
-            trace="read-1: Tower Salvage Exchange",
+            trace="read-1: " + EXCERPT,
             read_id="read-1",
             revision="rev",
-            writer_passage="Tower Salvage Exchange",
-            quote="Tower Salvage Exchange" if lookup == "supported" else None,
-            opened_passage="Tower Salvage Exchange",
+            writer_passage=EXCERPT,
+            quote=EXCERPT if lookup == "supported" else None,
+            opened_passage=EXCERPT,
         )
         row["trace"] += row["turn_id"]
         mutate(row, history)
@@ -122,6 +125,7 @@ def test_no_invented_recheck(tmp_path):
         ("release", "stale"),
         ("image", "other"),
         ("published_readback", ""),
+        ("published_readback", "Tower Salvage Exchange"),
         ("document", str(uuid4())),
         ("url", "https://buddy.dungeonmind.net/build?world=elsewhere"),
     ],
@@ -143,7 +147,7 @@ def test_preflight_rejects_changed_target_before_observer(tmp_path, field, value
         activation_receipt="receipt",
         page_revision="rev",
         published_recap_revision="source",
-        published_readback="readback",
+        published_readback=EXCERPT,
     )
     gate = SimpleNamespace(
         digest=lambda path: sha256(exchange.Path(path).read_bytes()).hexdigest()
@@ -159,3 +163,138 @@ def test_preflight_rejects_changed_target_before_observer(tmp_path, field, value
             check=False,
             observe=lambda *_: pytest.fail("unexpected prompt"),
         )
+
+
+@pytest.mark.parametrize("position,outcome", [("1", "page_only"), ("3", "supported")])
+def test_old_trace_never_supports_a_followup(tmp_path, position, outcome):
+    def change(row, history):
+        if row["position"] == position:
+            row["trace"] = str(uuid4())
+
+    with pytest.raises(ValueError, match="Trace missing original turn"):
+        run(tmp_path / "capture", {"1": outcome}, change)
+
+
+def test_page_title_alone_cannot_enable_reuse(tmp_path):
+    def change(row, history):
+        row.update(quote=row["saved"], opened_passage=row["saved"])
+
+    with pytest.raises(ValueError, match="trace-bound lookup"):
+        run(tmp_path / "capture", {"1": "supported"}, change)
+
+
+@pytest.mark.parametrize("interrupted", [True, False])
+def test_private_gate_lifecycle(tmp_path, interrupted):
+    """Use the reviewed gate in a temporary directory, never the real catalog."""
+    from evals.buddy_benchmark import exchange
+    import os
+    import importlib.util
+    from pathlib import Path
+    from hashlib import sha256
+    import shutil
+
+    if "DUNGEON_RESEARCH_ROOT" not in os.environ:
+        pytest.skip("requires pinned OverMind gate")
+    path = Path(os.environ["DUNGEON_RESEARCH_ROOT"]) / "Research/preflight/gate.py"
+    assert (
+        sha256(path.read_bytes()).hexdigest()
+        == "aa7abb3da049f6b43f5082c910c1b1986813a59f67ed6492763da829b53127fa"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "test_gate", shutil.copy(path, tmp_path)
+    )
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    document = str(uuid4())
+    observed = dict(
+        document=document,
+        title="Tower Salvage Exchange",
+        saved=True,
+        signed_in=True,
+        url=f"https://buddy.dungeonmind.net/build?world=elderwyld&campaign=elderwyld&documentId={document}",
+        release="a" * 40,
+        image="sha256:" + "b" * 64,
+        activation_receipt="receipt",
+        page_revision="rev",
+        published_recap_revision="rev",
+        published_readback=EXCERPT,
+    )
+    actual, frozen = exchange.admission(gate, observed)
+    base = dict(
+        baseline="test",
+        evidence_sha256=gate.digest(
+            exchange.SPEC.with_name("jev-clarify-hill-climb.md")
+        ),
+        freeze=frozen,
+    )
+    checks = {
+        k: {v: ["operator_binding", "existing_positions"]} for k, v in actual.items()
+    }
+    record = dict(**base, capabilities=actual, construction=checks, known=[])
+    (tmp_path / "catalog.json").write_text(
+        json.dumps({"buddy-build-corpus-research-1": record})
+    )
+    plan = tmp_path / "plan.json"
+    plan.write_text(
+        json.dumps(
+            dict(
+                **base,
+                mode="reproduction",
+                inherit=list(actual),
+                changes={},
+                question="test",
+                decision="test",
+                success="test",
+                prior_work="test",
+                repeat_reason="test",
+            )
+        )
+    )
+    seen = []
+
+    def capture(position, message, parent):
+        seen.append(position)
+        if interrupted:
+            raise EOFError
+        turn = str(uuid4())
+        return dict(
+            binding=observed,
+            test_title="[TEST] Exchange",
+            position=position,
+            request=message,
+            conversation_id=str(uuid4()),
+            turn_id=turn,
+            first_attempt=True,
+            fresh=True,
+            prior_turn=parent,
+            page_unchanged=True,
+            effect="none",
+            trace=turn,
+            scope="unavailable",
+            operations="none",
+            timing="unknown",
+            usage="unknown",
+            visible="x",
+            saved="x",
+            reopened="x",
+            work="discussion",
+            lookup="other",
+        )
+
+    def invoke(output, check=False):
+        exchange.run(
+            gate, plan, observed, tmp_path / output, check=check, observe=capture
+        )
+
+    invoke("out", True)
+    assert not seen and not (tmp_path / "receipts").exists()
+    if interrupted:
+        with pytest.raises(EOFError):
+            invoke("out")
+    else:
+        invoke("out")
+    with pytest.raises(ValueError, match="Already attempted"):
+        invoke("different")
+    (receipt,) = (tmp_path / "receipts").glob("*/*.json")
+    assert gate.load(receipt)["status"] == ("failed" if interrupted else "completed")
+    assert seen == (["1"] if interrupted else ["1", "2"])
