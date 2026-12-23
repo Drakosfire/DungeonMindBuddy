@@ -1,6 +1,6 @@
 # Buddy as a thinking partner
 
-**Active objective — Phase 1, Understand the campaign.** THINK WITH ME owns conversation tuning and independent assessment. Begin with saved Recap pages. Phases 2–6 are future work.
+**Active objective — Phase 1, Understand the campaign.** THINK WITH ME owns conversation tuning and independent assessment. Begin with saved Recap pages in Elderwyld. Work through the existing benchmarks before adding any more. Master Elderwyld before building another World. Phases 2–6 are future work.
 
 A GM should be able to ask “What happened over the last three sessions, and what did we leave unresolved?” from any Buddy page. A useful answer reconstructs events, names what changed, explains what remains uncertain and lets the GM reopen the supporting passages. When the GM wants ideas, Buddy should offer playable choices and keep decisions in the GM’s hands.
 
@@ -25,9 +25,17 @@ Targets guide experiments. Keep original qualification criteria and holds. Remea
 
 ## Phase 1 — Understand the campaign
 
+### What counts as progress
+
+Use the full authorized Elderwyld collection for campaign work. Start with the reported Session 31 question. Check the saved document type, revision and campaign against the migrated page. Trace which passage Buddy found, what the writer received, what it claimed and which citation reopens. Keep campaign text private. Record the snapshot used so migration changes stay distinguishable from product changes.
+
+Use the [existing campaign results](../../evals/families/campaign-2026-12-21.md) to prioritize failures. M03 missed a supported detail under adjudication, M04 failed delivery and M06 exhausted the benchmark request allowance before writing. M07–09 remain unmeasured. Preserve the stopped run. The [Mireward sources](../../evals/campaign_memory_development/benchmark.json) and [Session 29 questions](../../evals/graph_memory_layer/examples/session_29_connected_gold_v1/BENCHMARK.md) have their own frozen scope. Verify source correspondence before applying a historical answer key to migrated material. Report any differences separately.
+
+Keep existing questions, denominators and grading rules fixed. Separate historical fixture scores from evidence of performance in Elderwyld. Report uncovered behavior as unknown. Defer new cases, suites and Worlds.
+
 ### 1A. Recognize a GM-designated recap
 
-[Recap recognition](../../evals/think_with_me/recap-transfer-results.md) improved from 7/13 to 12/13. The separate [comparison study](../../evals/think_with_me/campaign-comparison-results.md) remains on hold. It gained implicit reuse, lost heading accuracy and split on ordinary page attribution. Campaign separation improved but a generic caveat obscured what was known. Next trace uncertainty and attribution through the writer, then measure the unchanged recall schedule. Signed-in verification remains open.
+[Recap recognition](../../evals/think_with_me/recap-transfer-results.md) improved from 7/13 to 12/13. The separate [comparison study](../../evals/think_with_me/campaign-comparison-results.md) remains on hold. It gained implicit reuse, lost heading accuracy and split on ordinary page attribution. Campaign separation improved but a generic caveat obscured what was known. Retain both studies as historical diagnostics. Further tuning must address observed failures in Elderwyld or existing benchmarks. Signed-in verification remains open.
 
 A saved recap can establish who participated and what happened, even when the GM never started an Adventure session. If it records that two characters searched a warehouse, answer directly and cite that passage. A mention in backstory, a heading or a plan to search does not establish participation.
 
@@ -52,19 +60,19 @@ Deliver these changes serially, keeping each contract and its readers compatible
 
 ### 1B. Research the question the GM asked
 
-Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Test a three-session case with background only, a missing body and a substantive recap. Score each part separately.
+Break a multi-session question into requested details and sequence them by verified campaign and session identity. Distinguish background from events. Track whether each detail is answered, contradicted or missing. An opened heading is still a gap. Seek a different authorized passage within budget when it could resolve the gap. Stop once evidence is sufficient. Inspect the existing multi-session questions and their cited passages. Score each part separately.
 
 ### 1C. Reconcile the records
 
 Compare what was planned, prepared, played and left unused. In Slice 8, seven of ten reuse writers received all three relevant record types. Only one answer cited all three and it still listed played threats. The other three lacked a relevant read. Separate source choice, forwarding, citation coverage and answer quality. Do not infer attention from input presence.
 
-Test whether the GM can distinguish a reserve from a threat cut before preparation without being handed the entire roster. Verify corrected history and cross-page follow-ups. Use the [frozen recall schedule](../../evals/think_with_me/campaign-recall.md) plus separate transfer cases with different names and outcomes.
+Test whether the GM can distinguish a reserve from a threat cut before preparation without being handed the entire roster. Verify corrected history and cross-page follow-ups. Use the [frozen recall schedule](../../evals/think_with_me/campaign-recall.md) without additions.
 
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
 
-Publish the recap contrast matrix, original and changed scores, first divergence, unresolved misses, display and effect checks, latency, calls, tokens and cost availability. Compare against 49/52 recall and 9/10 reuse. Verify signed-in delivery in a disposable World for shipped behavior. Record any missed targets and retain holds until the applicable gates pass.
+Publish the recap contrast matrix, original and changed scores, first divergence, unresolved misses, display and effect checks, latency, calls, tokens and cost availability. Compare against 49/52 recall and 9/10 reuse. Verify authorized read-only delivery in Elderwyld for shipped behavior. Record any missed targets and retain holds until the applicable gates pass.
 
 ## Later objectives
 
