@@ -515,3 +515,57 @@ def test_play_interruption_closes_with_next_send(tmp_path, monkeypatch):
     (directory / "final-browser.json").write_text(json.dumps(final))
     with pytest.raises(ValueError, match="interruption display"):
         delivery_rows(*args, world_host=True, supplemental_steps=steps)
+
+
+@pytest.mark.parametrize("fault", ["none", "wrong_code", "wrong_surface", "missing_marker"])
+def test_recap_workspace_closes_then_stops(tmp_path, monkeypatch, fault):
+    from types import SimpleNamespace
+    from evals.think_with_me import supplemental_run as run
+
+    lab = Lab("candidate", "workspace-thread", setup_lab(tmp_path, monkeypatch))
+    directory = tmp_path / "workspace"
+    step = dict(id="B06", message="Question 2", page="Statblock")
+    group = [("B06", step["message"])]
+    location = dict(name="Statblock", path="/statblock", params=dict(world="world"))
+    lab.journey = SimpleNamespace(
+        steps={"B06": step}, recap_readback=True,
+        arrive=lambda process, dest, *args: save(dest, "arrival", dict(location=location)),
+    )
+    save(directory, "thread", lab.history)
+    save(directory, "fixture", dict(record=lab.record, steps=[step]))
+    path = directory / "B06"
+
+    def send(self, cmd):
+        result = Lab.command(self, cmd)
+        if "message" not in cmd:
+            return result
+        request = dict(load(path, "request"), surface=dict(surface_id="workspace"))
+        if fault == "wrong_surface":
+            request["surface"]["surface_id"] = "plan"
+        (path / "request.json").write_text(json.dumps(request))
+        result.update(submission=request, location=location)
+        if fault != "wrong_code":
+            wire = load(path, "plan-wire-response")
+            body = dict(detail=dict(code="workspace_jev_delivery_failure"))
+            wire.update(raw_body_hex=json.dumps(body).encode().hex())
+            (path / "plan-wire-response.json").write_text(json.dumps(wire))
+        return result
+
+    monkeypatch.setattr(turns, "exchange", send)
+    ledger = []
+    monkeypatch.setattr(run, "ledger", lambda folder, record, cases: ledger.extend(cases))
+    if fault == "missing_marker":
+        original = turns.immutable_save
+        monkeypatch.setattr(turns, "immutable_save", lambda folder, key, value:
+                            None if key == "delivery-failure" else original(folder, key, value))
+    expected = {"none": "Interrupted recap delivery", "wrong_code": "Incomplete turn",
+                "wrong_surface": "Unbound supplemental interruption", "missing_marker": "delivery-failure"}
+    with pytest.raises((ValueError, FileNotFoundError), match=expected[fault]):
+        run.observe_group((lab, lab, "/history", lab), group, directory, lab.record, [step], recap=True)
+    assert len(lab.rows) == 1
+    if fault == "none":
+        assert ledger == group
+        assert load(directory, "delivery")[0]["hard"] == ["delivery_failure"]
+        assert load(directory, "final-history")["turns"][-1]["assistant_text"] is None
+    else:
+        assert not (directory / "delivery.json").exists()

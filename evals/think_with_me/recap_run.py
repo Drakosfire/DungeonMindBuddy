@@ -220,7 +220,7 @@ def worker(arm, bundle, folder, send):
                     require(identity(gate, arm, bundle) == here, "Worker drift")
                     marker = claim(gate, Path(command), arm, i, pins)
                     run.observe_group(
-                        session, [(case.key, case.message)], directory, record, steps
+                        session, [(case.key, case.message)], directory, record, steps, recap=True
                     )
             # isolated_arm verifies the original App and both removals before returning.
             save(directory, "app-removed", app)
