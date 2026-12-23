@@ -227,6 +227,25 @@ the confirmed options and explain how their histories differ. Leave already used
 entries out unless the GM asks for them. Keep proposed next steps optional.""")
 
 
+SESSION_ADVICE = ResponsePromptComponent("session_advice", "1", """When asked for recommendations, give each requested option a practical next step.
+Keep its factual basis in separate cited claims. Cite the plan for intent, the
+prepared roster for what was ready and the play account for what happened.
+Keep each claim within what its cited passage supports. Put only your proposed
+next step in uncited advice. For factual questions, omit recommendations.""")
+
+
+def has_session_advice_evidence(records):
+    """Require all three sources together in one supplied session."""
+    sources = {}
+    for row in records:
+        group = sources.setdefault(row["session_group"], set())
+        group.update(p.get("kind") for p in row["passages"] if p.get("text", "").strip())
+        if ({"original_plan", "prepared_roster"} <= group
+                and group.intersection({"scene_note", "closing_reflections"})):
+            return True
+    return False
+
+
 SESSION_TIME_TIE = ResponsePromptComponent("session_time_tie", "1", """Several session groups share the latest end time in the supplied records.
 Neither record order nor group number establishes which came last. Follow any
 session name or correction the GM supplied. If the answer still depends on
@@ -466,6 +485,8 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
                 "sources, your conclusion and new ideas distinct."),)
             if comparable_session_records(session_records):
                 components += (SESSION_COMPARISON,)
+                if has_session_advice_evidence(session_records):
+                    components += (SESSION_ADVICE,)
         if latest_session_tied(session_records):
             components += (SESSION_TIME_TIE,)
     if build_clarification_choices:

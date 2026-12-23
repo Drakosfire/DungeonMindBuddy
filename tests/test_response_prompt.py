@@ -332,3 +332,31 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
     assert "No usable session passage" in gap.instructions
     assert "share the latest end time" in gap.instructions
     assert "session_record_claim" not in gap.instructions
+
+
+@pytest.mark.parametrize("play_source", ["scene_note", "closing_reflections"])
+def test_session_advice_requires_all_three_sources_in_one_group(play_source):
+    claim = {"properties": {"kind": {"const": "session_record_claim"}}}
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": [claim]}}}}
+
+    def record(kind, source):
+        return dict(session_group=1, kind=kind, passages=[dict(kind=source, text="private excerpt")])
+
+    def prompt(*rows):
+        return compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                       session_records=rows, answer_schema=schema).instructions
+
+    plan = record("plan", "original_plan")
+    roster = record("preparation", "prepared_roster")
+    play = record("review", play_source)
+    advice = "give each requested option a practical next step"
+    for pair in ((plan, roster), (plan, play), (play, roster)):
+        assert advice not in prompt(*pair)
+    for other in (dict(play, session_group=2), dict(play, passages=[]),
+                  record("review", "other"), dict(play, passages=[dict(kind=play_source, text=" ")])):
+        assert prompt(plan, roster, other) == prompt(plan, roster)
+    full = prompt(play, roster, plan, roster)
+    assert full == prompt(plan, roster, play)
+    assert full.count(advice) == 1
+    assert "including the roster" in full
+    assert "private excerpt" not in full
