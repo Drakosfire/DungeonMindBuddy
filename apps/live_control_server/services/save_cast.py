@@ -1,0 +1,153 @@
+"""Translate reviewed area membership and requested faces to one atomic cast."""
+
+import json
+from hashlib import sha256
+
+from application_state.errors import ApplicationStateConflictError as Conflict
+from scripts.combat_attacks import digest
+
+from . import attack_worker
+
+
+def catalog():
+    raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
+    if (
+        sha256(raw).hexdigest()
+        != "12a2f6a2f65e80e2d7fc7da18fbeef7630a74fd6efe3d8ffd70d3f31a2f9c125"
+    ):
+        raise Conflict("Changed save catalog")
+    return json.loads(raw)["rows"]
+
+
+def resolve(base, attempt, spec, grant, eligible):
+    save = spec["save"]
+    ability = save["ability"]
+    ids = attempt.targets
+    dc = grant["dc"]
+    if not ids:
+        if attempt.answers:
+            raise Conflict("Choose targets again.")
+        return {
+            "status": "ask",
+            "damage_type": spec["type"],
+            "bonus": 0,
+            "request": "area",
+            "decision": {
+                "kind": "targets",
+                "area": True,
+                "count": 4,
+                "eligible": eligible,
+                "ability": ability,
+                "dc": dc,
+                "radius": save["radius"],
+            },
+        }
+    if len(set(ids)) != len(ids) or not set(ids).issubset(eligible):
+        raise Conflict("Select each affected creature once.")
+    facts = {}
+    for key, r in attempt.rulings.items():
+        if r.modifier is None or r.advantage or r.disadvantage:
+            raise Conflict(
+                "Enter save modifiers. Resolve external advantage or disadvantage manually."
+            )
+        bonuses = {ability: r.modifier}
+        if r.save is not None:
+            if ability == "constitution" and r.save != r.modifier:
+                raise Conflict("Check Constitution modifiers.")
+            bonuses["constitution"] = r.save
+        facts[key] = {"scope": r.scope, "bonuses": bonuses}
+    count = next(
+        n for threshold, n in reversed(save["tiers"]) if grant["level"] >= threshold
+    )
+    token = digest(
+        [base, grant, attempt.model_dump(mode="json", exclude={"answers", "commit"})]
+    )
+    if not attempt.answers:
+        return {
+            "status": "ask",
+            "request": token,
+            "decision": {
+                "kind": "damage",
+                "area": True,
+                "target": attempt.actor,
+                "count": count,
+                "sides": save["sides"],
+            },
+        }
+    first, *rest = attempt.answers
+    if first.get("request") != token or not isinstance(first.get("value"), dict):
+        raise Conflict("Restart this cast.")
+    trial = {
+        "snapshot": base,
+        "expected": digest(base),
+        "caster": attempt.actor,
+        "dc": dc,
+        "targets": ids,
+        "facts": facts,
+        "ledger": [],
+        "histories": {},
+        "repeat_dc": {},
+        "answers": {},
+        "cast": {
+            "action": spec["action"],
+            "ruleset": "srd-5.2.1",
+            "id": str(attempt.cast),
+            "level": {"character": grant["level"]},
+            "faces": first["value"].get("faces"),
+        },
+    }
+    while True:
+        result = attack_worker.ask({"save_damage": trial})
+        if result.get("missing") or "rolls" not in result:
+            raise Conflict(
+                "Check the rolls, defenses and active effects or resolve manually."
+            )
+        if result["settled"]:
+            break
+        pending = next(
+            ((k, v) for k, v in result["rolls"].items() if "success" not in v), None
+        )
+        if not pending:
+            raise Conflict("Unresolved consequences. Track manually.")
+        key, roll = pending
+        stage, *_, target = json.loads(key)
+        if not rest:
+            return {
+                "status": "ask",
+                "request": roll["request"],
+                "decision": {
+                    **roll,
+                    "kind": "save" if stage == "initial" else "concentration",
+                    "target": target,
+                },
+            }
+        answer = rest.pop(0)
+        value = answer.get("value")
+        if answer.get("request") != roll["request"] or not isinstance(value, dict):
+            raise Conflict("Review the requested save.")
+        trial["answers"][key] = {
+            "request": roll["request"],
+            "d20": value.get("d20"),
+            "dice": value.get("dice"),
+        }
+    proposal = result["proposal"]
+    event = proposal["event"]
+    if rest or not event["settled"] or event["holds"] or event["pending"]:
+        raise Conflict("Resolve outstanding consequences manually.")
+    allocation = event["allocation"]
+    return {
+        "status": "proposal",
+        "cast": allocation["save"]["cast"],
+        "artifact": allocation["save"]["artifact"],
+        "receipt": digest(result),
+        "ended": proposal["ended"],
+        "events": [
+            {
+                "target": k,
+                "hit": allocation["targets"][k]["taken"] > 0,
+                "life": event["life"][k],
+                "allocation": allocation["targets"][k],
+            }
+            for k in ids
+        ],
+    }
