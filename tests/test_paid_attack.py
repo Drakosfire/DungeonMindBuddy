@@ -787,3 +787,81 @@ def test_hold_missing_union_dimensions(monkeypatch, key):
             {"dc": 18},
             [],
         )
+
+
+@pytest.mark.skipif(not os.getenv("BUDDY_ATTACK_WORKER"), reason="release binary")
+@pytest.mark.parametrize(
+    "tier,failed,immune,mode",
+    [
+        (1, ["a"], False, "disadvantage"),
+        (2, ["b"], False, "advantage"),
+        (1, ["a", "b"], False, "normal"),
+        (2, ["b"], True, "normal"),
+        (1, [], False, "normal"),
+    ],
+)
+def test_condition_save_payment_and_later_attack(
+    monkeypatch, tier, failed, immune, mode
+):
+    from tests.test_graph_cast import caster
+
+    saved, a, pair, sheet = wizard()
+    spans = pair[1].evidence.spans
+    for item in spans:
+        item.text = {"spellName1": "Color Spray", "spellPage1": "SRD 5.2.1 116"}.get(
+            item.id, item.text
+        )
+    for key, value in [("spellSaveDC0", "15"), ("spellSlotHeader1", "4 Slots OOOO")]:
+        spans.append(
+            NS(id=key, page=5, text=value, locator=Widget(field=key, occurrence=1))
+        )
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    levels = [row["level"] for row in run()["pools"]]
+    assert levels == [1, 2, 3]
+    a.sequences = {str(n): 0 for n in levels}
+    a.adjust = {str(n): 1 for n in levels}
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = {str(n): 1 for n in levels}
+    a.slot = tier
+    assert run()["decision"]["on_failure"]["name"] == "Blinded"
+    a.requirements_checked = True
+    a.targets = ["b", "a"]
+    a.rulings = {
+        key: c.Ruling(
+            scope="character",
+            modifier=2,
+            defense="immunity" if key == "b" and immune else "normal",
+        )
+        for key in a.targets
+    }
+    for _ in a.targets:
+        answer = run()
+        q = answer["decision"]
+        assert q["kind"] == "save" and q["ability"] == "constitution"
+        a.answers.append(
+            {
+                "request": answer["request"],
+                "value": {"d20": [12 if q["target"] in failed else 13], "dice": {}},
+            }
+        )
+        assert current[0].revision == 2
+    assert run()["status"] == "saved"
+    draft = current[0].draft
+    assert all(e.hp == 40 for e in draft.entities)
+    assert latest(None, None, None, None, f"slot:{tier}") == (2, 0)
+    if failed and not immune:
+        (effect,) = draft.effects.active
+        assert effect.target_ids == failed and effect.condition.name == "Blinded"
+        assert not effect.condition.source_turn_started
+    else:
+        assert not draft.effects or not draft.effects.active
+    _, attack, spells, pc = caster("Wizard")
+    attack.targets = ["b"]
+    attack.rulings = {"b": c.Ruling(scope="character")}
+    roll = c.evaluate(current[0], attack, c.bind(spells, pc, attack))
+    assert roll["decision"]["mode"] == mode
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert current[0].draft.effects == saved.draft.effects
+    assert latest(None, None, None, None, f"slot:{tier}") == (3, 1)

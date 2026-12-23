@@ -81,7 +81,7 @@ def bind(pair, sheet, attempt):
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "c20ff2304ceefa64e661576aa876b451825d1fdab3b89e3d0e2847f0ed1e2601"
+        != "8013cd131e3ac62fa788ab74ec89bcc8b456c234aabfb2b45b135c6050ae2b19"
     ):
         raise Conflict("Changed rules catalog")
     catalog = json.loads(raw)
@@ -262,6 +262,12 @@ def evaluate(saved, attempt, binding):
         r.cover is not None for r in attempt.rulings.values()
     ):
         raise Conflict("Unexpected cover ruling.")
+    condition = spec.get("save", {}).get("on_failure")
+    if condition and any(
+        r.defense not in ("normal", "immunity") or r.save is not None
+        for r in attempt.rulings.values()
+    ):
+        raise Conflict("Check condition immunity.")
     targets = set(attempt.targets)
     if targets != set(attempt.rulings) or any(
         k not in rows or rows[k].defeated for k in targets
@@ -295,7 +301,7 @@ def evaluate(saved, attempt, binding):
             flags[k] = rule.model_dump(include={"advantage", "disadvantage", "scope"})
             if rule.save is not None:
                 saves[k] = {"constitution": rule.save}
-            if rule.defense != "normal":
+            if not condition and rule.defense != "normal":
                 item["adjustments"] = [
                     {
                         "key": "adjudicated",
@@ -305,14 +311,36 @@ def evaluate(saved, attempt, binding):
                 ]
         facts["actors"][k] = item
     state = saved.draft.effects
+    sources = {}
+    sight_blocked = set()
+    policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if term := effect.condition:
+            if policies is None:
+                policies = {
+                    (r["program"], r["action"]): r.get("save", {}).get("on_failure")
+                    for r in save_cast.catalog()
+                }
+            policy = policies.get((term.program, term.action))
+            if (
+                not policy
+                or policy["name"] != term.name
+                or policy["until"] != term.until
+            ):
+                raise Conflict("Check the active condition program.")
+            if policy["cannot_see"]:
+                sight_blocked.update(effect.target_ids)
+            for recipient in effect.target_ids:
+                sources.setdefault(recipient, []).append(term.program)
+            continue
         if effect.source_id not in targets and not (
             set(effect.target_ids) & (targets | {actor})
         ):
             continue
         if (
-            targets.intersection(effect.target_ids)
+            not condition
+            and targets.intersection(effect.target_ids)
             and effect.stages
             and effect.stages.ends_on_damage
         ):
@@ -332,6 +360,8 @@ def evaluate(saved, attempt, binding):
         raise Conflict(
             "Resolve relevant conditions or check active effects before casting."
         )
+    if actor in sight_blocked and spec.get("save", {}).get("direct", {}).get("visible"):
+        raise Conflict("The caster cannot see. Check sight before targeting.")
     if "save" in spec and state:
         # The simultaneous resolver requires a rule identity for every active
         # effect. Only explicitly reviewed neutral or unrelated effects can be
@@ -387,6 +417,8 @@ def evaluate(saved, attempt, binding):
             effect["targets"] = []
     x["spans"] = {k: v for k, v in x["spans"].items() if k in facts["effects"]}
     snap["review"]["snapshot"] = digest(x)
+    if sources:
+        snap["review"]["condition_sources"] = sources
     data = {
         "snapshot": snap,
         "expected": digest(snap),
