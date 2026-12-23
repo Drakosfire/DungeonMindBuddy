@@ -1864,11 +1864,11 @@ describe("CombatRosterModule", () => {
     fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}));
   });
 
-  it('names the recipients of separate casts on source removal controls',async()=>{
+  it.each(['speed','sense'])('names the recipients of separate %s casts on source removal controls',async(kind)=>{
     const speed={id:'quick',name:'Stride',source_id:entity.id,target_ids:['other','ally'],
       owner_id:null,summon_ids:[],concentration:false,notes:'',rounds_left:null,instructions:[],
-      speed:{kind:'increase_speed',action:'opaque',feet:10,include_special:true,expires:'elapsed',
-        remaining_cycles:600,awaiting_source:false} as const};
+      ...(kind==='sense'?{sense:{action:'opaque',feet:150,program:'b'.repeat(64),remaining_cycles:600,awaiting_source:false}}:{speed:{kind:'increase_speed',action:'opaque',feet:10,include_special:true,expires:'elapsed',
+        remaining_cycles:600,awaiting_source:false} as const})};
     const initial=record({draft:{...record().draft,active_turn_entity_id:entity.id,
       entities:[{...entity,name:'Mage'},{...entity,id:'other',order:2,name:'Scout'},{...entity,id:'ally',order:3,name:'Knight'}],
       effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{...speed,target_ids:['other']},{...speed,id:'another',target_ids:['ally']}]}}});
@@ -1882,7 +1882,7 @@ describe("CombatRosterModule", () => {
     await screen.findByRole('button',{name:'End Stride from Mage for Scout'});
     click('End Stride from Mage for Scout');
     expect(screen.getByRole('button',{name:'End Stride from Mage for Knight'})).toBeVisible();
-    expect(screen.getAllByText('◇ Speed +10 ft')).toHaveLength(1);
+    expect(screen.getAllByText(kind==='sense'?'◇ Stride · 150 ft':'◇ Speed +10 ft')).toHaveLength(1);
   });
 
   it('distinguishes the source from recipients on a restored elapsed increase',async()=>{

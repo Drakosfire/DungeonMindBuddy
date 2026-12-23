@@ -60,7 +60,8 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const count=items.length;
     return <>
       {standard&&[...items,...simple].flatMap(item=>{
-        const elapsed=item.speed?.expires==='elapsed';
+        const interval=item.sense??(item.speed?.expires==='elapsed'?item.speed:null);
+        const elapsed=!!interval;
         const applies=item.speed && speedWinners.get(item.speed.action)===item;
         const both=(item.condition||(elapsed&&applies))&&item.source_id===id&&item.target_ids.includes(id)&&item.target_ids.length>1;
         return (both?[true,false]:[false]).map(whole=>{
@@ -75,8 +76,8 @@ export function useEffectControls<D extends AnyCombatDraft>(
         const display=item.delayed?item.name+' · '+item.delayed.count+'d'+item.delayed.sides:item.next_attack?(item.next_attack.role==='defender'?'Adv. against':'Disadv. next attack'):item.terrain?item.terrain.terrain:item.prevention?(item.prevention.operation==='regain_hp'?'No HP recovery':'No opportunity attacks'):!whole&&item.condition&&item.target_ids.includes(id)?item.condition.name:item.name;
         return <span key={JSON.stringify([item.id,whole])} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
-          title={item.next_attack?item.name+origin+(item.next_attack.role==='defender'?' · Advantage on the next attack against '+actor:' · Disadvantage on the next attack by '+actor):item.terrain?item.name+' · Until the end of '+actorLabel(draft,item.source_id)+'’s '+(item.terrain.source_turn_started?'current':'next')+' turn':item.condition||item.prevention?item.name+origin:item.speed?.expires==='elapsed'?item.name+origin+(recipients?' → '+recipients:'')+' · '+remainingRounds(item.speed.remaining_cycles):item.speed?item.name+' · Until '+actorLabel(draft,item.source_id)+'’s next turn':[item.name,...item.instructions.map(trigger)].join(' · ')}
-          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.speed && !whole && applies?'Speed '+(item.speed.kind==='increase_speed'?'+':'−')+item.speed.feet+' ft':display}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
+          title={item.next_attack?item.name+origin+(item.next_attack.role==='defender'?' · Advantage on the next attack against '+actor:' · Disadvantage on the next attack by '+actor):item.terrain?item.name+' · Until the end of '+actorLabel(draft,item.source_id)+'’s '+(item.terrain.source_turn_started?'current':'next')+' turn':item.condition||item.prevention?item.name+origin:interval?item.name+origin+(recipients?' → '+recipients:'')+' · '+remainingRounds(interval.remaining_cycles):item.speed?item.name+' · Until '+actorLabel(draft,item.source_id)+'’s next turn':[item.name,...item.instructions.map(trigger)].join(' · ')}
+          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.sense&&item.target_ids.includes(id)?display+' · '+item.sense.feet+' ft':item.speed && !whole && applies?'Speed '+(item.speed.kind==='increase_speed'?'+':'−')+item.speed.feet+' ft':display}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
         <button type="button" disabled={disabled} aria-label={endLabel??'End '+display+(all?' for all targets from ':' for ')+actor+origin}
           title={endLabel??(local?'End only for '+actor:(all?'End for all targets. ':'')+consequence(draft,item.id))+origin}
           onClick={()=>{
