@@ -128,11 +128,15 @@ def demonstration():
     }, {}
 
 
-def _plan(world, title, text):
-    markdown = (
+def plan_markdown(title, text):
+    return (
         f"# {title}\n\n<!-- dmb-playable-element:v2 kind=beat id=beat:arrival -->\n## Arrival\n\n"
         f"<!-- dmb-playable-element:v2 kind=scene id={SCENE} -->\n### {title}\n\n{text}\n"
     )
+
+
+def _plan(world, title, text):
+    markdown = plan_markdown(title, text)
     item = service.create_world_plan(title=title, world_id=world)
     obj, rev = service.commit_plan(
         str(item.work_object_id),
