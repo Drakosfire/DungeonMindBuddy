@@ -299,3 +299,42 @@ Before [#8814](https://github.com/Drakosfire/DungeonMindBuddy/pull/8814), Buddy 
 Both used hosted static assets, simulated sign-in and controlled providers on disposable copies. Each captured 29 API requests and verified one document ID, exact Markdown and recap metadata through revisions 3, 4 and 5. The controlled provider supplied the patch. These checks establish context delivery and persistence only. Live model judgment, timing and cost remain unmeasured for this workflow.
 
 [Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51429088022) succeeded at 8b236e90f789. Home, Build and both health endpoints returned 200. The signed-out session endpoint returned 401.
+
+## Serving 8827 and the missing correction
+
+[Release #8827](https://github.com/Drakosfire/DungeonMindBuddy/pull/8827)
+at `bd6d17eeed6` matches the registered serving tree `ff94ee06f2d4`.
+[Registration 357](https://github.com/Drakosfire/DungeonOverMind/pull/357)
+used fresh isolated copies of the 51-page Elderwyld snapshot, simulated
+owner transport, real Jev 1.14.0 and GPT-6 Luna fast at low effort.
+Each case ran once. No production campaign writes.
+
+| Existing case | Result | Mounted Send | Undo | Receipt |
+| --- | --- | ---: | ---: | --- |
+| B04 named Session 31 append | Exact edit, reopened and reversed | 2.989 s | 0.023 s | `71a83ded3d8a2ab78fd3d615` |
+| B04 compose Session 32 | Correct title, campaign, session and content, reopened and reversed | 2.726 s | 0.011 s | `9af72110ad705d5b2189cbce` |
+| B04 previous result after discussion | Miss, no change | 0.668 s final request | None | `f138f21ca9a2368983eaabaa` |
+
+Both successful paths passed the associated B05 and ACT history and
+reversal checks. The two standalone outcomes match registration 354.
+Independent assessment of the composed narrative found no omitted or
+invented facts. The order of mention could make chronology clearer.
+
+The extended case used a fixed saved result and fixed discussion replies.
+Four opening probes selected discussion three times. The first, a deferred
+correction, selected passage preview (0.55). This was a recorded vote only.
+The final mounted request selected passage revision (0.53) over document
+editing (0.47), asked for the page and never reached the document writer.
+Its actual opening contained three of five pairs. Both the original save
+and the correction were absent. This establishes omitted context, not
+whether providing it will fix either decision.
+
+Seven Jev requests used 8,797 input and 1,229 output tokens. Two Luna calls
+used 3,277 input and 208 output tokens. No retries. No billed cost or time
+to visible prose was returned. These are diagnostic cases, not a complete
+family score or a reliable estimate of latency changes.
+
+Fresh World follow-ups now use `complete_v2` to present complete admitted
+pairs to routing. Old formats retain their original reconstruction. Recheck
+the missed decisions separately. Preserve these results. After new-format
+writes, use a compatible reader for forward recovery.

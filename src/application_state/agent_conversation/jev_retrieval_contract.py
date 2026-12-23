@@ -139,7 +139,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
         default=(), exclude_if=lambda values: not values)
     presentation: OpeningPresentation | None = Field(default=None, exclude_if=lambda value: value is None)
     # Stored separately from the menu version so registrations never determine how history is read.
-    history_format: Literal["completed_pairs"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -153,7 +153,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     def world_opening(self):
         if self.presentation is not None and (
                 self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds
-                or (self.dialogue and self.history_format != "completed_pairs")
+                or (self.dialogue and self.history_format is None)
                 or self.presentation.optional_lookup != bool(self.source_scope)):
             raise ValueError("Unsupported experiment opening")
         if self.reference_kinds and self.world_opening_version not in ("v2", "v4"):
@@ -392,13 +392,19 @@ def _world_opening(request):
                 or getattr(request, "opening_menu", None) or getattr(request, "draft_origin", None))
 
 
-def _recent_pairs(dialogue):
+def _completed_pairs(dialogue):
     """A partial exchange cannot be paired with a different turn."""
     pairs = []
     for user, reply in zip(dialogue, dialogue[1:]):
         if user.role == "user" and reply.role == "assistant":
             pairs.append((user, reply))
-    return [{"role": row.role, "content": row.content[:1200]} for pair in pairs[-3:] for row in pair]
+    return pairs
+
+
+def _recent_pairs(dialogue):
+    """Legacy opening and separately versioned editor placement contracts."""
+    return [{"role": row.role, "content": row.content[:1200]}
+            for pair in _completed_pairs(dialogue)[-3:] for row in pair]
 
 
 def _revision_reference(objective):
@@ -428,9 +434,13 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             raise ValueError("World actions require an initial request")
         state = {"surface": "world", "user_utterance": request.question}
         bounded = request.world_opening_version or request.draft_origin
-        history = (_recent_pairs(request.dialogue) if bounded
-                   else [row.model_dump() for row in request.dialogue])
-        if history and request.history_format == "completed_pairs":
+        if request.history_format == "complete_v2":
+            history = [row.model_dump() for pair in _completed_pairs(request.dialogue) for row in pair]
+        elif bounded:
+            history = _recent_pairs(request.dialogue)
+        else:
+            history = [row.model_dump() for row in request.dialogue]
+        if history and request.history_format:
             state = {"surface": "world", "completed_exchanges": [
                 {"earlier_request": user["content"], "earlier_reply": reply["content"]}
                 for user, reply in zip(history[::2], history[1::2], strict=True)
