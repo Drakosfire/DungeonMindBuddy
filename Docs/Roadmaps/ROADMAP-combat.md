@@ -284,7 +284,43 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/prevention)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/type_save)
+
+**Revision 29 · Creature type and the initial save.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/323)
+→ [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/type_save)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/176)
+→ [worker](https://github.com/Drakosfire/RulesEngine/pull/37)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8709)
+and [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8710).
+
+The previous audit left 118 unconstructed spells with saves and 92 with
+damage. Both new comparisons retained 28 and added only Shatter and Blight.
+30 constructed, Hideous Laughter partial, 308 held. 29 live generated
+(8 attacks, 14 saves, 6 recoveries, 1 temporary HP). Sleep still uses the
+authored path in Combat. Full simulation remains unmeasured.
+
+Bind each recipient’s explicit yes/no to the exact creature type requested.
+Gold supplies the operation. Changing the predicate to Fey preserved the
+operation. Scope the exception to the initial save. Even an automatic
+failure may need a separate Constitution modifier for concentration.
+A noncreature plant uses a different branch. The GM handles it and any
+eligible object damage from the full shared roll. No spatial inference.
+
+All 14 funded level quotes passed. Both Buddy heads passed 139 server and
+175 UI tests and type checking. Two PostgreSQL controls passed. Additional
+non-Plant replay checked half damage and separate concentration. Production
+Clippy passed. Eight existing C408 style findings in test_paid_attack.py
+remain outside changed sections.
+
+[Production run](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51339650934)
+activated 2b9d96eea802. In disposable Combat, a Wizard cast level 2
+Shatter for 7 shared damage. A normal 20 saved for 3. The Construct
+rolled 20 and 1, took 7. Level 4 Blight against a Plant took 9 HP
+without an initial roll. Both casts survived reload and spent one slot
+each. Undo restored both 36 HP totals and both slot counts. Original
+turn restored. Roster retry showed failure before the sheet appeared
+once. Reopening recovered a separate pinned sheet fetch failure.
+Verify fresh state before retrying. Repeat the audit before selection.
 
 **Revision 28 · Operations prevented by a melee hit.** [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/319)
 → [339 comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/prevention)
