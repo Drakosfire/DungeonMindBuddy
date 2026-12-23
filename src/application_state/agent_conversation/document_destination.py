@@ -62,8 +62,8 @@ def locate(conn, turn, actor, observed: UUID | None, *, selector=None):
 
 def resolve_edit(conn, turn, actor, observed, *, selector=None):
     """Return the destination and the contiguous save-to-present exchange proof."""
-    from .document_journal import _records
-    from .document_receipt import Version
+    from .document_journal import _intervening, _inverse, _records
+    from .document_receipt import Version, prove_restored
 
     titles = dict(conn.execute("""SELECT work_object_id,title FROM content.work_object
         WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
@@ -79,9 +79,25 @@ def resolve_edit(conn, turn, actor, observed, *, selector=None):
         raise Conflict("No unique document")
     saved, history = _recent_save(conn, turn, observed)
     choices = list(_records(conn, turn.world_id, turn.conversation_id, turns=[saved]))
-    if len(choices) != 1 or choices[0][1] or choices[0][0].actor_key != actor:
+    if len(choices) != 1 or choices[0][0].actor_key != actor:
         raise Conflict("No active document receipt")
-    previous = choices[0][0].after
+    original, reversal, _ = choices[0]
+    previous = original.after
+    if reversal is not None:
+        from . import repository
+        from .dialogue_projection import completed_pair
+
+        # An undone creation is discarded. Never fall through to an older page.
+        if original.before is None:
+            raise Conflict("Previous document discarded")
+        prove_restored(original, reversal.before, _intervening(conn, original, reversal.before))
+        previous = reversal.after
+        # Verify against the same Undo annotation admitted to the writer.
+        prior = repository.get_turn(conn, turn.world_id, saved)
+        if not prior or not prior.verified_change or prior.verified_change.undo != _inverse(reversal):
+            raise Conflict("Missing restored document context")
+        pair = completed_pair(prior)
+        history[0] = pair["user"], pair["assistant"]
     if len(history) > 1:
         # Discussion of another page is not authorization to resume this one.
         for text in (text for pair in history[1:] for text in pair):

@@ -718,3 +718,40 @@ def test_title_in_replacement_after_long_discussion(chat, selection):
     assert chat.input["completed_exchanges"][1]["earlier_request"] == correction
     assert result["saved_document"]["document_id"] == doc
     assert chat.read(doc).markdown == OLD.replace("dusk", "Crossing")
+
+
+@pytest.mark.parametrize("mode", ["direct", "discussion", "concurrent", "other", "stale", "later_save"])
+def test_resume_restored_document(chat, mode):
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    edited = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    link = edited["saved_document"]
+    assert chat.undo(edited) == chat.undo(edited)
+    assert chat.read().markdown == OLD
+    latest = edited
+    if mode == "later_save":
+        chat.save(OTHER)
+        chat.save(OLD)  # Same text at a different revision must not qualify.
+    if mode in ("discussion", "stale", "other"):
+        topic = "What about Maelthor?" if mode == "other" else "How would the mood change?"
+        latest = chat.discuss(edited, topic)
+
+    def revise():
+        if mode == "concurrent":
+            chat.save(OTHER)
+        return dict(target="previous", title="Mirathorn", operation="replace", original="dusk", replacement="noon")
+
+    chat.edit = revise
+    result = chat.post("build", "In that restored page, use noon instead of dusk.",
+                       previous=edited if mode == "stale" else latest)
+    if mode in ("direct", "discussion"):
+        assert result["saved_document"]["document_id"] == link["document_id"], result["assistant_text"]
+        assert "subsequently undone" in chat.input["completed_exchanges"][0]["earlier_reply"]
+        assert chat.input["document"]["markdown"] == OLD
+        assert chat.read().markdown == OLD.replace("dusk", "noon")
+        assert chat.post(repeat=True)["turn_id"] == result["turn_id"]
+        assert chat.undo(result) == chat.undo(result)
+        assert chat.read().markdown == OLD
+    else:
+        assert not result.get("saved_document")
+        assert chat.read().markdown == (OTHER if mode == "concurrent" else OLD)
