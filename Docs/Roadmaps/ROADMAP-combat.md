@@ -284,7 +284,45 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/ignition)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/line)
+
+**Revision 15 · Line dimensions.** [Paired comparison](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/line)
+confirmed 11 constructed, 2 partial and 326 held across 339. All ten
+previous programs retained their route proofs. Full simulation remains
+unmeasured. Keep the historical matrix frozen, but correct the planning
+counts to eight instantaneous damage/save/scaling spells and four with
+an additional world consequence. SRD 5.2.1 page 144 gives Lightning Bolt
+no ignition. Verify each consequence against its owner before extending
+a family. A single effect can own both damage and scaling.
+
+[Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51264633108)
+brings generated casting to 10 qualified live paths (four attacks and
+six saves). Sleep remains an authored interaction. The GM selects
+direction and recipients. The Wizard’s level-three cast in the disposable
+encounter used a single 8d6 roll, applied 29 and 14 independently and
+spent one slot. Reload retained the result and undo restored both pools
+of HP and the slot.
+
+[Gold](https://github.com/Drakosfire/DungeonOverMind/pull/278)
+→ [factory](https://github.com/Drakosfire/RulesIngestion/pull/141)
+→ [export](https://github.com/Drakosfire/RulesIngestion/pull/142)
+→ [quote](https://github.com/Drakosfire/RulesEngine/pull/22)
+→ [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8590)
+→ [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8591).
+The worker quotes both dimensions and Buddy checks them before targeting.
+Changing the graph changes program IDs even with unchanged damage.
+Preserve displaced object notices as display-only history. The old factory
+failed admission. The new release quoted 8d6 at level 3 and 14d6 at 9.
+
+Revision 1569f699d0c4 used the immutable image from
+[publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51263834164).
+Initial SSH timeout occurred before staging. Checked prior receipt, catalog
+and readiness before image-only activation. Elderwyld test revisions 33–36
+showed Self, 100 ft long × 5 ft wide, no ignition prompt or saved notice,
+both targets restored to 36 and level 3 restored to 2/2. A pinned sheet
+read needed one reopen. The test roster write outlasted a fetch error and
+appeared after several minutes. Check the roster before resubmitting.
+Test records remain. Larger groups than four require manual resolution.
 
 **Third delivery · area consequences.** [Gold revision 14](https://github.com/Drakosfire/DungeonOverMind/pull/276)
 → [paired audit](https://github.com/Drakosfire/RulesIngestion/pull/139)
@@ -293,7 +331,7 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 → [Combat](https://github.com/Drakosfire/DungeonMindBuddy/pull/8585)
 → [serving](https://github.com/Drakosfire/DungeonMindBuddy/pull/8586).
 
-Five instantaneous spells share the audit's damage, save, scaling and world
+Five instantaneous spells were tagged with the audit's damage, save, scaling and world
 requirements. Burning Hands and Fireball share an ignition rule even though
 one has a sibling clause and the other shares the damage owner. Check both.
 The same revised reader measured 8 → 10 constructed, 2 partial, 327 held
@@ -313,13 +351,6 @@ HP and one slot spent (3/4 at level one, 1/2 at level three respectively).
 Undo cleared each notice and restored HP and balances. The test records
 remain. Nine generated live paths under qualified grants, one additional
 constructed root (Sleep with authored UI), full simulation unmeasured.
-
-Next candidate from the same five is Lightning Bolt (SRD p. 144).
-The audit already lists line length and width. The action factory and
-exporter currently admit a single extent for cone or sphere here.
-Test both line dimensions independently and require the ignition evidence.
-Recheck the full matrix before choosing. Blight and Cone of Cold need
-separate consequence review.
 
 **Second delivery · paid saves.** [Graph release](https://github.com/Drakosfire/RulesIngestion/pull/138)
 → [Resource quotes](https://github.com/Drakosfire/RulesEngine/pull/20)
