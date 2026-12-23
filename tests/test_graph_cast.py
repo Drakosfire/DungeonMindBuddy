@@ -127,7 +127,15 @@ def test_canonical_selected_class():
     [(1, "normal", 40), (12, "normal", 34), (20, "normal", 28), (12, "immunity", 40)],
 )
 @pytest.mark.parametrize("clock", [False, True, "active"])
-def test_timed_attack(monkeypatch, roll, defense, hp, clock):
+@pytest.mark.parametrize(
+    "name,page,damage,op",
+    [
+        ("Ray of Frost", 157, "2d8 Cold", None),
+        ("Chill Touch", 115, "2d10 Necrotic", "regain_hp"),
+        ("Shocking Grasp", 162, "2d8 Lightning", "opportunity_attack"),
+    ],
+)
+def test_timed_attack(monkeypatch, roll, defense, hp, clock, name, page, damage, op):
     from application_state.combat_encounters.effects import MechanicalHistory
 
     prior = [active("prior", "a", [])] if clock == "active" else []
@@ -154,9 +162,9 @@ def test_timed_attack(monkeypatch, roll, defense, hp, clock):
         )
     if not clock:
         saved.draft.effects = None
-    sheet["attacks"] = "Ray of Frost · +7 · 2d8 Cold"
+    sheet["attacks"] = f"{name} · +7 · {damage}"
     for span in pair[1].evidence.spans:
-        span.text = {"spellName1": "Ray of Frost", "spellPage1": "SRD 5.2.1 157"}.get(
+        span.text = {"spellName1": name, "spellPage1": f"SRD 5.2.1 {page}"}.get(
             span.id, span.text
         )
     binding = c.bind(pair, sheet, a)
@@ -164,7 +172,11 @@ def test_timed_attack(monkeypatch, roll, defense, hp, clock):
     def run():
         return c.evaluate(saved, a, binding)
 
-    assert run()["decision"]["on_hit"]["feet"] == 10
+    q = run()["decision"]
+    if op:
+        assert q["range"] == "Touch" and q["on_hit"]["operation"] == op
+    else:
+        assert q["on_hit"]["feet"] == 10
     a.targets = ["b"]
     a.rulings = {"b": c.Ruling(scope="character", defense=defense)}
     with pytest.raises(c.Conflict, match="Confirm casting"):
@@ -207,11 +219,18 @@ def test_timed_attack(monkeypatch, roll, defense, hp, clock):
             assert draft.effects.history.ticks[:-1] == saved.draft.effects.history.ticks
             assert draft.effects.history.stream == "existing"
         effect = draft.effects.active[-1]
-        assert (
-            effect.speed.feet == 10
-            and effect.source_id == "a"
-            and effect.target_ids == ["b"]
-        )
+        assert effect.source_id == "a" and effect.target_ids == ["b"]
+        if op:
+            assert effect.prevention.operation == op
+            assert c._blocked_recovery(draft.effects) == (
+                {"b"} if op == "regain_hp" else set()
+            )
+            altered = draft.effects.model_copy(deep=True)
+            altered.active[-1].prevention.program = "a" * 64
+            with pytest.raises(c.Conflict, match="restriction program"):
+                c._blocked_recovery(altered)
+        else:
+            assert effect.speed.feet == 10
         with pytest.raises(c.Conflict, match="previous hit"):
             cast_commit.change(saved.model_copy(update={"draft": draft}), a, result)
         assert draft.effects.history.ticks[-1].kind == "effect.applied"

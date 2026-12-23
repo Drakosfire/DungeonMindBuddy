@@ -5,7 +5,7 @@ from scripts.combat_attacks import digest
 from . import attack_worker
 
 
-def resolve(saved, attempt, spec, grant, rows, policies):
+def resolve(saved, attempt, spec, grant, rows, policies, prohibited):
     state = saved.draft.effects
     active = state.active if state else []
     if (
@@ -19,6 +19,8 @@ def resolve(saved, attempt, spec, grant, rows, policies):
     timed = {}
     parents = {effect.owner_id for effect in active if effect.owner_id}
     for effect in active:
+        if effect.prevention:
+            continue
         term = effect.condition
         if not term or effect.id in parents:
             blocked.update([effect.source_id, *effect.target_ids, *effect.summon_ids])
@@ -43,6 +45,7 @@ def resolve(saved, attempt, spec, grant, rows, policies):
             continue
         candidates[k] = dict(
             hp=row.hp,
+            regain_hp_blocked=k in prohibited,
             maximum=row.max_hp,
             temporary=row.temp_hp,
             conditions=[*row.conditions, *(name for _, name in timed.get(k, []))],
@@ -73,6 +76,8 @@ def resolve(saved, attempt, spec, grant, rows, policies):
     ):
         raise Conflict("Reopen the spell and check the current slot.")
     options = quote["options"]
+    if any(option["restored"] for key, option in options.items() if key in prohibited):
+        raise Conflict("HP cannot be regained.")
     if not attempt.targets:
         return dict(
             status="ask",
@@ -83,6 +88,7 @@ def resolve(saved, attempt, spec, grant, rows, policies):
                 count=1,
                 eligible=list(options),
                 matches=options,
+                blocked_hp=sorted(prohibited),
                 **{
                     k: quote[k]
                     for k in (
@@ -121,6 +127,7 @@ def resolve(saved, attempt, spec, grant, rows, policies):
         or result.get("program") != spec["program"]
         or result.get("target") != key
         or result.get("temporary") != rows[key].temp_hp
+        or result.get("restored") != options[key]["restored"]
         or result.get("hp") != rows[key].hp + options[key]["restored"]
     ):
         raise Conflict("Check the current condition choice.")

@@ -1,7 +1,41 @@
 {
   "ruleset": "srd-5.2.1",
-  "pin": "6516d855ea395b1447e9151582768a4d3b5a458a3a7d1a409e48d3dcb806ba08",
+  "pin": "0c19a5a88720d1e2cc45b55ef23373a0e3cb413e1286925b1f17e6630672d4b5",
   "rows": [
+    {
+      "action": "spell_chill_touch",
+      "name": "Chill Touch",
+      "type": "Necrotic",
+      "references": [
+        "SRD 5.2.1 115",
+        "PHB-2024 249"
+      ],
+      "on_hit": {
+        "kind": "prevent",
+        "operation": "regain_hp",
+        "expires": "source_next_end"
+      },
+      "range": "Touch",
+      "components": "V, S",
+      "grants": [
+        {
+          "caster": "warlock",
+          "source": "Eldritch Invocations",
+          "ability": "Charisma"
+        },
+        {
+          "caster": "warlock",
+          "source": "Warlock",
+          "ability": "Charisma",
+          "feature": "invocation_agonizing_blast"
+        },
+        {
+          "caster": "wizard",
+          "source": "Wizard",
+          "ability": "Intelligence"
+        }
+      ]
+    },
     {
       "action": "spell_eldritch_blast",
       "name": "Eldritch Blast",
@@ -148,6 +182,34 @@
         3
       ],
       "grants": [
+        {
+          "caster": "wizard",
+          "source": "Wizard",
+          "ability": "Intelligence"
+        }
+      ]
+    },
+    {
+      "action": "spell_shocking_grasp",
+      "name": "Shocking Grasp",
+      "type": "Lightning",
+      "references": [
+        "SRD 5.2.1 162",
+        "PHB-2024 316"
+      ],
+      "on_hit": {
+        "kind": "prevent",
+        "operation": "opportunity_attack",
+        "expires": "target_next_start"
+      },
+      "range": "Touch",
+      "components": "V, S",
+      "grants": [
+        {
+          "caster": "warlock",
+          "source": "Eldritch Invocations",
+          "ability": "Charisma"
+        },
         {
           "caster": "wizard",
           "source": "Wizard",
