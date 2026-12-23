@@ -220,7 +220,7 @@ def test_recap_transfer_matched_clones(tmp_path, comparison):
 def test_recap_order_and_two_arms():
     from evals.think_with_me import recap_identity as study
 
-    pins = {arm: dict(product=sha, actual=dict(apps=arm, src=arm, writer="same"),
+    pins = {arm: dict(product=sha, actual=dict(apps="same", src=arm, writer="same"),
                       frozen=dict(scheduler="same"), overlay=arm, bundle=study.BUNDLES[arm])
             for arm, sha in study.PRODUCTS.items()}
     _, frozen = study.pair(pins)
@@ -228,6 +228,12 @@ def test_recap_order_and_two_arms():
     assert [study.order(i)[0] for i in range(3)] == ["control", "candidate", "control"]
     with pytest.raises(ValueError, match="Different arms"):
         study.pair(dict(control=pins["candidate"], candidate=pins["control"]))
+    for key, value in (("apps", "changed"), ("src", "control")):
+        actual = dict(pins["candidate"]["actual"], **{key: value})
+        with pytest.raises(ValueError, match="Unmatched"):
+            study.pair(dict(pins, candidate=dict(pins["candidate"], actual=actual)))
+    with pytest.raises(ValueError, match="Different arms"):
+        study.pair(dict(pins, candidate=dict(pins["candidate"], bundle="drift")))
     pins["candidate"]["actual"]["writer"] = "changed"
     with pytest.raises(ValueError, match="Unmatched"):
         study.pair(pins)

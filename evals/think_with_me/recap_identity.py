@@ -12,15 +12,14 @@ from . import admission as a, observed, supplemental_run as run
 from .campaign_comparison import CASES
 from .full_replay import require
 
-FAMILY = "buddy-campaign-comparison-v1"
-EVIDENCE = Path(__file__).with_name("campaign_comparison.md")
+FAMILY = "buddy-campaign-writer-scope-v1"
+EVIDENCE = Path(__file__).with_name("campaign_writer_scope.md")
 PRODUCTS = dict(
-    control="933ca1ead883c77b8b661fbaf4363ca967cb9c47",
-    candidate="60f54f9dd7d22649d64e01cc218b32d461dd37b7",
+    control="39459ca7f5ce37d6e0a7f34b83b271c2d944f0f9",
+    candidate="f4228fd0923c16c670067f69b02452bbafa4561a",
 )
-BUNDLES = dict(
-    control="62503074386f07c2c7e217166d49a22b5be07f3dea77e7bfe2d1c23aec4aedd7",
-    candidate="7a2edc7e4326a46405e9b139adce3c6f36eaed29a3a018d3aeb780f4324d9638",
+BUNDLES = dict.fromkeys(
+    PRODUCTS, "315860bb934e4931330c4928e96ca5df7489e60b1c9fb5afe67faa722851104c"
 )
 
 
@@ -46,9 +45,9 @@ def identity(gate, arm, bundle):
         ),
         "Different product or overlay",
     )
-    # Bind unrelated evaluation changes from #8510 to the reviewed candidate.
+    # Neither arm may import changes from an unrelated evaluator.
     require(
-        not a.git("diff", "--name-only", PRODUCTS["candidate"], "HEAD", "--",
+        not a.git("diff", "--name-only", parent, "HEAD", "--",
                   "evals", ":(exclude)evals/think_with_me/**"),
         "Unexpected external evaluator change",
     )
@@ -103,7 +102,7 @@ def pair(pins):
     )
     changed = {k for k, v in left["actual"].items() if right["actual"][k] != v}
     require(
-        changed == {"apps", "src"} and left["actual"].keys() == right["actual"].keys(),
+        changed == {"src"} and left["actual"].keys() == right["actual"].keys(),
         "Unmatched comparison",
     )
     return right["actual"], dict(
@@ -146,16 +145,15 @@ def registration(gate, pins):
         baseline=record["baseline"],
         evidence_sha256=record["evidence_sha256"],
         mode="ablation",
-        question="Does comparing intent, preparation and play improve supported answers across campaigns and sessions?",
-        prior_work="First transfer 12/13 missed campaign scope. Slice 8 recall 37/52 included 0/10 reuse. Both products now recognize recaps.",
-        decision="Assess the combined change for development only. No causal or promotion claim.",
+        question="Do scoped writer instructions avoid redundant caveats while preserving genuine uncertainty?",
+        prior_work="Prior D comparison 10/12 versus 9/12 with one unknown. Both missed D02. Keep results separate.",
+        decision="Assess writer guidance only for development. No promotion claim.",
         success="Net gain, D02 D03 D09 D10 pass, no new unsupported events, delivery failures, access violations or unintended effects.",
         inherit=sorted(k for k in base if base[k] == actual[k]),
         changes={
-            k: dict(to=actual[k], why=why)
-            for k, why in (
-                ("apps", "Supply record groups to the writer. Include intervening Build changes in the shipment."),
-                ("src", "Compare complementary session sources and distinguish campaign scope."),
+            "src": dict(
+                to=actual["src"],
+                why="Change only World writer guidance on eligible recap or session answers.",
             )
         },
         freeze=frozen,
