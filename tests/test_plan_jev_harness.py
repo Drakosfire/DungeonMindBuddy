@@ -3641,7 +3641,13 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
         prefix = execution.events[:event.sequence]
         current = selection.candidates(prefix)
         legacy = selection._candidates(prefix, selection.LEGACY_DESCRIPTIONS)
+        from application_state.agent_conversation.jev_retrieval_contract import retrieval_exclusions_for_replay
+
         assert len(current) == 3 and current != legacy
+        result = SimpleNamespace(answers={f"candidate_{i}": SimpleNamespace(selected="exclude") for i in range(3)})
+        excluded = retrieval_exclusions_for_replay(SimpleNamespace(candidates=current), result)
+        assert excluded.total == 3
+        assert [row.handle for row in excluded.candidates] == [row.handle for row in current]
         assert [row.handle for row in current] == [row.handle for row in legacy]
         for ballot in (legacy, current, current[:1]):
             selection.require_offer(prefix, SimpleNamespace(candidates=ballot))

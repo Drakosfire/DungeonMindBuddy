@@ -19,12 +19,9 @@ LEGACY_DESCRIPTIONS = {
 
 
 DESCRIPTIONS = {
-    "review": "Session notes and closing reflections. Check outcomes, participation and explicit exclusions. "
-              "For a comparison, also select the matching intent or preparation records.",
-    "preparation": "Combat rosters captured for this session. Select for prepared options, including those "
-                   "potentially left unused. Check play separately in the review. A roster cannot prove play.",
-    "plan": "Original Adventure plan for this session. Select for intended options and changes from the plan. "
-            "Compare with the roster for preparation and the review for outcomes. A plan cannot prove play.",
+    "review": "Session notes and reflections. Check outcomes and explicit exclusions. Compare with plan or roster when relevant.",
+    "preparation": "Combat rosters show prepared options, including possible reserves. Check the review for play. A roster cannot prove it.",
+    "plan": "Original Adventure plan shows intent. Compare with the roster for preparation and the review for actual outcomes.",
 }
 
 
