@@ -511,7 +511,7 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, 
         if saved.dirty:
             return "dirty"
         if saved.object_revision != basis.registry_revision:
-            if not (type(basis) is PageReference and basis.world_id == world_id
+            if not (type(basis) is PageReference and basis.world_id == world_id and basis.recap is None
                     and saved.object_revision > basis.registry_revision and saved.recap_session is None
                     and len(claims) == 1 and answer is None):
                 return "stale"

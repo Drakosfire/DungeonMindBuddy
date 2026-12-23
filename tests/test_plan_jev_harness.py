@@ -2789,6 +2789,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     current = SimpleNamespace(**scope, sequence=turn.sequence + 1)
                     with pages.page_read_snapshot() as conn:
                         assert resolve_cited_page(conn, current, objective, {turn.turn_id: turn}) == "discovery_required"
+                    pages.update_page(retained.work.object_id, world_id=world,
+                        expected_revision=claim.page.registry_revision, metadata=pages.PageMetadata(document_class="lore"))
+                    with pages.page_read_snapshot() as conn:
+                        current_page = pages.saved_prose_snapshot(conn, claim.page.document_id, world_id=world)
+                        assert current_page.recap_session is None and current_page.content_sha256 == claim.page.content_sha256
+                        assert resolve_cited_page(conn, current, objective, {turn.turn_id: turn}) == "stale"
                 changed_page = save_page(tmp_path, retained.work.object_id, "Changed after the answer.")
                 assert changed_page.revision > claim.page.registry_revision
                 with pytest.raises(ValueError, match="only a cited passage"):
