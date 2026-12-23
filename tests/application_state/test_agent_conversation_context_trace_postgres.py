@@ -314,6 +314,10 @@ def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(applicat
                 interrupted=terminal == "interrupted")
     assert final.status == terminal
     closed = AgentConversationService().list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[0]
+    assert closed.exchange is None
+    inspected, = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id, include_exchange=True)
+    assert inspected.exchange.user_text == turn.user_text == "question"
+    assert inspected.exchange.assistant_text == ("answer" if terminal == "completed" else None)
     assert closed.terminal_status == terminal
     assert closed.closed_at == final.completed_at
     assert closed.observations[0].materials[0].text == text
@@ -627,3 +631,28 @@ def test_trace_session_reuses_connection_with_independent_commits(application_st
         assert second["commit"].count == 1
         assert saved.observations == [snapshot, failure]
         assert service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id) == [saved]
+
+
+def test_trace_exchange_matches_the_completed_attempt_only(application_state_dsn):
+    from apps.live_control_server.models.agent_turn import AgentTurnContextTraceResponseV1
+
+    service, turn, identity, _ = _setup_turn()
+    scope = dict(world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id)
+    interrupted = service.fail_turn(TurnFailure(
+        **scope, expected_revision=turn.revision, failure_code="synthetic_failure",
+    ), interrupted=True)
+    retry = service.claim_turn(**scope, expected_revision=interrupted.revision).turn
+    service.start_context_trace(**scope, expected_revision=retry.revision, attempt=retry.attempt,
+                                trace_id=uuid4(), started_at=datetime.now(UTC))
+    service.complete_turn(TurnResult(**scope, expected_revision=retry.revision, assistant_text="Recovered."))
+    attempts = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id, include_exchange=True)
+    response = AgentTurnContextTraceResponseV1(world_id=turn.world_id, turn_id=turn.turn_id, attempts=attempts)
+    before, after = response.model_dump(mode="json", by_alias=True)["attempts"]
+    assert before["trace_id"] == str(identity["trace_id"])
+    assert before["exchange"] == {"user_text": "question", "assistant_text": None}
+    assert after["exchange"] == {"user_text": "question", "assistant_text": "Recovered."}
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM agent.turn_context_trace WHERE turn_id=%s AND payload ? 'exchange'",
+            (turn.turn_id,),
+        ).fetchone() == (0,)
