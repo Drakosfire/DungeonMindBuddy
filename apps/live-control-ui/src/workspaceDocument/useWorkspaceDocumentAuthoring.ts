@@ -282,8 +282,11 @@ export function useWorkspaceDocumentAuthoring(
     void draftWriter.write(next,()=>localStateRef.current===next).catch(()=>{});
   },[draftWriter]);
 
+  const [archivedDraft, setArchivedDraft] = useState<WorkspaceDocumentSnapshot | null>(null);
+  const archived = !!snapshot && archivedDraft === snapshot;
+  const archiveMessage = "This page was archived. Copy your unsaved edits to a new page before leaving.";
   const initialSnapshot = useRef(args.initialSnapshot);
-  const openFromSnapshot = useCallback(async (options?: { clearLocalFirst?: boolean; useInitialSnapshot?: boolean }) => {
+  const openFromSnapshot = useCallback(async (options?: { clearLocalFirst?: boolean; useInitialSnapshot?: boolean; failedSaveBasis?: WorkspaceDocumentSnapshot }) => {
     dispatch({ type: options?.clearLocalFirst ? "DISCARD_STARTED" : "OPEN_STARTED" });
     saveGenerationRef.current += 1;
     verificationGenerationRef.current += 1;
@@ -302,6 +305,18 @@ export function useWorkspaceDocumentAuthoring(
         ? provided
         : await readSnapshot(args.documentId);
       if (openGeneration !== openGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
+      // The page may have been archived between the conflict check and this read.
+      const basis = options?.failedSaveBasis;
+      if (basis && nextSnapshot.record.status === "discarded") {
+        const record = nextSnapshot.record;
+        const verified = args.surface === "build" && record.kind === args.kind &&
+          record.world_id === basis.record.world_id && record.document_id === args.documentId &&
+          record.require_processing_intent && record.revision === nextSnapshot.loaded_revision &&
+          Number.isSafeInteger(record.revision) && record.revision > basis.loaded_revision && snapshotRef.current === basis;
+        if (verified) setArchivedDraft(basis);
+        dispatch({type:"SAVE_FAILED",message:verified ? archiveMessage : "Couldn’t confirm the save. Your edits are still here."});
+        return;
+      }
       const admittedRaw = storage.getItem(workspaceDocumentStorageKey(args.documentId));
       if(options?.clearLocalFirst && admittedRaw!==null)throw new Error("Another tab wrote a draft during discard. Its copy was kept; reopen the page.");
       const stored = options?.clearLocalFirst
@@ -673,9 +688,6 @@ export function useWorkspaceDocumentAuthoring(
     try { return readDraftRecovery(storage,args.documentId)!=null || readDraftRecoveryCopies(storage,args.documentId).length>0; } catch { return true; }
   }, [args.documentId, storage, recoveryVersion,persistenceStatus]);
 
-  const [archivedDraft, setArchivedDraft] = useState<WorkspaceDocumentSnapshot | null>(null);
-  const archived = !!snapshot && archivedDraft === snapshot;
-  const archiveMessage = "This page was archived. Copy your unsaved edits to a new page before leaving.";
   const saveMarkdown = useCallback(async () => {
     if (archived) return;
     if (!editor || !snapshot || !localState) return;
@@ -894,21 +906,9 @@ export function useWorkspaceDocumentAuthoring(
           if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
           if (fresh.record.world_id === snapshot.record.world_id && fresh.record.document_id === args.documentId &&
               fresh.loaded_revision !== expectedRevision && fresh.record.require_processing_intent) {
-            // Reopening an archived snapshot would unmount the only visible
-            // copy of the draft. Keep the editor available for copying.
-            if (fresh.record.status === "discarded") {
-              if (args.surface === "build" && fresh.record.kind === args.kind &&
-                  fresh.record.revision === fresh.loaded_revision && fresh.loaded_revision > snapshot.loaded_revision &&
-                  Number.isSafeInteger(fresh.loaded_revision) && snapshotRef.current === snapshot) {
-                setArchivedDraft(snapshot);
-                dispatch({type:"SAVE_FAILED",message:archiveMessage});
-                return;
-              }
-              throw new Error("Unverified archive response");
-            }
             await draftWriter.drain();
             if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
-            await openFromSnapshot();
+            await openFromSnapshot({failedSaveBasis:snapshot});
             return;
           }
         } catch { /* Keep the editor intact until the user can reconnect. */ }

@@ -1620,14 +1620,17 @@ describe("saved passage refresh", () => {
       expect(result.current.dirty).toBe(["already dirty","edited during read"].includes(scenario));
     });
 
-  it("retains the editable draft when failed autosave discovers an archived page", async () => {
+  it.each(["active","discarded"] as const)("keeps the draft when autosave recovery finds an archive after %s", async status => {
     localStorage.clear();
     const original = committed(1);
-    const archived = committed(2);
+    const first = committed(2);
+    first.record.require_processing_intent = true;
+    first.record.status = status;
+    const archived = committed(3);
     original.record.require_processing_intent = true;
     archived.record.require_processing_intent = true;
     archived.record.status = "discarded";
-    const readSnapshot = vi.fn().mockResolvedValueOnce(original).mockResolvedValue(archived);
+    const readSnapshot = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(first).mockResolvedValue(archived);
     const prepareWrite = vi.fn().mockRejectedValue(new Error("stale"));
     const {result}=renderHook(()=>useWorkspaceDocumentAuthoring({
       documentId:BUILD_DOC_ID,surface:"build",kind:"worldbuilding_source",readSnapshot,prepareWrite,
@@ -1646,7 +1649,7 @@ describe("saved passage refresh", () => {
     expect(localStorage.getItem(workspaceDocumentStorageKey(BUILD_DOC_ID))).toContain("Unsaved text");
     await act(async()=>{await result.current.saveMarkdown();});
     expect(prepareWrite).toHaveBeenCalledTimes(1);
-    expect(readSnapshot).toHaveBeenCalledTimes(2);
+    expect(readSnapshot).toHaveBeenCalledTimes(3);
   });
 
   it.each(["clean", "dirty", "switched", "wrong world", "wrong page", "stale", "inconsistent"] as const)(
