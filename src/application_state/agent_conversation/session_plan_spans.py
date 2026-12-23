@@ -4,6 +4,8 @@ import re
 
 from .source_quote_binding import unique_quote_span
 
+FORMAT = "surface_native_evidence_selectors_v14"
+
 _STRUCTURE = re.compile(
     r"#{1,6} [^\n]+|<!-- dmb-playable-element:v2 kind=(?:beat|scene) id=[\w:-]+ -->"
 )
