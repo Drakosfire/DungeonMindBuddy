@@ -269,6 +269,8 @@ Keep level-free snapshots readable on rollback. Once a null level is stored, nev
 
 ### H5 · Accepted cantrip occurrences
 
+[Combat casting and recovery](../Reports/REPORT-H5-casting.md) covers Eldritch Blast and Fire Bolt.
+
 Preserve the exact grant, field, accepted version and PHB locator. Use
 the RulesIngestion #130 catalog only with an explicit SRD ruling. A
 matching printed modifier alone cannot grant a selected invocation.
