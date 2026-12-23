@@ -14,7 +14,7 @@ FAMILY = "buddy-campaign-cited-dialogue"
 PROFILE = "source_type"
 REFERENCE = Path(__file__).with_name("campaign-ground-advice.md")
 RUNS = ("recall-main", "options-main", "ground-advice")
-LABEL = "Session note cited in this reply. The original note is not included in this conversation excerpt."
+LABEL = "Session note cited in this reply. The note itself is not attached separately."
 
 
 def variant(parent, original, position):
