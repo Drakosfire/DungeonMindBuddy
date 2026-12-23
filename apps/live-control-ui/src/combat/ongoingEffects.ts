@@ -261,3 +261,7 @@ export function rowEffects(active:OngoingEffect[],id:string) {
     strongest.get(a.speed.action)===a || (a.speed.expires==='elapsed'&&a.source_id===id) :
     (!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
 }
+
+export function remainingRounds(count:number) {
+  return count + (count === 1 ? ' round remaining' : ' rounds remaining');
+}
