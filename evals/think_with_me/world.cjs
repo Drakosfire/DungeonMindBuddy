@@ -507,7 +507,7 @@ async function reopen(page, saved, index, timeout = 5000) {
     page.waitForResponse(
       (r) =>
         r.request().method() === "GET" &&
-        (r.url() === original || r.url() === contextual),
+        r.url() === contextual,
       { timeout },
     ),
     button.click({ timeout }),
@@ -518,14 +518,12 @@ async function reopen(page, saved, index, timeout = 5000) {
     name: "Opened source passage",
     exact: true,
   });
-  const contextRequested = response.url() === contextual;
   const extra = Object.hasOwn(data, "passage_context");
   const target = extra ? panel.locator("p > mark") : panel.getByText(data.quote, {exact:true});
   await target.waitFor({ state: "visible", timeout });
-  const result = {data, visibleQuote: await target.innerText()};
-  if (contextRequested) result.contextRequested = true;
+  const result = {data, visibleQuote: await target.innerText(), contextRequested: true};
   if (extra) {
-    assert(contextRequested && await target.textContent() === data.quote);
+    assert.equal(await target.textContent(), data.quote);
     result.visibleContext = await target.locator("..").innerText();
     assert.equal(result.visibleQuote, data.quote);
     assert.equal(result.visibleContext, data.passage_context);

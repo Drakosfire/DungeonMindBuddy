@@ -176,17 +176,21 @@ def audit_loop(path, events):
     )
 
 
-def verify_context(opened, execution, segments):
+def verify_context(opened, execution, segments, *, legacy=False):
     """Bind optional context to the precise original claim, never a sibling read."""
     from application_state.agent_conversation import world_session_answers as answers
 
+    expected = {str(i) for i, segment in enumerate(segments)
+                if segment["kind"] == "session_record_claim"}
+    require(set(opened) == expected, "Missing or extra citation")
     for index, item in opened.items():
         data = item.get("data", {})
-        if "contextRequested" not in item:
-            require("passage_context" not in data and "visibleContext" not in item,
+        if legacy:
+            require("contextRequested" not in item and "passage_context" not in data
+                    and "visibleContext" not in item,
                     "Unexpected legacy context")
             continue
-        require(item["contextRequested"] is True, "Invalid context request")
+        require(item.get("contextRequested") is True, "Invalid context request")
         claim = answers.SessionClaim.model_validate(segments[int(index)])
         projected = answers.claim_projector(execution)
         slot, = [i for i, event in enumerate(answers.selected_records(execution))
@@ -215,15 +219,17 @@ def verify_context(opened, execution, segments):
                     "Changed passage context")
 
 
-def observe(path, record, step, fixtures):
+def observe(path, record, step, fixtures, *, legacy=False):
     history, saved, req, _ = check_turn(path, "candidate", supplemental_run.OPTIONS)
     capture = load(path, "reloaded-world")
     browser = load(path, "browser")
     ledger = load(path, "session-ledger")
     execution = SurfaceNativeExecutionV1.model_validate(ledger)
     opened = load(path, "session-sources")
-    if opened:
-        verify_context(opened, execution, history["turns"][-1]["plan_context"]["completion"]["answer_segments"])
+    if opened or any(s["kind"] == "session_record_claim"
+                     for s in (saved.get("citation_preview") or {}).get("answer_segments", [])):
+        verify_context(opened, execution, history["turns"][-1]["plan_context"]["completion"]["answer_segments"],
+                       legacy=legacy)
     events = ledger["events"]
     loop = audit_loop(path, events)
     pins, reads = source_pins(events, record, fixtures)
@@ -299,7 +305,7 @@ def observe(path, record, step, fixtures):
     return evidence, row
 
 
-def replay(run):
+def replay(run, *, legacy=False):
     groups, fixtures = supplemental_worlds.schedule("node")
     out = {}
     rows = []
@@ -325,6 +331,7 @@ def replay(run):
                 fixture["record"],
                 step,
                 fixtures.get(step["variant"]),
+                legacy=legacy,
             )
             out[step["key"]] = evidence
             rows.append(row)

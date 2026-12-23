@@ -109,7 +109,7 @@ def verify_writer(authorization, prompt):
     )
 
 
-def records(path, saved, turn, trace):
+def records(path, saved, turn, trace, *, legacy=False):
     ledger = load(path, "session-ledger")
     execution = SurfaceNativeExecutionV1.model_validate(ledger)
     audit_loop(path, ledger["events"])
@@ -145,7 +145,7 @@ def records(path, saved, turn, trace):
     events = answers.selected_records(execution)
     project = answers.claim_projector(execution)
     opened = load(path, "session-sources")
-    verify_context(opened, execution, completion["answer_segments"])
+    verify_context(opened, execution, completion["answer_segments"], legacy=legacy)
     cited = set()
     positions = set()
     for i, item in enumerate(completion["answer_segments"]):
@@ -191,7 +191,7 @@ def record_reads(seen, ids):
     seen.update(ids)
 
 
-def inspect_group(directory):
+def inspect_group(directory, *, legacy=False):
     seen, previous, prior_rows = set(), set(), []
     scope = None
     result = {}
@@ -219,7 +219,7 @@ def inspect_group(directory):
             ),
             "Changed history or scope",
         )
-        inputs, reopened, ids = records(path, saved, rows[-1], trace)
+        inputs, reopened, ids = records(path, saved, rows[-1], trace, legacy=legacy)
         record_reads(seen, ids)
         result[step["id"]] = dict(
             previous=len(previous),

@@ -137,7 +137,13 @@ def test_context_must_match_the_cited_passage_even_with_identical_quotes():
     def check(row):
         verify_context({"0": row}, execution, [claim.model_dump(mode="json")])
 
-    check(legacy)
+    verify_context({"0": legacy}, execution, [claim.model_dump(mode="json")], legacy=True)
+    with pytest.raises(ValueError):
+        verify_context({"0": current}, execution, [claim.model_dump(mode="json")], legacy=True)
+    with pytest.raises(ValueError):
+        check(legacy)
+    with pytest.raises(ValueError):
+        verify_context({}, execution, [claim.model_dump(mode="json")])
     check(current)
     for changed in (
         dict(legacy, contextRequested=True),
