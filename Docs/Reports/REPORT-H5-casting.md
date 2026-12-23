@@ -178,7 +178,7 @@ Keep the [receipt reader](https://github.com/Drakosfire/DungeonMindBuddy/actions
 recovery. It refuses a partial paid undo. Older images can reject paid
 drafts. No database schema migration was needed.
 
-### Deployment and remaining verification
+### Deployment and signed-in verification
 
 [Serving PR](https://github.com/Drakosfire/DungeonMindBuddy/pull/8529) ·
 [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51224294414)
@@ -189,14 +189,24 @@ with image ID `sha256:d630be95a2a4d35d2f36925dfb39ae59a54bcb6ab8266cc07dcbb55e6d
 Both health endpoints returned 200. Anonymous account and Combat requests
 returned 401. The root and Graph routes loaded the new web bundle.
 
-Signed-in verification is open. The browser disconnected during PDF
-selection twice. Check the roster before repeating import. Use only
-a disposable level 5 Wizard with Intelligence 18, proficiency +3,
-the attack and source above, and PDF fields spellSlotHeader2
-(`3 Slots OOO`) and spellSlotHeader3 (`2 Slots OO`). Accept the reading
-and add the PC to a new saved standard test encounter. Set two level 2
-and one level 3 slots remaining. Resolve one hit and two misses at level 2,
-reloading after the first hit. Check the receipt, turn restriction and
-shared balance, then undo. Miss all four attacks at level 3. Confirm
-only that pool drops to zero, reload and undo. Verify original HP and
-both balances before closing the check.
+On December 23, 2026 UTC, a signed-in GM used an accepted synthetic
+level 5 Wizard (Intelligence 18, proficiency +3, AC 15, 36 HP). The PDF
+had spellSlotHeader2 (`3 Slots OOO`) and spellSlotHeader3 (`2 Slots OO`).
+Set remaining counts to 2/3 and 1/2. Start the Wizard's turn before
+casting. Only the test Wizard was targeted.
+
+| Test | Observed in saved standard Combat |
+|---|---|
+| Level 2 | Three rays. The first attack hit on a 12 for 2 + 3 damage. Reload before ray two left HP at 36. Resume reopened ray two. Two natural ones missed. Revision 5 showed 31 HP, one level 2 slot spent and balances 1/3 and 1/2. |
+| Turn and sharing | Reload retained the receipt and another paid cast was blocked that turn. The same Wizard in a second encounter showed 36 HP and the same reduced balances. Undo in the original restored 36 HP and 2/3 and 1/2 at revision 6. |
+| Level 3 | Four independent natural ones. Revision 7 retained 36 HP, zero hits, zero damage and one level 3 slot spent after reload. Balances were 2/3 and 0/2. Undo and reload restored 36 HP, 2/3 and 1/2 at revision 8. |
+
+**Recovery notes.** The file picker worked when selection and transfer
+were separate browser operations. Players timed out on save and on the
+same-request retry. A fresh roster initially missed the character.
+Opening Add player refreshed the full catalog and revealed one revision.
+Check that catalog before starting any new upload. Accept the saved
+reading if the timeout interrupted acceptance. Sheet actions were
+unavailable once in the second encounter and recovered on reopening.
+These delays remain unexplained. The disposable PC and two test
+encounters remain saved. The live check used sequential actions only.
