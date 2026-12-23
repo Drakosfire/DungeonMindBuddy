@@ -4,7 +4,7 @@ React product surfaces for DungeonMindBuddy. The UI talks to the merged FastAPI
 server; it does not treat corpus files, browser state, or surface-local state as
 a substitute for server/graph authority.
 
-The landing page at `/` links to the product surfaces. Open the graph visualizer at `/graph`. Plan, Ingest / Graph Review,
+The landing page at `/` links to the product surfaces. Open the graph visualizer at `/graph`. Adventure, Ingest / Graph Review,
 Build, and Combat Tracker are first-class doors; the older `/surface` Live
 Control module board remains reachable for legacy smoke coverage but is not the
 current product composition model.
@@ -73,6 +73,14 @@ projection; rename does not cold-reload that projection.
 
 See [`Docs/Reports/DOGFOOD-POLISH-CLOSEOUT-2026-08-11.md`](../../Docs/Reports/DOGFOOD-POLISH-CLOSEOUT-2026-08-11.md)
 for the closed workstream and residual product tracks.
+
+## Contributor guides
+
+- [Shared conversation](src/agentInteraction/README.md) for Send and reply recovery
+- [Adventure authoring](src/planSurface/README.md) for editing, saving and reopening Plans
+- [Build](src/buildSurface/README.md) for source intake, review and publication
+- [Play](src/playSurface/README.md) for starting and reopening a Run
+- [Combat](src/combat/README.md) for encounter and casting boundaries
 
 ## Prerequisites
 
