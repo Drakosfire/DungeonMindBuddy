@@ -29,6 +29,23 @@ def steps(case):
                  page=case.origin, reload=False, message=case.message)]
 
 
+def expected_rosters(case, session):
+    if case.roster:
+        return [dict(scene_id=worlds.SCENE, template=session["template"],
+                     title="Orchard", names=list(case.roster))]
+    return []
+
+
+def verify_preparation(case, record, events):
+    for event in events:
+        if event["kind"] != "world_session_read_v1" or event["record"] is None:
+            continue
+        source = event["record"]["source"]
+        if source["kind"] == "preparation":
+            if not case.scene_note or source["rosters"] != expected_rosters(case, record["session"]):
+                raise ValueError("Different preparation read")
+
+
 def session_fixture(case):
     if not isinstance(case, Comparison) or not case.roster:
         return {}
@@ -113,9 +130,10 @@ def verify(app, case, record):
                     or saved.plan.content_sha256 != session["plan"]["content_sha256"]
                     or str(saved.plan.work_revision_id) != session["plan"]["work_revision_id"]
                     or not saved.plan.markdown.endswith("\n" + case.original_plan + "\n")
-                    or tuple(name for row in saved.preparation for name in row.names) != case.roster
-                    or [row.template.model_dump(mode="json") for row in saved.preparation]
-                    != ([session["template"]] if case.roster else [])):
+                    or saved.preparation is None
+                    or [dict(scene_id=row.scene_id, title=row.title, names=list(row.names),
+                             template=row.template.model_dump(mode="json")) for row in saved.preparation]
+                    != expected_rosters(case, session)):
                 raise ValueError("Changed comparison sources")
     elif reviews:
         raise ValueError("Unexpected completed session")

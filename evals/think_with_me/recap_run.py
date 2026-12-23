@@ -90,6 +90,7 @@ def replay_group(directory, case, arm):
     sessions = dict(record)
     if case.origin == "Combat Tracker":
         sessions.pop("other")
+    lab.verify_preparation(case, sessions, load(path, "session-ledger")["events"])
     evidence, row = journey_replay.observe(path, sessions, step, lab.session_fixture(case))
     require(
         evidence["review"]["stayedOnPage"] and row["effectok"] and not row["assisted"],

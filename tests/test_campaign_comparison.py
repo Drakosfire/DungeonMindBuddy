@@ -23,3 +23,28 @@ def test_reverse_chronology_and_missing_evidence():
     assert all(case.roster == comparison.roster and case.original_plan == comparison.original_plan
                for case in (explicit, played, unknown))
     assert "Sap Moth" in comparison.original_plan and "Sap Moth" not in comparison.roster
+
+
+def test_preparation_read_is_exact_even_when_empty():
+    import pytest
+    from evals.think_with_me import recap_lab
+
+    pin = dict(revision=2)
+    record = dict(session=dict(template=pin))
+    roster = dict(scene_id="scene:gate", title="Orchard", names=["Copper Fox", "Thorn Drake"], template=pin)
+
+    def verify(case, rows):
+        read = dict(kind="world_session_read_v1", record=dict(source=dict(kind="preparation", rosters=rows)))
+        recap_lab.verify_preparation(case, record, [read])
+
+    verify(CASES[6], [])
+    for rows in (None, [roster]):
+        with pytest.raises(ValueError, match="Different preparation"):
+            verify(CASES[6], rows)
+    for case in CASES[-4:]:
+        verify(case, [roster])
+        for rows in (None, [], [roster, roster], [dict(roster, title="Other")],
+                     [dict(roster, scene_id="scene:elsewhere")], [dict(roster, names=[])],
+                     [dict(roster, template=dict(revision=3))]):
+            with pytest.raises(ValueError, match="Different preparation"):
+                verify(case, rows)
