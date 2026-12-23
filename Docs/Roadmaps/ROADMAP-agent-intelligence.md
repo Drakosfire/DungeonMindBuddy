@@ -53,6 +53,20 @@ This inspection measures neither retrieval nor answer quality. The saved revisio
 
 ### Elderwyld evidence continuity
 
+On 2026-12-23, signed-in Build showed two saved Longmont C2 Session 30
+documents marked Recap. Both contain the same two sentences naming the
+Exchange in the [existing research benchmark](../../evals/plan-authoring-benchmark.md#build-corpus-research-1).
+Four of seven rendered paragraphs differ, including the paragraph containing
+those sentences. Count the shared wording once. Verify a citation against
+its own document, revision and span. Neither session number nor a matching
+sentence uniquely identifies the document.
+
+The Session 31 page from the reported trace still showed Recap, Longmont
+C2 and S31. These checks establish the visible classification and presence
+of saved prose. They cannot establish the class at the time of the report,
+the indexed version or which source a new answer would use. No question
+was sent and no page content was changed. Keep the snapshot details private.
+
 The saved two-turn exchange shows a substantive published passage in the first writer input. On the follow-up, a direct read was unavailable and a separate section read returned only the heading. The second writer had no body for that session. The trace does not establish why the direct read failed. Nine citations for a different session reopened at their displayed ranges. Historical replay cannot establish the effect of a later document migration.
 
 Use [BUILD-CORPUS-RESEARCH-1](../../evals/plan-authoring-benchmark.md#build-corpus-research-1) for the existing Exchange lookup, independent wording, reuse and conditional recheck. Preserve the prompts, prerequisites and historical route judgments. Defer the proposed new holdout. Record these observations alongside the original criteria on the shared World host.
