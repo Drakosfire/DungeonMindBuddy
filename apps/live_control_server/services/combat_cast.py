@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from application_state.combat_encounters import access
 from application_state.combat_encounters import repository as repo
@@ -15,7 +15,7 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.unit_of_work import checked_unit_of_work
 from scripts.combat_attacks import attack_snapshot, digest, interaction_snapshot
 
-from . import attack_worker
+from . import attack_worker, paid_slots
 from . import character_storage as storage
 from .character_binding import Gap, _Fields
 
@@ -36,6 +36,15 @@ class Undo(BaseModel):
 
 
 class Attempt(BaseModel):
+    slot: int | None = Field(
+        default=None, strict=True, ge=1, le=9, exclude_if=lambda v: v is None
+    )
+    sequences: dict[str, StrictInt] | None = Field(
+        default=None, max_length=9, strict=True, exclude_if=lambda v: v is None
+    )
+    adjust: dict[str, StrictInt] | None = Field(
+        default=None, max_length=9, strict=True, exclude_if=lambda v: v is None
+    )
     commit: bool = False
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(gt=0)
@@ -64,7 +73,7 @@ def bind(pair, sheet, attempt):
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "6973120d9ef0ec4eb4af054fd82732b6058135a07f7a9984d230273727c44ebc"
+        != "50c4e345c0bee94835d294836297309e2f47ad2d35abd923cea5475967751308"
     ):
         raise Conflict("Changed rules catalog")
     catalog = json.loads(raw)
@@ -93,6 +102,17 @@ def bind(pair, sheet, attempt):
         level = int(match[1])
         if sheet.get("level") not in (None, level):
             raise Gap
+        if "slots" in spec:
+            if cls.lower() != spec["source"] or source != cls or attempt.selected:
+                raise Gap("Review this grant")
+            spec = {
+                **spec,
+                "caps": paid_slots.capacities(fields, span.page, spec),
+            }
+        elif any(
+            v is not None for v in (attempt.slot, attempt.adjust, attempt.sequences)
+        ):
+            raise Gap("Cantrip")
         ability = read("CastingAbility0").lower()
         prof = int(fields.field("ProfBonus").text)
         bonus = int(read("AtkBonus0"))
@@ -134,6 +154,8 @@ def bind(pair, sheet, attempt):
         if (int(attack[2]), int(attack[3])) != (dice, step["sides"]):
             raise Gap
         fixed = int(attack[4] or 0)
+        if fixed and "slots" in spec:
+            raise Gap("Unexpected attack modifier")
     except (KeyError, TypeError, ValueError, StopIteration) as exc:
         raise Conflict(
             "Check the attack, class, grant and source on the accepted sheet."
@@ -276,6 +298,13 @@ def evaluate(saved, attempt, binding):
         "answers": [],
     }
     first = attack_worker.ask(data)
+    if first.get("decision", {}).get("kind") == "slot":
+        if attempt.slot is None:
+            return first
+        if attempt.slot not in first["decision"]["options"]:
+            raise Conflict("Slot is unavailable.")
+        data["answers"].append({"request": first["request"], "value": attempt.slot})
+        first = attack_worker.ask(data)
     if first.get("decision", {}).get("kind") != "targets":
         return first
     if not targets:
@@ -284,7 +313,7 @@ def evaluate(saved, attempt, binding):
         return dict(
             first, grant=source, damage_type=spec["type"], bonus=grant["printed_attack"]
         )
-    data["answers"] = [
+    data["answers"] += [
         {"request": first["request"], "value": attempt.targets},
         *attempt.answers,
     ]
@@ -335,8 +364,17 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         if saved.revision != attempt.revision:
             raise Conflict("Encounter changed. Reload before casting.")
         if isinstance(attempt, Undo):
+            refund = (
+                paid_slots.refund(conn, saved, last.payment)
+                if last
+                and last.payment
+                and last.cast == attempt.undo
+                and last.revision == saved.revision
+                and not last.undone
+                else None
+            )
             return cast_commit.save(
-                conn, saved, cast_commit.undo(saved, attempt.undo), authorize
+                conn, saved, cast_commit.undo(saved, attempt.undo, refund), authorize
             )
         row = next((a for a in saved.draft.entities if a.id == attempt.actor), None)
         sheet = row and row.player_sheet
@@ -359,14 +397,35 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         if not found:
             raise Conflict("Pinned sheet changed.")
         binding = bind(storage._history(conn, pin), found[0], attempt)
+        spec, _, grant = binding
+        rows = []
+        if "caps" in spec:
+            rows = paid_slots.balances(conn, pin, spec["caps"])
+            updated = paid_slots.apply(saved, pin, attempt, rows, grant)
+            if updated:
+                return cast_commit.save(conn, saved, updated, authorize)
+            if not paid_slots.turn(saved.draft, attempt.actor) or (
+                saved.draft.effects and saved.draft.effects.pending
+            ):
+                authorize()
+                return {
+                    "status": "hold",
+                    "reason": "the caster's turn and outstanding checks",
+                    "pools": rows,
+                }
         try:
             result = evaluate(saved, attempt, binding)
             if attempt.commit and result.get("status") == "proposal":
-                draft = cast_commit.change(saved, attempt, result)
+                payment = (
+                    paid_slots.charge(saved, pin, attempt, rows, result)
+                    if rows
+                    else None
+                )
+                draft = cast_commit.change(saved, attempt, result, payment)
                 return cast_commit.save(conn, saved, draft, authorize)
         except (ValueError, TypeError) as exc:
             raise Conflict(
                 "Check actor facts and resolve pending effects before casting."
             ) from exc
         authorize()
-        return result
+        return dict(result, pools=rows) if rows else result
