@@ -382,6 +382,7 @@
             "src/api/liveApi.conversationLibraryAuth.test.ts",
             "src/api/liveApi.connectedPageAuth.test.ts",
             "src/buildSurface/BuildConnectedPageControl.test.tsx",
+            "src/buildSurface/archivedBuildDraft.test.ts",
             "src/buildSurface/connectedPageAuthoring.test.ts",
             "src/agentInteraction/surfaceConversationRequests.test.ts",
             "src/planSurface/components/ConversationConnectedPageReview.test.tsx",
