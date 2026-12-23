@@ -4,7 +4,7 @@ import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
 import {actorLabel,consequence,trigger} from './EffectAuthor';
 import {effectBoundary,prepareTurn,roundNumber} from './effectTiming';
-import {validEffectState} from './ongoingEffects';
+import {rowEffects,validEffectState} from './ongoingEffects';
 
 export function guardLinks(next:AnyCombatDraft) {
   if(!validEffectState(next)) throw new Error('End linked effects and review summons before removing a creature.');
@@ -48,7 +48,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
     if(!draft)return null;
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
-    const related=active.filter(a=>(!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
+    const related=rowEffects(active,id);
     const standard=draft.schema==='dmb_combat_encounter_draft_v1';
     const simple=standard?related.filter(item=>canEndDirectly(draft,item)):[];
     const items=related.filter(item=>!simple.includes(item));
@@ -64,8 +64,8 @@ export function useEffectControls<D extends AnyCombatDraft>(
         const local=endsOnlyTarget(item,id)||item.stages;
         return <span key={item.id} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
-          title={[item.name,...item.instructions.map(trigger)].join(' · ')}
-          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.name}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
+          title={item.speed?item.name+' · Until '+actorLabel(draft,item.source_id)+'’s next turn':[item.name,...item.instructions.map(trigger)].join(' · ')}
+          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.speed?'Speed −'+item.speed.feet+' ft':item.name}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
         <button type="button" disabled={disabled} aria-label={'End '+item.name+(all?' for all targets from ':' for ')+actor}
           title={local?'End only for '+actor:(all?'End for all targets. ':'')+consequence(draft,item.id)}
           onClick={()=>{
