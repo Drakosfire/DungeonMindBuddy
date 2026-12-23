@@ -67,7 +67,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 or set(sessions) - {str(page.metadata.recap_session)}):
             return "That recap doesn’t match the campaign or session. I left it unchanged.", None
     # Never fill gaps in admitted model history with raw database text.
-    context = create._context(dialogue, turn.user_text, limit=max(3, len(history)))
+    context = create._context(dialogue, turn.user_text)
     if history and [(p["earlier_request"], p["earlier_reply"])
                     for p in context["completed_exchanges"][-len(history):]] != history:
         return _UNAVAILABLE, None
