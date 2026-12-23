@@ -7,7 +7,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 | Roadmap | Status and remaining gate |
 | --- | --- |
-| [Combat and rules graph](ROADMAP-combat.md#rules-graph-and-combat) | First mechanical consumer. Reviewed execution remains offline. Preserve curated actions and manual play. |
+| [Combat and rules graph](ROADMAP-combat.md#h5-resume) | See the Combat owner for live casting status, verified scope and remaining acceptance. |
 | [World deletion and shared object management](ROADMAP-world-management.md) | Complete. Permanent World removal and recoverable batches verified in production. |
 | [Conversation first](ROADMAP-conversation-first.md) | Slice 8 deployed. Independent tuning and assessment verified. Physical phone check and test chat cleanup remain. |
 | [Agent intelligence](ROADMAP-agent-intelligence.md) | Phase 1 active. Start with saved recap authority, then verify campaign research and synthesis. |

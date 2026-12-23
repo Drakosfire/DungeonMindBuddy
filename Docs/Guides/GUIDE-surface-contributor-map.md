@@ -179,6 +179,8 @@ uv run pytest -q tests/test_live_tiptap_markdown_write.py::test_world_plan_write
 Keep the running session tied to its admitted Runbook and preserve encounter
 edits after reopen. Use the [Run architecture](../Design/ARCHITECTURE-playable-material-and-runtime.md)
 and [Combat roadmap](../Roadmaps/ROADMAP-combat.md) to locate the owning contracts.
+Use the [Combat contributor guide](../../apps/live-control-ui/src/combat/README.md)
+for the live cast path, focused tests and H5 resume record.
 
 [PlaySurfacePage](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx)
 consumes [World Run v2 routes](../../apps/live_control_server/routes/play_runs.py).
