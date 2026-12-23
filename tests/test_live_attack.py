@@ -290,3 +290,14 @@ def test_handler(monkeypatch):
     assert run(undo) == run(undo) and current[0].revision == 3
     with pytest.raises(ApplicationStateConflictError):
         run(a)
+
+
+def test_reader_cutover():
+    from fastapi import HTTPException
+    from apps.live_control_server.routes.combat_encounters import cast_spell
+    _, attempt, _, _ = fixture()
+    attempt.commit = True
+    for body in [attempt, c.Undo(undo=UID, revision=1)]:
+        with pytest.raises(HTTPException) as conflict:
+            cast_spell(UID, body, None, "world")
+        assert conflict.value.status_code == 409
