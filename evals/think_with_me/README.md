@@ -1,6 +1,8 @@
 # Think with me
 
-[Saved recap transfer study](recap_transfer.md) · Separate development cases, unmeasured
+[Overnight campaign results · December 23, 2026](../../Docs/Reports/REPORT-agent-intelligence-campaign-evidence.md#overnight-results--december-23-2026) · [Agent intelligence delivery roadmap](../../Docs/Roadmaps/ROADMAP-agent-intelligence.md)
+
+[Saved recap transfer study](recap_transfer.md) · [Results](recap-transfer-results.md) · Separate development cases
 
 [Jev opening and creative quality](jev-creative-isolation.md) · [Results of both experiments](jev-creative-results.md)
 
