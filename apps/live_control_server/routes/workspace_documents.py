@@ -1007,3 +1007,19 @@ def read_connected_page(operation_id: UUID, world_id: str, request: Request):
         return get_connected_page(_managed_world_root(), operation_id, world_id, principal=principal, **guard)
     except _CONNECTED_ERRORS as exc:
         raise HTTPException(status_code=getattr(exc, 'status_code', 409), detail=str(exc)) from exc
+
+
+@router.get("/workspace-documents/pages/cited-recap")
+def get_cited_recap(
+    request: Request, response: Response, world_id: str,
+    digest: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
+):
+    from application_state.content.pages import cited_recap
+
+    if getattr(request.state, "guest_build_world", None) is not None:
+        raise HTTPException(403)
+    require_hosted_document_inventory(request, world_id)
+    result = cited_recap(world_id, digest)
+    require_hosted_document_inventory(request, world_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return result

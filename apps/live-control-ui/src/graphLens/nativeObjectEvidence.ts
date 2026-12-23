@@ -34,7 +34,9 @@ function evidenceForRecords(detail: NativeGraphEntity, supporting: ReadonlySet<s
     return {title:`PDF evidence · Page ${packet.region.page}`,pngBase64:packet.png_base64};
    }
    if(packet.schema!=='dmb_native_graph_source_v1') throw new Error('Source unavailable');
-   return packet.source.text;
+   return {content:packet.source.text, title:'Supporting source · exact excerpt', pagePin:{
+     world:detail.scope.managed_world_id,digest:packet.source.body_sha256,start:packet.source.span_start_byte,
+   }};
   }});
  }
  return choices;

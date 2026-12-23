@@ -65,3 +65,15 @@ def test_import_recaps():
     commit(str(other.document_id), other.markdown)
     with pytest.raises(ValueError, match="reconciliation"):
         transfer(other)
+
+    link = pages.cited_recap(world, first.digest)
+    assert link["page"] == doc and link["body"] == first.markdown
+    assert link["revision"] == 1 and link["current"] == 3
+    assert pages.cited_recap(world, sha256_utf8("Amended")) is None
+    assert pages.cited_recap("another-world", first.digest) is None
+    duplicate = pages.create_page(
+        world_id=world, title="Duplicate", campaign_id=world,
+        metadata=saved.metadata, require_processing_intent=True,
+    )
+    commit(str(duplicate.page.work_object_id), first.markdown)
+    assert pages.cited_recap(world, first.digest) is None

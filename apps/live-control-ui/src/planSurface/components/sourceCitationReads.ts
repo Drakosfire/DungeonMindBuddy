@@ -170,7 +170,7 @@ export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV
     },
   }]);
   return [...sections,...(completion.native_body_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex?[]:[{
-    key:`body:${index}`,retainText:true,number:sections.length+index+1,resolveTitle:true,title:`Source · ${bodyCitationTitle(citation)}`,
+    pagePin:{world:worldId,digest:citation.content_sha256},key:`body:${index}`,retainText:true,number:sections.length+index+1,resolveTitle:true,title:`Source · ${bodyCitationTitle(citation)}`,
       label:`Read source · ${bodyCitationTitle(citation)}`,kind:'section' as const,
       savedReferenceMarkdown:savedTextReference('excerpt',turnId,index),load:async()=>{
       const result=await getAgentNativeBodyExcerpt(worldId,turnId,index);
@@ -194,7 +194,7 @@ export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV
       return result.content;
     },
   }]),...(completion.native_assertion_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex?[]:[{
-    key:`assertion:${index}`,retainText:!('region' in citation),number:sections.length+index+1,title:'Reviewed Graph · supporting source',label:'Read Graph assertion source',kind:'section' as const,
+    pagePin:"region" in citation ? undefined : {world:worldId,digest:citation.body_sha256,start:citation.start_byte},key:`assertion:${index}`,retainText:!('region' in citation),number:sections.length+index+1,title:'Reviewed Graph · supporting source',label:'Read Graph assertion source',kind:'section' as const,
     savedReferenceMarkdown:'region' in citation && parseAssertionPdfCitationId(`pdf_${turnId}_${index}`)
       ? `[PDF page ${citation.region.page}](#dmb-ref:citation:${assertionPdfCitationId(turnId,index)})` : undefined,
     load:async()=>{

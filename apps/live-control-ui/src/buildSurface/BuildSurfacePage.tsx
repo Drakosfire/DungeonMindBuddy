@@ -1,3 +1,4 @@
+import {RecapPassage} from "./RecapPassage";
 import { createPortal } from "react-dom";
 import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { WorkspaceDocumentButton } from "../chrome/DocumentButton";
@@ -111,7 +112,7 @@ export function BuildSurfacePage() {
           event.stopPropagation();
         }
       }} onDrop={handlePdfDrop}>
-      {pdfReviewId && reviewWorldId ? (
+      {worldId && params.has("cited") ? <RecapPassage key={entrySearch} world={worldId} search={entrySearch} /> : pdfReviewId && reviewWorldId ? (
         <>{standalonePicker}<BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} /></>
       ) : statblock && statblock.worldId === worldId ? (
         <>
