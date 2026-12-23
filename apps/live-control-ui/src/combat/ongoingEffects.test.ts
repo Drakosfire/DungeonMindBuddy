@@ -483,3 +483,23 @@ it('retains the original deadline when a caster releases only themselves',()=>{
   expect(next.effects!.active[0].target_ids).toEqual(['target']);
   expect(step(next).effects!.active).toEqual([]);
 });
+
+it('keeps hit restrictions on recipients and consumes only their own turn boundary',()=>{
+  const hp:OngoingEffect={...focus,summon_ids:[],concentration:false,id:'hp',target_ids:['target'],
+    prevention:{kind:'prevent',action:'a',program:'d'.repeat(64),operation:'regain_hp',
+      expires:'source_next_end',source_turn_started:false}};
+  const oa:OngoingEffect={...hp,id:'oa',prevention:{...hp.prevention!,action:'b',
+    operation:'opportunity_attack',expires:'target_next_start'}};
+  const cast=beginEffect(beginEffect(encounter(),hp),oa);
+  expect(rowEffects(cast.effects!.active,'caster')).toEqual([]);
+  expect(rowEffects(cast.effects!.active,'target')).toHaveLength(2);
+  const wolf=step(cast);
+  expect(wolf.effects!.active).toHaveLength(2);
+  const target=step(wolf);
+  expect(target.effects!.active).toEqual([hp]);
+  const caster=step(target);
+  expect(caster.effects!.active[0].prevention!.source_turn_started).toBe(true);
+  const replay=step(step(JSON.parse(JSON.stringify(caster)),'previous'));
+  expect(replay.effects!.active).toHaveLength(1);
+  expect(step(replay).effects!.active).toEqual([]);
+});
