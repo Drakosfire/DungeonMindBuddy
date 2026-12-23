@@ -266,6 +266,8 @@ of advice as well as its citations. No integrated score change.
 
 **[Explicit plan citation assessment](../../evals/think_with_me/campaign-plan-citation-results.md) held.** Both Adventure starts passed with exact reopened plans. Other recall rose to 41/42, but reuse fell to 6/10 and attribution to 1/4. Keep the 47/52 and 8/10 reference. Check each premise against its own source before combining evidence into advice.
 
+**[Writer effort](../../evals/think_with_me/campaign-writer-effort-results.md) held.** Medium reasoning on 16 unchanged retained inputs passed 7/10 reuse and 6/6 factual controls. Two answers stopped after recounting events. Only 3/10 passed reuse and supported each cited statement independently. Keep low effort and separate the recommendation from its supporting facts.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
