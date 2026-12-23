@@ -544,3 +544,43 @@ def test_ui_cache_inputs_and_restore(tmp_path):
     assert restore("true") == f"--build-context ui-build={cache}"
     index.write_text("corrupt")
     assert restore("true") == ""
+
+
+@pytest.mark.parametrize("failures,message,attempts,success", [
+    (0, "unknown blob", 1, True),
+    (2, "unknown blob", 3, True),
+    (5, "unknown blob", 5, False),
+    (1, "denied", 1, False),
+    (1, "denied\nunknown blob", 1, False),
+])
+def test_publish_retries_only_unknown_blob(tmp_path, failures, message, attempts, success):
+    import yaml
+
+    path = SCRIPT.parents[1] / ".github/workflows/publish-buddy-image.yml"
+    workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+    step = next(s for s in workflow["jobs"]["publish"]["steps"] if s.get("id") == "receipt")
+    script = step["run"]
+    push = script[script.index("for attempt in"):script.index("candidate=$(docker")]
+    stub = """
+set -euo pipefail
+repository=registry/app
+tag=checked
+sleep() { :; }
+docker() {
+    echo "$*" >> calls
+    if (( $(wc -l < calls) <= failures )); then
+        echo "old digest: invalid"
+        echo "$message" >&2
+        return 37
+    fi
+    echo "checked digest: $IMAGE"
+}
+"""
+    result = subprocess.run(
+        ["bash", "-c", stub + push + '\ntest "$digest" = "$IMAGE"'],
+        cwd=tmp_path, capture_output=True, text=True,
+        env=dict(os.environ, DOCKER_CONFIG=str(tmp_path), IMAGE=IMAGE,
+                 failures=str(failures), message=message),
+    )
+    assert result.returncode == (0 if success else 37), result.stderr
+    assert (tmp_path / "calls").read_text().splitlines() == ["image push registry/app:checked"] * attempts
