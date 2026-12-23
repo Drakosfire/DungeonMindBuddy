@@ -2,7 +2,7 @@
 
 **Created:** 2026-09-05
 **Capability:** explicit preview/apply of manifest-era Ingest runs into APP-STATE (`--all-historical-ingest` or exact `--run-id`; `--apply` requires `--expected-set-sha256`)
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-ingest-manifest-adoption-v1.md`
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/687`
 **Branch:** `agent/dogfood-continuity-ingest-manifest-adoption-v1`
 **Runtime worktree:** `DungeonMindBuddy-dogfood-continuity-ingest-manifest-adoption`
 **Implementation head reviewed in Cycle 1:** `d232b894079ec404b70fbb440c1c067275d2f8da`

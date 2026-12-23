@@ -10,7 +10,7 @@ related:
   - Docs/Design/DeepResearchTipTapGuide.md
   - Docs/Design/Mastering Tiptap’s AI Toolkit.md
   - Docs/Design/DESIGN-mireward-command-board-shell.md
-  - Docs/Plans/HANDOFF-composable-editable-command-board-research.md
+  - https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f
 ---
 
 # DESIGN — Tiptap role in the DungeonBuddy Command Board

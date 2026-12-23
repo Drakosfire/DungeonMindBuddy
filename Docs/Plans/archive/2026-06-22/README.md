@@ -8,7 +8,7 @@ Canonical active execution remains at `Docs/Plans/` root (PLAN + CHECKLIST pairs
 
 | Subfolder | Count | Description |
 | --------- | ----: | ----------- |
-| [`handoffs/`](handoffs/) | 32 | Completed or superseded `HANDOFF-*.md` plus C2S21–S22 demo architect notes |
+| [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46) | 32 | Completed or superseded `HANDOFF-*.md` plus C2S21–S22 demo architect notes |
 
 ## Clusters archived
 
@@ -25,7 +25,7 @@ Canonical active execution remains at `Docs/Plans/` root (PLAN + CHECKLIST pairs
 
 | Archived topic | Read instead |
 | -------------- | ------------ |
-| C2S23 retrieval dogfood | `HANDOFF-self-continuity-2026-06-02-c2s23-hub-world-dogfood.md` |
-| Plan surface + ingest | `HANDOFF-plan-mode-command-board-jumpstart.md`, `Docs/Experiments/PLAN-SURFACE-LADDER-TRACKING.md` |
+| C2S23 retrieval dogfood | `https://github.com/Drakosfire/DungeonMindBuddy/commit/93a3fe0383e8a2f0899ac808733ce4b851e7284b` |
+| Plan surface + ingest | `https://github.com/Drakosfire/DungeonMindBuddy/commit/8591ed4360fa51e8f4099a0b2d410e4e7a1465c4`, `Docs/Experiments/PLAN-SURFACE-LADDER-TRACKING.md` |
 | Live control L5+ | `CHECKLIST-c2-live-control-surface-query-pane.md` |
 | Statblock / combat roadmap | `PLAN-command-board-combat-statblock-generator-roadmap.md`, `Docs/Runbooks/archive/RUNBOOK-statblock-combat-dogfood.md` |

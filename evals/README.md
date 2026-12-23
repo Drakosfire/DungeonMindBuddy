@@ -274,7 +274,7 @@ For final-batch changes, compare the same successful reads with optional keyword
 Use ordinary Jev as the control. The measured opening-batch cohort delivered
 15/15 eligible contexts with 72/72 required evidence items and a 6.54-second
 median from request dispatch to writer-ready. See the
-[retained evidence and build pins](../Docs/Plans/HANDOFF-RETRIEVAL-opening-batch.md).
+[retained evidence and build pins](https://github.com/Drakosfire/DungeonMindBuddy/commit/ec649ddc1da3b663853d3c5e9122bcf75cf7afb6).
 The measured Jev loop and text writer context were subsequently shipped in
 [#3673](https://github.com/Drakosfire/DungeonMindBuddy/pull/3673). Keep BM25,
 semantic ranking and hybrid experiments in the lab. A historical lexical pilot

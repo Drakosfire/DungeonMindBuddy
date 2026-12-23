@@ -4,7 +4,7 @@
 **Slice:** SURFACE-INTEGRATION SI-2
 **Companion:** [`ARCHITECTURE-surface-interaction-layer.md`](ARCHITECTURE-surface-interaction-layer.md)
 **Implementation:** `apps/live-control-ui/src/surfaceInformation/`
-**Handoff:** [`../Plans/HANDOFF-SURFACE-INTEGRATION-surface-information-contract-v1.md`](../Plans/HANDOFF-SURFACE-INTEGRATION-surface-information-contract-v1.md)
+**Handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/29932a8ecb74b4bcbf12633f5167470a7f05fb81)
 
 This document is the durable semantic authority for Surface Information v1. It describes how one authority-owned observation reaches a Surface through a reactive channel. It does **not** define commands, AppChrome publication, product providers, or persistence.
 

@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY: recap source-read continuity v1
 
 **Status:** OPEN — implementation PR for recap source-read continuity
-**Handoff:** [`HANDOFF-DOGFOOD-CONTINUITY-recap-source-read-continuity-v1.md`](../Plans/HANDOFF-DOGFOOD-CONTINUITY-recap-source-read-continuity-v1.md)
+**Handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/bb1b59881e2d6c3a81bd80654b02d0e350c8e6ee)
 **Implementation branch:** `dogfood-continuity/recap-source-read-continuity-v1`
 **Dispatch base:** `main@bb1b59881e2d6c3a81bd80654b02d0e350c8e6ee` (at/after activation `ec286369409bc7b0f86cc1d1c5ff9a31bdd8487d`)
 **Predecessor:** PR #730 merged `ec286369409bc7b0f86cc1d1c5ff9a31bdd8487d`

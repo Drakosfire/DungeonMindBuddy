@@ -903,7 +903,7 @@ Mounted q10bWireCurrent-989be023 used manifest 01a78905d7530af22b2293f7675f5b6c7
 
 ### P10c.1 Longmont evidence boundary
 
-The [original gauntlet](../Plans/HANDOFF-DOGFOOD-CONTINUITY-current-corpus-question-gauntlet-v1.md) requires the same Session 10 revision for all sixteen questions. Preserve that comparison separately from the [authored cutoff diagnostic](../../evals/README.md#current-stack-longmont-source-diagnostic). The original ledger and C2S22 candidate were available locally and compared byte for byte. No historical score is claimed.
+The [original gauntlet](https://github.com/Drakosfire/DungeonMindBuddy/commit/8b1e7ca37053a84095e3f94aa8c6b70db426fd0a) requires the same Session 10 revision for all sixteen questions. Preserve that comparison separately from the [authored cutoff diagnostic](../../evals/README.md#current-stack-longmont-source-diagnostic). The original ledger and C2S22 candidate were available locally and compared byte for byte. No historical score is claimed.
 
 Search terms can include rubric concepts. The old evaluator included the echoed search terms in the answerable text and allowed terminal head as an evidence revision. Score only projected facts and verified passages. Check each snapshot against the historical campaign and head, stop on mixed revisions and preserve the offending response before dispatching another question. Native source reads omit the snapshot. Chain them to a pinned anchor, evidence reference and artifact. The provider migration remains separate.
 
@@ -977,7 +977,7 @@ No provider calls. No benchmark answer score.
 
 The historical export bound evidence to `other`. The verified recap
 producer binds it to `session_recap`. DungeonMind [requires both domain
-fields to match](../Plans/HANDOFF-CUTOVER-first-world-provenance-compatibility.md#observable-split-buddy-651-witness).
+fields to match](https://github.com/Drakosfire/DungeonMindBuddy/commit/d94822f7681da440fdeea981662383980bfbcaf9#observable-split-buddy-651-witness).
 The [recap admission repair](REPORT-DOGFOOD-CONTINUITY-recap-source-provenance-admission-v1.md)
 covers later publications. A catalog backfill alone cannot repair this pin.
 A new publication changes revision identity. Keep that comparison separate.

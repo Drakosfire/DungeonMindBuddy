@@ -1,7 +1,7 @@
 /**
  * Surface-neutral interaction publication contract (SIH-01).
  *
- * Authority: Docs/Plans/HANDOFF-sih01-neutral-surface-interaction-contracts.md §6.1.
+ * Authority: Docs/Design/ARCHITECTURE-surface-interaction-layer.md.
  * Runtime-only, non-durable, no provider lease tokens, no React/JSX payloads.
  */
 

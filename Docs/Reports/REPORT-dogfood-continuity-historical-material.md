@@ -3,7 +3,7 @@
 **Created:** 2026-09-04  
 **RC1 repair:** 2026-09-04 (after formal review `5114899356` on PR #684 @ `695e5029…`)  
 **Capability:** read-only continuity inventory (no migration, no UI)  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-historical-material-inventory.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/685`
 **Branch:** `agent/dogfood-continuity-historical-inventory-v1`  
 **Command:**
 

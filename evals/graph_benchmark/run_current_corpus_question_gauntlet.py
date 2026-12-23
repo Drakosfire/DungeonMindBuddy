@@ -1492,8 +1492,8 @@ def render_report(
         "Agent usefulness. A lower-layer PASS cannot override a higher-layer failure."
     )
     lines.append(
-        "**Successor:** [`HANDOFF-DOGFOOD-CONTINUITY-published-object-addressability-v1.md`]"
-        "(../Plans/HANDOFF-DOGFOOD-CONTINUITY-published-object-addressability-v1.md) "
+        "**Successor:** [Published object addressability]"
+        "(../Operations/CAMPAIGN-MATERIAL-LIBRARY-c1-c2.md) "
         "remains **BLOCKED** until this report is durable on `main`. "
         "No implementation PR from this evaluation."
     )

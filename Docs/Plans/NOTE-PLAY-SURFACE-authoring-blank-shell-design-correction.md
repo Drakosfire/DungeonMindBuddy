@@ -3,7 +3,7 @@
 **Created:** 2026-08-28  
 **Audience:** PLAY-SURFACE designing agent  
 **Branch:** `agent/play-surface-runbook-authoring-gateway`  
-**Related handoff:** `Docs/Plans/HANDOFF-PLAY-SURFACE-runbook-authoring-gateway.md`  
+**Related handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/a3fd6219062d1cd978c394d07e2f80aaa6d203eb`
 **Status:** HISTORICAL — resolved by PLAN-BLANK-SHELL / PR #661
 
 Resolved at accepted head `ffa0b18d6212a6780d6be90f91a25626bf15b464`, merge

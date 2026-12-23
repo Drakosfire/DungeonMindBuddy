@@ -5,7 +5,7 @@
 **Workstream:** `CON-READY / DOGFOOD-CONTINUITY`
 **Authority re-anchor:** `main@08e4c39967e63bc3b60791748129ca3eaa42f161`
 **Authority reconciliation PR:** #745
-**Completed side quest:** `Docs/Plans/HANDOFF-CON-READY-worldkeeper-sidequest-v1.md`
+**Completed side quest:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/24ceed5d1661f7069faf3833ace641b71ea82d94`
 **Custom-predicate amendment:** PR #752, rebased on Buddy `main@7addcd05b20c894eb4d50b9d63e5ebdee4bc2cc7`
 
 ## Decision
@@ -137,7 +137,7 @@ The opt-in V3-backed Buddy profile revision 2 is merged in PR #754, following
 DungeonMind #77/#78 and WorldKeeper #8. That satisfies the custom-predicate
 capability prerequisite for a World explicitly pinned to that profile; it does
 not transition a V2-pinned World. PR #752's companion plan file is a PLAY-1
-design amendment, not an independent adapter implementation handoff.
+design amendment, not an independent adapter delivery record.
 
 ## Same-transaction references
 
@@ -234,9 +234,9 @@ ablation remains separately parked in the transferred plan.
 ## Reconciliation with prior authorities
 
 - `DESIGN-graph-object-authoring-surface.md` is historical product evidence.
-- `HANDOFF-CON-READY-source-to-world-transaction-semantics-v1.md` is historical
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/24ceed5d1661f7069faf3833ace641b71ea82d94` is historical
   migration evidence; its prospective-ID mechanism is not the destination.
-- `HANDOFF-CON-READY-worldkeeper-sidequest-v1.md` is complete/historical.
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/24ceed5d1661f7069faf3833ace641b71ea82d94` is complete/historical.
 - `ARCHITECTURE-campaign-supergraph.md` continues to own durable World
   architecture.
 - [`PLAN-CON-READY-authoring-v2-derived-gold-ablation-loop-v1.md`](../Plans/PLAN-CON-READY-authoring-v2-derived-gold-ablation-loop-v1.md)

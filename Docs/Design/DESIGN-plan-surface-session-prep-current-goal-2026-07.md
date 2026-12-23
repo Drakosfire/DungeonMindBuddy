@@ -168,7 +168,7 @@ SI-01 in the hoist plan completes this map against runtime before moving code.
 | Operator dogfood scaffold (`?dogfood=1`) | `Docs/Dogfood/PLAN-SURFACE-DOGFOOD-RUNBOOK.md` |
 | Surface-rung / Agent Interaction implementation tracking | `Docs/Experiments/PLAN-SURFACE-LADDER-TRACKING.md` |
 
-Older Command Board, graph-gold, and early Graph Review handoffs remain historical evidence unless an authority document above explicitly retains a decision from them. They must not override this product split.
+Older Command Board, graph-gold, and early Graph delivery record remain historical evidence unless an authority document above explicitly retains a decision from them. They must not override this product split.
 
 ## 10. Acceptance criteria for future `/plan` PRs
 

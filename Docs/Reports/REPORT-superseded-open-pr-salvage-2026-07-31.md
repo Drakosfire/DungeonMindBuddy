@@ -7,7 +7,7 @@
 **Actual head:** PR #464 `headRefOid` on `chore/mine-retire-superseded-prs` (authoritative after force-push; do not freeze a chasing tip SHA in-tree)
 **Salvage branch:** `chore/mine-retire-superseded-prs`
 **Salvage PR:** https://github.com/Drakosfire/DungeonMindBuddy/pull/464
-**Evidence ledger authority:** This report is the canonical disposition ledger for the eight source PRs listed below. Dispatch record: [`Docs/Plans/HANDOFF-superseded-open-pr-salvage-and-retirement.md`](../Plans/HANDOFF-superseded-open-pr-salvage-and-retirement.md).
+**Evidence ledger authority:** This report is the canonical disposition ledger for the eight source PRs listed below. Dispatch record: [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb).
 
 ### Re-anchor note
 
@@ -41,11 +41,11 @@ Mine durable documentation and one bounded code salvage (#433 extract-promote in
 | PR | GitHub state before salvage | Salvage outcome | Landed in this branch | Named successor |
 |---|---|---|---|---|
 | #231 | CLOSED | **ALREADY_PRESENT** (+ REJECTED runner) | Report note only | — |
-| #395 | CLOSED | **ALREADY_PRESENT** (+ REJECTED shell) + **PRESERVED** pilot report | Report + [`REPORT-build-pdf-lineage-pilot.md`](REPORT-build-pdf-lineage-pilot.md) | [`HANDOFF-bld09-pdf-ocr-lineage-pilot.md`](../Plans/HANDOFF-bld09-pdf-ocr-lineage-pilot.md) (successor gate; PREPARED/DRAFT — not a replacement for completed report) |
-| #432 | OPEN (superseded) | **PRESERVED** intent (+ REJECTED shell) | Report + successor handoff | [`HANDOFF-build-stay-on-build-dogfood-after-mc02.md`](../Plans/HANDOFF-build-stay-on-build-dogfood-after-mc02.md) |
+| #395 | CLOSED | **ALREADY_PRESENT** (+ REJECTED shell) + **PRESERVED** pilot report | Report + [`REPORT-build-pdf-lineage-pilot.md`](REPORT-build-pdf-lineage-pilot.md) | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/aab7706212c9b3bc67e17332c661222ae9318a64) (successor gate; PREPARED/DRAFT — not a replacement for completed report) |
+| #432 | OPEN (superseded) | **PRESERVED** intent (+ REJECTED shell) | Report + successor handoff | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad) |
 | #433 | OPEN (superseded) | **IMPLEMENTED** (code) + **PRESERVED** (UI successor) | Code + report §6D | Frontend inspection UI after #431/#432 |
-| #444 | OPEN (superseded) | **PRESERVED** (+ REJECTED first-wins) | Report + successor handoff | [`HANDOFF-graph-review-browse-committed-sessions.md`](../Plans/HANDOFF-graph-review-browse-committed-sessions.md) |
-| #449 | OPEN (superseded) | **PRESERVED** docs (+ REJECTED tracker/report overwrite) | Pattern + conditional handoff | [`HANDOFF-dms-generation-validation-diagnostics.md`](../Plans/HANDOFF-dms-generation-validation-diagnostics.md) (conditional) |
+| #444 | OPEN (superseded) | **PRESERVED** (+ REJECTED first-wins) | Report + successor handoff | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb) |
+| #449 | OPEN (superseded) | **PRESERVED** docs (+ REJECTED tracker/report overwrite) | Pattern + conditional handoff | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb) (conditional) |
 | #459 | OPEN (duplicate) | **REJECTED** as independent authority | Report only | — (same as #431) |
 | #460 | OPEN (superseded) | **REJECTED** parallel API (+ **PRESERVED** residual checklist) | Report §#460 checklist | Residual obligations only; core guarantees **ALREADY_PRESENT** on merged `main` (#462) |
 
@@ -74,7 +74,7 @@ Disposition codes: **IMPLEMENTED** — landed in salvage branch; **PRESERVED** �
 | `graphReviewRunSelection` | **ALREADY_PRESENT** | Graph Review run selection on main |
 | Monolithic `BuildSurfaceShell` / local draft architecture | **REJECTED** | Superseded by current modular Build surface |
 | Completed BLD-09 PDF/OCR lineage pilot report | **PRESERVED** | [`REPORT-build-pdf-lineage-pilot.md`](REPORT-build-pdf-lineage-pilot.md) — HISTORICAL banner; **GO**; 3/3 trials; one canonical identity; fail-closed OCR/page-map; zero promotions |
-| Stale PREPARED/DRAFT successor handoff | **PRESERVED** (gate only) | [`HANDOFF-bld09-pdf-ocr-lineage-pilot.md`](../Plans/HANDOFF-bld09-pdf-ocr-lineage-pilot.md) — re-anchor gate; **not** a replacement for the completed report |
+| Stale PREPARED/DRAFT successor handoff | **PRESERVED** (gate only) | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/aab7706212c9b3bc67e17332c661222ae9318a64) — re-anchor gate; **not** a replacement for the completed report |
 | PDF/OCR implementation code | **REJECTED** | Dormant framework prohibited; no PDF code landed |
 | PR branch | **REJECTED** | Already CLOSED on GitHub before salvage |
 
@@ -82,7 +82,7 @@ Disposition codes: **IMPLEMENTED** — landed in salvage branch; **PRESERVED** �
 
 | Contribution | Disposition | Evidence |
 |---|---|---|
-| Build graph-ref search/insert behaviors | **PRESERVED** | Successor after MC-02a (#431): [`HANDOFF-build-stay-on-build-dogfood-after-mc02.md`](../Plans/HANDOFF-build-stay-on-build-dogfood-after-mc02.md) |
+| Build graph-ref search/insert behaviors | **PRESERVED** | Successor after MC-02a (#431): [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad) |
 | Stay-on-Build inspector/summary | **PRESERVED** | Same successor; blocked on #431 merge |
 | Find existing handoff | **PRESERVED** | Named in MC-02b / Stay-on-Build successors |
 | Starter content → MC-02a (#431), MC-02b, Stay-on-Build, BLD inspection-truth | **PRESERVED** | Successor map in stay-on-Build handoff |
@@ -90,7 +90,7 @@ Disposition codes: **IMPLEMENTED** — landed in salvage branch; **PRESERVED** �
 | Plan-import architecture | **REJECTED** | Superseded by MC-02a extraction |
 | Auto Mireward starter as product | **REJECTED** | Not a product requirement |
 | Plan `PlanGraphRefSearch` | **ALREADY_PRESENT** | Main Plan surface |
-| Basic Build extract + Graph Review handoff | **ALREADY_PRESENT** | Main Build ingest path |
+| Basic Build extract + Graph delivery record | **ALREADY_PRESENT** | Main Build ingest path |
 
 ### #433 — Extract-promote inspection status (`543847c`)
 
@@ -123,7 +123,7 @@ Reimplemented on current-main models/services from #433 behavior; adapted to cur
 
 | Contribution | Disposition | Evidence |
 |---|---|---|
-| Browse-first World Graph session catalog + Load UX (§1A) | **PRESERVED** | [`HANDOFF-graph-review-browse-committed-sessions.md`](../Plans/HANDOFF-graph-review-browse-committed-sessions.md) §1A / §2A |
+| Browse-first World Graph session catalog + Load UX (§1A) | **PRESERVED** | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb) §1A / §2A |
 | Corpus-backed recap catalog product finding (§1B / §2B) | **PRESERVED** | Same handoff: statuses `not_ingested` / `preview_ready` / `stale_vs_source` / `broken(reason)`; populate/refresh CTA; quarantine eval dogfood — **separate** from browse-committed-sessions §1A |
 | `postWorldGraphRecapProjection` / `/recap-projection` API | **ALREADY_PRESENT** | Main projection API |
 | Ingest-run catalog path | **ALREADY_PRESENT** | Main ingest catalog |
@@ -136,7 +136,7 @@ Reimplemented on current-main models/services from #433 behavior; adapted to cur
 | Contribution | Disposition | Evidence |
 |---|---|---|
 | `PATTERN-openai-structured-outputs-complex-contracts.md` | **PRESERVED** | Scrubbed copy in `Docs/Design/` (ACTIVE_REFERENCE) |
-| `HANDOFF-dms-generation-validation-diagnostics.md` | **PRESERVED** | Scrubbed CONDITIONAL successor in `Docs/Plans/` |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb` | **PRESERVED** | Scrubbed CONDITIONAL successor in `Docs/Plans/` |
 | PR449 R0-A report overwrite | **REJECTED** | Main `MAGIC-MOMENT-R0-A-2026-07-29.md` is authoritative |
 | Stale tracker R0-A FAIL_PRODUCT / DMS-VAL-01 dispatch-now claims | **REJECTED** | Not copied; #462/SBW09a merged at `2fa5b790…`; current Statblock sequence continues from merged main |
 | R0-A factual evidence + roadmap reanchor on main | **ALREADY_PRESENT** | `Docs/Reports/REPORT-threat-statblock-roadmap-reanchor-2026-07-30.md`; R0-A **OPERATOR_CONFIRMED_PASS** |
@@ -145,7 +145,7 @@ Reimplemented on current-main models/services from #433 behavior; adapted to cur
 
 | Contribution | Disposition | Evidence |
 |---|---|---|
-| Handoff document | **ALREADY_PRESENT** | Byte-identical to open PR #431 handoff |
+| delivery records | **ALREADY_PRESENT** | Byte-identical to open PR #431 handoff |
 | Independent dispatch authority | **REJECTED** | No unique value; use #431 only |
 
 ### #460 — Parallel threat publication API (`a4d95b`)
@@ -153,7 +153,7 @@ Reimplemented on current-main models/services from #433 behavior; adapted to cur
 | Contribution | Disposition | Evidence |
 |---|---|---|
 | Entire `threat_statblock_publication*` parallel API/models/routes/store | **REJECTED** | Superseded by merged #462 SBW09a ledger design on `main` |
-| Core begin/refresh/cancel/replay/stale/corrupt/history guarantees | **ALREADY_PRESENT** on merged `main` (#462) | [`HANDOFF-sbw09a-publication-operation-ledger.md`](../Plans/HANDOFF-sbw09a-publication-operation-ledger.md); merged at `2fa5b790…` |
+| Core begin/refresh/cancel/replay/stale/corrupt/history guarantees | **ALREADY_PRESENT** on merged `main` (#462) | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/4fc019421840ddd43919f98c47705ebc3ba32eed); merged at `2fa5b790…` |
 | Residual review obligations (see §#460 checklist below) | **PRESERVED** | Successor obligations only where merged-main tests do not yet prove the case |
 
 #### §#460 — Review checklist (classified against merged `main`, not open #462)
@@ -188,11 +188,11 @@ When reviewing publication guarantees, map #460 research items to merged-main te
 | Path | Action |
 |---|---|
 | `Docs/Reports/REPORT-superseded-open-pr-salvage-2026-07-31.md` | Added / revised |
-| `Docs/Plans/HANDOFF-superseded-open-pr-salvage-and-retirement.md` | Added |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb` | Added |
 | `Docs/Design/PATTERN-openai-structured-outputs-complex-contracts.md` | Added (scrubbed from #449) |
-| `Docs/Plans/HANDOFF-dms-generation-validation-diagnostics.md` | Added (scrubbed CONDITIONAL successor) |
-| `Docs/Plans/HANDOFF-graph-review-browse-committed-sessions.md` | Added |
-| `Docs/Plans/HANDOFF-build-stay-on-build-dogfood-after-mc02.md` | Added |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb` | Added (scrubbed CONDITIONAL successor) |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb` | Added |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad` | Added |
 | `Docs/Reports/REPORT-build-pdf-lineage-pilot.md` | Added (PRESERVED historical pilot from #395) |
 
 **Explicitly not changed:** `PR-TRACKER-threat-statblock-authoring-projection.md`, `ROADMAP-threat-statblock-authoring-projection.md`, any `threat_statblock_publication*` paths, PDF/OCR implementation code, #444 first-wins projection code, #462 merged paths (salvage did not rewrite SBW09a ledger implementation).
@@ -251,12 +251,12 @@ Salvage **may** reference successors that **depend on** #431 merging first. #462
 |---|---|---|
 | Build World Reference Loop v1 (MC-02a) | #432, #459 | #431 merge |
 | MC-02b / candidate-assisted Find existing | #432 | MC-02a |
-| Stay-on-Build extraction inspector/summary | #432 | [`HANDOFF-build-stay-on-build-dogfood-after-mc02.md`](../Plans/HANDOFF-build-stay-on-build-dogfood-after-mc02.md) after #431 |
+| Stay-on-Build extraction inspector/summary | #432 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad) after #431 |
 | BLD inspection-truth | #432 | Build inspector milestone |
-| Graph Review browse-first committed sessions (§1A) | #444 | [`HANDOFF-graph-review-browse-committed-sessions.md`](../Plans/HANDOFF-graph-review-browse-committed-sessions.md); strict projection |
+| Graph Review browse-first committed sessions (§1A) | #444 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb); strict projection |
 | Corpus-backed recap catalog (§1B / §2B) | #444 | Same handoff; status vocabulary + populate/refresh design |
-| PDF/OCR lineage product gate | #395 | [`HANDOFF-bld09-pdf-ocr-lineage-pilot.md`](../Plans/HANDOFF-bld09-pdf-ocr-lineage-pilot.md) (PREPARED/DRAFT; completed evidence in [`REPORT-build-pdf-lineage-pilot.md`](REPORT-build-pdf-lineage-pilot.md)) |
-| DMS generation validation diagnostics | #449 | [`HANDOFF-dms-generation-validation-diagnostics.md`](../Plans/HANDOFF-dms-generation-validation-diagnostics.md) — **only if** R0-A-class opaque `definition_invalid` regresses |
+| PDF/OCR lineage product gate | #395 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/aab7706212c9b3bc67e17332c661222ae9318a64) (PREPARED/DRAFT; completed evidence in [`REPORT-build-pdf-lineage-pilot.md`](REPORT-build-pdf-lineage-pilot.md)) |
+| DMS generation validation diagnostics | #449 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb) — **only if** R0-A-class opaque `definition_invalid` regresses |
 | Frontend extract-promote inspection UI | #433 | Build inspector after #431/#432 |
 | SBW09b+ publication resolution / graph proposal | #460 research | Core ledger on merged #462; residual manual live-proof only |
 | Publication manual live-proof (operator) | #460 | **PRESERVED** — not yet automated |
@@ -265,7 +265,7 @@ Salvage **may** reference successors that **depend on** #431 merging first. #462
 
 ## §9 Closure protocol
 
-Source PRs (#432, #433, #444, #449, #459, #460) were closed after salvage PR #464 existed remotely, using the §8A template in [`HANDOFF-superseded-open-pr-salvage-and-retirement.md`](../Plans/HANDOFF-superseded-open-pr-salvage-and-retirement.md). Already-CLOSED #231/#395 received ledger comments only. None of the eight were MERGED. Do not close #442. Re-anchor doc refresh does **not** reopen closed source PRs.
+Source PRs (#432, #433, #444, #449, #459, #460) were closed after salvage PR #464 existed remotely, using the §8A template in [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/0b3e21332915c90bd17925a61515d0dc9c5430eb). Already-CLOSED #231/#395 received ledger comments only. None of the eight were MERGED. Do not close #442. Re-anchor doc refresh does **not** reopen closed source PRs.
 
 ---
 

@@ -33,7 +33,7 @@ external_pull_requests:
         session). Incomplete at merge: verification N+1 adoption, first-edit
         persistence, rejected Build agent-context isolation, Plan one-shot
         handback, runbook reset durability. Active gate moved to
-        HANDOFF-bld05a-post-merge-authoring-hardening.md.
+        https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079.
     prior_round1_judgment:
       verdict: request_changes
       evaluated_at: "2026-07-23T22:11:07Z"
@@ -94,7 +94,7 @@ external_pull_requests:
     url: https://github.com/Drakosfire/DungeonMindBuddy/pull/392
     plan_phase_primary: "BLD-06"
     plan_phase_label: >-
-      Build extraction toolbar and exact-run Graph Review handoff.
+      Build extraction toolbar and exact-run Graph delivery record.
     review_status: merged
     review_status_meaning: >-
       Merged at bf28e46c after seven REQUEST_CHANGES rounds. Recorded here as
@@ -231,17 +231,17 @@ BLD-06 waits for BLD-04 and BLD-05. PR #390 (parallel Build shell) is superseded
 
 | Slice | Handoff | Dispatch dependency |
 |---|---|---|
-| BLD-01 | [`HANDOFF-bld01-shared-markdown-editor.md`](HANDOFF-bld01-shared-markdown-editor.md) | BLD-00 adopted and tracker synced |
-| BLD-02 | [`HANDOFF-bld02-source-document-persistence.md`](HANDOFF-bld02-source-document-persistence.md) | BLD-01 |
-| BLD-03 | [`HANDOFF-bld03-source-artifact-run-contracts.md`](HANDOFF-bld03-source-artifact-run-contracts.md) | BLD-02 |
-| BLD-04 | [`HANDOFF-bld04-generic-extraction-runtime.md`](HANDOFF-bld04-generic-extraction-runtime.md) | BLD-03 |
-| BLD-05a | [`HANDOFF-bld05a-workspace-document-authoring-seam.md`](HANDOFF-bld05a-workspace-document-authoring-seam.md) (historical merge) | BLD-01 + BLD-02 + BLD-03 |
-| BLD-05a-harden | [`HANDOFF-bld05a-post-merge-authoring-hardening.md`](HANDOFF-bld05a-post-merge-authoring-hardening.md) (**active gate**) | PR #399 merge `ea7ad826` |
-| BLD-05 | [`HANDOFF-bld05-build-surface-shell.md`](HANDOFF-bld05-build-surface-shell.md) | BLD-05a (rebuild; PR #390 superseded) |
-| BLD-06 | [`HANDOFF-bld06-build-extraction-toolbar.md`](HANDOFF-bld06-build-extraction-toolbar.md) | BLD-04 + BLD-05 |
-| BLD-07 | [`HANDOFF-bld07-graph-review-generic-run-handoff.md`](HANDOFF-bld07-graph-review-generic-run-handoff.md) | BLD-06 + current extract-promote bridge |
-| BLD-08 | [`HANDOFF-bld08-worldbuilding-profile-pilot.md`](HANDOFF-bld08-worldbuilding-profile-pilot.md) | BLD-07 |
-| BLD-09 | [`HANDOFF-bld09-pdf-ocr-lineage-pilot.md`](HANDOFF-bld09-pdf-ocr-lineage-pilot.md) | BLD-08 |
+| BLD-01 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) | BLD-00 adopted and tracker synced |
+| BLD-02 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) | BLD-01 |
+| BLD-03 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) | BLD-02 |
+| BLD-04 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) | BLD-03 |
+| BLD-05a | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) (historical merge) | BLD-01 + BLD-02 + BLD-03 |
+| BLD-05a-harden | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) (**active gate**) | PR #399 merge `ea7ad826` |
+| BLD-05 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) | BLD-05a (rebuild; PR #390 superseded) |
+| BLD-06 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) | BLD-04 + BLD-05 |
+| BLD-07 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) | BLD-06 + current extract-promote bridge |
+| BLD-08 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079) | BLD-07 |
+| BLD-09 | [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/aab7706212c9b3bc67e17332c661222ae9318a64) | BLD-08 |
 
 ---
 
@@ -262,7 +262,7 @@ identity, Surface, profile, and publication decisions.
 
 ### Acceptance
 
-- No implementation handoff remains ambiguous about identity ownership.
+- No delivery record remains ambiguous about identity ownership.
 - No handoff names a duplicate or nonexistent graph authority.
 - BLD-01 can be PREPARED as a stacked draft against this docs head and becomes
   ACTIVE/MERGEABLE only from the immutable BLD-00 merge SHA after rebase.
@@ -508,7 +508,7 @@ Plan/runbook/Build share one coherent revision contract.
 
 **Depends on:** BLD-01 + BLD-02 + BLD-03.
 
-**Handoff (historical):** [`HANDOFF-bld05a-workspace-document-authoring-seam.md`](HANDOFF-bld05a-workspace-document-authoring-seam.md)
+**Handoff (historical):** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079)
 
 **Status:** PR #399 merged at `ea7ad826` with incomplete evidence. Active gate
 is BLD-05a-harden below. PR #390 remains draft/superseded.
@@ -522,7 +522,7 @@ adding extraction or polish.
 
 **Depends on:** PR #399 merge `ea7ad826a2ca4f9d275ce245a3884d4af72278a8`.
 
-**Handoff (active):** [`HANDOFF-bld05a-post-merge-authoring-hardening.md`](HANDOFF-bld05a-post-merge-authoring-hardening.md)
+**Handoff (active):** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079)
 
 **Next gate after merge:** Phase 4B bounded authoring polish and dogfood, from
 this hardening merge SHA — not from PR #399 alone.

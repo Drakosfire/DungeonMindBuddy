@@ -1,6 +1,6 @@
 # Buddy roadmaps
 
-Use each roadmap for the workstream it owns. Check its linked handoff or PR
+Use each roadmap for the workstream it owns. Check its linked issue or PR
 before dispatching work and use its recorded release evidence for hosted claims.
 
 ## Open delivery and acceptance

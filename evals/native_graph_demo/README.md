@@ -50,7 +50,7 @@ git show 26132b18652ef80b0c311cdfc08a8f6b118ad5b3:scripts/native_graph_demo.py
 git show 26132b18652ef80b0c311cdfc08a8f6b118ad5b3:apps/live_control_server/native_graph_demo/server.py
 ```
 
-The [historical handoff](../../Docs/Plans/HANDOFF-SURFACE-native-graph-demo.md)
+The [historical delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/4016)
 preserves dated topology and evidence limits. Its old paths and assignments are
 historical references, not current launch instructions or active leases.
 

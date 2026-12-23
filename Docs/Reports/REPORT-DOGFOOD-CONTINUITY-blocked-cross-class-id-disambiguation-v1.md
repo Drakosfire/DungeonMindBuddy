@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY blocked cross-class id disambiguation v1
 
 **Status:** CODE + dogfood-cleared prior extraction STOP; successor STOP elsewhere  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-blocked-cross-class-id-disambiguation-v1.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/e4118b4c556bc788d9d6eaba626c441d1a6864f0`
 **Branch:** `dogfood-continuity/blocked-cross-class-id-disambiguation-v1`  
 **PR:** https://github.com/Drakosfire/DungeonMindBuddy/pull/724  
 **Implementation head:** `91689c03`

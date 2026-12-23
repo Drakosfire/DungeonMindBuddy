@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY admission endpoint-kind eligibility v1
 
 **Status:** CODE + dogfood proof that prior write STOP is cleared; successor STOP elsewhere  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-admission-endpoint-kind-eligibility-v1.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/e92e0e21bd4474ceb76f97981c5c88c46f922a41`
 **Branch:** `dogfood-continuity/admission-endpoint-kind-eligibility-v1`  
 **PR:** https://github.com/Drakosfire/DungeonMindBuddy/pull/723  
 **Implementation head:** `213e0cc5`  

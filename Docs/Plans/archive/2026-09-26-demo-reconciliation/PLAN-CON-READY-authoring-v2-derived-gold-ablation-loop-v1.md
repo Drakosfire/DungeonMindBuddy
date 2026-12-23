@@ -51,7 +51,7 @@ DungeonMind durable governed truth
 
 ## Immediate next capability
 
-PLAY-1 is the sole active CON-READY implementation slice. Its semantic design is accepted; PR #767 merged at `f30b4c906bb179b25f00207c40cb38c0debdc264`, releasing `pyproject.toml`. The guarded Steward sync places the ACTIVE handoff on `main` before implementation redispatch.
+PLAY-1 is the sole active CON-READY implementation slice. Its semantic design is accepted; PR #767 merged at `f30b4c906bb179b25f00207c40cb38c0debdc264`, releasing `pyproject.toml`. The guarded Steward sync places the delivery record on `main` before implementation redispatch.
 
 It proves:
 
@@ -81,7 +81,7 @@ No existing V2-pinned World is migrated.
 
 Canonical handoff:
 
-`Docs/Plans/HANDOFF-CON-READY-PLAY-worldkeeper-consumer-proof-v1.md`
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/40f9328960c6121b95ca65c1f2fa1c3cb8bf5909`
 
 ## V2-3 gate
 

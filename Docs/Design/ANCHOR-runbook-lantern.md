@@ -9,7 +9,7 @@ updated_at: "2026-08-20"
 architecture_authority: "ARCHITECTURE-playable-material-and-runtime.md"
 play_design: "DESIGN-play-surface-projection.md"
 authoring_design: "DESIGN-playable-authoring-and-adoption.md"
-workstream_anchor: "../Plans/STEWARDS-HANDOFF-demo.md"
+workstream_anchor: "Docs/Roadmaps/ROADMAP-demo.md"
 roadmap: "../Roadmaps/ROADMAP-demo.md"
 ---
 
@@ -33,7 +33,7 @@ This anchor is a mnemonic, not sequencing authority.
 
 Read in this order for current design:
 
-1. `Docs/Plans/STEWARDS-HANDOFF-demo.md`
+1. `Docs/Roadmaps/ROADMAP-demo.md`
 2. `Docs/Roadmaps/ROADMAP-demo.md`
 3. `Docs/Design/ARCHITECTURE-playable-material-and-runtime.md`
 4. `Docs/Design/DESIGN-play-surface-projection.md`

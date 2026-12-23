@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY exact-id identity continuity v1
 
 **Status:** CODE complete — dogfood rerun pending  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-exact-id-identity-continuity-v1.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/142b49cfdfeee780212ef11b543b7f920de30177`
 **Branch:** `dogfood-continuity/exact-id-identity-continuity-v1`
 
 ## Claim

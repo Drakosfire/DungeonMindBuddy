@@ -16,6 +16,6 @@ Of Conks paint evidence (what we liked, two piles, keep vs discard):
 
 Design-agent pickup for the UI series (not a write lease):
 
-[`../../Plans/HANDOFF-DOGFOOD-CONTINUITY-ui-language-design-series-v1.md`](../../Plans/HANDOFF-DOGFOOD-CONTINUITY-ui-language-design-series-v1.md)
+[delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/691acb0d70d8dcaab6a74cd6bc1b8a5fb7b7f097)
 
 Add later Mobbin captures, token notes, and proving-surface sketches to this folder. Do not dump them into architecture authorities.

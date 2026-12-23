@@ -2,7 +2,7 @@
 
 **Created:** 2026-09-08  
 **Capability:** exact Buddy-side C1/C2 continuity restore onto `127.0.0.1:54331`, then read-only rejoin of the already-durable Eldyrwild World Supergraph on `127.0.0.1:54330`  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-stage-2b-c1-c2-repopulation-v2.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/694`
 **Branch:** `dogfood-continuity/stage-2b-c1-c2-repopulation-v2`  
 **Exact base:** `1ed1b6c484d898a2216330258be2897dc0588f74` (`main` after PR #692)  
 **Stage 2B:** CURRENT in this PR — **not DONE** until merge + human dogfood. Stage 2 / STOP 2 remain open.

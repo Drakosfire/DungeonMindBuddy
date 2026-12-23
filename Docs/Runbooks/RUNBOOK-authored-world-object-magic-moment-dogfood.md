@@ -224,8 +224,8 @@ Pass only when runtime changes remain mutable and durable without changing graph
 
 After each gate:
 
-- link the report from the tracker or next implementation handoff;
+- link the report from the owning roadmap, issue, or PR;
 - convert observed friction into the smallest next slice;
-- update stale assumptions in pre-designed handoffs;
+- update stale assumptions in the owning roadmap, issue, or PR;
 - do not proceed merely because the next SBW number exists;
 - do not block the publication/placement critical path on a parallel authoring convenience unless it is a demonstrated technical dependency.

@@ -23,7 +23,7 @@ last_updated_at: "2026-07-23"
 This roadmap proposes the path from the current Plan/Ingest/TipTap dogfood to a
 Build surface that authors Markdown source documents and launches reviewable
 worldbuilding extraction. Merging this document adopts the design decisions
-below; it does not by itself activate any implementation handoff. The Campaign
+below; it does not by itself activate any delivery record. The Campaign
 Supergraph tracker must be updated atomically after merge before BLD-01 becomes
 ACTIVE.
 
@@ -296,7 +296,7 @@ source-authoring loop is functional.
 
 **Status:** PR #399 merged at `ea7ad826` as `merged_with_incomplete_evidence`.
 Phase 4A is **incomplete** until post-merge hardening
-([`HANDOFF-bld05a-post-merge-authoring-hardening.md`](HANDOFF-bld05a-post-merge-authoring-hardening.md))
+([delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/7f1b74077a97ee0b653f40a3d89b63c382d2d079))
 proves the remaining adversarial sequences.
 
 **Exit gate:** one merge-ready invariant holds across snapshot, commit receipt,

@@ -5,7 +5,7 @@
 **Repository:** `Drakosfire/DungeonMindBuddy`  
 **Reconciled main:** `35c3d34c6db44371cba81eb65883b2b76e011cad`  
 **Predecessor anchor:** `5744477839b9e57b60c77554a167405c8c7df2eb` — merged PR `#467`  
-**Next authority:** [`../Plans/HANDOFF-sbw09c1-threat-publication-proposal.md`](../Plans/HANDOFF-sbw09c1-threat-publication-proposal.md)
+**Next authority:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/a4c00c3c4865781fe80015d1cf7442da626c3f6d)
 
 ## 1. Reconciliation result
 

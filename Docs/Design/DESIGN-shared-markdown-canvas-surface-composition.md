@@ -67,7 +67,7 @@ Projection Pane host.
 - One canvas owns document readiness; tools do not reload snapshots or inspect editor
   local storage to reconstruct it.
 - Extraction remains Build-owned and keeps ExtractionRun IDs, exact-run recovery,
-  Graph Review handoff, and run persistence.
+  Graph delivery record, and run persistence.
 - Agent Interaction R10 is orthogonal. This work feeds the regions that exist today;
   it does not relocate the adaptive container.
 - Plan and runbook migration waits until Build proves the primitive.
@@ -123,7 +123,7 @@ It owns:
 It does not own:
 
 - ExtractionRun identity or status;
-- Graph Review handoffs;
+- Graph delivery record;
 - worldbuilding profile selection;
 - graph projections or graph publication;
 - surface-specific metadata fields or controls.
@@ -232,7 +232,7 @@ The command host guarantees:
 
 It does not interpret returned run records or decide which run wins. Build extraction
 continues to own exact-run validation, URL/local run persistence, status refresh, and
-Graph Review handoff.
+Graph delivery record.
 
 ## Target composition
 
@@ -513,7 +513,7 @@ Before dispatch:
 |---|---|
 | Build extraction can launch from dirty, conflicted, rejected, or wrong-revision state | fail |
 | `useBuildExtraction` still reads workspace local state or reloads a snapshot to prove launch readiness | fail |
-| Canvas imports ExtractionRun, Graph Review handoff, or worldbuilding-profile types | fail |
+| Canvas imports ExtractionRun, Graph delivery record, or worldbuilding-profile types | fail |
 | Build-specific labels, command ids, or product copy appear in the generic canvas | fail |
 | Generic canvas hardcodes a surface plugin command id (e.g. extract) into save arbitration | fail |
 | Plan behavior changes in MC-01 | fail |
@@ -548,6 +548,6 @@ The active execution authority is:
 - this design (Canvas);
 - [`PLAN-surface-interaction-hoist-build-first.md`](../Plans/PLAN-surface-interaction-hoist-build-first.md);
 - [`PLAN-shared-markdown-canvas-build-first.md`](../Plans/PLAN-shared-markdown-canvas-build-first.md) (prerequisite — MC-01 / R10a / MC-02a landed);
-- [`HANDOFF-pr426-build-first-markdown-canvas.md`](../Plans/HANDOFF-pr426-build-first-markdown-canvas.md) (historical — merged).
+- [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad) (historical — merged).
 
 BLD-09 remains active and is not archived. BLD-10c remains undispatched.

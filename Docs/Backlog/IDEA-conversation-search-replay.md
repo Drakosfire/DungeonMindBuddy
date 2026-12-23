@@ -1,7 +1,7 @@
 # [IDEA] Step through Buddy’s trace and search in Conversation Details
 
 **Captured:** 2026-11-14  
-**Status:** Original design capture retained below; merged local mechanisms and remaining acceptance are distinguished here. Not an implementation handoff.
+**Status:** Original design capture retained below; merged local mechanisms and remaining acceptance are distinguished here. Not an delivery record.
 
 ## Evidence reconciliation — 2026-11-17
 

@@ -5,7 +5,7 @@
 **Related:**
 
 - `Docs/Design/DESIGN-command-board-combat-statblock-generator-integration.md` — combat + generator product thesis
-- `Docs/Plans/HANDOFF-pr115-statblock-mock-dogfood-then-api-wire.md` — dogfood step-through and API touchpoints
+- `https://github.com/Drakosfire/DungeonMindBuddy/pull/2709` — dogfood step-through and API touchpoints
 - `Docs/Plans/C2S23-MIREWARD-DOGFOOD-NOTES.md` — operator friction log
 
 ---

@@ -1,6 +1,6 @@
 # Conversation First · Slice 8 handoff
 
-[Candidate 3572142b8e3](https://github.com/Drakosfire/DungeonMindBuddy/commit/3572142b8e36d07b33661b1ac5e51df72534d1a0) merged on 22 December 2026. CONVERSATION owns runtime integrity, release and recovery. THINK WITH ME owns the two registrations, independent measurement, scoring and future tuning. This record establishes the engineering handoff. See [production verification](#production-verification) for the serving revision and outstanding checks.
+[Candidate 3572142b8e3](https://github.com/Drakosfire/DungeonMindBuddy/commit/3572142b8e36d07b33661b1ac5e51df72534d1a0) merged on 22 December 2026. CONVERSATION owns runtime integrity, release and recovery. THINK WITH ME owns the two registrations, independent measurement, scoring and future tuning. This record establishes the engineering delivery records. See [production verification](#production-verification) for the serving revision and outstanding checks.
 
 ## Reviewed product
 

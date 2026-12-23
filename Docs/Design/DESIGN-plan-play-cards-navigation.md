@@ -4,7 +4,7 @@ Status: reviewed design, 2026-10-19. Merged as #1457 at `b7bf9976b`.
 The first Plan navigation/Document-continuity slice is settled: #1458 merged at
 `74a604ce3542fbb0501ac0baf2ff9a32cdfa42a5`, with Architecture Cycle 1 PASS and
 PRIME's completed desktop/narrow delivery and retained-state checks. See its
-[settled handoff](../Plans/HANDOFF-CARDS-plan-navigation-continuity.md).
+[settled delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/6365a9a35dbd00795e30743eb9fb6fe6272074cc).
 The design PR's base was `15ea069459709b5b61f82ce88d89185f6d0cec83`; its
 documentation lease is complete. No successor implementation or runtime lease is
 activated. Synthetic examples below are
@@ -123,8 +123,8 @@ frame does not make their storage, edits or permissions identical.
 “Edit scene” names the scene visible to the human, including an inspected scene.
 Entering edit does not Make Current. Plan edits its document; Play edits the
 versioned session copy and leaves the Plan and original accepted Run basis intact.
-Keep the [edition](../Plans/HANDOFF-PLAY-run-local-content-editions.md) and
-[editing](../Plans/HANDOFF-PLAY-session-copy-editing.md) contracts: exact bytes,
+Keep the [edition](https://github.com/Drakosfire/DungeonMindBuddy/commit/1097d439d143006c89f32b11e433be05c91b358a) and
+[editing](https://github.com/Drakosfire/DungeonMindBuddy/commit/9c1f34b479a520d23186f32df5dd3d1dc15cf158) contracts: exact bytes,
 frontmatter, structural guards, CAS, journal-before-send and same-command recovery.
 Existing scenes remain the first editing scope.
 
@@ -197,7 +197,7 @@ scene controls through the shared surface host. Remove the duplicate reader nav
 and move basis/Agent diagnostics into accessible details; retain visible errors.
 Keep edit-target and saved-context truth explicit. Do not introduce a new writer.
 
-Observable acceptance for the eventual implementation handoff:
+Observable acceptance for the eventual delivery record:
 
 1. A synthetic three-scene/two-Beat Plan: choose scene two, Previous/Next/select
    traverse predictable scenes; Document opens at its canonical heading; returning

@@ -3,7 +3,7 @@
 **Archived:** 2026-09-14  
 **Historical PRs:** #710, #711  
 **Disposition:** experimental evidence only; both notebooks are intentionally unmerged.  
-**Successor:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-stage4l-c1-s1-s10-chronological-graph-rehearsal-v1.md`
+**Successor:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/3064`
 
 This report preserves the parts of PRs #710 and #711 that should influence future ingestion work after those disposable notebook branches are closed. It is not executable authority and does not make their accumulated code production policy.
 

@@ -2,8 +2,8 @@
 
 **Direction:** CODE → REVIEW  
 **Workstream:** CUTOVER / D.3A — mounted production graph-engine excision  
-**Canonical handoff:** `Docs/Plans/HANDOFF-CUTOVER-mounted-graph-engine-excision.md`  
-**Frozen design authority:** `Docs/Plans/HANDOFF-CUTOVER-buddy-graph-engine-demolition.md` §§6–7  
+**Canonical handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/b667205f2fb8c78ff7e91d113facba12e3339a4d`
+**Frozen design authority:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/1984` §§6–7
 **Handback contract:** handoff §11  
 
 This is the cumulative CODE → REVIEW handback for **Review Cycle 3**. No checked-in Cycle 1/2 §11 handback existed; Cycle 1/2 evidence is taken from PR #665 formal reviews, the RC2 head, and the cumulative diff.
@@ -70,9 +70,9 @@ At dispatch and at this handback:
 ```text
 # §4.5 state-authority sync
 Docs/Design/STATUS-world-graph-continuity-spine.md
-Docs/Plans/HANDOFF-CUTOVER-buddy-graph-engine-demolition.md
-Docs/Plans/HANDOFF-CUTOVER-manual-authoring-continuity-code.md
-Docs/Plans/HANDOFF-CUTOVER-mounted-graph-engine-excision.md
+https://github.com/Drakosfire/DungeonMindBuddy/pull/1984
+https://github.com/Drakosfire/DungeonMindBuddy/commit/1a98bdb8a462ecc088ee70c2cecbed5c0d99ac3b
+https://github.com/Drakosfire/DungeonMindBuddy/commit/b667205f2fb8c78ff7e91d113facba12e3339a4d
 Docs/Plans/PR-TRACKER-campaign-supergraph.md
 Docs/Plans/STEWARDS-ANCHOR-cutover.md
 Docs/Roadmaps/ROADMAP-campaign-supergraph.md

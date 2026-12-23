@@ -1,7 +1,0 @@
-# ONBOARD: Make creator actions legible
-
-Status: DELIVERED under the user's navigation-readiness goal. This serial slice started at `9520d748f19b1d161f788c34394793fc0ce510c8` and merged as [#5639](https://github.com/Drakosfire/DungeonMindBuddy/pull/5639), commit `1cc1d2b30bf851fbfc8ba20e984fcb158253cf68`. No production runtime or data is leased.
-
-The prior Build and Plan toolbars showed a plus icon for creating a page or Plan, with the name only exposed to assistive technology or on hover. The change shows the existing names beside those icons, preserving callbacks, disabled states and accessible names in both Plan paths. Its write set covered the shared icon button and its styles, the three creator control call sites, focused tests, the navigation audit and this handoff.
-
-Focused Build and Plan checks passed, and independent review approved the exact PR head. A local component fixture was inspected at desktop and 320px. [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47015426959) staged and activated the merge commit with passing readiness and signed-out authentication checks. In the signed-in trial World, Build's New page opened the existing form and Plan's New Plan was visible and enabled. Both labels were visible at 320px; the Plan page had no horizontal document overflow. No Plan was created during this smoke check. Typography across the body of each surface remains a broader UI audit concern; this slice does not claim to unify it.

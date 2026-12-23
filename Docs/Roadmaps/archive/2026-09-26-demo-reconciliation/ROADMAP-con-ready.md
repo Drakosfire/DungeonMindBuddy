@@ -9,7 +9,7 @@
 
 **Closed blocking child program:** [`ROADMAP-surface-integration.md`](../../ROADMAP-surface-integration.md) — **CLOSED** (SI-6 ACCEPTED, PR #682). No active SURFACE-INTEGRATION blocker; temporary feature freeze lifted.
 
-**Current forcing function:** DOGFOOD-CONTINUITY **DEMO-R1** loaded-recap chrome via [`../Plans/HANDOFF-DOGFOOD-CONTINUITY-graph-review-loaded-recap-chrome-v1.md`](../../../Plans/HANDOFF-DOGFOOD-CONTINUITY-graph-review-loaded-recap-chrome-v1.md) (PR #690). Predecessor historical recap World projection [`../Plans/HANDOFF-DOGFOOD-CONTINUITY-historical-recap-projection-v1.md`](../../../Plans/HANDOFF-DOGFOOD-CONTINUITY-historical-recap-projection-v1.md) is **MERGED** (PR #689, `0912ce4010655655b1f7b4966ee071e043b47721`). Prior inspection-only handoff [`../Plans/HANDOFF-DOGFOOD-CONTINUITY-historical-recap-inspection-v1.md`](../../../Plans/HANDOFF-DOGFOOD-CONTINUITY-historical-recap-inspection-v1.md) is superseded; PR #688 remains paused/unmerged. DFC-3 C1/C2 demo-readiness survey is DONE / ACCEPTED (PR #687). DFC-2c Ingest catalog adoption is DONE / ACCEPTED (PR #686). DFC-2a Plan adoption is DONE / ACCEPTED (PR #685). Do not automatically inherit DFC-2b / BF3B. Do not mark Stage 1 / STOP 1 complete here.
+**Current forcing function:** DOGFOOD-CONTINUITY **DEMO-R1** loaded-recap chrome via [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/690) (PR #690). Predecessor historical recap World projection [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/690) is **MERGED** (PR #689, `0912ce4010655655b1f7b4966ee071e043b47721`). Prior inspection-only handoff [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/690) is superseded; PR #688 remains paused/unmerged. DFC-3 C1/C2 demo-readiness survey is DONE / ACCEPTED (PR #687). DFC-2c Ingest catalog adoption is DONE / ACCEPTED (PR #686). DFC-2a Plan adoption is DONE / ACCEPTED (PR #685). Do not automatically inherit DFC-2b / BF3B. Do not mark Stage 1 / STOP 1 complete here.
 
 ---
 
@@ -309,7 +309,7 @@ DFC-2c           DONE / ACCEPTED — exact historical Ingest run catalog adoptio
                  review cycles: 2
                  53 ingest.run catalog identities; not review packages
 DFC-3            CURRENT — C1/C2 demo-readiness survey
-                 handoff: Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-c1-c2-demo-readiness-survey-v1.md
+                 handoff: https://github.com/Drakosfire/DungeonMindBuddy/commit/0912ce4010655655b1f7b4966ee071e043b47721
                  report: Docs/Reports/REPORT-c1-c2-demo-readiness.md
                  library: Docs/Operations/CAMPAIGN-MATERIAL-LIBRARY-c1-c2.md
 DFC-2b           LATER — Build archive/adapter (evidence incomplete)
@@ -375,7 +375,7 @@ separate active lane; do not make remaining CUTOVER work a reason to pause disjo
    - 53 catalog identities recovered; runs remain validated/prepared, not reviewable
 
 9. DFC-3 — CURRENT — C1/C2 demo-readiness survey
-   - handoff: Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-c1-c2-demo-readiness-survey-v1.md
+   - handoff: https://github.com/Drakosfire/DungeonMindBuddy/commit/0912ce4010655655b1f7b4966ee071e043b47721
    - report: Docs/Reports/REPORT-c1-c2-demo-readiness.md
    - next implementation slices are selected from the survey, not from old DFC-2b/BF3B order
 

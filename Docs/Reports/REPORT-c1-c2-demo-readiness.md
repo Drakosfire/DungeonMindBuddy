@@ -3,7 +3,7 @@
 **Created:** 2026-09-06  
 **RC1 repair:** 2026-09-06 (review `5126289112` on PR #687 @ `7dc57df4…`) — material library URI+digest ledger; Agent readiness downgraded  
 **RC2 repair:** 2026-09-06 (review `5126321767` on PR #687 @ `a4e8a7bf…`) — align report counts (32 complete / 21 partial); expand library §2.4 digest columns  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-c1-c2-demo-readiness-survey-v1.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/0912ce4010655655b1f7b4966ee071e043b47721`
 **Library:** `Docs/Operations/CAMPAIGN-MATERIAL-LIBRARY-c1-c2.md`  
 **Product `main` surveyed:** `678e9c276ad58505c53ce61d5a659ea8c792ca31`  
 **Acceptance corpus:** Longmont Campaign 1 / Campaign 2. Of Conks and Cons is prior UI/design evidence only.

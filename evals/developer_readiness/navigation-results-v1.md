@@ -43,7 +43,7 @@ Each case cell gives the scores for contract, owner, and verification or evidenc
 | World question admission | 1/0/1 | 1/1/1 | 1/1/0 | 1/0/1 |
 | Plan page edit and reopen | 1/1/1 | 1/1/0 | 1/0/1 | 1/0/0 |
 | Turn recovery | 1/1/1 | 1/0/1 | 1/0/1 | 1/0/1 |
-| Historical handoff authority | 1/0/1 | 1/1/1 | 1/0/1 | 1/1/1 |
+| delivery record authority | 1/0/1 | 1/1/1 | 1/0/1 | 1/1/1 |
 
 Both after answers identified the current Plan implementation in the historical
 handoff task. Both missed the shared World client's ordinary recovery owner.

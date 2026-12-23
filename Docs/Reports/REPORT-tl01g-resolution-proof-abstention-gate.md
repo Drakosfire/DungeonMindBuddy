@@ -211,7 +211,7 @@ Prior retired seal (V13/Adv V11): 33bae3485babb0d15373b91b0cbcb13282b42491 (RETI
 Promotion authority: none
 Last matrix (V14/Adv V12): PROMOTION_EVIDENCE_INCOMPLETE (18/18 observed; Adv V12 ungrounded gold)
 Human recommendation: author Gate-faithful successor cohort pair (holdout >14, adversarial >12)
-Next: new handoff for fresh cohort pair with pre-live Gate E3/value grounding over every resolved annotation;
+Next: existing work record for fresh cohort pair with pre-live Gate E3/value grounding over every resolved annotation;
       do not mutate tl01g-v1; do not name tl01h-v1 from V14/Adv V12 evidence;
       do not revive V8–V14 / Adv V6–V12 as promotion authority.
       PR486 GROUNDING_PATH_READY remains smoke prerequisite only.

@@ -10,7 +10,7 @@ import type { Root } from "mdast";
 /**
  * The single parser-backed structural interpretation of a Markdown body.
  *
- * Handoff: Docs/Plans/HANDOFF-BUILD-unify-markdown-structural-analysis.md
+ * Contract: Docs/Design/DESIGN-build-ingestion-as-document-workflow.md
  *
  * This module is the ONLY place the micromark/mdast stack is configured.
  * Admission and TipTap projection both derive from the AST returned here;

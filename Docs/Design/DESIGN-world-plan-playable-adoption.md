@@ -10,7 +10,7 @@ accepted_reviewed_head: "PR #907 7d44c33cc6e240bd711b6e202bc4042ea52ea9b7"
 final_pr_review: accepted
 merged_pr: 907
 merge_commit: "d8e861661716d2fa8c1fb1e3e56ef08268d32da8"
-companion_handoff: "../Plans/HANDOFF-world-plan-playable-adoption.md"
+companion_handoff: "https://github.com/Drakosfire/DungeonMindBuddy/commit/8032438596e0c1bc669aca47292b0b3f3b6383e8"
 ---
 
 # Saved World Plan → Playable Run

@@ -79,9 +79,9 @@ table_note: "Where-we-are snapshot for Session 22 prep. Not table canon. Refresh
 
 | Path | Role |
 |------|------|
-| `Docs/Plans/archive/2026-06-22/handoffs/HANDOFF-s22-live-play-agent.md` | **Live play agent** — resources, retrieval, corpus search |
-| `Docs/Plans/HANDOFF-session-22-travel-north-active-NPCs.md` | Legacy path index |
-| `Docs/Plans/HANDOFF-prep-agent-c2-ingest-s21-plan-s22-cursor-first.md` | Ingest + retrieval workflow |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f` | **Live play agent** — resources, retrieval, corpus search |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f` | Legacy path index |
+| `https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f` | Ingest + retrieval workflow |
 | [May 23 capture set](https://github.com/Drakosfire/DungeonMindBuddy/tree/6fdc5cdeeed2af21424b85c6a9a464ea87d841a6/evals/c2_live_prep/artifacts/runs/2026-05-23) | Retrieval smoke (S20+S21 memory) |
 | `Backlog.md` | Project meta (place-build workflow, Mireward capture) |
 

@@ -8,7 +8,7 @@
 **PR #682 merge:** `86296a4021816862b1ee82cbf7478b2882493963`  
 **Accepted witness head:** `9349cb4b64d8a4849c4f379277ddb15df1fdc81a`  
 **Formal review cycles:** 2  
-**Stewardship handoff:** `Docs/Plans/HANDOFF-STEWARDSHIP-finish-surface-integration.md`  
+**Stewardship handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/2791`
 **Judgment:** **ACCEPTED** — steward re-review on RC2; SURFACE-INTEGRATION feature freeze lifted. DFC-1 is not claimed done here.
 
 ---

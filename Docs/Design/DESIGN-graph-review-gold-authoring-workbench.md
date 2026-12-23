@@ -5,7 +5,7 @@
 **Campaign Supergraph authority:** `Docs/Design/ARCHITECTURE-campaign-supergraph.md`  
 **Date:** 2026-07-02  
 **Workstream:** Graph Memory / Graph Review / Gold Authoring  
-**Supersedes:** `Docs/Plans/HANDOFF-prime-design-graph-exploring-tool-consolidation.md`  
+**Supersedes:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/257`
 **Companion roadmap (also superseded):** `Docs/Plans/ROADMAP-graph-review-gold-authoring-workbench.md`
 
 ## 1. Product thesis

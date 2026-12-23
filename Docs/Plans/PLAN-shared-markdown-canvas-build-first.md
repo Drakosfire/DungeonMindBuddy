@@ -58,7 +58,7 @@ The historical Build roadmap correctly established:
 - opaque workspace-document identity;
 - the shared two-phase Markdown writer;
 - immutable SourceArtifact and ExtractionRun lineage;
-- Build extraction and exact Graph Review handoff;
+- Build extraction and exact Graph delivery record;
 - bounded worldbuilding extraction;
 - governed worldbuilding write-plan prepare/confirm.
 
@@ -114,8 +114,8 @@ It does not replace:
 |---|---|---|---|
 | MC-01 | **DONE** (PR #426) | Shared canvas session/view + Build migration + admitted extraction envelope | — |
 | R10a-deps | **DONE** (PR #438) | Projected Plan/Ingest content stops requiring route-local hooks | — |
-| R10a | **DONE** (PR #441) — [`HANDOFF-r10a-app-scoped-projection-host-lift.md`](./HANDOFF-r10a-app-scoped-projection-host-lift.md) | Singular projection host in `AgentInteractionProvider` | Build graph enablement was explicitly deferred |
-| MC-02a | **DONE** (PR #431) — [`HANDOFF-pr431-surface-neutral-graph-reference-loop.md`](./HANDOFF-pr431-surface-neutral-graph-reference-loop.md) | Neutral `graphReference` contracts; Plan characterized consumer | Build enablement deferred to SI-04 |
+| R10a | **DONE** (PR #441) — [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad) | Singular projection host in `AgentInteractionProvider` | Build graph enablement was explicitly deferred |
+| MC-02a | **DONE** (PR #431) — [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad) | Neutral `graphReference` contracts; Plan characterized consumer | Build enablement deferred to SI-04 |
 | MC-02b | **SUCCESSOR: SI-04** | Build World Reference Loop via shared hosts — see [`PLAN-surface-interaction-hoist-build-first.md`](PLAN-surface-interaction-hoist-build-first.md) | Build-local immediate wiring; Edit Bar Find existing |
 | BLD inspection truth | **NEXT (Lane 2)** | Truthful inspection readiness vs `reviewable`; structured diagnostics | New Build panel; weakened evidence validation; waiting on MC-02* |
 | Stay-on-Build v1 | QUEUED | In-place exact-run summary + secondary Open full Graph Review | Candidate selection; highlight; insert; untruthful `reviewable` display if BLD not landed |
@@ -255,7 +255,7 @@ extraction authority remain unchanged.
 
 - Extraction candidates / run inspector
 - Node creation / elevation
-- Graph Review handoff redesign
+- Graph delivery record redesign
 - PlanGraphLoadPanel / transitional graph-loader UX
 
 ### Dogfood proof

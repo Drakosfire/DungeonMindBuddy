@@ -2,7 +2,7 @@
 
 **Surveyed:** 2026-09-26  
 **Status:** ADOPTED 2026-09-26; historical transfer evidence  
-**Companions:** [steward handoff](../Plans/STEWARDS-HANDOFF-demo.md), [single execution roadmap](../Roadmaps/ROADMAP-demo.md)
+**Companions:** [steward delivery evidence](../Roadmaps/ROADMAP-demo.md), [single execution roadmap](../Roadmaps/ROADMAP-demo.md)
 
 ## Adopted decision
 
@@ -12,7 +12,7 @@ Consolidate Buddy demo delivery order and acceptance into one product roadmap.
 Preserve domain architecture, completed evidence, and independently owned shared
 capability programs. Transfer execution rows, not every document mentioning a demo.
 
-The canonical authorities are `Docs/Plans/STEWARDS-HANDOFF-demo.md` and
+The canonical authorities are `Docs/Roadmaps/ROADMAP-demo.md` and
 `Docs/Roadmaps/ROADMAP-demo.md`. OverMind retains cross-repository
 ownership/dependency references, not a second copy of Buddy's product backlog.
 This report is dated reconciliation evidence, not another live tracker.
@@ -50,11 +50,11 @@ evidence of foundations, not a present end-to-end certification.
 - **WorldKeeper #7 and #8 are merged.** WK-5 composition and V3 custom-predicate
   compatibility exist. Some WorldKeeper roadmap/anchor headers still say WK-5
   ACTIVE. Delegate status repair to WORLDKEEPER; do not recreate the capability.
-- **UI-F0–F4 are recorded merged.** UI-F5 #760 remains an unmerged design handoff
+- **UI-F0–F4 are recorded merged.** UI-F5 #760 remains an unmerged delivery record
   blocked on Canvas packaging; GitHub reported its stack dirty. UI-F6 #761 remains
   dependent on F5. Neither is a blanket UI implementation lease.
 - **Basic presentation work is separately available now.**
-  `Docs/Plans/HANDOFF-DEMO-READY-basic-presentation-design-pass-v1.md` is on main.
+  `https://github.com/Drakosfire/DungeonMindBuddy/commit/f7ce9b99b8e9b73129c6f474989cdb30875a31c8` is on main.
   It permits design/dogfood and a decision STOP, not application implementation.
   It explicitly does not wait for Canvas F5/F6. Inherit it and its human review
   boundary; do not substitute a new UI-platform project.
@@ -180,7 +180,7 @@ optimization. Document editing is distinct from publishing graph knowledge.
 ### 7. Basic UI presentation
 
 Sources: `Docs/Plans/PLAN-ui-presentation-substrate-sidequest-v1.md` §17A and
-`HANDOFF-DEMO-READY-basic-presentation-design-pass-v1.md`.
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/f7ce9b99b8e9b73129c6f474989cdb30875a31c8`.
 
 Transfer the demo-facing design/dogfood pass and its accepted bounded product
 successors to DEMO. F0–F4 become consumed foundations. F5 Canvas convergence,

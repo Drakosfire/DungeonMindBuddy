@@ -7,7 +7,7 @@ created_at: "2026-10-04"
 workstream: DEMO
 design_base: "Buddy main 5b1322d9719b4ee2bf64c28c2ee22ce071cee43f"
 roadmap_authority: "../Roadmaps/ROADMAP-demo.md@5b1322d9719b4ee2bf64c28c2ee22ce071cee43f"
-implementation_handoff: "../Plans/HANDOFF-DEMO-plan-agent-card-target.md"
+implementation_handoff: "https://github.com/Drakosfire/DungeonMindBuddy/commit/60e1f672441c509f45561f717611af767ece20a1"
 ---
 
 # Selected committed Playable-card target for World Plan Ask
@@ -99,9 +99,9 @@ The current code leaves these seams separate:
   server-resolved committed Plan Markdown and user question to the runtime.
   Preserve this current committed-content behavior. Do not send client card,
   source, or draft Markdown. The older merged
-  `HANDOFF-DEMO-plan-agent-conversation.md` describes a metadata-only intent;
+  `https://github.com/Drakosfire/DungeonMindBuddy/commit/ce03018d8da85a57be1bf4e4ecccf2b2bc7e8fff` describes a metadata-only intent;
   the current implementation and the 5b roadmap correction are the execution
-  authority for this design. This PR does not edit that historical handoff.
+  authority for this design. This PR does not edit that delivery record.
 - `src/application_state/agent_conversation/types.py` has
   `SubmittedTurnIntentV1` and `TurnProvenance`. Submitted intent currently
   binds the Plan locator and expected content basis but has no Playable target;
@@ -300,7 +300,7 @@ credentials, or a new durable card store. The provider-behavior exclusion does
 not omit Buddy-owned focus metadata from the accepted model-facing Plan turn
 context. No database/storage migration is authorized while the handoff is
 BLOCKED; any APP-STATE-approved migration requires owner approval and an
-explicit path in the finalized ACTIVE handoff allowlist. Graph-backed Plan Ask
+explicit path in the finalized delivery record allowlist. Graph-backed Plan Ask
 remains a separate blocked design with its own APP-STATE receipt,
 managed-binding, and DungeonMind source-evidence gates.
 
@@ -313,7 +313,7 @@ admission does not authorize or imply proposal target/Apply behavior. Existing
 document-selection proposals remain unchanged.
 
 This design is submitted for explicit DEMO/PRIME and APP-STATE review. The
-companion implementation handoff is BLOCKED on APP-STATE's target receipt and
+companion delivery record is BLOCKED on APP-STATE's target receipt and
 fingerprint approval, the server's committed-target membership rule, and the
 dirty-draft correspondence rule. Acceptance of this design PR alone does not
 activate code or allocate a write lease.

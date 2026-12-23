@@ -428,7 +428,7 @@ instrumented run observed one catalog discovery and four materialization calls
 over two related pages. Case 3 additionally retained the serialized synthetic
 controller input before its mock transport. The pinned source, owner ledger,
 derived witnesses and failed logs are recorded in the
-`HANDOFF-RETRIEVAL-negative-intent-benchmark.md` provider-free baseline.
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/a2adc933bfb4d17cc22965dc77b78d6536ad566c` provider-free baseline.
 These runs are predecessor-source diagnostic evidence, not a live-model cohort,
 current-head qualification or deployed UI evidence.
 

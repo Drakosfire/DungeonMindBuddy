@@ -3,8 +3,8 @@
 **Status:** Implemented (evaluation seam)  
 **Authority modules:** `evals/graph_memory_layer/temporal_shadow_prompt_calibration.py`, `src/graph_memory/temporal_shadow_extraction_schema.py`  
 **CLI:** `uv run python evals/graph_memory_layer/temporal_shadow_prompt_calibration.py`  
-**Handoff:** `Docs/Plans/HANDOFF-tl01c-source-aware-temporal-prompt-calibration.md`  
-**Depends on:** `CONTRACT-temporal-shadow-extraction-v1.md` (TL01B), TL01B handoff §16 verdict semantics
+**Implementation record:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/14f7a0d385e1a986cee9edb007f670dc505f148d`
+**Depends on:** `CONTRACT-temporal-shadow-extraction-v1.md` (TL01B), TL01B verdict semantics in the shadow extraction contract
 
 ## Purpose
 

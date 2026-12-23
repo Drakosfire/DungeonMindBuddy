@@ -52,7 +52,7 @@ This document defines that language from benchmark analysis across the full retr
 | `Docs/Plans/CHECKLIST-dynamic-lexical-retrieval-rollout.md` | Phase A–C operational tracker |
 | `C1S13 Breadcrumb Retrieval Review.md` | Zero-tag failure anatomy; entity_index soft-oracle risk |
 | `evals/c1s4_preplanning_vertical_slice/support_knowledge/SUPPORT_KNOWLEDGE_RETRIEVAL_CONTRACT.md` | Anti-oracle retrieval fields |
-| `Docs/Plans/HANDOFF-pr97-manifest-query-admission.md` | Blind runner contract |
+| `https://github.com/Drakosfire/DungeonMindBuddy/pull/4198` | Blind runner contract |
 | `Docs/Plans/DESIGN-BRIEF-live-query-retrieval-alignment.md` | Session 22 last-beat ranking failure |
 | `Docs/Plans/BENCHMARK-PHILOSOPHY-evidence-reference-context-packets.md` | Authority + packet contract |
 | `Docs/Plans/BENCHMARK-c2s23-dogfood-planning-charter.md` | Manual baseline dimensions |

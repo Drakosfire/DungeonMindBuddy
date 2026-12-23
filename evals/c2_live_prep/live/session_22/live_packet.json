@@ -16,12 +16,12 @@
       "notes": "Phase L1 checklist and verification."
     },
     {
-      "path": "Docs/Plans/STUDY-c2-live-play-cursor-handoff-process.md",
+      "path": "Docs/Plans/PLAN-c2-live-control-surface-query-pane.md",
       "role": "product_friction_study",
       "notes": "Human-first modular surface guardrails."
     },
     {
-      "path": "Docs/Plans/archive/2026-06-22/handoffs/HANDOFF-s22-live-play-agent.md",
+      "path": "Docs/Plans/CHECKLIST-c2-live-control-surface-query-pane.md",
       "role": "session_22_live_play_contract",
       "notes": "Roll stack, notes discipline, and live-play modes."
     },
@@ -133,7 +133,7 @@
       "summary": "Grobnok committed to contact again in the morning and definitely in the evening; keep this as an open live-play loop until resolved.",
       "source_paths": [
         {
-          "path": "Docs/Plans/archive/2026-06-22/handoffs/HANDOFF-s22-live-play-agent.md",
+          "path": "Docs/Plans/CHECKLIST-c2-live-control-surface-query-pane.md",
           "role": "session_22_live_play_contract",
           "notes": "Roll stack, notes discipline, and live-play modes."
         },
@@ -151,7 +151,7 @@
       "summary": "Comms remain part of the live session state and should become events/jobs rather than inline corpus edits.",
       "source_paths": [
         {
-          "path": "Docs/Plans/archive/2026-06-22/handoffs/HANDOFF-s22-live-play-agent.md",
+          "path": "Docs/Plans/CHECKLIST-c2-live-control-surface-query-pane.md",
           "role": "session_22_live_play_contract",
           "notes": "Roll stack, notes discipline, and live-play modes."
         },
@@ -174,7 +174,7 @@
           "notes": "L1/L2/L3/L4 product shape and invariants."
         },
         {
-          "path": "Docs/Plans/STUDY-c2-live-play-cursor-handoff-process.md",
+          "path": "Docs/Plans/PLAN-c2-live-control-surface-query-pane.md",
           "role": "product_friction_study",
           "notes": "Human-first modular surface guardrails."
         }

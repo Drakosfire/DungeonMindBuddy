@@ -3,7 +3,7 @@
 **Disposition:** `CERTIFIED_FOR_EXECUTION`  
 **PR:** https://github.com/Drakosfire/DungeonMindBuddy/pull/498  
 **Branch:** `timeline/tl01g-v15-adv13-cohort-certification`  
-**Handoff:** `Docs/Plans/HANDOFF-TIMELINE-tl01g-v15-adv13-cohort-certification.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/dd1a7f2a2783e2a2fb189150bd837065122bee8f`
 **Implementation base:** `d3b4060fabd6c2b7fff0403af260637845c86dd9`  
 **Certification SHA:** `24679b19ac093cdbefa430cb0e930dff8c8a6dae`  
 **Invalidated prior certification SHAs:** `e59dd742…` (cycle 1); `09da5f76…` (cycle 2); `0ea6c2a9…` (cycle 3)  

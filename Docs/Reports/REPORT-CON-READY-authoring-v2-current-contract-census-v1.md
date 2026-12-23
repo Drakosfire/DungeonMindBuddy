@@ -304,6 +304,6 @@ V2-1 can be frontend/product bounded:
   YES
 ```
 
-The successor ACTIVE handoff is:
+The successor delivery record is:
 
-`Docs/Plans/HANDOFF-CON-READY-authoring-v2-published-recap-local-proposal-v1.md`
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/b9067303b6f88acf51429c2dfc331e3f2a48bd35`

@@ -38,10 +38,6 @@ FIXTURE_V2_PATH = ROOT / "tests/fixtures/vnext/dungeonbuddy_domain_runtime_prese
 CORRECTION_ARTIFACT_PATH = (
     ROOT / "Docs/Contracts/vnext/dmb_v6_0_1_domain_contract_correction_v1.json"
 )
-HANDOFF_PATH = (
-    ROOT
-    / "Docs/Plans/HANDOFF-v6-0-1-dungeonbuddy-evidence-metadata-contract-correction.md"
-)
 EXPECTED_DOMAIN_V1_DIGEST = (
     "9c1d3eb3e01ffebde959625a54831f1e5c25aad8a5c422ffaaedd09d8d929a8e"
 )
@@ -49,7 +45,7 @@ EXPECTED_DOMAIN_V2_DIGEST = (
     "d12f3a517a37d29a2ba52455d9ae1691bc5e4ff3fd6853b701a9e28e46ec65cd"
 )
 EXPECTED_RUNTIME_SHA = "6edb9e40d1dc930f537c66deb1afbd1b99002844"
-CURRENT_RUNTIME_SHA = "b83baf82c381b1929c2c7989326d667200ff544c"
+CURRENT_RUNTIME_SHA = "a27f6e7bec4b48e9445cfa44354b909d0c5e5e90"
 EXPECTED_FIXTURE_V2_DIGEST = (
     "4fdc327cdf6887dc4ae154e44da9904974c82e40d310a807f590ce2db6d21121"
 )
@@ -118,10 +114,8 @@ def test_correction_artifact_is_sealed_and_current_runtime_pin_is_explicit() -> 
     assert artifact["preservation_fixture_v2_digest"] == EXPECTED_FIXTURE_V2_DIGEST
     assert artifact["verification_disposition"] == EXPECTED_DISPOSITION
     assert canonical_sha256(_json(FIXTURE_V2_PATH)) == EXPECTED_FIXTURE_V2_DIGEST
-    handoff = HANDOFF_PATH.read_text(encoding="utf-8")
-    assert f"**Status:** COMPLETE — `{EXPECTED_DISPOSITION}`" in handoff
-    assert f"**Accepted implementation head:** `{REVIEWED_HEAD}`" in handoff
-    assert f"**Substantive PASS review:** `{SUBSTANTIVE_PASS_REVIEW}`" in handoff
+    assert artifact["accepted_implementation_head"] == REVIEWED_HEAD
+    assert artifact["substantive_pass_review"] == SUBSTANTIVE_PASS_REVIEW
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert f"DungeonMind.git@{CURRENT_RUNTIME_SHA}" in pyproject
     lockfile = (ROOT / "uv.lock").read_text(encoding="utf-8")

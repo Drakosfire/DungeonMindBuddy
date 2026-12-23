@@ -67,7 +67,7 @@ Use a simple, recognizable symbol for every button whose action it can convey cl
 
 ## Local verification standard and hosted pause
 
-Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run full backend contracts, frontend suites or project suites locally. Use owned disposable test data. Preserve branch protections and the [hosted CI rollback gate](Docs/Plans/HANDOFF-CI-local-verification-standard.md).
+Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run full backend contracts, frontend suites or project suites locally. Use owned disposable test data. Preserve branch protections and the [hosted CI rollback gate](../../../Guides/GUIDE-development-verification.md#hosted-ci-rollback).
 
 ## Buddy test conversations
 

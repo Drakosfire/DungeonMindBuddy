@@ -8,7 +8,7 @@
 
 **Status:** Direction record after North Gate Tiptap dogfood; re-anchored 2026-06-22 for React Play surface consolidation
 **Scope:** Command Board surfaces — Plan anchor pane, Play runbook UX, Build (named but not yet designed)
-**Related:** runbook roadmap, Runbook Lantern anchor, PRs #135–#148, `Docs/Plans/HANDOFF-plan-mode-command-board-jumpstart.md`
+**Related:** runbook roadmap, Runbook Lantern anchor, PRs #135–#148, `https://github.com/Drakosfire/DungeonMindBuddy/commit/8591ed4360fa51e8f4099a0b2d410e4e7a1465c4`
 
 ---
 

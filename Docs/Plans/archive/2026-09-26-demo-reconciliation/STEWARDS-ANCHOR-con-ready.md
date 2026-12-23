@@ -14,11 +14,11 @@
 
 1. this anchor;
 2. `Docs/Plans/PLAN-CON-READY-PLAY-dogfood-thread-v1.md`;
-3. `Docs/Plans/HANDOFF-CON-READY-PLAY-worldkeeper-consumer-proof-v1.md`;
+3. `https://github.com/Drakosfire/DungeonMindBuddy/commit/40f9328960c6121b95ca65c1f2fa1c3cb8bf5909`;
 4. `Docs/Design/DESIGN-source-to-world-authoring-interaction-contract.md`;
-5. `Docs/Plans/HANDOFF-CON-READY-worldkeeper-authoring-adapter-proof-v1.md`
+5. `https://github.com/Drakosfire/DungeonMindBuddy/commit/e696b20e5f5e34f0fb7cf2c8fb04dc48c1706ea4`
    as the merged custom-predicate amendment only;
-6. `Docs/Plans/HANDOFF-v6-1-dungeonbuddy-vnext-domain-runtime-foundation.md`
+6. `https://github.com/Drakosfire/DungeonMindBuddy/commit/f30b4c906bb179b25f00207c40cb38c0debdc264`
    for Buddy vNext domain runtime authority.
 
 Historical V2-2 and the old transaction-semantics handoff are evidence only.
@@ -116,8 +116,8 @@ authorized only for the bounded PLAY-1 handoff:
 2. verify no open PR owns `pyproject.toml`, `uv.lock`, or
    `apps/live_control_server/integrations/worldkeeper/**`;
 3. re-verify WorldKeeper, DungeonMind, and Buddy V3 profile pins;
-4. land the ACTIVE handoff on `main` through the guarded Steward sync;
+4. land the delivery record on `main` through the guarded Steward sync;
 5. rebase and use `codex/con-ready-play-1-worldkeeper-consumer-proof`;
-6. execute only that ACTIVE handoff;
+6. execute only that delivery record;
 7. open exactly one serial implementation PR;
 8. do not merge without Steward review.

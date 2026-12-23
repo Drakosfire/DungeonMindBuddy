@@ -275,7 +275,7 @@ This is not a redesign signal. The core taxonomy decision (quest + combat_encoun
 job/monster types) holds up on real data. The refinement need is squarely in (a) the
 encounter/job pass's salience rule for what counts as a "quest," and (b) the cross-class
 identity/consolidation layer, which is the same gap already flagged for the Prime Design agent in
-`Docs/Plans/HANDOFF-prime-design-graph-memory-extraction-taxonomy.md`. This dogfood adds concrete,
+`https://github.com/Drakosfire/DungeonMindBuddy/pull/3096`. This dogfood adds concrete,
 measured evidence (7 blocked collision groups on one recap) to that open question rather than
 raising a new one.
 

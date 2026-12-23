@@ -446,7 +446,7 @@ A real encounter can be run through the Play workspace with the existing mutatio
 
 **Mission:** re-anchor and implement the already-designed exact StatblockRevision combat adapter against current post-cutover contracts.
 
-This is the successor to the pre-designed `HANDOFF-sbw15-exact-revision-combat-adapter.md`, not a revival of its stale path assumptions.
+This is the successor to the pre-designed `https://github.com/Drakosfire/DungeonMindBuddy/commit/b8dbe68cccbe8710e330214bcd03e0c208befd6d`, not a revival of its stale path assumptions.
 
 ### Input
 

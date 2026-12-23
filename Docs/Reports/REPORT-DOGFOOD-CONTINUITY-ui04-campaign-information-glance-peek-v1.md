@@ -3,7 +3,7 @@
 **Status:** implementation evidence, Stage 4 still human-gated  
 **Date:** 2026-09-18  
 **Branch:** `dogfood-continuity/ui04-campaign-information-glance-peek-v1`  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-ui04-campaign-information-glance-peek-v1.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/8329cfd2ae4d17c89c188a7dd598aaa874bc831b`
 **Base:** `main@0dfc00783f55503c02dce280d73ac4e4cc4cf527`
 
 ## Claims

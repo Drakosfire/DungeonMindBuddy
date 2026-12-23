@@ -2,7 +2,7 @@
 
 **Status:** Observed matrix retained; roadmap disposition **`PROMOTION_EVIDENCE_INCOMPLETE`**  
 **Merged:** 2026-08-03T01:44:29Z via [PR #496](https://github.com/Drakosfire/DungeonMindBuddy/pull/496) (`main` merge commit `eefc8927c3e679c1688d1dd85f565f8d9eb3d9c8`)  
-**Handoff:** `Docs/Plans/HANDOFF-TIMELINE-tl01g-fresh-promotion-evidence.md` (archived stub → [`archive/2026-08-03/handoffs/`](../Plans/archive/2026-08-03/handoffs/))  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/d3b4060fabd6c2b7fff0403af260637845c86dd9` (archived stub → [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46))
 **PR:** https://github.com/Drakosfire/DungeonMindBuddy/pull/496  
 **Branch:** `timeline/tl01g-fresh-promotion-evidence` (merged)
 

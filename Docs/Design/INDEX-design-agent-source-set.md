@@ -41,7 +41,6 @@ implementation sequence. Buddy product execution is sequenced by DEMO.
 | Graph/document governance | [`../Reports/graph-document-audit.md`](../Reports/graph-document-audit.md) | `ACTIVE_AUTHORITY/graph-document-audit.md` |
 | Shared interaction/chrome | [`ARCHITECTURE-surface-interaction-layer.md`](ARCHITECTURE-surface-interaction-layer.md) | `ACTIVE_AUTHORITY/ARCHITECTURE-surface-interaction-layer.md` |
 | Source→World authoring ownership | [`DESIGN-source-to-world-authoring-interaction-contract.md`](DESIGN-source-to-world-authoring-interaction-contract.md) | `ACTIVE_AUTHORITY/DESIGN-source-to-world-authoring-interaction-contract.md` |
-| DEMO bounded assignment | [`../Plans/STEWARDS-HANDOFF-demo.md`](../Plans/STEWARDS-HANDOFF-demo.md) | `ACTIVE_AUTHORITY/STEWARDS-HANDOFF-demo.md` |
 | DEMO product roadmap | [`../Roadmaps/ROADMAP-demo.md`](../Roadmaps/ROADMAP-demo.md) | `ACTIVE_AUTHORITY/ROADMAP-demo.md` |
 | Playable/runtime architecture | [`ARCHITECTURE-playable-material-and-runtime.md`](ARCHITECTURE-playable-material-and-runtime.md) | `ACTIVE_AUTHORITY/ARCHITECTURE-playable-material-and-runtime.md` |
 
@@ -85,8 +84,7 @@ and must not be uploaded as current authority.
 | `STATUS-world-graph-continuity-spine.md` | **HISTORICAL / FROZEN** | August migration snapshot, not current state |
 | `PLAN-surface-interaction-hoist-build-first.md` | **SUPERSEDED** | Construction target landed; DOGFOOD-POLISH closeout owns evidence |
 | `INDEX-hermes-campaign-authoring-foundation.md` | **SUPERSEDED** | Hermes is an AgentRuntime adapter, not product architecture |
-| `JUMPSTART-docs-relevance-first.md` | **SUPERSEDED** | Use the bounded assignment process |
-| Editor-specific HANDOFF templates | **HISTORICAL** | Preserve the [original template](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md) for reference. Current assignment policy lives in [AGENTS.md](../../AGENTS.md). |
+| Editor-specific assignment guidance | **HISTORICAL** | Preserve the [original template](https://github.com/Drakosfire/DungeonMindBuddy/pull/8427) for reference. Current assignment policy lives in [AGENTS.md](../../AGENTS.md). |
 
 These files may remain reachable for historical links. They must not be
 uploaded as current Project Sources.
@@ -99,7 +97,7 @@ forwarder. The two dated Plan references retain their product intent and clearly
 separate historical sequencing from current domain ownership.
 
 The bounded retirement contract and lease/consumer dispositions are in
-`Docs/Plans/HANDOFF-SETTLEMENT-retire-campaign-supergraph-roadmap.md`. No replacement
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/73f2efd3c6e95a07c6e9b2abf76e2949b1c529a4`. No replacement
 global roadmap is introduced. Current dispatch requires an explicitly active
 bounded assignment; this reference index does not grant a write lease.
 

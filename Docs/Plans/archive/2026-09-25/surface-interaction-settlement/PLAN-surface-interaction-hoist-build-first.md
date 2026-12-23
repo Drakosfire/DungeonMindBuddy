@@ -179,7 +179,7 @@ and this plan.
 
 ## Named successors (outside this plan's immediate queue)
 
-- Stay-on-Build v1/v2 — [`HANDOFF-build-stay-on-build-dogfood-after-mc02.md`](HANDOFF-build-stay-on-build-dogfood-after-mc02.md) (re-anchor after #431)
+- Stay-on-Build v1/v2 — [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/35c3d34c6db44371cba81eb65883b2b76e011cad) (re-anchor after #431)
 - R10b bottom pane + localStorage Phase A
 - MC-03 node authoring design gate
 - Play surface Interaction Layer recomposition

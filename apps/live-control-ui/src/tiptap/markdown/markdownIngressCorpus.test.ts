@@ -1,7 +1,7 @@
 /**
  * Markdown ingress corpus — the permanent record of what the editor admits.
  *
- * Handoff: Docs/Plans/HANDOFF-BUILD-unify-markdown-structural-analysis.md
+ * Contract: Docs/Design/DESIGN-build-ingestion-as-document-workflow.md
  *
  * Two corpora:
  *

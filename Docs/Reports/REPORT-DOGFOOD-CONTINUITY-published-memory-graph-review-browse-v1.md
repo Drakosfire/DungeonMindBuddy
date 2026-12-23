@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY: published-memory Graph Review browse authority v1
 
 **Status:** IMPLEMENTATION ACCEPTED — PR #732 merged; post-merge human UX/WOW witness remains  
-**Handoff:** [`HANDOFF-DOGFOOD-CONTINUITY-published-memory-graph-review-browse-v1.md`](../Plans/HANDOFF-DOGFOOD-CONTINUITY-published-memory-graph-review-browse-v1.md)  
+**Handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/fe02add6b811f1d0361c48d6cc67be5602bbebab)
 **Implementation branch:** `dogfood/graph-review-recap-campaign-session`  
 **Base:** `main@b7a300cedd47a738b06054ac75a20bbd97568a2c`  
 **Spike evidence:** `dd4db027994f326af4434d2c0dd74f18abbb2509` (Review Cycle 1 HOLD)  

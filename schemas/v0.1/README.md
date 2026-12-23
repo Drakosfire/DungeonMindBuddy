@@ -15,7 +15,7 @@ Included schemas:
 
 Included examples:
 - one minimal example instance for each schema, using Lysandra-flavored placeholder data.
-- `examples/corpus_entity_profile.bonogo_exemplar.json` — full-depth narrative audit (see `Docs/Plans/archive/2026-05-09/handoffs/HANDOFF-entity-definition-audit-top-N.md`).
+- `examples/corpus_entity_profile.bonogo_exemplar.json` — full-depth narrative audit (see `https://github.com/Drakosfire/DungeonMindBuddy/commit/c13257661883876a59e0389bb1957d48a7c4466c`).
 
 ## Design notes
 

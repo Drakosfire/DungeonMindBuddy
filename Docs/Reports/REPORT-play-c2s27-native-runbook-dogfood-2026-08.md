@@ -2,9 +2,9 @@
 
 **Status:** FINAL — post-session re-anchor record  
 **Dogfood:** C2 Session 27 (Mireward climax), run at the real table on 2026-08-19  
-**Dispatching handoff:** `Docs/Plans/HANDOFF-PLAY-c2s27-native-dogfood.md` (D3; exists only on the evidence branch, see below)  
+**Dispatching handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/50abe5ebedee5b237c7f4807d326793652be2e46` (D3; exists only on the evidence branch, see below)
 **Evidence branch:** PR [#623](https://github.com/Drakosfire/DungeonMindBuddy/pull/623) `agent/play-current-beat-table-stage` @ `aa6d1119343c6ec4a65fcf3792251d62c466861d` — **closed unmerged**; retained remotely for historical recovery  
-**Re-anchor authority:** `Docs/Plans/HANDOFF-PLAY-SURFACE-c2s27-reanchor-and-workspace-cleanup.md`
+**Re-anchor authority:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/2700`
 
 ## Result
 

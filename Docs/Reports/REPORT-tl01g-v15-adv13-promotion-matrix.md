@@ -3,7 +3,7 @@
 **Authoritative human disposition:** `PROMOTION_EVIDENCE_INCOMPLETE`
 **PR:** https://github.com/Drakosfire/DungeonMindBuddy/pull/500
 **Branch:** `timeline/tl01g-v15-adv13-promotion-matrix`
-**Handoff:** `Docs/Plans/HANDOFF-TIMELINE-tl01g-v15-adv13-promotion-matrix.md`
+**Delivery revision:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/ba56baafa27209bcde95aa9f5905790b9aec13a1`
 **Rebased base / execution ancestry:** `dd1a7f2a2783e2a2fb189150bd837065122bee8f`
 **Certification SHA:** `24679b19ac093cdbefa430cb0e930dff8c8a6dae`
 **Provider execution SHA (singleton):** `71c8af5480114de4a7f50cc6099df37f46eb237d`
@@ -255,11 +255,11 @@ Literal command output against execution base at verified cycle-2 head
 ```text
 git diff --name-only dd1a7f2a2783e2a2fb189150bd837065122bee8f...ed43f2a7fed7bb33057b3142fb259770a337eb79 -- \
   .gitignore \
-  Docs/Plans/HANDOFF-TIMELINE-tl01g-v15-adv13-promotion-matrix.md \
+  https://github.com/Drakosfire/DungeonMindBuddy/commit/ba56baafa27209bcde95aa9f5905790b9aec13a1 \
   Docs/Reports/REPORT-tl01g-v15-adv13-promotion-matrix.md \
   evals/graph_memory_layer/artifacts/temporal_shadow_prompt_calibration/tl01g/promotion-v15/calibration/aggregate.json
 .gitignore
-Docs/Plans/HANDOFF-TIMELINE-tl01g-v15-adv13-promotion-matrix.md
+https://github.com/Drakosfire/DungeonMindBuddy/commit/ba56baafa27209bcde95aa9f5905790b9aec13a1
 Docs/Reports/REPORT-tl01g-v15-adv13-promotion-matrix.md
 evals/graph_memory_layer/artifacts/temporal_shadow_prompt_calibration/tl01g/promotion-v15/calibration/aggregate.json
 ```
@@ -267,7 +267,7 @@ evals/graph_memory_layer/artifacts/temporal_shadow_prompt_calibration/tl01g/prom
 ```text
 git diff --stat dd1a7f2a2783e2a2fb189150bd837065122bee8f...ed43f2a7fed7bb33057b3142fb259770a337eb79 -- \
   .gitignore \
-  Docs/Plans/HANDOFF-TIMELINE-tl01g-v15-adv13-promotion-matrix.md \
+  https://github.com/Drakosfire/DungeonMindBuddy/commit/ba56baafa27209bcde95aa9f5905790b9aec13a1 \
   Docs/Reports/REPORT-tl01g-v15-adv13-promotion-matrix.md \
   evals/graph_memory_layer/artifacts/temporal_shadow_prompt_calibration/tl01g/promotion-v15/calibration/aggregate.json
  .gitignore                                         |    3 +

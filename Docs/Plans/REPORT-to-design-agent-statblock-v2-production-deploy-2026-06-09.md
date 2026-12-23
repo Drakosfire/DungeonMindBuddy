@@ -15,7 +15,7 @@ Re-anchor on production state after the 2026-06-09 StatBlock v2 deploy.
 Read first:
 - `Docs/Plans/REPORT-to-design-agent-statblock-v2-production-deploy-2026-06-09.md`
 - `Docs/Design/DESIGN-statblock-lifecycle-agentic-workbench.md`
-- `Docs/Plans/HANDOFF-dungeonbuddy-statblockgenerator-proxy-client.md`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/c0814e010e2ffca95c84830206bb59d5a114e39c`
 - `Docs/Plans/PLAN-command-board-combat-statblock-generator-roadmap.md`
 
 Design against the **live** v2 producer contract (`command_board_draft_v2`), not the legacy `POST /api/statblockgenerator/generate-statblock` shape alone. Buddy must call v2 server-side with `X-DungeonBuddy-Internal-Key`; the browser never sees the key.

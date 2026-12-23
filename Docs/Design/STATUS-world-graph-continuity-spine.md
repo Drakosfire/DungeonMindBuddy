@@ -202,7 +202,7 @@ exact-membership residual is closed by DungeonMind PR #36 (`DONE`: exact
 adopted-membership receipt V3, `membership_sha256`, steward-supervised
 Eldyrwild V2→V3 promotion; head `6a249b48…`, merge `9a19584d…`, Review
 Cycle 3 PASS). The whole-world authority transfer is `CUTOVER_COMPLETE` per
-[`HANDOFF-CUTOVER-whole-world-authority-transfer.md`](../Plans/HANDOFF-CUTOVER-whole-world-authority-transfer.md).
+[delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/4ee1ef7f0478aff66d08c6c69eeeead2d758cb88).
 The remaining CUTOVER write-side lane is D.3B physical legacy-package
 deletion (`DOING` / active lease / Buddy `cutover/delete-legacy-graph-engine`;
 dispatch base `d4a91d7b727c0eae7dd0e09ba068e250b4819b44`). Predecessor D.3A / #665 is

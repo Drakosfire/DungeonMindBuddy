@@ -2,7 +2,7 @@
 
 **Created:** 2026-09-08  
 **Capability:** adopt every exact recoverable C1/C2 source claim into durable APP-STATE `source.artifact` / `source.revision`  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-stage-2c-broad-source-adoption-v1.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/pull/696`
 **Branch:** `dogfood-continuity/stage-2c-broad-source-adoption-v1`  
 **Reviewed code head (Cycle 3 CODE PASS):** `310c2b839b7f4b623aec5671be4330733ce1b9be`  
 **Review:** `5147030710` — CODE PASS / PR HOLD for live evidence  

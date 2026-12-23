@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY: current-corpus candidate replay v1
 
 **Status:** MERGED as PR #730 @ `ec286369409bc7b0f86cc1d1c5ff9a31bdd8487d`. Reviewed head `634f8d4b0807058a8309d5b19978855b9c7d4cc5`. Review cycles: 1 (Cycle 1 APPROVE, GitHub COMMENT fallback). Replay PASS; product loadability NOT_READY.
-**Handoff:** [`HANDOFF-DOGFOOD-CONTINUITY-current-corpus-candidate-replay-v1.md`](../Plans/HANDOFF-DOGFOOD-CONTINUITY-current-corpus-candidate-replay-v1.md)
+**Handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/bb1b59881e2d6c3a81bd80654b02d0e350c8e6ee)
 **Implementation branch:** `dogfood-continuity/current-corpus-candidate-replay-v1`
 **Dispatch / activation:** `main@ba005c52d892020c4a0dd4a632db38f62c0fda9a`
 **Merge:** `ec286369409bc7b0f86cc1d1c5ff9a31bdd8487d`

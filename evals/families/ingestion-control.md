@@ -1,6 +1,6 @@
 # B08 · Locked Mirathorn control
 
-The [historical gates](../../Docs/Plans/archive/2026-05-09/handoffs/HANDOFF-next-agent-mirathorn-event-slice.md)
+The [historical gates](https://github.com/Drakosfire/DungeonMindBuddy/commit/c13257661883876a59e0389bb1957d48a7c4466c)
 reported A, V, B, C and D passing, density 0.3333, duplicate ratio 0
 and one conflict. Use 928166bb99e as the earlier code reference. Compare
 the locked sources and all exercised components against 674202bd304d548134841920d44e0b625ca7c412.

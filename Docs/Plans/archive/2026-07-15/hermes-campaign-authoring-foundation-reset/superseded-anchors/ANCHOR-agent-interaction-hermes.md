@@ -212,5 +212,5 @@ PR010B must not smuggle write tools or a second memory system into the read-only
 - **This anchor:** active Hermes architecture/product reference.
 - **UX stories:** active acceptance catalog.
 - **`.hermes.md`:** runtime policy.
-- **`HANDOFF-self-continuity-hermes-agent-interaction-bar.md`:** historical evidence only; pre-World-Supergraph CLI spike.
+- **`https://github.com/Drakosfire/DungeonMindBuddy/commit/129a4c40137d4a4b2ec483f28825dd53981cdcda`:** historical evidence only; pre-World-Supergraph CLI spike.
 - **Backlog Hermes entry:** captured signal only; this anchor and tracker supersede its sequencing language.

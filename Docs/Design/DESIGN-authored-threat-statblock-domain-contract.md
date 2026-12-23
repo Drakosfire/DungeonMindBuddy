@@ -851,7 +851,7 @@ Expose newer-revision comparison and explicit placement upgrade without automati
 
 ## 17. Required design follow-up
 
-Before implementation handoffs are dispatched, the next design pass must inspect and capture:
+Before delivery record are dispatched, the next design pass must inspect and capture:
 
 ```text
 the complete current StatBlockDetails schema and all related nested models

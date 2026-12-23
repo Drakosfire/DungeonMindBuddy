@@ -2,9 +2,9 @@
 
 **Date:** 2026-08-22 (historical V3 witness) / 2026-08-23 (frozen V4 vocabulary-v1) / 2026-08-24 (supported-contract vocabulary-v2) / 2026-08-24 (R.3a Buddy pin rerun)
 **Branch:** `cutover/r3a-dungeonmind-pin` (R.3a pin); historical R.3 on `cutover/direct-dungeonmind-production-reads`
-**Handoff:** [`../Plans/HANDOFF-CUTOVER-r3a-dungeonmind-pin.md`](../Plans/HANDOFF-CUTOVER-r3a-dungeonmind-pin.md)
-**R.3 predecessor:** [`../Plans/HANDOFF-CUTOVER-direct-dungeonmind-production-reads.md`](../Plans/HANDOFF-CUTOVER-direct-dungeonmind-production-reads.md)
-**Acceptance successor:** [`../Plans/HANDOFF-CUTOVER-r3-read-contract-ratification.md`](../Plans/HANDOFF-CUTOVER-r3-read-contract-ratification.md)
+**Handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/65d13dcca8162b5eccd0c81dd4235dec93c8cd0c)
+**R.3 predecessor:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/54779636750ebf7a639aef8a6184cc61ead9c860)
+**Acceptance successor:** [owning guide](BASELINE-r3-direct-dungeonmind-current-reads.md)
 **Harness:** `scripts/compare_direct_dungeonmind_world_graph_reads.py` (local runner; private JSON output is never committed)
 **Status:** R.3a pin rerun sealed — **0 blocking, 0 errored, 199 approved**; `SWITCH_READY`; production direct-read gate remains default-off
 
@@ -113,7 +113,7 @@ The §7 decision rule still holds: direct `scope_projection` remains ~20s and pr
 
 ### What this does *not* authorize
 
-The repair did not take 199 → 0 or 199 → a small adapter residue. Remaining rows are still visibility / provenance / scope / missing-data differences against the retired Buddy kernel. This baseline does **not** invent a sixth classification class; that versioning belongs to [`../Plans/HANDOFF-CUTOVER-r3-read-contract-ratification.md`](../Plans/HANDOFF-CUTOVER-r3-read-contract-ratification.md), which redesigns R.3 "parity" into a supported-client API contract.
+The repair did not take 199 → 0 or 199 → a small adapter residue. Remaining rows are still visibility / provenance / scope / missing-data differences against the retired Buddy kernel. This baseline does **not** invent a sixth classification class; that versioning belongs to [owning guide](BASELINE-r3-direct-dungeonmind-current-reads.md), which redesigns R.3 "parity" into a supported-client API contract.
 
 Until that design is accepted, do not:
 

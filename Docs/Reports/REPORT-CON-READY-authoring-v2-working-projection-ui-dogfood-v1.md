@@ -3,7 +3,7 @@
 **Date:** 2026-09-20  
 **Workstream:** `CON-READY / DOGFOOD-CONTINUITY / campaign memory authoring`  
 **Implementation branch:** `con-ready/authoring-v2-working-projection-ui-dogfood-v1`  
-**Related handoff:** [`HANDOFF-CON-READY-authoring-v2-working-projection-ui-dogfood-v1.md`](../Plans/HANDOFF-CON-READY-authoring-v2-working-projection-ui-dogfood-v1.md)
+**Related handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/28b1fdf494ffc6e53b99b311b2f4d5256fd5e8a2)
 
 ## Executive summary
 

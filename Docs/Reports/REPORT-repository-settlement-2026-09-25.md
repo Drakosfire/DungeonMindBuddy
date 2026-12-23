@@ -112,8 +112,8 @@ header because #761 currently owns that path inside the remaining UI stack.
 
 That is not permission to use it.
 
-The blocked handoff
-`Docs/Plans/HANDOFF-SETTLEMENT-retire-campaign-supergraph-roadmap.md`
+The delivery record
+`https://github.com/Drakosfire/DungeonMindBuddy/commit/73f2efd3c6e95a07c6e9b2abf76e2949b1c529a4`
 activates only after #761 merges/closes and a fresh re-anchor confirms no active
 write lease remains.
 

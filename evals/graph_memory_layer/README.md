@@ -36,7 +36,7 @@ The June 2026 scaffold and fork-policy procedure is
 Its `run_smoke` command currently fails because the required experiment document
 was archived. The old `experiment/graph-memory-layer` / `graph-exp/` naming rules
 do not allocate current lanes. Follow the repository's [agent policy](../../AGENTS.md)
-and the active handoff instead. The retained CLI and its tests are unchanged.
+and the delivery record instead. The retained CLI and its tests are unchanged.
 
 Validate the frozen baseline case manifest with the no-LLM baseline validator:
 

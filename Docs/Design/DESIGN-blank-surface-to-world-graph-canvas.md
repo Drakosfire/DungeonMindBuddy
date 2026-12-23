@@ -20,7 +20,7 @@ The operator's sequence is explicit:
 2. Once that is implemented and understood, investigate and implement the appropriate **local World persistence and WorldKeeper packaging/restoration boundary**, evaluating Dexie rather than assuming it.
 3. Finally build the **World Graph Canvas** as a real Surface over those capabilities.
 
-This document records the requested design on `main`. It is **not an ACTIVE implementation handoff**, does not allocate a write/runtime lease, and does not authorize deployments, provider calls, migrations, cross-repository edits or merges of other work. Publishing this plan does not establish completion of any phase. Activate bounded implementation slices through current repository policy after re-anchoring and inspecting live leases. Default implementation topology is serial; each phase can contain independently useful bounded slices rather than one oversized PR.
+This document records the requested design on `main`. It is **not an ACTIVE delivery record**, does not allocate a write/runtime lease, and does not authorize deployments, provider calls, migrations, cross-repository edits or merges of other work. Publishing this plan does not establish completion of any phase. Activate bounded implementation slices through current repository policy after re-anchoring and inspecting live leases. Default implementation topology is serial; each phase can contain independently useful bounded slices rather than one oversized PR.
 
 Buddy owns this product plan. Cross-repository contract changes and sequencing must be reconciled in DungeonOverMind, with the actual semantic/persistence changes implemented by WorldKeeper and DungeonMind owners. This document proposes those interfaces; it does not override their authorities.
 
@@ -88,7 +88,7 @@ Prefer a small typed descriptor/composition seam over copied route scaffolding w
 
 Prove the resulting construction recipe through a test-only second inert descriptor/fixture or equivalent reusable contract test, not a second production feature. Record every remaining special case and why it exists. “Fairly trivial” is an outcome to measure, not an estimate this plan promises.
 
-Reuse the lesson from the completed [Plan blank-authoring shell](../Plans/HANDOFF-PLAN-SURFACE-blank-authoring-shell.md) (PR #661): a usable blank state must not lose its recovery/creation controls because document resolution is empty or failed. That historical handoff is evidence, not a new active lease; current AppChrome ownership supersedes older wording suggesting surface-owned chrome. Phase 1 is about a neutral reusable Surface seam, not reimplementing Plan's blank draft.
+Reuse the lesson from the completed [Plan blank-authoring shell](https://github.com/Drakosfire/DungeonMindBuddy/commit/a3fd6219062d1cd978c394d07e2f80aaa6d203eb) (PR #661): a usable blank state must not lose its recovery/creation controls because document resolution is empty or failed. That delivery record is evidence, not a new active lease; current AppChrome ownership supersedes older wording suggesting surface-owned chrome. Phase 1 is about a neutral reusable Surface seam, not reimplementing Plan's blank draft.
 
 ### Demolition and optimization
 
@@ -172,11 +172,11 @@ End-to-end tests should include create → connect → edit → save → reload 
 
 ## Learning deliverables and execution gates
 
-After each phase, retain a short evidence-backed report in the owning implementation handoff: what reused unchanged, what had to be generalized, what was demolished, what got faster/slower, failed assumptions, remaining gaps and the next bounded slice. Update stable architecture only where its claims actually change. Do not accumulate a competing framework or duplicate current authority in a status document.
+After each phase, retain a short evidence-backed report in the owning delivery record: what reused unchanged, what had to be generalized, what was demolished, what got faster/slower, failed assumptions, remaining gaps and the next bounded slice. Update stable architecture only where its claims actually change. Do not accumulate a competing framework or duplicate current authority in a status document.
 
 Before activation: re-anchor current main; inspect relevant PRs and leases; declare branch/base, expected paths, runtime/data resources, topology, tests and review gates. Documentation-only publication of this plan changes one new file. The inspected concurrent work includes the PROMPTS stack #2194–#2196, paused citation #2191 and active INGEST work; none is absorbed, released or reprioritized by this plan.
 
-The first implementation handoff must be **Phase 1 only**. Phase 2 waits for the blank Surface learning; Phase 3 waits for its local lifecycle and required semantic capabilities. Avoid locking in later storage/rendering choices by adding their dependencies during Phase 1.
+The first delivery record must be **Phase 1 only**. Phase 2 waits for the blank Surface learning; Phase 3 waits for its local lifecycle and required semantic capabilities. Avoid locking in later storage/rendering choices by adding their dependencies during Phase 1.
 
 ## Research references
 

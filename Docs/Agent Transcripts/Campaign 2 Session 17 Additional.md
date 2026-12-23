@@ -2139,7 +2139,7 @@ Where is Captain Lysandra, who is starting to make rolls against madness from th
 
 Throw in any other threads I'm forgetting. 
 
-Below is a Session 18 Handoff Document for the next planning agent.
+Below is a Session 18 delivery records for the next planning agent.
 It assumes continuity, mechanical precision, and that we are mid-combat at the Fallen Spine with the Mother-of-Falling-Branches engaged.
 
 Statblocks referenced:

@@ -9,10 +9,10 @@
 **Related planning docs:**
 
 - `Docs/Design/DESIGN-mireward-command-board-shell.md` — navigation, toolbox drawer, corpus index, accordion UX decisions
-- `Docs/Plans/HANDOFF-composable-editable-command-board-research.md` — next major upgrade: editable/composable prep surface (research handoff)
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/45d1e37ff31d99e499af0ec23b0ac73d5f0d2d9f` — next major upgrade: editable/composable prep surface (research handoff)
 - `Docs/Plans/C2S23-MIREWARD-PLANNING-SESSION-NOTES.md`
-- `Docs/Plans/HANDOFF-c2s23-mireward-planning-cursor-first.md`
-- `Docs/Plans/HANDOFF-c2s23-hester-edge-opening-combat.md`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/17b162bb99606d1a5226b576ab4d9cb774fbacc0`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/17b162bb99606d1a5226b576ab4d9cb774fbacc0`
 - `evals/c2_live_prep/mireward-prep/index.html`
 
 **Delivered slice (for review):** branch `cursor/c2s23-mireward-prep-ui`, commit `24b81b7` — Mireward prep UI, six canonical meat statblocks, north-gate opening lock, NPC seeds.
@@ -76,7 +76,7 @@ Use this for IDE actions that mattered: opening panes, editing notes, using mark
 | 2026-06-06 | Fixed broken `data-repo` targets in timeline/npcs/locations | Stale paths silently broke corpus links in static UI | Corrected reach d100 table, Lysandro history, preview dossier note |
 | 2026-06-06 | Rebuilt ingested corpus library + fingerprint pin | Corpus edits must stay test-guarded | `expected_fingerprint` → `dfccd0983be1fef891185a63f648ac4b`; step0 pytest green |
 | 2026-06-06 | Committed `cursor/c2s23-mireward-prep-ui` (47 files) | Isolates deliverable from unrelated worktree noise | Pushed to origin; PR not yet opened |
-| 2026-06-06 | Created siege mechanics + threat inventory handoff | Splits mechanics/threat prep from layout/behavior and first-combat scripting | Added `Docs/Plans/HANDOFF-c2s23-mireward-siege-clocks-threats.md` |
+| 2026-06-06 | Created siege mechanics + threat inventory handoff | Splits mechanics/threat prep from layout/behavior and first-combat scripting | Added `https://github.com/Drakosfire/DungeonMindBuddy/commit/93a3fe0383e8a2f0899ac808733ce4b851e7284b` |
 
 ---
 

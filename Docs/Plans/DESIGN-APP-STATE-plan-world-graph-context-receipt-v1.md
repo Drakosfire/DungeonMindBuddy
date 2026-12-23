@@ -4,7 +4,7 @@
 **Design base:** DungeonMindBuddy main `6240620423989ce0d132c26861c1e0b09cab3053` (2026-10-05).
 **Code schema head at base:** 20261004_0015. No operator database was inspected or changed for this slice.
 **Owner:** APP-STATE.
-**Consumer proposal:** Docs/Plans/HANDOFF-DEMO-plan-graph-grounded-ask.md, a local untracked draft at the design base; SHA-256 9f37a6fbacd08408c24e647314979ca05ed9a30b6bdd69a11e71ba6ca3352ad6.
+**Consumer proposal:** https://github.com/Drakosfire/DungeonMindBuddy/commit/6507fd4a2ec00b5b9f6f9ee1ec2d7600e0b75121, a local untracked draft at the design base; SHA-256 9f37a6fbacd08408c24e647314979ca05ed9a30b6bdd69a11e71ba6ca3352ad6.
 
 ## 1. Decision
 

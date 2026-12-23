@@ -166,5 +166,5 @@ The current first-run result is not permission to tune Hermes yet: the accepted 
 - `apps/live_control_server/services/agent_context_assembler.py`
 - `Docs/Design/ANCHOR-hermes-campaign-sensemaking-goal.md`
 - `Docs/Design/ARCHITECTURE-hermes-campaign-authoring-foundation.md`
-- `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-current-corpus-question-gauntlet-v1.md`
+- `https://github.com/Drakosfire/DungeonMindBuddy/commit/8b1e7ca37053a84095e3f94aa8c6b70db426fd0a`
 - PR #714 / Stage 4L chronological C1 rehearsal

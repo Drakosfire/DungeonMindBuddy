@@ -1,7 +1,7 @@
 # REPORT — DOGFOOD-CONTINUITY: recap source provenance admission v1
 
 **Status:** MERGED as PR #729 @ `074d4f66f94d4b391a7aaf485b69030a20d576e4`. Reviewed head `5cc8a89ce67d2cc9abefe66c7f343f6dd3cb01c3`. Review cycles: 4 (Cycle 4 APPROVE `5230245572`). Historical accepted World unchanged.
-**Handoff:** [`HANDOFF-DOGFOOD-CONTINUITY-recap-source-provenance-admission-v1.md`](../Plans/HANDOFF-DOGFOOD-CONTINUITY-recap-source-provenance-admission-v1.md)
+**Handoff:** [delivery evidence](https://github.com/Drakosfire/DungeonMindBuddy/commit/ec286369409bc7b0f86cc1d1c5ff9a31bdd8487d)
 **Implementation branch:** `dogfood-continuity/recap-source-provenance-admission-v1`
 **Dispatch base:** `main@933d347990b96a6dc84eb7e0881dba476dd3d462`
 **Classification:** P3 — source pair was never admitted (P1) and recap evidence was incompatible with the admitted artifact (P2)

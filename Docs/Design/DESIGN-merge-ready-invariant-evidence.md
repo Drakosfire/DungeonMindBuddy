@@ -12,7 +12,7 @@ last_updated_at: "2026-07-23"
 
 ## Decision
 
-Every implementation handoff and PR description must answer two governing questions:
+Every delivery record and PR description must answer two governing questions:
 
 1. **What is the merge-ready invariant?**
 2. **What evidence is required to merge?**
@@ -67,7 +67,7 @@ When a review exposes a fix loop:
 
 1. **Harden the current seam** until its invariant and evidence ledger are satisfied.
 2. **Use the next PR for bounded polish and dogfood**, without adding a new foundational capability.
-3. **Pause before the following capability** and critique its invariant and required evidence before writing or dispatching its implementation handoff.
+3. **Pause before the following capability** and critique its invariant and required evidence before writing or dispatching its delivery record.
 
 The fix loop is a signal to improve the governing contract, not to accumulate surface-specific patches or pre-plan farther ahead.
 

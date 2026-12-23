@@ -217,7 +217,7 @@ def _write_markdown_report(path: Path, summaries: list[dict[str, Any]], meta: di
         f"**Record pool:** {meta['record_count']} records from {', '.join(meta['sources'])}",
         f"**Stack:** PR58–67 lane-budgeted admission (`{RETRIEVAL_MODE}`)",
         "",
-        "See `HANDOFF-session-22-travel-north-active-NPCs.md` for corpus index; "
+        "See the Session 22 corpus index; "
         "this artifact is **session-memory retrieval only** (no hub chunks, no d100 tables in index).",
         "",
     ]

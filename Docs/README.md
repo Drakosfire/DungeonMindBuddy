@@ -65,11 +65,9 @@ copies are not a substitute for their current owning documents. The export
 preserves copied Markdown paths, which may not resolve from the export directory;
 open the canonical document to follow its relative links.
 
-[Plans](Plans/) contain handoffs and design work;
-[reports](Reports/) contain findings and evidence; [roadmaps](Roadmaps/)
-describe bounded workstreams. Some directory indexes retain earlier sequencing
-and role terminology; check a document's scope, status, and applicable handoff
-before using it as current sequencing authority.
+[Roadmaps](Roadmaps/) and their linked issues or PRs own current delivery.
+[Plans](Plans/) hold design and checklists. [Reports](Reports/) hold findings and
+evidence. Check the owner and exact revision before relying on dated material.
 
 ## Hosted deployment
 

@@ -3,7 +3,7 @@
 **Date:** 2026-04-08  
 **Benchmark:** Council room question set (`evals/mirathorn_vertical_slice/run_council_room_question_set.py`)  
 **Store:** `evals/mirathorn_vertical_slice/output/phase_d_store`  
-**Reference:** `Docs/Plans/HANDOFF-execute-evidence-retrieval-synthesis-experiments.md` § Wave 1  
+**Reference:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/4a93166753793039d8c25492b541a811437dd2ed` § Wave 1
 
 Artifacts for each run are saved under `evals/mirathorn_vertical_slice/output/council_room_question_set.json.exp1*` (plus `exp1a_run{1,2,3}`). The phase ledger was appended for each run (`evidence_gap_phase_ledger.json`).
 

@@ -11,7 +11,7 @@
 **Agent runtime:** provider=`openai-api` model=`gpt-5.6-luna` api_mode=`chat_completions` source=`agent_trace`
 **SEMANTIC MODEL SELECTION:** `HOLD`
 **Readiness law:** [`Docs/Design/ACCEPTANCE-dogfood-readiness.md`](../Design/ACCEPTANCE-dogfood-readiness.md) — structural acceptance → product loadability → operator dogfoodability → semantic usefulness → Agent usefulness. A lower-layer PASS cannot override a higher-layer failure.
-**Successor:** [`HANDOFF-DOGFOOD-CONTINUITY-published-object-addressability-v1.md`](../Plans/HANDOFF-DOGFOOD-CONTINUITY-published-object-addressability-v1.md) remains **BLOCKED** until this report is durable on `main`. No implementation PR from this evaluation.
+**Successor:** [owning guide](../Operations/CAMPAIGN-MATERIAL-LIBRARY-c1-c2.md) remains **BLOCKED** until this report is durable on `main`. No implementation PR from this evaluation.
 
 ## Operator dogfood
 

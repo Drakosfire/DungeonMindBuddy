@@ -16,7 +16,7 @@ Reviewer question: **What does my eye identify first: North Gate or the Decision
 - Implementation base: GitHub `main` merge `ae01ef630e170e9b2a2de6daaa93373f88dc3a91`
 - Design base: `c71e4e18905a8a482e7cba3be9b80f0e12cf999c`
 - Approved visual target: `Docs/Design/assets/play-surface-gm-cockpit-target.webp`
-- Handoff: `Docs/Plans/HANDOFF-PLAY-SURFACE-decision-interaction.md`
+- Handoff: `https://github.com/Drakosfire/DungeonMindBuddy/commit/dae1a57f4be64ce3809aa1bf8c9a87fd642d51fb`
 - Candidate UI: recut worktree `apps/live-control-ui` at `http://127.0.0.1:5180`
 - Candidate API: recut worktree `apps.live_control_server` at `http://127.0.0.1:8010`
 - Not used: long-running #670 servers on `5173` / `8000`

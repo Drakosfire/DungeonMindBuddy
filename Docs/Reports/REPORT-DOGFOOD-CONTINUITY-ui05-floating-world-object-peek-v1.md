@@ -1,7 +1,7 @@
 # REPORT — UI-05 floating world-object Peek inspector
 
 **Status:** IMPLEMENTATION ACCEPTED / MERGED — post-merge human Stage 4 witness remains  
-**Handoff:** `Docs/Plans/HANDOFF-DOGFOOD-CONTINUITY-ui05-floating-world-object-peek-v1.md`  
+**Handoff:** `https://github.com/Drakosfire/DungeonMindBuddy/commit/38b60dcdf35f81f6b03eb073fbdc16d57031dcb0`
 **Predecessor:** UI-04 / #733 merged at `fd9a42501c8616d27fa1436a7b66fc6a6dfe3347`  
 **Closed without merge:** #734 HOLD head `a9b43ed7` (chrome singularity evidence only)  
 **Date:** 2026-09-18
