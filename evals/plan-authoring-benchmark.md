@@ -502,8 +502,10 @@ page and `edit_document` for an immediate correction by title or last saved resu
 For a previous-result edit, interpose one or two discussion-only exchanges
 before the request. Verify the last observed reply separately from the original
 save. An intervening action, conflicting page mention, stale observation or
-reversed receipt must not silently redirect the edit. Keep cases outside the
-three-exchange editor window separate. No historical score changes.
+reversed receipt must not silently redirect the edit. Also test an earlier correction and a
+later rejected alternative beyond the original three exchanges. Verify that
+the admitted dialogue from the save reaches the editor in order. A competing
+page outside the old window still blocks unnamed edits. No historical score changes.
 Verify the same document ID from a different surface, only the requested body
 change, stable campaign and session, both inverses after reload and no duplicate
 on replay. A changed campaign or stale page must prevent the edit. Controlled

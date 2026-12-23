@@ -663,7 +663,7 @@ def test_followup_through_discussion(chat, mode):
     chat.edit = dict(target="previous", title="Crossing", operation="replace", original="dusk", replacement="dawn")
     result = chat.post("plan", "Change dusk to dawn in that saved page.",
                        previous=saved if mode == "stale_browser" else latest)
-    if mode in ("discussion", "two"):
+    if mode in ("discussion", "two", "three"):
         assert result["saved_document"]["document_id"] == doc
         assert chat.read(doc).markdown == NEW
         assert chat.post(repeat=True)["turn_id"] == result["turn_id"]
@@ -673,3 +673,30 @@ def test_followup_through_discussion(chat, mode):
         assert "saved_document" not in result
         if mode != "undone":
             assert chat.read(doc).markdown == OLD
+
+
+@pytest.mark.parametrize("competing", [False, True])
+def test_prior_correction_across_discussion(chat, competing):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    saved = chat.post(message="Save a new page called Crossing. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    latest = saved
+    topics = ["Correction for later. Dawn, not dusk. Don't edit yet.",
+              "What about Mirathorn?" if competing else "What about noon instead?",
+              "No, reject noon.", "What might the river sound like?", "Keep the rest unchanged."]
+    for topic in topics:
+        latest = chat.discuss(latest, topic)
+        assert chat.read(doc).markdown == OLD
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Crossing", operation="replace", original="dusk", replacement="dawn")
+    result = chat.post("plan", "Apply my original correction to that saved page.", previous=latest)
+    if competing:
+        assert "saved_document" not in result
+        assert chat.read(doc).markdown == OLD
+    else:
+        assert [p["earlier_request"] for p in chat.input["completed_exchanges"]][1:] == topics
+        assert result["saved_document"]["document_id"] == doc
+        assert chat.read(doc).markdown == NEW
+        chat.undo(result)
+        assert chat.read(doc).markdown == OLD

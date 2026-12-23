@@ -94,14 +94,13 @@ def _materialize(raw, state):
     return (output, body), {}
 
 
-def _context(dialogue, message):
-    from application_state.agent_conversation.document_destination import EDIT_HISTORY
+def _context(dialogue, message, *, limit=3):
 
     # Never copy a shortened excerpt from the opening decision.
     pairs = [dict(earlier_request=user["content"], earlier_reply=reply["content"])
              for user, reply in zip(dialogue, dialogue[1:])
              if user["role"] == "user" and reply["role"] == "assistant"]
-    return dict(completed_exchanges=pairs[-EDIT_HISTORY:], user_utterance=message)
+    return dict(completed_exchanges=pairs[-limit:], user_utterance=message)
 
 
 async def _prepare(adapter, turn, decision, state, dialogue, action):

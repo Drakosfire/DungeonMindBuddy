@@ -2,7 +2,7 @@
 import re
 
 from application_state.agent_conversation import document_journal as journal
-from application_state.agent_conversation.document_destination import campaign, locate
+from application_state.agent_conversation.document_destination import campaign, locate, resolve_edit
 from application_state.agent_conversation.document_patch import Patch
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
 from application_state.agent_conversation.conversation_objective import actor_key
@@ -34,7 +34,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     observed = adapter.request._admission.observed_reply_id
     with checked_unit_of_work() as conn:
         try:
-            kind, page = locate(conn, turn, actor_key(adapter.native_principal.subject), observed)
+            kind, page, history = resolve_edit(conn, turn, actor_key(adapter.native_principal.subject), observed)
         except ApplicationStateConflictError:
             return "Which saved document should I change? Please give its current title and the edit.", None
         token = campaign(conn, page)
@@ -58,7 +58,11 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 or selected - {page.metadata.recap_campaign_id}
                 or set(sessions) - {str(page.metadata.recap_session)}):
             return "That recap doesn’t match the campaign or session. I left it unchanged.", None
-    context = create._context(dialogue, turn.user_text)
+    # Never fill gaps in admitted model history with raw database text.
+    context = create._context(dialogue, turn.user_text, limit=len(history) or 3)
+    if history and [(p["earlier_request"], p["earlier_reply"])
+                    for p in context["completed_exchanges"]] != history:
+        return _UNAVAILABLE, None
     context["document"] = dict(title=page.title, markdown=source.markdown)
     owner._authorize(adapter, turn.world_id)
     patch = await create.resolve_arguments(action, context, instructions=_INSTRUCTIONS,
