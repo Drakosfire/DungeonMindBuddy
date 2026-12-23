@@ -4,7 +4,7 @@ import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
 import {actorLabel,consequence,trigger} from './EffectAuthor';
 import {effectBoundary,prepareTurn,roundNumber} from './effectTiming';
-import {strongestSpeed,rowEffects,validEffectState} from './ongoingEffects';
+import {remainingRounds,strongestSpeed,rowEffects,validEffectState} from './ongoingEffects';
 
 export function guardLinks(next:AnyCombatDraft) {
   if(!validEffectState(next)) throw new Error('End linked effects and review summons before removing a creature.');
@@ -75,7 +75,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
         const display=item.delayed?item.name+' · '+item.delayed.count+'d'+item.delayed.sides:item.next_attack?(item.next_attack.role==='defender'?'Adv. against':'Disadv. next attack'):item.terrain?item.terrain.terrain:item.prevention?(item.prevention.operation==='regain_hp'?'No HP recovery':'No opportunity attacks'):!whole&&item.condition&&item.target_ids.includes(id)?item.condition.name:item.name;
         return <span key={JSON.stringify([item.id,whole])} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
-          title={item.next_attack?item.name+origin+(item.next_attack.role==='defender'?' · Advantage on the next attack against '+actor:' · Disadvantage on the next attack by '+actor):item.terrain?item.name+' · Until the end of '+actorLabel(draft,item.source_id)+'’s '+(item.terrain.source_turn_started?'current':'next')+' turn':item.condition||item.prevention?item.name+origin:item.speed?.expires==='elapsed'?item.name+origin+(recipients?' → '+recipients:'')+' · '+item.speed.remaining_cycles+' rounds remaining':item.speed?item.name+' · Until '+actorLabel(draft,item.source_id)+'’s next turn':[item.name,...item.instructions.map(trigger)].join(' · ')}
+          title={item.next_attack?item.name+origin+(item.next_attack.role==='defender'?' · Advantage on the next attack against '+actor:' · Disadvantage on the next attack by '+actor):item.terrain?item.name+' · Until the end of '+actorLabel(draft,item.source_id)+'’s '+(item.terrain.source_turn_started?'current':'next')+' turn':item.condition||item.prevention?item.name+origin:item.speed?.expires==='elapsed'?item.name+origin+(recipients?' → '+recipients:'')+' · '+remainingRounds(item.speed.remaining_cycles):item.speed?item.name+' · Until '+actorLabel(draft,item.source_id)+'’s next turn':[item.name,...item.instructions.map(trigger)].join(' · ')}
           onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.speed && !whole && applies?'Speed '+(item.speed.kind==='increase_speed'?'+':'−')+item.speed.feet+' ft':display}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
         <button type="button" disabled={disabled} aria-label={endLabel??'End '+display+(all?' for all targets from ':' for ')+actor+origin}
           title={endLabel??(local?'End only for '+actor:(all?'End for all targets. ':'')+consequence(draft,item.id))+origin}
