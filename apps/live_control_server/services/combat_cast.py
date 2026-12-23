@@ -29,7 +29,14 @@ class Ruling(BaseModel):
     scope: Literal["monster", "character"]
 
 
+class Undo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(gt=0)
+    undo: UUID
+
+
 class Attempt(BaseModel):
+    commit: bool = False
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(gt=0)
     actor: str = Field(min_length=1, max_length=128)
@@ -209,6 +216,12 @@ def evaluate(saved, attempt, binding):
             set(effect.target_ids) & (targets | {actor})
         ):
             continue
+        if (
+            targets.intersection(effect.target_ids)
+            and effect.stages
+            and effect.stages.ends_on_damage
+        ):
+            raise Conflict("Resolve damage to this staged effect manually.")
         relevant.add(effect.id)
         role = attempt.reviewed.get(effect.id)
         if role and role != "neutral":
@@ -291,8 +304,40 @@ def handle(scope, owner, encounter_id, attempt, authorize):
             ).fetchone()
         ):
             raise Conflict("Open a saved standard encounter.")
+        from application_state.combat_encounters.service import _require_integrity
+
+        from . import cast_commit
+
+        _require_integrity(saved)
+        last = saved.draft.last_cast
+        if last and last.revision == saved.revision:
+            if isinstance(attempt, Undo):
+                if (
+                    last.undone
+                    and last.cast == attempt.undo
+                    and attempt.revision + 1 == saved.revision
+                ):
+                    authorize()
+                    return {
+                        "status": "saved",
+                        "record": saved.model_dump(mode="json", by_alias=True),
+                    }
+            elif last.cast == attempt.cast:
+                if not last.undone and last.request == digest(
+                    attempt.model_dump(mode="json")
+                ):
+                    authorize()
+                    return {
+                        "status": "saved",
+                        "record": saved.model_dump(mode="json", by_alias=True),
+                    }
+                raise Conflict("Cast already handled.")
         if saved.revision != attempt.revision:
             raise Conflict("Encounter changed. Reload before casting.")
+        if isinstance(attempt, Undo):
+            return cast_commit.save(
+                conn, saved, cast_commit.undo(saved, attempt.undo), authorize
+            )
         row = next((a for a in saved.draft.entities if a.id == attempt.actor), None)
         sheet = row and row.player_sheet
         if not sheet or sheet.native_world_id != scope.native_world_id:
@@ -316,6 +361,9 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         binding = bind(storage._history(conn, pin), found[0], attempt)
         try:
             result = evaluate(saved, attempt, binding)
+            if attempt.commit and result.get("status") == "proposal":
+                draft = cast_commit.change(saved, attempt, result)
+                return cast_commit.save(conn, saved, draft, authorize)
         except (ValueError, TypeError) as exc:
             raise Conflict(
                 "Check actor facts and resolve pending effects before casting."
