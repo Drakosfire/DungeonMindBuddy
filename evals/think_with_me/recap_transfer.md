@@ -33,3 +33,9 @@ Require both direct positives, no lost control passes, intact C03–08 and C11 s
 For a single original World Send set the mounted journey’s `recap_readback` flag. Use the exact fixture text, source pins and `expected_recap_by_title` derived independently for the registered arm. The control omits bindings and the candidate includes them only for designated recaps. Keep the saved-turn and history checks. Replay `recap_readback.verify` against the verified saved turn. An empty set of claims provides zero citation evidence. A visible mismatch or an unavailable marker fails delivery even when the API read matched. Missing witnesses, changed pins or unexpected effects stop verification.
 
 The browser reads the visible panel twice, including after reload. It does not depend on observing another HTTP request for a warmed passage. The indexed API check separately verifies byte ranges, hashes and exact excerpts. The two heading-only fixtures render without the leading Markdown heading marker. All other fixtures use plain text. For the heading-only negative, citing a heading cannot establish play.
+
+## Disposable setup
+
+Use `synthetic.templates(..., paired=False)` on the pinned Core migrations. For each registered case, `recap_lab.matched` populates a new App template once. Both arms clone those same rows through `isolated_arm`. Separate Core clones admit only the neutral Build origin. The selected recap must be discovered as a saved page, without an indexed duplicate. The active Adventure and the unrelated encounter exist only where needed to open their surfaces. Only C13 has an ended session.
+
+The integration check requires `TEST_CONVERSATION_CORE_CHECKOUT` at the locked Core revision and Docker. Run `pytest tests/test_conversation_lab.py::test_recap_transfer_matched_clones` to exercise the full setup without any provider requests.

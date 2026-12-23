@@ -170,3 +170,39 @@ def test_failed_publication_releases_cluster(tmp_path, monkeypatch):
     assert lifecycle == [("run", lifecycle[0][1]), ("stop", lifecycle[0][1])]
     assert os.environ[s.APP_DSN] == "original-app"
     assert os.environ[s.CORE_DSN] == "original-core"
+
+
+def test_recap_transfer_matched_clones(tmp_path):
+    import os
+    from pathlib import Path
+    from evals.conversation_first import synthetic
+    from evals.think_with_me import recap_lab as lab
+
+    root = os.environ.get("TEST_CONVERSATION_CORE_CHECKOUT")
+    if not root:
+        pytest.skip("requires pinned Core checkout and local Docker")
+    with synthetic.templates(Path(root), tmp_path / "empty", paired=False) as empty:
+        for case in lab.transfer.CASES:
+            with lab.matched(empty, case) as (template, record):
+                for arm in ("control", "candidate"):
+                    with lab.isolated_arm(
+                        empty, template, record, case, arm, tmp_path / (case.key + arm)
+                    ) as (app, core, pins, receipt):
+                        assert receipt["world_id"] == record["world"]
+                        assert len({app["oid"], core["oid"], template["oid"], empty["core"]["oid"]}) == 4
+                        operator = lab.RecapJourney(record, lab.steps(case))
+                        assert operator.initial["name"] == case.origin
+                        for doc in case.documents:
+                            if doc.foreign:
+                                assert doc.title not in pins["sources"]
+                            else:
+                                assert pins["source_text"][doc.title] == doc.text
+                                binding = pins["expected_recap_by_title"][doc.title]
+                                if arm == "control" or doc.session is None:
+                                    assert binding is None
+                                else:
+                                    assert binding == {
+                                        "document_class": "recap",
+                                        "campaign_id": doc.campaign,
+                                        "session": doc.session,
+                                    }
