@@ -106,10 +106,20 @@ export function effectBoundary<D extends AnyCombatDraft>(
   if (movement !== 'round' && cursor <= state.processed) return withEffects(after, {...state, cursor});
 
   const closeRound = movement === 'round' || (roundNumber(after) ?? 0) > (roundNumber(before) ?? 0);
-  const history=historyOf(state);
-  const pending = [...state.pending];
+  let history=historyOf(state);
+  let pending = [...state.pending];
   let active = state.active;
+  let recent=state.recent;
   if (movement !== 'round') pending.push(...due(history,roundNumber(before),active, 'end', from));
+  if (movement !== 'round') {
+    // Finish the outgoing turn before recording the new round or actor.
+    for (const item of active) {
+      if (item.source_id !== from || !item.condition?.source_turn_started) continue;
+      const closed=endEffect({...before,effects:{...state,history,active,pending,recent}},item.id).effects!;
+      ({active,pending,recent}=closed);
+      history=historyOf(closed);
+    }
+  }
   if (closeRound) {
     pending.push(...due(history,roundNumber(before),active, 'round', null));
     active = active.map(effect => effect.rounds_left
@@ -118,12 +128,16 @@ export function effectBoundary<D extends AnyCombatDraft>(
   // Clear only on a real forward boundary. Back and replay must retain the hold.
   active = active.map(item => {
     const next = {...item};
-    if (movement !== 'round') delete next.end_queued_for;
+    if (movement !== 'round') {
+      delete next.end_queued_for;
+      if(next.condition&&next.source_id===to)
+        next.condition={...next.condition,source_turn_started:true};
+    }
     if (closeRound) delete next.round_queued;
     return next;
   });
   if (movement !== 'round') pending.push(...due(history,roundNumber(after),active, 'start', to));
-  let next=settleExpired(withEffects(after, {...state, history, active, pending, cursor, processed:Math.max(cursor, state.processed)}));
+  let next=settleExpired(withEffects(after, {...state, history, active, pending, recent, cursor, processed:Math.max(cursor, state.processed)}));
   if(movement!=='round') for(const item of active) {
     if(item.speed?.expires==='source_next_start'&&item.source_id===to) next=endEffect(next,item.id);
   }
