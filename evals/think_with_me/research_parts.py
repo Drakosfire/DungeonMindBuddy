@@ -141,8 +141,11 @@ def rebuild(path, gate):
 
 
 def classify(vote):
-    level = vote["probabilities"][vote["choice"]]
-    return vote["choice"] if level > 0.5 else "unknown"
+    selected = vote["choice"]
+    values = vote["probabilities"]
+    old.require(set(values) == {"needed", "unneeded"} and selected in values)
+    other = "unneeded" if selected == "needed" else "needed"
+    return selected if values[selected] > max(0.5, values[other]) else "unknown"
 
 
 async def decide(job, target=None):

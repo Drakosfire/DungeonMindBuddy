@@ -162,6 +162,14 @@ def test_independent_questions_cannot_change_legacy_decoding(origin):
 def test_no_majority_is_unknown():
     from evals.think_with_me.research_parts import classify as vote
 
-    for label in ("needed", "unneeded"):
-        assert vote(dict(choice=label, probabilities={label: 0.5})) == "unknown"
-        assert vote(dict(choice=label, probabilities={label: 0.51})) == label
+    for label, other in (("needed", "unneeded"), ("unneeded", "needed")):
+        for selected, opposite in ((0.5, 0.5), (0.5001, 0.5001), (0.5001, 0.5002)):
+            assert (
+                vote(
+                    dict(choice=label, probabilities={label: selected, other: opposite})
+                )
+                == "unknown"
+            )
+        assert (
+            vote(dict(choice=label, probabilities={label: 0.51, other: 0.49})) == label
+        )
