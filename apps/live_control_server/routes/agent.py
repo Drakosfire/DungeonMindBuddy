@@ -215,9 +215,15 @@ def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None
             "Image movement requires the current internal composed Page.",
             code="build_image_move_context_changed", status_code=409, provider_dispatched=False,
         )
+    recap_reference = None
+    if body.origin_work and body.world_question and record.document_class == "recap":
+        from apps.live_control_server.services.build_related_pages import focused_recap_reference
+
+        recap_reference = focused_recap_reference(record, digest)
     basis = BuildSavedSourceBasis(record.document_id, str(owner["id"]), record.revision, digest,
         record.title, record.source_domain, record.document_class, record.authority_state,
-        record.visibility_state, snapshot.markdown, page_presentation=snapshot.page_presentation)
+        record.visibility_state, snapshot.markdown, page_presentation=snapshot.page_presentation,
+        recap_reference=recap_reference)
     return AgentTurnResolvedWork(kind="build", object_id=record.document_id, revision=record.revision,
         changed_since_expected=False, owner_kind="world", owner_id=str(owner["id"]),
         world_id=str(owner["id"]), build_source=basis,

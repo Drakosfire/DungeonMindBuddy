@@ -42,6 +42,18 @@ def _recap(record):
     )
 
 
+def focused_recap_reference(record, content_sha256):
+    """Use the same verified designation as discovery on an already checked snapshot."""
+    recap = _recap(record)
+    if recap is None:
+        return None
+    return PageReference(
+        world_id=record.world_id, document_id=record.document_id,
+        registry_revision=record.revision, title=record.title,
+        visibility=record.visibility_state, content_sha256=content_sha256, recap=recap,
+    )
+
+
 def discover(request):
     """Use the admitted World and exclude a primary document only where one is required."""
     world_id = request.owner_scope.world_id
