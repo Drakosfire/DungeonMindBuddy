@@ -602,3 +602,54 @@ and visible range. Check permissions again at open. Keep historical
 replay and quote-only fallback. A complete passage can still describe
 only one of several encounters. Never infer session-wide absence from
 one such roster.
+
+## Quote order
+
+**Hold.** Choosing the passage and quote before the claim improved
+individual citation support in this sample. The final advice still
+contradicted facts the same answer had just established.
+
+| Original checks | Individual support | Quote first |
+|---|---:|---:|
+| Factual controls | 6/6 | 6/6 |
+| Reuse content | 10/10 | 6/10 |
+| Reuse citations supported by quote alone | 40/44 | 38/39 |
+| Claims crossing stages | 3 | 0 |
+| Uncertain support | 1 | 1 |
+| Complete citation support | 6/10 | 9/10 |
+| Content and complete citation support | 6/10 | 6/10 |
+
+All ten new reuse replies cited the plan, roster and note. Two independent
+readers graded the 16 new replies in opposite orders. Both flagged Prep
+(the first loss), Graph and Players. The recommendation implied previous
+preparation of a threat cut before preparation. Players also offered a
+rematch with threats already used. Statblock remained unknown because
+readers disagreed on whether a claim about the group's prior experience
+extended beyond the evidence. No split credit.
+
+Two other readers agreed on all 83 pooled claims in opposite orders.
+The quote in Players did not establish the participation of the other
+four threats. Build, Prep, Ingest and Statblock gained complete citation
+support and Players lost it. The joint passes gained Build and Ingest
+and lost Graph and Players. No credit from adjacent passage context.
+Keep the original advice and historical grades. Future evaluation
+should check factual implications introduced by the recommendation
+itself, including prior occurrence and scope across sessions.
+
+[Buddy #8658](https://github.com/Drakosfire/DungeonMindBuddy/pull/8658)
+at `5f55ea87532816b9c5ca030a3a90380d077cf2c5` and
+[OverMind #303](https://github.com/Drakosfire/DungeonOverMind/pull/303)
+at `ad22a2829d2d266f397d705ecbc7da7bb80df997` bound the same 16
+grounded advice inputs as individual support. Inverting only the order
+of session claim properties and required keys reproduced every control
+request byte. All 49 new session segments emitted selection and quote
+before prose. All 57 retained segments emitted prose first. No control
+resends. All new outputs validated against the original schema and
+passage projector.
+
+Receipt `8e8f817ff9dd085b1b60a3d1` completed once without retries.
+GPT-6 Luna fast used 36,714 input and 6,526 output tokens. Total provider
+time was 36.854 seconds, median 2.556 and nearest-rank p95 3.206. First
+prose median was 1.672 seconds and p95 2.214. Billed cost unavailable.
+Single observations with retained controls cannot isolate sampling effects.
+No mounted, production or promotion credit.

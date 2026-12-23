@@ -234,6 +234,12 @@ resolved five uncertain citations in a private offline audit. The three
 wrong-source inferences persisted. Test display scope separately from
 source choice and advice quality. No product credit.
 
+**[Quote order](../../evals/think_with_me/campaign-ground-advice.md#quote-order) held.**
+Nine of ten reuse answers supported each cited statement. Only six
+passed content review. Three recommendations implied prior preparation
+despite explicitly recording the opposite. Check the historical premises
+of advice as well as its citations. No integrated score change.
+
 ### 1D. Communicate uncertainty and verify delivery
 
 Say exactly what is missing. Separate recorded events, GM decisions and proposed connections. Avoid repetitive technical disclaimers when the answer already identifies the limitation. Preserve material uncertainty and report contradictory sources. Verify that citations work in the interface independently of blind prose grades.
