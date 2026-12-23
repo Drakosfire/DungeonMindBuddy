@@ -55,7 +55,11 @@ def change(saved, attempt, result):
                 dict.fromkeys(state["review_summons"] + e["summon_ids"])
             )
             if h := state.get("history"):
-                interval = next(i for i in h["intervals"] if i["effect"] == e["id"])
+                interval = next(
+                    (i for i in h["intervals"] if i["effect"] == e["id"]), None
+                )
+                if interval is None:
+                    continue
                 interval["ended"] = len(h["ticks"])
                 h["ticks"].append(
                     {

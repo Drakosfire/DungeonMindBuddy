@@ -153,7 +153,8 @@ def test_changed_state():
     assert run()["status"] == "invalid"
 
 
-def test_atomic_undo():
+@pytest.mark.parametrize("legacy", [True, False])
+def test_atomic_undo(legacy):
     from apps.live_control_server.services import cast_commit
     from tests.test_combat_interactions import with_history
 
@@ -164,6 +165,8 @@ def test_atomic_undo():
     saved, a, _, _ = fixture(True, effects)
     raw = saved.model_dump(mode="json", by_alias=True)
     with_history(raw, {})
+    if legacy:
+        raw["draft"]["effects"]["history"]["intervals"].pop(0)
     saved = CombatEncounterRecord.model_validate(raw)
     a.targets = ["b", "b"]
     result = {
