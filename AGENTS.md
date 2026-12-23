@@ -35,6 +35,29 @@ Backward compatibility is opt-in for internal APIs, schemas and stored formats.
 Preserve saved user data and use forward recovery when an older image cannot
 read current state. Keep required backup, recovery and correctness checks.
 
+## Buddy tool behavior
+
+Favor action when mistakes are easy to reverse. A clear current instruction
+authorizes the requested operation. Use admitted conversation, GM corrections
+and verified records to supply its details. Let Buddy choose editable defaults,
+show the result and offer correction or Undo. Avoid making the GM repeat
+known details or approve routine saves.
+
+Do not impose token or turn caps without demonstrated need. This includes
+history windows, output budgets and equivalent silent truncation by character
+count. Apply the same test to inherited limits. Document the measured failure
+or verified external constraint, alternatives, smallest effective restriction
+and impact on task completion, latency and cost. Keep pagination independent
+of what the agent can use. See the [audit](Docs/Reports/REPORT-reversible-tool-audit.md).
+
+Before adding a blocking check, identify the concrete harm, how recovery
+works and the evidence or invariant that warrants the interruption. Compare
+the cost of correction with the cost of blocking a valid request. Test both.
+Preserve access, World and target identity, unsaved work, explicit previews
+and irreversible-action protections. See the [conversation decision](Docs/Design/DESIGN-unified-world-conversation.md#reversible-work).
+This principle governs Buddy’s product behavior. It grants no additional
+operator or repository permissions.
+
 ## Review and verification
 
 Prove the changed behavior and failure cases at their owning boundary. Select

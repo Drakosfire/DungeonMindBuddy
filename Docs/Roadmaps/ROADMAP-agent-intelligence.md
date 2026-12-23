@@ -34,6 +34,11 @@
 - Resolve unique targets automatically. Ask one material question for genuinely competing targets, missing required scope or uncertain referents. A decisive answer completes the original request after revalidation. A denied operation explains the limit without leaking inaccessible records.
 - A routine reversible edit, including a rewrite, needs no approval. Preserve explicit review and dismissal when requested. Use recoverable removal. Permanent destruction requires confirmation. Saving prose grants no implicit authority to publish, change access, ingest, infer canon or activate Play.
 
+Apply the [reversible work decision](../Design/DESIGN-unified-world-conversation.md#reversible-work).
+Use the [tool audit](../Reports/REPORT-reversible-tool-audit.md) to prioritize
+creation from discussion, then earlier corrections in named edits and
+original passages. Preserve the existing ACT scores and recovery checks.
+
 ### What counts as delivered
 
 1. **Working behavior.** Show the saved title, a direct link and Undo in the original conversation. Opening the link after a cold reload shows the intended body and metadata. Correcting the result from another page updates the same document. A chat draft, a proposal or a successful tool selection cannot satisfy a save request.

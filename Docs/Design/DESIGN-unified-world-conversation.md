@@ -58,6 +58,48 @@ Cite the records supporting the distinction. Explain a material conflict or evid
 
 Exercise each signed-in route with the same authorized fixture, including an unmounted editor, an unrelated active session, a prepared-only threat and a played threat absent from the roster. Check a follow-up during navigation, a session correction, citation reopening after reload, access loss and zero writes. Include a direct creative question that needs no lookup. Keep all expected participants and evaluator labels outside model input.
 
+## Reversible work
+
+**Favor action when a mistake is easy to correct.** Separate three decisions.
+
+1. **What did the GM authorize now?** “Create a recap with these details”
+   requests creation. “Could this work as a recap?” requests discussion.
+   Honor explicit previews. Neither an earlier command nor quoted text can
+   authorize a new operation.
+2. **What do we already know?** Resolve “these details” from the relevant
+   authorized discussion across navigation and reloads. Carry accepted ideas
+   and corrections forward. Preserve speaker and source. An unaccepted
+   suggestion cannot establish a played event. A brief routing summary must
+   not silently become the only context available to the tool.
+3. **What would a mistake cost?** Pick a useful editable title and organize
+   the text. Reuse a supported campaign and session, check the campaign in
+   this World and show the assignment where the GM can change it. A title
+   change cannot repair a session association. Where a draft can be saved
+   without making an unsupported claim, keep the work and identify what is
+   unresolved. When a required choice materially changes the effect and
+   cannot safely be deferred, ask only for that choice and retain the draft.
+
+No default token or turn caps. Preserve relevant authorized history and
+complete output. A short routing window, character slice or storage page
+must not silently discard earlier instructions. If a real provider limit
+or measured failure requires a restriction, record the evidence, compare
+against uncapped behavior where possible, test early and late corrections
+and expose what was omitted. Convenience, inherited constants and predicted
+savings alone do not justify a cap. Preserve historical replay separately.
+
+For a requested new page, a similar title alone gives no authority to
+overwrite an existing one. For an edit, distinguish the intended object
+from a proposed name or wording. Verify the current revision, preserve
+unsaved work, and reconcile uncertain outcomes before another write.
+Saving a draft does not grant permission to publish, ingest, change access,
+establish canon, start Play or perform permanent deletion.
+
+Show the actual saved result and its correction or Undo path. Count
+unnecessary refusals, repeats and approvals alongside wrong writes,
+correction effort, latency and cost. A proposed restriction should cite a
+reproduced failure or a specific invariant and demonstrate why a narrower
+check or recovery would be insufficient. See the [tool audit](../Reports/REPORT-reversible-tool-audit.md).
+
 ## Ownership and boundaries
 
 | Owner | Inputs and responsibilities | Output |
