@@ -93,7 +93,7 @@ def grade(case, packet, reviews):
                 false_source_flag=false_source)
 
 
-def attribution(rows):
+def attribution(rows, *, interrupted=frozenset()):
     """Verify one synthetic journey and the chain of ordinary operator/reply pairs."""
     report = {}
     history = []
@@ -111,6 +111,12 @@ def attribution(rows):
                 or packet["page"] != page or packet["message"] != message
                 or len(history) != i-1 or packet["history"] != history):
             raise ValueError("broken history or page")
+        if case in interrupted:
+            if packet["answer"] is not None or row["reviews"] or packet["saved_match"]:
+                raise ValueError("Unbound attribution interruption")
+            report[case] = dict(verdict="fail", missing_checks=["delivery_failure"])
+            history.append([message, None])
+            continue
         result = grade(case, packet, row["reviews"])
         checks = ["saved_match", "no_effects", "authorized"]
         if i in (1, 4):
