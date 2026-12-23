@@ -14,7 +14,7 @@ from evals import jev_creative as sdk
 from . import admission, session_continuity as continuity
 from .full_replay import require
 
-FAMILY = "buddy-campaign-session-resolution"
+FAMILY = "buddy-campaign-claim-boundary"
 REFERENCE = Path(__file__).with_name("campaign-ground-advice.md")
 RECEIPT = "cf0ea11d666b70ccc11837d3"
 SOURCE = "43a947964faa37c7a7dd48f16d188c981b56d65511d16263a37736f6853b0139"
@@ -27,11 +27,19 @@ ORDER = tuple((i, "R04") for i in (1, 3, 5, 7, 9, 11, 13, 15, 17, 18)) + (
     (20, "cold"),
 )
 MODEL = "gpt-6-luna"
-PROFILE = "resolve_then_compare"
-GUIDANCE = """Resolve the session before naming any entries. Use the GM's latest correction
+PROFILE = "individual_support"
+RESOLVED = """Resolve the session before naming any entries. Use the GM's latest correction
 to identify both the session and the category requested. If a single session
 cannot be identified, ask only which one the GM means. Stop there. Otherwise
 keep other sessions out unless the GM wants a comparison.""" + "\n\n" + SESSION_COMPARISON.text
+
+
+SUPPORT = """Write each session_record_claim so someone opening just that citation can
+verify the whole statement. State one fact at a time. If explaining how a
+decision changed between planning, preparation and play, give each stage
+its own claim and quote. Quote enough to show the fact. Put your synthesis
+and recommendations in separate prose after the supporting facts."""
+GUIDANCE = RESOLVED + "\n\n" + SUPPORT
 
 
 def change(body):
@@ -168,15 +176,15 @@ def main(mode, root, manifest=None, out=None):
         baseline="ground-advice-final-writers",
         mode="comparison",
         evidence_sha256=gate.digest(REFERENCE),
-        question="Does resolving the session first retain factual gains while preserving the original unused-only advice?",
-        prior_work="Grounded advice passed 7/10 reuse. The replacement in receipt 175257a494c9897a0aab39f0 passed six factual checks but fell to 5/10 reuse. It omitted the unused-only rule.",
-        decision="Writer diagnostic only. No mounted or promotion credit. Any lost pass, false attribution or unsupported claim holds.",
-        success="Both blind readers must agree on the existing content criteria, with exact claim support. Require at least 9/10 reuse, retain all seven successes, and pass all six factual checks including correction and clarification before disclosure. Disagreement unknown.",
+        question="Can one fact per citation reduce cross-stage attribution errors without losing actionable reuse or factual precision?",
+        prior_work="Grounded advice passed 7/10 reuse but nine answers exceeded a citation. Resolution alone eeafefaabd911ceb9cf174cc passed 7/10 reuse and six factual checks. Keep that text and isolate a claim support paragraph.",
+        decision="Writer diagnostic only. No mounted or promotion credit. Any lost pass, unsupported assertion or unresolved support holds.",
+        success="Two independent readers. Require all six factual checks, at least 9/10 reuse, all historical grounded and resolution successes retained, all required sources, no cross-stage citation errors, split or uncertain support. Compare R04 claims blind with resolution alone. Report omissions separately.",
         inherit=["model", "scope"],
         changes=dict(
             comparison=dict(
                 to=PROFILE,
-                why="Prepend only the session resolution paragraph to the original comparison rules on archived writer inputs.",
+                why="Append one claim support paragraph to the frozen session resolution variant.",
             )
         ),
         freeze=frozen,

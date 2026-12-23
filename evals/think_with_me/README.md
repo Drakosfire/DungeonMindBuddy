@@ -177,26 +177,20 @@ effect journal. The next independent Send sees the interrupted prefix with a
 null answer. This opt-in is deliberately absent from the live launcher until
 reporting and full replay can handle the same evidence.
 
-### Session resolution diagnostic
+### Individual support diagnostic
 
-This variant prepends only the first paragraph from #8631 to the original
-comparison instructions. Preserve the unused-only rule verbatim. Compare
-against the original archived answers, keeping #8632 separate. The prior
-registration remains reproducible at 4e985e4bae700b64cdd4dfceeb5df27509ef01d1.
+Reproduce resolution alone at 41c0ad506099c6926aec6b294e8f89a1c3617536.
+Keep that receipt and all original scores. The new variant appends one
+paragraph about individual citation support. Run
+`python -m evals.think_with_me.session_synthesis plan ROOT` on the same
+grounded advice archive, then check ROOT PLAN under a reviewed registration.
+Dispatch ROOT PLAN NEW_DIRECTORY once. No retries or other tools.
 
-Run `python -m evals.think_with_me.session_synthesis plan ROOT` against the
-private grounded advice capture. Use check with the plan path appended.
-Only a new reviewed admission permits dispatch with a fresh output path.
-Compare the ten existing R04 inputs, then standard Home cold, Home R01–03,
-Adventure Prep R03 and ambiguous cold. Original answers and grades stay
-frozen. Only the comparison instructions change. The grounded advice and
-tie components remain exactly as supplied at each position.
-
-Keep the two readers blind to the variant and each other's decisions.
-Use opposite orders and the existing recall questions, source evidence
-and attribution criteria. Verify raw schema and resolve new quotations
-against the original passage selectors. Only count agreed content outcomes
-with required support. Unknowns earn no credit. Keep all seven historical
-reuse successes, reach nine, and require all six factual checks. Report
-gains, losses, timing and token use. This writer-only study cannot award
-mounted delivery, access, reopened citation or production credit.
+Keep the ten R04s and six factual checks in their original order. Two
+blind assessments in reverse orders must retain all historical grounded
+and resolution successes, reach nine reuse answers and six factual passes.
+Check exact quotes and source coverage. Pool R04 claims with the retained
+resolution outputs for a separate blind audit following the individual
+citation protocol in campaign-ground-advice.md. Report unsupported clauses,
+uncertain or split grades, missing links, timing and usage. Any unresolved
+support or lost pass holds. Fewer citations cannot earn credit on their own.

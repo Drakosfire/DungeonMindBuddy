@@ -164,6 +164,8 @@ def test_synthesis_keeps_distinct_transfers():
 def test_resolution_preserves_original_comparison_verbatim():
     from evals.think_with_me import session_synthesis as study
 
-    prefix, separator, original = study.GUIDANCE.partition("\n\n")
+    prefix, separator, original = study.RESOLVED.partition("\n\n")
     assert separator and prefix.startswith("Resolve the session")
     assert original == study.SESSION_COMPARISON.text
+    assert study.GUIDANCE == study.RESOLVED + "\n\n" + study.SUPPORT
+    assert study.GUIDANCE.count(study.SESSION_COMPARISON.text) == 1

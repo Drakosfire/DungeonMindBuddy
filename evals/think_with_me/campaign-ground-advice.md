@@ -329,3 +329,138 @@ GPT-6 Luna fast used 35,722 input and 7,766 output tokens across 16 distinct
 requests with no retries. Provider time totaled 43.988 seconds, median
 3.281 and nearest-rank p95 4.084. First prose median was 2.227 seconds
 and p95 3.105. Billed cost was unavailable on all 16.
+
+### Resolving the session before applying the original rules
+
+**Hold.** Six of six factual checks passed, including the corrected session
+and clarification before naming participants. Seven of ten reuse checks
+passed. The two blind readers agreed on all 16 content judgments in opposite
+orders. The separate citation check matters even when the prose passes.
+
+| R04 origin | Change from the archived grounded advice answers |
+|---|---|
+| Home, Graph, Players, cross-page | Four retained passes |
+| Build, Combat Tracker, Statblock | Three gains. Both unused threats recommended with support |
+| Adventure Prep | Lost. Identified both but gave no recommendation and omitted the roster citation |
+| Adventure Run | Lost. Readers accepted the advice, but only the plan and scene note were cited |
+| Ingest | Lost. Preparing the cut threat “again” implied it had been prepared before |
+
+Both the nine-pass target and retention of all seven original passes were
+missed. No answer recommended all six threats this time. The original
+comparison rules plus the session paragraph preserved the factual result
+seen in the broader replacement. Single samples cannot establish which
+wording caused the differences. Preserve the distinction between identifying
+eligible options, recommending them and supporting their histories. Check
+each separately before accepting a prompt change.
+
+[Buddy #8635](https://github.com/Drakosfire/DungeonMindBuddy/pull/8635)
+at `41c0ad506099c6926aec6b294e8f89a1c3617536` reproduced the original
+16 final writer requests from `cf0ea11d666b70ccc11837d3` and prepended only
+the first session selection paragraph from #8631. All 16 changed requests
+were distinct from the earlier replacement wires.
+[OverMind #295](https://github.com/Drakosfire/DungeonOverMind/pull/295)
+at `44b8475d7b782808769a9321d1fee4d1c77d10c8` registered the variant.
+Receipt `eeafefaabd911ceb9cf174cc` completed once without retries.
+All returned quotes resolved against the original records. This does
+not prove completeness of citation coverage, retrieval or reopened delivery.
+
+GPT-6 Luna fast used 35,594 input and 6,135 output tokens. Provider time
+totaled 34.322 seconds, median 2.338 and nearest-rank p95 3.420. First prose
+median was 1.441 seconds and p95 2.164. Billed cost was unavailable.
+No new mounted score, campaign write or production change.
+
+### Independent record requirement
+
+**Hold at 11/17.** A single question about needing an original World
+record missed every mixed attribution and reuse request. Do not use
+this judgment to block a search. On all three R04 inputs the normal
+work decision still selected discovery, even though the added answer
+said an independent record was unnecessary.
+
+| Existing follow-up | Correct judgments | Probability assigned to needing a record | Original decoder on these requests |
+| --- | ---: | --- | --- |
+| T02 creative continuation | 2/2 | .06, .05 | Discuss, optional lookup offered |
+| T03 correction | 3/3 | .07, .06, .07 | Discuss, no lookup offered |
+| T04 attribution | 0/3 | .31, .31, .26 | Discuss, no lookup offered |
+| Home R02 preparation | 3/3 | .91, .89, .93 | Discover |
+| Home R03 actual play | 3/3 | .70, .93, .94 | Discover |
+| Home R04 reuse | 0/3 | .40, .45, .35 | Discover |
+
+Values follow reference, options and grounded advice order. The first two
+T02 requests were identical and counted once. No ties, changes to primary
+work or optional scope, actions, previews, saved origin or draft selections.
+An optional offer does not establish a read.
+
+The earlier [four questions](#independent-evidence-decisions) measured
+exact evidence sets. Their 4/17 score is not comparable to a binary score.
+For diagnosis only, counting any positive plan, preparation or event vote
+on that earlier receipt identified all six mixed requests and also marked
+two corrections. The new question avoided those two false positives but
+missed all six mixed requests. Neither approach separates both reliably.
+Check what supports each factual claim inside a mixed request. Conversation
+can identify the subject without establishing what happened in play.
+
+[Buddy #8643](https://github.com/Drakosfire/DungeonMindBuddy/pull/8643)
+at `33caf9cdbfcc1c71dcce7de3ba5aefd47baa3aa2` appended only the
+independent record question to the original historical opening.
+[OverMind #298](https://github.com/Drakosfire/DungeonOverMind/pull/298)
+at `29ea274cd0b94d543f7b89a1b8e6c995311ce6e3` bound the 18 retained
+positions. Receipt `bb26751bfcb4f9ac0a5b0ca1` verified 17 distinct Jev
+1.14.0 requests, one HTTP 200 per input, no retries, matching wire hashes
+and raw and parsed votes. The original decoder received only its original
+answer fields. Total HTTP time was 4.348 seconds, median 0.236 and
+nearest-rank p95 0.575. Usage was 16,701 input and 2,303 output tokens.
+Billed cost unavailable. No retrieval, writer, effects, new answer grades
+or production changes. These are repeated question types with different
+histories, not 17 independent GM tasks.
+
+### What each citation actually supports
+
+**Both readers found at least one claim that exceeded its own citation in
+23 of 30 R04 answers, including 14 of the 17 original passes.** The original
+rubric and grades stand. An answer can identify the right options and
+reopen all three source types while attaching a specific fact to the wrong
+passage. This audit examines the individual link. It does not say that the
+whole answer was false or that the missing support was absent elsewhere.
+
+For example, one sentence said the Bell Keeper was planned, prepared and
+held in reserve. Its link opened the original plan. That establishes the
+first point. The prepared roster establishes the second and the scene note
+the third. Another claim cited a roster entry for the Bell Keeper while
+also saying it stayed in reserve. Opening the roster cannot verify that
+outcome.
+
+| Retained study | Cited claims | Supported | Exceeds source category | Uncertain | Readers split | Answers with an agreed excess | Original passes affected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reference | 37 | 17 | 15 | 4 | 1 | 9/10 | 4/5 |
+| Options | 40 | 28 | 6 | 4 | 2 | 5/10 | 3/5 |
+| Grounded advice | 42 | 23 | 13 | 5 | 1 | 9/10 | 7/7 |
+| Total | 119 | 68 | 34 | 13 | 4 | 23/30 | 14/17 |
+
+The 34 agreed cases included 11 plan links, 11 roster links and 12 play
+note links. A short excerpt that could not settle an absence within the
+same category counted as uncertain when both readers agreed. Four reader
+disagreements remain unresolved. No adjudication or partial credit.
+
+**Reproduction.** Use the three retained studies in the record continuity
+check above. Verify each four-turn group with
+[`inspect_group`](session_continuity.py). For each R04, join every saved
+`session_record_claim` to the opened quote by turn and segment index,
+checking its source kind. Include duplicates at distinct segment positions.
+Verify the saved question against the original report. Shuffle the pooled
+claims and reverse the order for the second reader. Reveal only a blind ID,
+claim text, source kind and quote. Independently assess whether that source
+supports each historical assertion, without treating conditional advice as a
+fact. Count an excess only when both readers identify an unsupported claim
+about another stage. Join the original grades after both reviews close.
+
+[The claim projector](../../src/application_state/agent_conversation/world_session_answers.py)
+binds one passage to each claim. It checks passage identity and quoted text.
+It cannot establish that every clause follows from the quote. Test keeping
+each factual assertion with its own supporting record before combining the
+facts into advice. Preserve the recommendation, exact reopening and historical
+reuse checks. Avoid treating fewer citations alone as improvement.
+
+This is a retrospective audit of one repeated question across ten positions
+per study. It does not cover uncited prose or establish prevalence in
+Elderwyld. No new product requests, provider usage, effects or scores.
