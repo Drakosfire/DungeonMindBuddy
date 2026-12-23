@@ -328,7 +328,30 @@ class PoolReceipt(BaseModel):
         return self.native, self.pc, self.pool
 
 
+class BeforeHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hp: int
+    temp_hp: int
+    conditions: list[str]
+    defeated: bool
+
+
+class CastReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cast: UUID
+    revision: int = Field(gt=0)
+    request: str = Field(pattern=r"^[a-f0-9]{64}$")
+    receipt: str = Field(pattern=r"^[a-f0-9]{64}$")
+    artifact: str = Field(pattern=r"^[a-f0-9]{64}$")
+    before: dict[str, BeforeHit] = Field(max_length=4)
+    effects: EncounterEffects | None
+    undone: bool
+    hits: int
+    damage: int
+
+
 class CombatEncounterDraft(BaseModel):
+    last_cast: CastReceipt | None = Field(default=None, exclude_if=lambda v: v is None)
     pools: list[PoolReceipt] = Field(default_factory=list, max_length=256, exclude_if=lambda v: not v)
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
+from apps.live_control_server.services.combat_cast import Attempt, Undo
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
@@ -236,7 +238,6 @@ def preview_accepted_mechanics(
         raise HTTPException(status_code=503, detail="Exact accepted mechanics are unavailable") from exc
 
 
-from uuid import UUID
 from application_state.combat_encounters import adoption
 from application_state.combat_encounters.adoption_types import (
     AdoptConversationPortraitRequest, AdoptMechanicsRequest, AdoptionOutcome, AdoptionPreview,
@@ -312,3 +313,16 @@ def saved_effect_history(encounter_id: UUID, world_id: Annotated[str, Query(min_
     require_combat_encounter_access(request, world_id)
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+@router.post("/{encounter_id}/cast")
+def cast_spell(encounter_id: UUID, body: Attempt | Undo, request: Request,
+               world_id: Annotated[str, Query(min_length=1, max_length=63)]) -> dict:
+    from .players import authorized, check
+    from apps.live_control_server.services.combat_cast import handle
+    require_combat_encounter_access(request, world_id)
+    with authorized(request, _verified_world(world_id)) as (principal, scope, version):
+        def recheck():
+            require_combat_encounter_access(request, world_id)
+            check(request, scope, version)
+        return handle(scope, principal.subject, encounter_id, body, recheck)

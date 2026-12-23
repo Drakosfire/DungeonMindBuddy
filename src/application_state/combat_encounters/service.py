@@ -231,6 +231,8 @@ def save_encounter(
         verify_current_slots(conn, world_id=canonical_world_id, snapshots=new_snapshots)
         if authorize is not None:
             authorize()
+        if not manual and request.draft.last_cast != before.draft.last_cast:
+            raise ApplicationStateValidationError("Cast receipts belong to the encounter server")
         if not manual and before.draft.pools != request.draft.pools:
             if not verify_pool or scope is not None or conn.execute(
                 "SELECT 1 FROM combat.scene_template WHERE encounter_id=%s", (canonical_encounter_id,)

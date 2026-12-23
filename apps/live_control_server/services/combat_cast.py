@@ -1,0 +1,372 @@
+"""Bind a single accepted occurrence. No client-provided damage or attack totals."""
+
+import json
+import re
+from hashlib import sha256
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from application_state.combat_encounters import access
+from application_state.combat_encounters import repository as repo
+from application_state.combat_encounters.types import CombatEncounterRecord
+from application_state.errors import ApplicationStateConflictError as Conflict
+from application_state.unit_of_work import checked_unit_of_work
+from scripts.combat_attacks import attack_snapshot, digest, interaction_snapshot
+
+from . import attack_worker
+from . import character_storage as storage
+from .character_binding import Gap, _Fields
+
+
+class Ruling(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    advantage: bool = False
+    disadvantage: bool = False
+    defense: Literal["normal", "resistance", "immunity", "vulnerability"] = "normal"
+    save: int | None = Field(None, ge=-100, le=100)
+    scope: Literal["monster", "character"]
+
+
+class Undo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(gt=0)
+    undo: UUID
+
+
+class Attempt(BaseModel):
+    commit: bool = False
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(gt=0)
+    actor: str = Field(min_length=1, max_length=128)
+    version: str = Field(pattern=r"^[a-f0-9]{64}$")
+    occurrence: str = Field(min_length=1, max_length=256)
+    cast: UUID
+    targets: list[str] = Field(default_factory=list, max_length=4)
+    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=4)
+    selected: bool = False
+    sequential_srd: bool = False
+    reviewed: dict[str, Literal["neutral", "spell_bless", "spell_bane"]] = Field(
+        default_factory=dict, max_length=100
+    )
+    answers: list[dict] = Field(default_factory=list, max_length=24)
+
+
+def bind(pair, sheet, attempt):
+    if (
+        not pair
+        or pair[1].interpretation.review != "accepted"
+        or pair[1].interpretation.version != attempt.version
+    ):
+        raise Conflict("Reopen the accepted character sheet.")
+    fields = _Fields(*pair)
+    raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
+    if (
+        sha256(raw).hexdigest()
+        != "6973120d9ef0ec4eb4af054fd82732b6058135a07f7a9984d230273727c44ebc"
+    ):
+        raise Conflict("Changed rules catalog")
+    catalog = json.loads(raw)
+    try:
+        span = next(s for s in fields.spans if s.id == attempt.occurrence)
+        index = re.fullmatch(r"spellName(\d+)", span.locator.field)
+        if not index:
+            raise Gap
+
+        def read(key):
+            return fields.field("spell" + key, span.page).text.strip()
+
+        name = read("Name" + index[1])
+        source = read("Source" + index[1])
+        reference = read("Page" + index[1])
+        spec = next(
+            r
+            for r in catalog["rows"]
+            if r["name"] == name and r["reference"] == reference
+        )
+        cls = read("CastingClass0")
+        classes = sheet["classes"].strip()
+        match = re.fullmatch(re.escape(cls) + r"\s+(\d+)", classes, re.IGNORECASE)
+        if not match:
+            raise Gap
+        level = int(match[1])
+        if sheet.get("level") not in (None, level):
+            raise Gap
+        ability = read("CastingAbility0").lower()
+        prof = int(fields.field("ProfBonus").text)
+        bonus = int(read("AtkBonus0"))
+        if (
+            ability != spec["ability"][:3].lower()
+            or int(read("SaveHit" + index[1])) != bonus
+        ):
+            raise Gap
+        score = sheet["abilities"][ability]
+        if not isinstance(score, int) or (score - 10) // 2 + prof != bonus:
+            raise Gap
+        lines = [
+            s for s in sheet["attacks"].splitlines() if s.split("·")[0].strip() == name
+        ]
+        if len(lines) != 1:
+            raise Gap
+        attack = re.fullmatch(
+            re.escape(name)
+            + r"\s*·\s*([+-]?\d+)\s*·\s*(\d+)d(\d+)([+-]\d+)?\s+"
+            + re.escape(spec["type"]),
+            lines[0].strip(),
+            re.IGNORECASE,
+        )
+        if not attack or int(attack[1]) != bonus:
+            raise Gap
+        program = json.loads((attack_worker.BUNDLE / "attacks.json").read_bytes())
+        step = next(
+            r["steps"][0]
+            for r in program["decision"]["routes"]
+            if r["id"] == spec["action"]
+        )
+        dice = step["dice"]
+        if step["scale"] == "dice":
+            dice = next(
+                n
+                for minimum, n in reversed(step["growth"]["tiers"])
+                if level >= minimum
+            )
+        if (int(attack[2]), int(attack[3])) != (dice, step["sides"]):
+            raise Gap
+        fixed = int(attack[4] or 0)
+    except (KeyError, TypeError, ValueError, StopIteration) as exc:
+        raise Conflict(
+            "Check the attack, class, grant and source on the accepted sheet."
+        ) from exc
+    if attempt.selected and (source != cls or not fixed):
+        raise Conflict("Check selected feature.")
+    return (
+        spec,
+        source,
+        {
+            "occurrence": digest([attempt.occurrence, attempt.version, source]),
+            "action": spec["action"],
+            "source": cls.lower() if source == cls else source,
+            "level": level,
+            "class_level": level,
+            "ability": spec["ability"],
+            "modifier": bonus - prof,
+            "proficiency": prof,
+            "printed_attack": bonus,
+            "printed_damage_bonus": fixed,
+            "selections": {spec["feature"]: [spec["action"]]}
+            if attempt.selected
+            else {},
+            "remaining": {},
+            "turn_spends": 0,
+        },
+    )
+
+
+def evaluate(saved, attempt, binding):
+    spec, source, grant = binding
+    actor = attempt.actor
+    rows = {row.id: row for row in saved.draft.entities}
+    if actor not in rows or rows[actor].defeated:
+        raise Conflict("Caster unavailable")
+    targets = set(attempt.targets)
+    if targets != set(attempt.rulings) or any(
+        k not in rows or rows[k].defeated for k in targets
+    ):
+        raise Conflict("Check targets")
+    if not attempt.sequential_srd:
+        raise Conflict("Choose the sequential SRD ruling.")
+    if grant["printed_damage_bonus"] and not attempt.selected:
+        return {
+            "status": "feature",
+            "bonus": grant["printed_damage_bonus"],
+            "feature": spec["feature"].replace("_", " ").title(),
+        }
+    record = saved.model_dump(mode="json", by_alias=True)
+    facts = {
+        "record_digest": digest(record),
+        "ruleset": "srd-5.2.1",
+        "actors": {},
+        "effects": {},
+    }
+    flags = {}
+    saves = {}
+    for k in targets | {actor}:
+        rule = attempt.rulings.get(k)
+        item = {"features_complete": True, "defenses_complete": True}
+        if k == actor:
+            item["features"] = list(grant["selections"])
+        if rule:
+            flags[k] = rule.model_dump(include={"advantage", "disadvantage", "scope"})
+            if rule.save is not None:
+                saves[k] = {"constitution": rule.save}
+            if rule.defense != "normal":
+                item["adjustments"] = [
+                    {
+                        "key": "adjudicated",
+                        "kind": rule.defense,
+                        "damage_types": [spec["type"]],
+                    }
+                ]
+        facts["actors"][k] = item
+    state = saved.draft.effects
+    relevant = set()
+    for effect in state.active if state else []:
+        if effect.source_id not in targets and not (
+            set(effect.target_ids) & (targets | {actor})
+        ):
+            continue
+        if (
+            targets.intersection(effect.target_ids)
+            and effect.stages
+            and effect.stages.ends_on_damage
+        ):
+            raise Conflict("Resolve damage to this staged effect manually.")
+        relevant.add(effect.id)
+        role = attempt.reviewed.get(effect.id)
+        if role and role != "neutral":
+            if not effect.concentration:
+                raise Conflict("Check the source of this effect.")
+            facts["effects"][effect.id] = {"rule": role}
+        elif effect.source_id in targets and effect.concentration:
+            facts["effects"][effect.id] = {"rule": "reviewed:maintenance-only"}
+    if targets and (
+        relevant != set(attempt.reviewed)
+        or any(rows[i].conditions for i in targets | {actor})
+    ):
+        raise Conflict(
+            "Resolve relevant conditions or check active effects before casting."
+        )
+    context = {
+        "record_digest": digest(record),
+        "review_digest": digest(facts),
+        "ranks": {},
+        "conditions": {k: ["unknown"] * len(r.conditions) for k, r in rows.items()},
+    }
+    base = interaction_snapshot(record, facts, context)
+    reviewed = {
+        "snapshot": digest(base),
+        "actor": actor,
+        "origin": base["base"]["actors"][actor]["origin"],
+        "grant": grant,
+        "save_bonuses": saves,
+    }
+    snap = attack_snapshot(record, facts, context, reviewed)
+    x = snap["interaction"]
+    x["base"]["effects"] = {
+        k: v for k, v in x["base"]["effects"].items() if k in facts["effects"]
+    }
+    for effect in x["base"]["effects"].values():
+        if effect["rule"] == "reviewed:maintenance-only":
+            effect["targets"] = []
+    x["spans"] = {k: v for k, v in x["spans"].items() if k in facts["effects"]}
+    snap["review"]["snapshot"] = digest(x)
+    data = {
+        "snapshot": snap,
+        "expected": digest(snap),
+        "cast": str(attempt.cast),
+        "ordered": True,
+        "ledger": [],
+        "eligible": flags
+        or {
+            k: {"advantage": False, "disadvantage": False, "scope": "character"}
+            for k, r in rows.items()
+            if not r.defeated and not r.waiting_to_enter and not r.conditions
+        },
+        "answers": [],
+    }
+    first = attack_worker.ask(data)
+    if first.get("decision", {}).get("kind") != "targets":
+        return first
+    if not targets:
+        if attempt.answers:
+            raise Conflict("Choose targets again")
+        return dict(
+            first, grant=source, damage_type=spec["type"], bonus=grant["printed_attack"]
+        )
+    data["answers"] = [
+        {"request": first["request"], "value": attempt.targets},
+        *attempt.answers,
+    ]
+    return attack_worker.ask(data)
+
+
+def handle(scope, owner, encounter_id, attempt, authorize):
+    world = scope.world_id
+    with checked_unit_of_work() as conn:
+        access.guard(conn, world_id=world, encounter_id=encounter_id)
+        saved = repo.get_encounter(conn, world_id=world, encounter_id=encounter_id)
+        if (
+            not isinstance(saved, CombatEncounterRecord)
+            or conn.execute(
+                "SELECT 1 FROM combat.scene_template WHERE encounter_id=%s",
+                (encounter_id,),
+            ).fetchone()
+        ):
+            raise Conflict("Open a saved standard encounter.")
+        from application_state.combat_encounters.service import _require_integrity
+
+        from . import cast_commit
+
+        _require_integrity(saved)
+        last = saved.draft.last_cast
+        if last and last.revision == saved.revision:
+            if isinstance(attempt, Undo):
+                if (
+                    last.undone
+                    and last.cast == attempt.undo
+                    and attempt.revision + 1 == saved.revision
+                ):
+                    authorize()
+                    return {
+                        "status": "saved",
+                        "record": saved.model_dump(mode="json", by_alias=True),
+                    }
+            elif last.cast == attempt.cast:
+                if not last.undone and last.request == digest(
+                    attempt.model_dump(mode="json")
+                ):
+                    authorize()
+                    return {
+                        "status": "saved",
+                        "record": saved.model_dump(mode="json", by_alias=True),
+                    }
+                raise Conflict("Cast already handled.")
+        if saved.revision != attempt.revision:
+            raise Conflict("Encounter changed. Reload before casting.")
+        if isinstance(attempt, Undo):
+            return cast_commit.save(
+                conn, saved, cast_commit.undo(saved, attempt.undo), authorize
+            )
+        row = next((a for a in saved.draft.entities if a.id == attempt.actor), None)
+        sheet = row and row.player_sheet
+        if not sheet or sheet.native_world_id != scope.native_world_id:
+            raise Conflict("Reopen the pinned sheet.")
+        pin = storage.Pin(
+            **scope.model_dump(),
+            pc_id=sheet.pc_id,
+            revision=sheet.revision,
+            owner_id=owner,
+        )
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+            ("players:" + world,),
+        )
+        found = conn.execute(
+            "SELECT sheet FROM public.player_sheet_revision WHERE world_id=%s AND native_world_id=%s AND pc_id=%s AND revision=%s AND operation_id=%s",
+            (*pin.params()[:4], sheet.operation_id),
+        ).fetchone()
+        if not found:
+            raise Conflict("Pinned sheet changed.")
+        binding = bind(storage._history(conn, pin), found[0], attempt)
+        try:
+            result = evaluate(saved, attempt, binding)
+            if attempt.commit and result.get("status") == "proposal":
+                draft = cast_commit.change(saved, attempt, result)
+                return cast_commit.save(conn, saved, draft, authorize)
+        except (ValueError, TypeError) as exc:
+            raise Conflict(
+                "Check actor facts and resolve pending effects before casting."
+            ) from exc
+        authorize()
+        return result
