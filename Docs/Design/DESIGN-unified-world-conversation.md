@@ -185,3 +185,13 @@ If an internal format must change, include its data-preserving migration, existi
 4. Verify desktop and narrow rendering, focus return, screen-reader state announcements, reduced motion and scroll anchoring. Record observable results and any unverified case separately. Capture matched timing and read counts. Follow the production runbook and existing hosted gates. Record exact test conversation IDs, preserve evidence, permanently delete those fixtures and verify cleanup.
 
 The redesign is complete when every signed-in World message uses one lifecycle owner across Buddy, the old shared controller has no production callers and is removed, and the acceptance record demonstrates cross-surface origin, recovery and saved-data integrity.
+
+### Successive conversational Undo
+
+Each fresh Undo reverses one remaining change on the same page. Pair committed
+chat acknowledgments with their original edits in reverse order, then prove
+the restored revision against the journal before proceeding. Replaying an
+existing request returns its receipt. An archived creation, intervening
+manual save, unverified reversal or switch to another page ends this chain.
+Subsequent edits use the restored text and the same Undo annotations as the
+conversation. A button reversal alone cannot authorize stepping past it.

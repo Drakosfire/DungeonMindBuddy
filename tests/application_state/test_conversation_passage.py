@@ -983,3 +983,62 @@ def test_explicit_passage_after_broad_discussion(chat, followup):
     assert result["saved_passage"]["document_id"] == chat.doc
     assert chat.read().markdown == NEW
     assert chat.input["completed_exchanges"][0]["earlier_request"] == earlier
+
+
+@pytest.mark.parametrize("mode", ["again", "stale", "switch"])
+def test_successive_document_undo(chat, mode, monkeypatch):
+    from application_state.agent_conversation import document_destination
+    monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 1)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+    previous = chat.post("workspace", "Create Sundial. " + OLD)
+    edits = []
+    for old, new in [("dusk", "dawn"), ("dawn", "noon"), ("noon", "midnight")]:
+        chat.vote = "edit_document"
+        chat.edit = dict(target="named", title="Mirathorn", operation="replace", original=old, replacement=new)
+        previous = chat.post("plan", f"In Mirathorn replace {old} with {new}.", previous=previous)
+        edits.append(previous)
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="previous", title=None)
+    for index in (2, 1, 0):
+        if mode == "stale" and index == 1:
+            chat.save(OTHER)
+        previous = chat.post("play", "Undo that." if index == 2 else "Undo one more.", previous=previous)
+        assert chat.post(repeat=True)["turn_id"] == previous["turn_id"]
+        if mode == "stale" and index == 1:
+            assert not previous.get("document_reversal") and chat.read().markdown == OTHER
+            return
+        assert previous["document_reversal"]["original"] == edits[index]["turn_id"]
+        assert chat.read().markdown == [OLD, NEW, OLD.replace("dusk", "noon")][index]
+    if mode == "switch":
+        refused = chat.post("workspace", "Undo one more.", previous=previous)
+        assert not refused.get("document_reversal")
+        assert not library.read_active_messages(WORLD)["messages"][0]["saved_document"]["change"].get("undo")
+        return
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Mirathorn", operation="replace", original="dusk", replacement="night")
+    chat.post("build", "Change that to night.", previous=previous)
+    assert chat.read().markdown == OLD.replace("dusk", "night")
+
+
+def test_successive_document_undo_stops_after_creation(chat):
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    older = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+    created = chat.post("workspace", "Create Sundial. " + OLD, previous=older)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Sundial", operation="replace", original="dusk", replacement="noon")
+    changed = chat.post("build", "Change dusk to noon in that page.", previous=created)
+    assert len(pages.list_pages(world_id=WORLD)) == 3
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="previous", title=None)
+    latest = changed
+    for original in [changed, created]:
+        latest = chat.post("play", "Undo that.", previous=latest)
+        assert latest["document_reversal"]["original"] == original["turn_id"]
+        assert chat.post(repeat=True)["document_reversal"] == latest["document_reversal"]
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+    refused = chat.post("workspace", "Undo one more.", previous=latest)
+    assert not refused.get("document_reversal") and chat.read().markdown == NEW
