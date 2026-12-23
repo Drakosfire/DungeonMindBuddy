@@ -94,6 +94,16 @@ def test_worker(blast):
     assert r["status"] == "proposal" and r["ended"] == ["focus"]
     assert r["events"][-1]["life"]["hp"] == (26 if blast else 34)
     assert run() == r
+    from apps.live_control_server.services import cast_commit
+
+    draft = cast_commit.change(saved, a, r)
+    assert draft.last_cast.damage == (14 if blast else 6) and not draft.effects.active
+    prior = cast_commit.undo(
+        saved.model_copy(update={"revision": 2, "draft": draft}), a.cast
+    )
+    assert (
+        prior.effects == saved.draft.effects and prior.entities == saved.draft.entities
+    )
 
 
 def test_dice_conflict():
@@ -269,7 +279,13 @@ def test_handler(monkeypatch):
     with pytest.raises(ApplicationStateConflictError):
         run(a)
     scope.native_world_id = "native"
+    monkeypatch.setattr(c.repo, "cas_replace_draft", lambda *args, **kw: None)
+    with pytest.raises(ApplicationStateConflictError):
+        run(a)
+    monkeypatch.setattr(c.repo, "cas_replace_draft", write)
     assert run(a) == run(a) and current[0].revision == 2
+    with pytest.raises(ApplicationStateConflictError):
+        run(a.model_copy(update={"selected": True}))
     undo = c.Undo(undo=a.cast, revision=2)
     assert run(undo) == run(undo) and current[0].revision == 3
     with pytest.raises(ApplicationStateConflictError):
