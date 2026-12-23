@@ -17,7 +17,7 @@ PROFILE = "independent_needs"
 REFERENCE = Path(__file__).with_name("campaign-ground-advice.md")
 RUNS = ("recall-main", "options-main", "ground-advice")
 PARTS = {
-    "discussion": "the conversation itself as evidence of decisions, corrections, proposals or open possibilities",
+    "discussion": "what the user or assistant said in chat, including present constraints on ideas, decisions, corrections or proposals",
     "intent": "the original plan, including options that may never have been prepared",
     "preparation": "the actual preparation or roster before play",
     "events": "the session account of play, including what occurred or went unused",
