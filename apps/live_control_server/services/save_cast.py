@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "saves.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "2fb83f09b8ff6f4cb639e9221c54859d9e3be022239c7dbcdef548fccd088f18"
+        != "eaa73f30b80daec5a880f4409a35006bd16622a98f44388fb1fd40284230dc47"
     ):
         raise Conflict("Changed save catalog")
     data = json.loads(raw)
@@ -120,7 +120,8 @@ def resolve(base, attempt, spec, grant, eligible):
             if r.cover in direct["blocked"] or r.cover not in direct["save_bonus"]:
                 raise Conflict("Choose a target with a clear path.")
             facts[key]["observation"] = {
-                "visible": attempt.requirements_checked and (not selection or key == ids[0]),
+                "visible": attempt.requirements_checked
+                and (not selection or key == ids[0]),
                 "cover": r.cover,
             }
     token = digest(
@@ -257,7 +258,9 @@ def resolve(base, attempt, spec, grant, eligible):
     allocation = event["allocation"]
     markers = proposal.get("death_markers", {})
     if "on_death" in save:
-        expected_markers = {k: save["on_death"] for k in ids if event["life"][k]["dead"]}
+        expected_markers = {
+            k: save["on_death"] for k in ids if event["life"][k]["dead"]
+        }
         if proposal.get("death_markers") != expected_markers:
             raise Conflict("Check the death outcome before applying damage.")
     elif "death_markers" in proposal:

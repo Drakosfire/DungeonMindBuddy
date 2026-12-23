@@ -21,7 +21,9 @@ from .character_binding import Gap, _Fields
 
 
 class Ruling(BaseModel):
-    remove: str | None = Field(None, min_length=1, max_length=80, exclude_if=lambda v: v is None)
+    remove: str | None = Field(
+        None, min_length=1, max_length=80, exclude_if=lambda v: v is None
+    )
     model_config = ConfigDict(extra="forbid", strict=True)
     cover: Literal["none", "half", "three_quarters", "total"] | None = Field(
         None, exclude_if=lambda v: v is None
@@ -76,7 +78,7 @@ def _attack_catalog():
     raw = (attack_worker.BUNDLE / "catalog.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "9d71d03c25c0ab3129b834b819e76e8d8ecbc791d046438278248fc5e5181977"
+        != "02950be579637a76e35bd3f152f1545ac7fd71dc3cededcca3c62b18dc28b1f3"
     ):
         raise Conflict("Changed rules catalog")
     return json.loads(raw)
@@ -278,6 +280,28 @@ def _timed_policies():
     return policies
 
 
+def _blocked_recovery(state):
+    blocked = set()
+    if not state or not any(e.prevention for e in state.active):
+        return blocked
+    programs = {r["action"]: r.get("on_hit") for r in _attack_catalog()["rows"]}
+    for effect in state.active:
+        term = effect.prevention
+        if not term:
+            continue
+        expected = programs.get(term.action)
+        if (
+            not expected
+            or digest(expected) != term.program
+            or term.model_dump(exclude={"action", "program", "source_turn_started"})
+            != expected
+        ):
+            raise Conflict("Check the active restriction program.")
+        if term.operation == "regain_hp":
+            blocked.update(effect.target_ids)
+    return blocked
+
+
 def evaluate(saved, attempt, binding):
     spec, source, grant = binding
     actor = attempt.actor
@@ -323,16 +347,17 @@ def evaluate(saved, attempt, binding):
         raise Conflict("Resolve summoned creatures manually for this cast.")
     if not attempt.sequential_srd:
         raise Conflict("Choose the sequential SRD ruling.")
+    blocked = _blocked_recovery(saved.draft.effects)
     if spec.get("temporary"):
         return temporary_cast.resolve(saved, attempt, spec, grant, rows[actor])
     if spec.get("removal"):
         from . import condition_recovery
 
         return condition_recovery.resolve(
-            saved, attempt, spec, grant, rows, _timed_policies()
+            saved, attempt, spec, grant, rows, _timed_policies(), blocked
         )
     if spec.get("recovery"):
-        return recovery_cast.resolve(saved, attempt, spec, grant, rows)
+        return recovery_cast.resolve(saved, attempt, spec, grant, rows, blocked)
     if grant["printed_damage_bonus"] and not attempt.selected:
         return {
             "status": "feature",
@@ -374,6 +399,8 @@ def evaluate(saved, attempt, binding):
     policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if effect.prevention:
+            continue
         if term := effect.condition:
             if policies is None:
                 policies = _timed_policies()
@@ -535,7 +562,11 @@ def evaluate(saved, attempt, binding):
                     "source": actor,
                     "target": event["target"],
                     "change": rider,
-                    **({"program": digest(rider)} if hit_condition else {}),
+                    **(
+                        {"program": digest(rider)}
+                        if hit_condition or rider["kind"] == "prevent"
+                        else {}
+                    ),
                 }
             if ("timed_effect" in event) != (expected is not None) or event.get(
                 "timed_effect"
