@@ -80,3 +80,29 @@ def test_six_actor_receipt_reader_and_undo():
     assert restored.last_cast.undone and not restored.last_cast.before
     with pytest.raises(ValidationError):
         CastReceipt.model_validate({**receipt.model_dump(), 'before': {**before, '7': before['1']}})
+
+
+def test_consequence_recovery_and_undo_without_hp_change():
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    import pytest
+    from pydantic import ValidationError
+
+    from application_state.combat_encounters.types import CombatEncounterDraft, CastReceipt
+    from apps.live_control_server.services.cast_commit import undo
+
+    pin = 'a' * 64
+    cast = uuid4()
+    data = {"cast":cast,"revision":2,"request":pin,"receipt":pin,"artifact":pin,
+            "before":{},"effects":None,"undone":False,"hits":0,"damage":0}
+    assert "consequences" not in CastReceipt(**data).model_dump()
+    move = {"kind":"push_away","feet":10,"target":"a"}
+    receipt = CastReceipt(**data, consequences=[move, {"kind":"audible","feet":300}])
+    draft = CombatEncounterDraft(title="Recovery",last_cast=receipt,entities=[{"id":"a","name":"A","order":1}])
+    copy = CombatEncounterDraft.model_validate_json(draft.model_dump_json(by_alias=True))
+    assert copy.last_cast.consequences == receipt.consequences
+    assert not undo(SimpleNamespace(revision=2,draft=copy),cast).last_cast.consequences
+    for bad in [[move]*9,[{"kind":"push_away","feet":1}],[{**move,"feet":0}],[{**move,"kind":"audible"}]]:
+        with pytest.raises(ValidationError):
+            CastReceipt(**data,consequences=bad)

@@ -248,3 +248,13 @@ it('keeps direct sight confirmation and cover separate from the save bonus',asyn
   expect(send.mock.lastCall?.[0].slot).toBeUndefined();
   expect(Object.values(send.mock.lastCall?.[0].rulings)).toMatchObject([{modifier:2,cover:'half'}]);
 });
+
+it('names a pushed creature even with no HP change',()=>{
+  render(<SavedAreaConsequence entities={[{id:'x',name:'Keeper'} as any]} consequences={[
+    {kind:'push_away',target:'x',feet:10},{kind:'push_unsecured_inside_away',feet:10},{kind:'audible',feet:300}
+  ]}/>);
+  const notice=screen.getByRole('status');
+  expect(notice).toHaveTextContent('Push Keeper 10 ft away');
+  expect(notice).toHaveTextContent('unsecured objects entirely inside');
+  expect(notice).toHaveTextContent('Audible within 300 ft.');
+});
