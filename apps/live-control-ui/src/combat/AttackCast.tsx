@@ -136,7 +136,7 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     </small>}
     {(!reply?.pools||input.slot||reply.status==='invalid')&&(reply?.status==='hold' ||reply?.status==='invalid')&&<p role="alert">Check {reply.reason||'the roll or sheet revision'}. Reopen the spell or track manually.</p>}
     {reply?.status==='ask'&&q?.kind==='targets'&&<>
-      {q.area?<legend>{singleSave?'One target':q.shape?q.extent+' ft '+q.shape:q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
+      {q.area?<legend>{singleSave?'One target':q.shape?q.extent+' ft '+(q.shape==='sphere'?'radius sphere':q.shape):q.radius+' ft radius'} · {q.ability} DC {q.dc} · {reply.damage_type}</legend>:<legend>{q.count} {q.count===1?'attack':'attacks'} · +{reply.bonus} · {reply.damage_type}</legend>}
       {q.area&&<small>{q.range} · {q.components}</small>}
       {q.area_effect&&<AreaConsequence effect={q.area_effect}/>}
       {input.selected&&<button type="button" onClick={()=>{

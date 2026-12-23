@@ -99,16 +99,16 @@ it.each([['Acid Splash','239',4,'Wizard','Wizard'],['Eldritch Blast','267',2,'Wa
 
 import {AttackCast} from './AttackCast';
 const balances=[{level:2,capacity:3,remaining:2,sequence:5},{level:3,capacity:2,remaining:1,sequence:8}];
-function paidFixture(options:number[],pools=balances,save=false){
+function paidFixture(options:number[],pools=balances,save=false,extra={},label="Inflict Wounds"){
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const actor=playerActor({pc_id:'test',revision:1,operation_id:crypto.randomUUID(),created_at:'',
     digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Wizard'}])},'native');
   const send=vi.fn(async (x:any)=>x.adjust?{status:'saved'}:x.slot?
-    {status:'ask',request:'two',pools,decision:{kind:'targets',count:save?1:x.slot+1,eligible:[actor.id],area:save,ability:'constitution',dc:14,range:'Touch',components:'V, S'},bonus:7,damage_type:'Fire'}:
+    {status:'ask',request:'two',pools,decision:{kind:'targets',...extra,count:save?(label==="Inflict Wounds"?1:4):x.slot+1,eligible:[actor.id],area:save,ability:'constitution',dc:14,range:'Touch',components:'V, S'},bonus:7,damage_type:'Fire'}:
     options.length?{status:'ask',request:'one',pools,decision:{kind:'slot',options}}:{status:'hold',reason:'slots',pools});
   const casting={key:"paid",send,inspect:send} as unknown as Casting;
-  render(<AttackCast inspecting paid name={save?"Inflict Wounds":"Scorching Ray"} version="sheet" occurrence="grant"
+  render(<AttackCast inspecting paid name={save?label:"Scorching Ray"} version="sheet" occurrence="grant"
     actor={actor} draft={{entities:[actor]} as CombatEncounterDraft} close={()=>{}} casting={casting}/>);
   return send;
 }
@@ -163,4 +163,11 @@ it('restores an object consequence by program independently of creature saves',(
     view.rerender(<SavedAreaConsequence artifact={program(name)}/>);
     expect(screen.getByRole('status')).toHaveTextContent('Flammable objects in the area start burning unless worn or carried.');
   }
+});
+it('shows the sphere radius and object consequence during targeting',async()=>{
+  const area_effect=saveCatalog.rows.find(r=>r.name==='Fireball')!.save.area_effect;
+  paidFixture([3],balances,true,{shape:'sphere',extent:20,area_effect},'Fireball');
+  fireEvent.click(screen.getByRole('button',{name:'Cast Fireball'}));
+  await screen.findByText(/20 ft radius sphere/);
+  expect(screen.getByText(/Flammable objects/)).toBeTruthy();
 });
