@@ -1109,3 +1109,19 @@ def test_prior_save_is_background_for_creation(chat):
         first["user_text"], later["user_text"]]
     assert not last.get("saved_document")
     assert len(pages.list_pages(world_id=WORLD)) == 3
+
+
+
+def test_answer_to_declined_create_retains_requested_campaign(chat, monkeypatch):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="decline", title="", kind="document", session=None, campaign=None,
+                         markdown="What happened during that session?")
+    initial = chat.post("workspace", "Create a recap for Session 32 in C20. I will supply the notes next.")
+    assert not initial.get("saved_document")
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    saved = chat.post("plan", OLD, previous=initial)
+    assert "background only" not in chat.instructions
+    page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+    assert page.metadata.recap_campaign_id == "C20" and page.metadata.recap_session == 32
+    assert page.markdown == OLD
