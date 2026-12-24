@@ -625,3 +625,15 @@ test("Domain precedes World Action and binds the selected vote without adding au
   assert.deepEqual(exchange([opening, answer(1,vote),answer(2,{...action,work:"write_document"})],1)
     .map(f=>f.event),["domain","world"]);
 });
+
+test("Pending resolution only continues the registered question owner", () => {
+  const owner = "revise_passage";
+  const start = {...world, menu:["discuss",owner], reads:[], actions:[{work:null,owner}], domain:"v1"};
+  const reply = answer(1,{continuation:owner});
+  const choice = answer(2,{work:null,revision:false});
+  assert.deepEqual(exchange([start,reply,choice,answer(3,{owner,outcome:"committed"})])
+    .map(f=>f.event), ["domain","world","action","complete"]);
+  assert.deepEqual(exchange([start,answer(1,{continuation:"other"})],1).map(f=>f.event),["domain"]);
+  assert.deepEqual(exchange([start,reply,answer(2,{work:"discuss",revision:false})],1)
+    .map(f=>f.event),["domain","world"]);
+});

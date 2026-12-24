@@ -567,14 +567,22 @@ async function invoke(start: unknown) {
       let args = {};
       if (stage === "opening") {
         const opening: unknown[] = initial(textEntries(context.messages));
+        let continuing = false;
         if (domainFirst) {
           opening.push("domain_v1");
           const vote = await ask("domain", digestOf(opening));
-          fields(vote, "selected", "receipt");
-          if (typeof vote.selected !== "string" ||
-              !["remember", "understand", "imagine", "decide", "make", "change", "run"].includes(vote.selected) ||
-              typeof vote.receipt !== "string" || !/^[a-f0-9]{64}$/.test(vote.receipt)) throw Error();
-          opening.push({selected: vote.selected, receipt: vote.receipt});
+          if (vote && typeof vote === "object" && Object.hasOwn(vote, "continuation")) {
+            fields(vote, "continuation");
+            if (!actions.some(a => a.work === null && a.owner === vote.continuation)) throw Error();
+            continuing = true;
+            opening.push({continuation: vote.continuation});
+          } else {
+            fields(vote, "selected", "receipt");
+            if (typeof vote.selected !== "string" ||
+                !["remember", "understand", "imagine", "decide", "make", "change", "run"].includes(vote.selected) ||
+                typeof vote.receipt !== "string" || !/^[a-f0-9]{64}$/.test(vote.receipt)) throw Error();
+            opening.push({selected: vote.selected, receipt: vote.receipt});
+          }
         }
         const result = await ask(document ? "document" : "world", digestOf(opening));
         firstOffer = !!result && typeof result === "object" && Object.hasOwn(result, "research");
@@ -586,6 +594,7 @@ async function invoke(start: unknown) {
         if (document && (typeof result.selection !== "string" || !/^[a-f0-9]{64}$/.test(result.selection))) throw Error();
         if (typeof revision !== "boolean" || (work !== null && (typeof work !== "string" || !menu.includes(work))))
           throw Error();
+        if (domainFirst && (continuing !== (work === null) || (continuing && revision))) throw Error();
         binding = digestOf([...opening, result]);
         const proposal = !revision && proposals.find(p => p.name === work);
         activeAction = actions.find(a => a.work === work);

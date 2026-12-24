@@ -64,7 +64,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             assert doc not in str(wire) and unrelated not in str(wire)
             answers = {}
             for name, question in fields.items():
-                if name == "requested_work":
+                if name == "domain":
+                    vote = "change"
+                elif name == "requested_work":
                     vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
                 elif name == "source_scope":
                     vote = "exclude"
@@ -138,7 +140,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
 
             class Discussion(Finish):
                 async def handle_async_request(self, request):
-                    if getattr(scenario, "accent", False) or "response" in json.loads(request.content)["questions"]:
+                    questions = json.loads(request.content)["questions"]
+                    scenario.discussion_calls.append(tuple(questions))
+                    if getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
                         return await Wire().handle_async_request(request)
                     return await super().handle_async_request(request)
 
@@ -151,6 +155,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             writer = WriterWire(None, json.dumps(dict(schema="dmb_surface_evidence_answer_v8",
                 answer_segments=[dict(kind="discussion", text=answer)],
                 limitations=[], requested_detail_gaps=[])))
+            scenario.discussion_calls = []
             scenario.answer = "new"
             original = app.state.agent_turn_runtime
             app.state.agent_turn_runtime = Runtime(decision_transport=Discussion(), writer_transport=writer,
@@ -171,20 +176,20 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
 def test_direct_from_anywhere(chat, surface):
     before = chat.read()
     saved = chat.post(surface)
-    assert chat.calls == [("requested_work", "source_scope"), ("passage1",), ("writer",)]
+    assert chat.calls == [("domain",), ("requested_work", "source_scope"), ("passage1",), ("writer",)]
     assert saved["assistant_text"] == passage_action.SAVED + NEW
     assert saved["saved_passage"]["document_id"] == chat.doc
     assert chat.read().markdown == NEW
     assert chat.post(repeat=True)["turn_id"] == saved["turn_id"]
     assert chat.read().object_revision == before.object_revision + 1
-    assert len(chat.calls) == 3
+    assert len(chat.calls) == 4
     message = library.read_active_messages(WORLD)["messages"][-1]
     assert message["saved_passage"] == saved["saved_passage"]
     assert chat.undo(saved) == chat.undo(saved)
     assert chat.read().markdown == OLD
     assert chat.read().object_revision == before.object_revision + 2
     assert chat.post(repeat=True)["saved_passage"]["change"]["undo"]
-    assert len(chat.calls) == 3 and chat.read().markdown == OLD
+    assert len(chat.calls) == 4 and chat.read().markdown == OLD
 
 
 
@@ -217,7 +222,7 @@ def test_passage_continuation(chat, mode):
         assert "sensitive" not in str(saved)
         assert chat.read().markdown == ("Someone updated the account." if mode == "late_edit" else OLD)
         assert chat.post(repeat=True)["turn_id"] == saved["turn_id"]
-        assert len(chat.calls) == 3
+        assert len(chat.calls) == 4
         return
     assert "saved_passage" not in saved and chat.read() == before
     assert library.read_active_messages(WORLD)["messages"][-1]["user_question"] == saved["user_question"]
@@ -233,7 +238,7 @@ def test_passage_continuation(chat, mode):
         elif mode in ("cancel", "reject"):
             saved = chat.post("plan", "Cancel request" if mode == "cancel" else "None of these",
                               previous=saved, answer=dict(action=mode))
-            assert len(chat.calls) == 2 and chat.read() == before and "saved_passage" not in saved
+            assert len(chat.calls) == 3 and chat.read() == before and "saved_passage" not in saved
             return
         else:
             label = " · ".join(choice[x] for x in ("name", "kind", "detail"))
@@ -271,7 +276,7 @@ def test_ordinary_question_during_preview_and_bound_apply_after_navigation(chat)
     preview = chat.post("build", "Show the revised wording first without saving. " + MESSAGE)
     assert preview["user_question"]["mode"] == "preview"
     idea = chat.discuss(preview)
-    assert chat.calls[-1] == ("response",)
+    assert chat.discussion_calls == [("response",), ("domain",), ("requested_work", "source_scope")]
     assert chat.read() == before
     chat.add("Elsewhere", "Another GM note about the harbor.")
     count = len(chat.calls)
@@ -353,7 +358,7 @@ def test_document_creation(chat, surface):
     assert chat.undo(saved) == chat.undo(saved)
     assert chat.post(repeat=True)["saved_document"]["change"]["undo"]
     assert len(pages.list_pages(world_id=WORLD)) == 2
-    assert chat.calls == [("requested_work", "source_scope"), ("writer",)]
+    assert chat.calls == [("domain",), ("requested_work", "source_scope"), ("writer",)]
 
 
 @pytest.mark.parametrize("mode", ["duplicate", "decline", "missing", "preview"])
@@ -433,7 +438,8 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     from apps.live_control_server.services.provider_transcript import read_transcript
     trace, = AgentConversationService().list_context_trace_attempts(
         world_id=WORLD, turn_id=UUID(saved["turn_id"]))
-    opening, writer = read_transcript(trace)["calls"]
+    domain, opening, writer = read_transcript(trace)["calls"]
+    assert json.loads(domain["response"])["answers"]["domain"]["choice"] == "change"
     assert json.loads(opening["request"])["state"]["user_utterance"] == message
     assert json.loads(opening["response"])["answers"]["requested_work"]["choice"] == "write_document"
     assert json.loads(writer["request"]) == wire
@@ -519,7 +525,7 @@ def test_recap_argument_binding(chat, monkeypatch, case):
         else:
             result = chat.post("play", "C20 · Campaign", previous=first,
                                answer=dict(action="select", key=option["key"]))
-        assert chat.calls == [("requested_work", "source_scope"), ("writer",)]
+        assert chat.calls == [("domain",), ("requested_work", "source_scope"), ("writer",)]
         if case in ("stale", "cancel", "changed"):
             assert "saved_document" not in result
             assert len(pages.list_pages(world_id=WORLD)) == (3 if case == "changed" else 2)
@@ -660,7 +666,7 @@ def test_recap_request_cannot_edit_unbound_lore(chat):
     chat.vote = "edit_document"
     saved = chat.post("plan", "Change dusk to dawn in the Mirathorn recap, campaign C99, Session 32.")
     assert "saved_document" not in saved
-    assert chat.calls == [("requested_work", "source_scope")]
+    assert chat.calls == [("domain",), ("requested_work", "source_scope")]
     assert chat.read().markdown == OLD
 
 

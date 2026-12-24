@@ -270,6 +270,13 @@ class RetrievalRounds:
             await self._dispatch(ballot, self.client)
         finally:
             self.current = opening
+        if self.pending_answer and ballot.selection_event is not None:
+            from .conversation_opening import selected
+            owner = selected(ballot.selection_event, work=None)
+            if owner is None or ballot.authorization is not None:
+                raise ValueError("Invalid pending answer before domain selection")
+            opening.selection_event = ballot.selection_event
+            return {"continuation": owner.key}
         return opening.follow_domain(ballot)
 
     async def decide(self):

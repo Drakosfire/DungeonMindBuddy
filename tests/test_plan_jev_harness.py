@@ -1372,7 +1372,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if second_review:
         review_move = "read_source"
     class SelectEvidence(Finish):
+        provider_requests = []
+
         async def handle_async_request(self, req):
+            self.provider_requests.append(req)
             body = json.loads(req.content)
             if set(body.get("questions", {})) == {"domain"}:
                 names = body["questions"]["domain"]["criteria"]
@@ -4366,7 +4369,10 @@ def test_local_observer_parity(application_state_dsn, monkeypatch, tmp_path, req
         rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
         assert len(rows) == len(decisions.calls) == len(wire.calls) == 1
         assert rows[0].assistant_text
-        return decisions.calls[0].content, wire.calls[0].content, rows[0].assistant_text
+        domain, action = decisions.provider_requests
+        assert action is decisions.calls[0]
+        assert set(json.loads(domain.content)["questions"]) == {"domain"}
+        return domain.content, action.content, wire.calls[0].content, rows[0].assistant_text
 
     def send(profile):
         with monkeypatch.context() as patch:
@@ -4379,7 +4385,12 @@ def test_local_observer_parity(application_state_dsn, monkeypatch, tmp_path, req
     observed = send(({"version":"world_experiment_v1"}, [], retain))
     assert ordinary == observed
     rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
-    assert [r["data"]["body"].encode() for r in rows if r["kind"] in ("opening", "writer")] == list(ordinary[:2])
+    providers = [r for r in rows if r["kind"] in ("domain", "opening", "writer")]
+    assert [r["kind"] for r in providers] == ["domain", "opening", "writer"]
+    assert len({r["data"]["provider_attempt_id"] for r in providers}) == 3
+    for event, body in zip(providers, ordinary[:3], strict=True):
+        assert event["data"]["body"].encode() == body
+        assert event["data"]["sha256"] == sha256(body).hexdigest()
 
 
 def test_unread_recap_offer_survives_reclassification(application_state_dsn, monkeypatch, tmp_path, request):
