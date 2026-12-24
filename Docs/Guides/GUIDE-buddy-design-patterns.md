@@ -473,6 +473,8 @@ Never log the clipboard payload. Preserve the legacy single-attempt JSON
 reader and list missing evidence in new exports.
 Keep provider dispatch offsets and turn observations on separate timelines.
 A receipt and usage update for one attempt describe the same call.
+On an interrupted provider stream, retain only complete validated events.
+Call out any omitted tail and keep the interruption distinct from a later attempt.
 
 Saved discussion captures Responses HTTP bodies. An injected Rules-only child
 may expose only prepared requests and native SDK replies.
