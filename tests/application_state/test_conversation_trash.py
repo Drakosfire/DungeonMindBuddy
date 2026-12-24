@@ -349,7 +349,19 @@ def test_conversation_erases_files_without_an_acknowledged_trace(application_sta
     diagnostic = build_failure_diagnostic.store_failure(
         ValueError("private failure"), stage="delivery", turn_id=uuid4(), attempt=1, owner=owner,
     )["diagnostic_id"]
+    from types import SimpleNamespace
+    from apps.live_control_server.services import provider_transcript
+    trace = SimpleNamespace(world_id=owner[0], conversation_id=cid, turn_id=uuid4(), trace_id=uuid4(), attempt=1)
+    provider_transcript._save(trace, [{"request": "private"}])
+    evidence = tmp_path / "out" / "agent_request_evidence" / f"{provider_transcript._key(trace)}.json"
+    assert provider_transcript.read_transcript(trace)["calls"] == [{"request": "private"}]
+    with pytest.raises(ValueError):
+        provider_transcript.read_transcript(SimpleNamespace(**(vars(trace) | {"world_id": "other"})))
+    evidence.write_bytes(evidence.read_bytes().replace(b"private", b"changed"))
+    with pytest.raises(ValueError):
+        provider_transcript.read_transcript(trace)
     files = [
+        evidence,
         tmp_path / "out" / "agent_request_evidence" / f"{prompt_id}.json",
         tmp_path / "out" / "agent_failure_evidence" / f"{diagnostic}.json",
     ]

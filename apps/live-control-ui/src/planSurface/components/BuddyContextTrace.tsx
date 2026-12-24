@@ -1,9 +1,11 @@
+import { TraceExplorer } from "./TraceExplorer"
 import { TraceTabContext } from './ConversationReplyDetails'
 import { BuddyTraceTimeline } from './BuddyTraceTimeline'
 import { nativeRetrievalActivity } from './nativeRetrievalActivity'
 import './BuddyEvidence.css'
 import './BuddyContextTrace.css'
-import { useContext, useState } from 'react'
+import { loadTraceExport } from './traceExport'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { BuddyPromptInspector, CapturedPrompt } from './BuddyPromptInspector'
 import { traceCostEstimate } from './traceCostEstimate'
 import { authoredTraceLabel, buddyTraceText, piActionLabel, traceSnapshotLabel } from './buddyTraceText'
@@ -180,17 +182,23 @@ function traceRows(observations: BuddyTraceObservation[]): TraceRow[] {
 
 function CopyTrace({ trace }: { trace: BuddyTurnContextTrace }) {
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
   async function copy() {
+    const controller = new AbortController()
+    pending.current = controller
     setStatus('copying')
     try {
-      await navigator.clipboard.writeText(buddyTraceText(trace))
+      const bundle = await loadTraceExport(trace, controller.signal)
+      if (controller.signal.aborted) return
+      await navigator.clipboard.writeText(buddyTraceText(bundle.trace, bundle))
       setStatus('copied')
     } catch {
       setStatus('failed')
     }
   }
   return <div><button type="button" onClick={() => void copy()} disabled={status === 'copying'}
-    title="Copy the saved message, reply and captured record for this attempt as Markdown">{status === 'copying' ? 'Copying…' : 'Copy trace'}</button>
+    title="Copy private model requests, responses, history and evidence for this attempt">{status === 'copying' ? 'Copying…' : 'Copy trace'}</button>
     <span role="status">{status === 'copied' ? 'Trace copied.' : status === 'failed' ? 'Couldn’t copy the trace. Try again or allow clipboard access.' : ''}</span></div>
 }
 
@@ -253,7 +261,7 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
   const rows = traceRows(trace.observations)
   const last = trace.observations.at(-1)
   const passages = trace.observations.filter((event): event is BuddyTraceSourcePassage => event.kind === 'source_passage' || event.kind === 'source_passage_reuse')
-  const copy = <CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} />
+  const copy = <><CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} /><TraceExplorer key={trace.trace_id} trace={trace} /></>
   const diagnostics = <details onToggle={event => setPromptOpen(event.currentTarget.open)}>
     <summary>The Prompt</summary>
     {promptOpen && <BuddyPromptInspector trace={trace} />}

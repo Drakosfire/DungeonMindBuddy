@@ -425,6 +425,16 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
                         lambda **kw: provider(api_key="test", transport=httpx.MockTransport(respond), **kw))
     saved = chat.post("workspace", message, previous=prior)
     wire, = wires
+    from apps.live_control_server.services.provider_transcript import read_transcript
+    trace, = AgentConversationService().list_context_trace_attempts(
+        world_id=WORLD, turn_id=UUID(saved["turn_id"]))
+    opening, writer = read_transcript(trace)["calls"]
+    assert json.loads(opening["request"])["state"]["user_utterance"] == message
+    assert json.loads(opening["response"])["answers"]["requested_work"]["choice"] == "write_document"
+    assert json.loads(writer["request"]) == wire
+    assert writer["phase"] == opening["phase"] == "complete"
+    text = json.loads(writer["response"])["output"][0]["content"][0]["text"]
+    assert json.loads(text)["mode"] == "copy_reply"
     check_attempt()
     assert wire["model"] == model
     assert not wire["tools"] and wire["text"]["format"]["name"] == "create_document"

@@ -2403,6 +2403,21 @@ def _read_replay_assertion(world_id, turn_id, trace_id, sequence, request, opene
         raise HTTPException(status_code=exc.status_code, detail={"code": "replay_assertion_unavailable"}) from exc
 
 
+@router.get("/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/export")
+def export_world_turn_trace(world_id: str, turn_id: UUID, trace_id: UUID, request: Request):
+    from fastapi.responses import JSONResponse
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+    from apps.live_control_server.services.trace_export import export_attempt
+
+    attempts = get_world_turn_context_trace(world_id, turn_id, request).attempts
+    selected = [t for t in attempts if (t.world_id, t.turn_id, t.trace_id) == (world_id, turn_id, trace_id)]
+    if len(selected) != 1:
+        raise HTTPException(status_code=404, detail={"code": "trace_not_found"})
+    data = export_attempt(selected[0], _conversation_service(request))
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store", "Pragma": "no-cache"})
+
+
 @router.get("/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/prompt/{provider_attempt_id}")
 def get_world_turn_prompt(world_id: str, turn_id: UUID, trace_id: UUID, provider_attempt_id: UUID, request: Request):
     """Explicit developer evidence read, under the same GM/World scope as traces."""
