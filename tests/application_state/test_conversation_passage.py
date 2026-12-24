@@ -90,7 +90,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         if kwargs.get("name") == "undo_document":
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
-            return validate(scenario.edit() if callable(scenario.edit) else scenario.edit)[0]
+            edit = scenario.edit() if callable(scenario.edit) else scenario.edit
+            fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
+            return validate({**fields, **edit})[0]
         if kwargs.get("name") == "create_document":
             return validate(scenario.creation)[0]
         if callable(scenario.replacement):
@@ -411,7 +413,8 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
         if wire["text"]["format"]["name"] == "undo_document":
             output = dict(target="previous", title=None)
         if wire["text"]["format"]["name"] == "edit_document":
-            output = dict(target="previous", title="River", operation="replace", original="Dawn.", replacement="Sunrise.")
+            output = dict(target="previous", title="River", requires_recap=False, campaign=None,
+                          session=None, session_literal=None, background_campaigns=[], operation="replace", original="Dawn.", replacement="Sunrise.")
         return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1, status="completed",
             model="gpt-6-luna" if mismatch == wire["text"]["format"]["name"] else wire["model"], output=[dict(type="message", id="msg_test", role="assistant", status="completed",
                 content=[dict(type="output_text", text=json.dumps(output), annotations=[])])],
@@ -575,8 +578,13 @@ def test_recap_argument_binding(chat, monkeypatch, case):
                    else "Change dusk to dawn in that recap, Session 31.")
         if case == "unknown_campaign":
             message = "Change dusk to dawn in Crossing, campaign C99, Session 32."
+        session = 31 if case == "wrong_previous" else 32
+        chat.edit = dict(target="previous" if case == "wrong_previous" else "named", title="Crossing",
+                         operation="replace", original="dusk", replacement="dawn", requires_recap=True,
+                         session=session, session_literal=str(session),
+                         campaign={"wrong_named": "C2", "unknown_campaign": "C99"}.get(case))
         refused = chat.post("plan", message, previous=saved)
-        assert "saved_document" not in refused and chat.calls[-1] == ("requested_work", "source_scope")
+        assert "saved_document" not in refused and chat.calls[-1] == ("writer",)
         assert pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD).markdown == OLD
         return
     if case == "processing":
@@ -694,9 +702,11 @@ def test_missing_edit_arguments_never_apply_patch(chat, target, operation, reply
 
 def test_recap_request_cannot_edit_unbound_lore(chat):
     chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk",
+                     replacement="dawn", requires_recap=True, campaign="C99", session=32, session_literal="32")
     saved = chat.post("plan", "Change dusk to dawn in the Mirathorn recap, campaign C99, Session 32.")
     assert "saved_document" not in saved
-    assert chat.calls == [("domain",), ("requested_work", "source_scope")]
+    assert chat.calls == [("domain",), ("requested_work", "source_scope"), ("writer",)]
     assert chat.read().markdown == OLD
 
 
@@ -1050,9 +1060,9 @@ def test_develop_then_create(chat, monkeypatch, case):
 
 @pytest.mark.parametrize(("known", "unknown"), [("north-c2", "north-c99"), ("C20", "c99")])
 def test_unavailable_numbered_campaign(known, unknown):
-    from apps.live_control_server.services.conversation_document import _campaign_labels
+    from apps.live_control_server.services.conversation_document import _series_ids
 
-    assert _campaign_labels(f"Save the recap for {unknown}.", [known]) == {unknown}
+    assert _series_ids(f"Save the recap for {unknown}.", [known]) == {unknown}
 
 
 @pytest.mark.parametrize("followup", [True, False])
@@ -1221,6 +1231,7 @@ def test_title_only_edit_reply(chat, monkeypatch, session, campaign):
     asked = chat.post("plan", request, previous=prior)
     assert asked["assistant_text"] == "Which saved document should I change?"
     chat.edit = dict(target="named", title="Crossing", operation="replace", original="dusk", replacement="dawn")
+    chat.edit.update(requires_recap=True, campaign=campaign, session=session, session_literal=str(session))
     result = chat.post("workspace", "Crossing", previous=asked)
     if session != 32 or campaign != "C20":
         assert "saved_document" not in result and chat.read(doc).markdown == OLD
@@ -1238,6 +1249,7 @@ def test_pending_campaign_cannot_target_unbound_lore(chat, monkeypatch):
     asked = chat.post("workspace", "In the recap in C20 replace dusk with dawn.")
     assert asked["assistant_text"] == "Which saved document should I change?"
     chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    chat.edit.update(requires_recap=True, campaign="C20")
     result = chat.post("plan", "Mirathorn", previous=asked)
     assert "no matching campaign" in result["assistant_text"]
     assert "saved_document" not in result and chat.read().markdown == OLD
@@ -1297,3 +1309,14 @@ def test_campaign_cannot_migrate_between_sessions(chat, monkeypatch, topics):
     assert not result.get("saved_document")
     assert result["user_question"]["mode"] == "choose"
     assert len(pages.list_pages(world_id=WORLD)) == 2
+
+
+@pytest.mark.parametrize("content", ["Session 31 in campaign C99", "Mirathorn"])
+def test_named_edit_keeps_content_separate_from_target(chat, content):
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement=content)
+    saved = chat.post("plan", f'In Mirathorn replace “dusk” with “{content}”.')
+    assert saved["saved_document"]["document_id"] == chat.doc
+    assert chat.read().markdown == OLD.replace("dusk", content)
+    chat.undo(saved)
+    assert chat.read().markdown == OLD
