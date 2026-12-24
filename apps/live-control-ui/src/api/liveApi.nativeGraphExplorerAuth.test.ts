@@ -2289,3 +2289,14 @@ it("admits only scoped same-origin POST for a standard Combat cast", async () =>
   }
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it("allows only a dedicated visual reading trace request on image metadata", async () => {
+  const api = await setup()
+  hostedOrigin()
+  const fetch = vi.spyOn(globalThis,"fetch").mockImplementation(async()=>Response.json({}))
+  const path = "/api/live/media/images/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/metadata?visual_trace=true"
+  await api.authenticatedApiFetch(path)
+  await expect(api.authenticatedApiFetch(path+"&world_id=other")).rejects.toThrow()
+  await expect(api.authenticatedApiFetch(path,{method:"POST"})).rejects.toThrow()
+  expect(fetch.mock.calls).toHaveLength(1)
+})

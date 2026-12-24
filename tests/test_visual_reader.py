@@ -62,7 +62,12 @@ def test_reader_dispatch_contains_only_the_image_and_bounded_task(monkeypatch):
             "usage": {"input_tokens": 25, "output_tokens": 9, "total_tokens": 34},
         })
 
-    result = asyncio.run(reader.read_visual_evidence(original.getvalue(), transport=httpx.MockTransport(handle)))
+    from apps.live_control_server.services.provider_transcript import capture_calls
+    with capture_calls() as trace:
+        result = asyncio.run(reader.read_visual_evidence(original.getvalue(), transport=httpx.MockTransport(handle)))
+    call, = trace.values()
+    assert json.loads(call["request"]) == calls[0]
+    assert json.loads(call["response"])["id"] == "resp_visual_fixture"
     assert (result["width"], result["height"], result["regions"]) == (80, 50, [])
     assert result["usage"]["requested_model"] == "gpt-6-luna"
     assert len(calls) == 1

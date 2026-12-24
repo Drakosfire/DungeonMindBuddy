@@ -42,6 +42,7 @@ it('keeps unsupported catalog, public save and image editing out of guest Studio
   fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
   await screen.findByRole('link', { name: 'Download image' });
   expect(screen.queryByRole('button', { name: 'Save image' })).not.toBeInTheDocument();
+  expect(screen.queryByText("Visual reading trace")).not.toBeInTheDocument();
   expect(api.catalog).not.toHaveBeenCalled();
   guest.mockRestore();
 });
@@ -587,4 +588,26 @@ it('drops an open private trace on same-World access change', async () => {
     expect(screen.queryByTitle('Private trace')).toBeNull()
     expect(screen.queryByText('Diagnostics')).toBeNull()
   } finally { show.mockRestore(); original.close = close }
+})
+
+it('never offers or requests live reader diagnostics on a guest generation', async () => {
+  const transport = await import('../api/liveTransport')
+  const api = createPort()
+  const guest = vi.spyOn(guestSession, 'guestBuildActive').mockReturnValue(true)
+  const fetch = vi.spyOn(transport, 'authenticatedApiFetch').mockImplementation(async path => ({
+    response: Response.json(String(path).includes('capabilities') ? await api.capabilities()
+      : String(path).endsWith('/generate') ? await api.generate({} as never) : {items:[]})
+  } as Awaited<ReturnType<typeof transport.authenticatedApiFetch>>))
+  try {
+    render(<MediaImageWizard onClose={() => {}} initialPrompt="Edge"/>)
+    const generate = screen.getByRole('button', {name:'Generate image'})
+    await waitFor(() => expect(generate).toBeEnabled())
+    fireEvent.click(generate)
+    await screen.findByRole('link', {name:'Download image'})
+    expect(screen.queryByText('Visual reading trace')).toBeNull()
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('visual_trace'))).toBe(false)
+  } finally {
+    fetch.mockRestore()
+    guest.mockRestore()
+  }
 })
