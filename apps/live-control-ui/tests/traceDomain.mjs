@@ -17,6 +17,11 @@ try {
  }
  const calls=[call('domain',['remember','understand','imagine','decide','make','change','run']),
   call('requested_work',['read_source','discuss'])]
+ const request=JSON.parse(calls[1].request),response=JSON.parse(calls[1].response)
+ request.questions.source_scope={criteria:{include:'Use sources',exclude:'Skip sources'}}
+ response.answers.source_scope={choice:'include',probabilities:{include:1,exclude:0}}
+ calls[1].request=JSON.stringify(request)
+ calls[1].response=JSON.stringify(response)
  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls,
   trace:{schema:'dmb_turn_context_trace_v1',observations:[]},gaps:[]}))
  await page.locator('#parse').click()
@@ -38,4 +43,5 @@ try {
  assert.match(await display.innerText(),/Read source/)
  await page.selectOption('#view',{label:'Decisions'})
  assert.equal(await display.locator('article').count(),2)
+ assert.equal(await display.getByText('Source scope',{exact:true}).count(),1)
 }finally{await browser.close()}

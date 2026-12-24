@@ -125,7 +125,7 @@ function read(text){
   }
   const batches=new Map()
   for(const [key,v] of Object.entries(output?.answers||{})){
-   if(!obj(v)||key===routing)continue
+   if(!obj(v)||routing)continue
    const vote={name:key,answer:v,question:body?.questions?.[key]}
    const family=voteFamily(key)
    const timing={group:'decision',time:decided,order:decided??time}
