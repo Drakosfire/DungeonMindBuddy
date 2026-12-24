@@ -98,3 +98,15 @@ The trace export marked the writer transport interrupted. All four exported requ
 List estimates use traceCostEstimate and planner_pricing with zero cached input. The first two decision requests matched. Retrieval diverged on the third call with 137 candidates instead of 226. The catalog and environment differences preclude a speed or savings claim. Two signed-in isolated production checks saved answers but did not discover the requested page. Neither establishes successful hosted citation reopening.
 
 Fresh World, Build and Adventure citations use offered handles. Connected page and relationship reviews now hydrate their exact origin before existing review validation. Retain older quote-shaped records for historical replay. Literal user corrections, authored rule text and the proposed replacement in an edit have separate contracts from saved-source citations.
+
+## Existing-object Connect
+
+[Dialogue #8942](https://github.com/Drakosfire/DungeonMindBuddy/pull/8942) preserves earlier GM and assistant turns even when both endpoints are named again. [Direction #8953](https://github.com/Drakosfire/DungeonMindBuddy/pull/8953) replaces the possessive and sentence grammar check. In one request Jev selects a catalog fact and its target, or Luna selects a directed pair and its target for an open relationship. Buddy checks agreement before proceeding. The two answers come from the same model call and can agree on the wrong direction.
+
+[Serving port #8955](https://github.com/Drakosfire/DungeonMindBuddy/pull/8955) matched the four reviewed paths on main. The 233 passing Graph Connect checks on each tree used simulated decisions. They test handling of those decisions and do not establish model accuracy on OM03.
+
+Remaining in `pi_connect_evidence.py` at 826266431d3, `separate_setting` requires a reproduced context phrase separated by punctuation or a line boundary before it can narrow a clarification. The catalog fast path still relies on a literal predicate match. Preserve competing identities and the World’s allowed relationships when replacing these checks.
+
+[Activation 51676291707](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51676291707) served 5cb6d1b6616. In a signed-in disposable World, discussion of an alliance left five people and two relationships after reload. The GM then named the two people again and asked to record the relationship just discussed, omitting its label. Copy trace showed both earlier speakers in Luna’s input. Jev chose Run (64%) then Graph Connect (100%). Luna selected the directed pair, allied_with and the corresponding target. After a second reload the Graph showed exactly the intended third relationship, still five people, and the saved answer.
+
+The follow-up’s first attempt covered 5.760 seconds from trace start to close. Two Jev calls reported 2,061 input and 261 output tokens together, about $0.000086 at the displayed rates. Luna reported 973 input and 148 output tokens. The export showed no Luna price for this call. This is a hosted functional check with an allowed alliance, without a comparative Elderwyld accuracy or latency claim.
