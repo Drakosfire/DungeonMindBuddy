@@ -58,11 +58,20 @@ def offer():
 
 def exercise(monkeypatch, inputs, rows, *, visible=None, labels=None):
     async def capture(action, state, *, instructions, schema, name, effort, validate):
-        assert state == {"card": visible if visible is not None else inputs["body"], "creatures": labels or {
-            f"creature_{i}": entry[0] for i, entry in enumerate(inputs["mechanics"])}}
+        assert "".join(state["card_words"].values()) == (visible if visible is not None else inputs["body"])
+        assert state["creatures"] == (labels or {
+            f"creature_{i}": entry[0] for i, entry in enumerate(inputs["mechanics"])})
         assert name == "scene_roster"
         assert schema["properties"]["rows"]["items"]["properties"]["creatures"]["items"].get("enum", []) == list(state["creatures"])
-        return validate({"rows": rows})[0]
+        words = list(state["card_words"].values())
+        choices = []
+        for source in rows:
+            item = source.copy()
+            quote = item.pop("quote")
+            first, last = next(((i + 1, j) for i in range(len(words)) for j in range(i + 1, len(words) + 1)
+                                if "".join(words[i:j]).strip() == quote), (0, 0))
+            choices.append(dict(item, first_word=first, last_word=last))
+        return validate({"rows": choices})[0]
 
     monkeypatch.setattr(selection, "resolve_arguments", capture)
     return asyncio.run(selection.select_roster(None, **inputs))
@@ -170,13 +179,17 @@ def test_roster_provider_envelope(monkeypatch):
     def respond(request):
         wire = json.loads(request.content)
         assert not wire["tools"] and wire["text"]["format"]["name"] == "scene_roster"
-        assert json.loads(wire["input"][0]["content"]) == {
-            "card": inputs["body"], "creatures": {"creature_0": "Warden", "creature_1": "Shade"}}
+        state = json.loads(wire["input"][0]["content"])
+        assert state["creatures"] == {"creature_0": "Warden", "creature_1": "Shade"}
+        assert state["card_words"]["2"] == "Two "
+        assert state["card_words"]["8"] == "Shade "
+        fields = wire["text"]["format"]["schema"]["properties"]["rows"]["items"]["properties"]
+        assert set(fields) == {"count", "creatures", "first_word", "last_word"}
         for value in (inputs["operation_id"], inputs["pin"]["document_id"],
                       inputs["mechanics"][0][1], inputs["mechanics"][0][2]["definition_digest"]):
             assert str(value) not in request.content.decode()
-        answer = {"rows": [dict(creatures=["creature_0"], quote="Two Wardens", count=2),
-                           dict(creatures=["creature_1"], quote="A Shade", count=1)]}
+        answer = {"rows": [dict(creatures=["creature_0"], first_word=2, last_word=3, count=2),
+                           dict(creatures=["creature_1"], first_word=7, last_word=8, count=1)]}
         return httpx.Response(200, json=dict(
             id="resp_test", object="response", created_at=1, status="completed", model=action_arguments.MODEL,
             output=[dict(type="message", id="msg_test", role="assistant", status="completed",
@@ -371,3 +384,22 @@ def test_preserve_matches_until_the_gm_resolves_every_gap(monkeypatch, case):
     else:
         with pytest.raises(ValueError):
             review.with_answers({item.quote: 0 for item in review.gaps})
+
+
+@pytest.mark.parametrize("first,last", [(True, 2), (1, False), (0, 2), (1, 3), (2, 1), ("1", 2)])
+def test_unoffered_word_range_cannot_ground_roster(first, last):
+    body = "Two Wardens"
+    visible, locate = selection.retained_quote_locator(body)
+    row = dict(first_word=first, last_word=last, count=2, creatures=[])
+    with pytest.raises(ValueError, match="Invalid card word selection"):
+        selection._validate({"rows": [row]}, visible, {}, locate, selection._words(visible))
+
+
+def test_card_ids_distinguish_context_and_preserve_spacing():
+    body = "  Two Wardens flee.\nTwo\tWardens   defend.  "
+    visible, locate = selection.retained_quote_locator(body)
+    row = dict(first_word=4, last_word=6, count=2, creatures=[])
+    (rows, spans), _ = selection._validate({"rows": [row]}, visible, {}, locate, selection._words(visible))
+    assert rows[0]["quote"] == body[slice(*spans[0])] == "Two\tWardens   defend."
+    with pytest.raises(ValueError, match="Invalid roster row"):
+        selection._validate({"rows": rows}, visible, {}, locate, selection._words(visible))

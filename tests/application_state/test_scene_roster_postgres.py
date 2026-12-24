@@ -85,10 +85,10 @@ def _resolve(selected, monkeypatch, *, origin=None, world=WORLD, authorize=lambd
     async def extract(action, state, *, validate, **kwargs):
         action.renew()
         assert state["creatures"] == {"creature_0": "Ironhide Brute"}
-        quote = "Two Ironhide Brutes" if "Ironhide Brutes" in state["card"] else "Two stronger keepers"
-        assert state["card"] == f"🐉 {quote} stand guard. More might arrive.\n"
+        quote = "Two Ironhide Brutes" if "Ironhide Brutes" in "".join(state["card_words"].values()) else "Two stronger keepers"
+        assert "".join(state["card_words"].values()) == f"🐉 {quote} stand guard. More might arrive.\n"
         choices = ["creature_0"] if quote == "Two Ironhide Brutes" else []
-        return validate({"rows": [dict(creatures=choices, count=2, quote=quote)]})[0]
+        return validate({"rows": [dict(creatures=choices, count=2, first_word=2, last_word=4)]})[0]
 
     async def decide(action, request, project):
         action.renew()

@@ -131,7 +131,7 @@ async def _send_saving_card(chat, payload, selected, case, calls):
             row = json.loads(data[6:])
             if row["kind"] != "draft_requested":
                 return
-            assert calls == [("requested_work", "source_scope")] and not seen
+            assert calls == [("domain",), ("requested_work", "source_scope")] and not seen
             assert row.pop("world_id") == WORLD and row["purpose"] == "saved_scene"
             row.pop("kind")
             row.pop("schema")
@@ -186,7 +186,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         check = access.require_conversation_access
 
         def until_grounded(*args, **kwargs):
-            if ("grounding", "group_0") in calls or (case == "late_revoked" and calls):
+            if ("grounding", "group_0") in calls or (case == "late_revoked" and ("requested_work", "source_scope") in calls):
                 raise access._denied()
             return check(*args, **kwargs)
 
@@ -198,7 +198,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         binding = conversation_roster_action.PREPARE_BINDING
 
         def eligible(request, principal):
-            if calls and (case != "answer_loss" or ("answer",) in calls):
+            if ("requested_work", "source_scope") in calls and (case != "answer_loss" or ("answer",) in calls):
                 if case == "late_error":
                     raise RuntimeError("private registration detail")
                 return False
@@ -207,7 +207,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         if case == "late_removed":
             registered = conversation_opening.bindings
             monkeypatch.setattr(conversation_opening, "bindings",
-                                lambda: tuple(b for b in registered() if not calls or b is not binding))
+                                lambda: tuple(b for b in registered() if ("requested_work", "source_scope") not in calls or b is not binding))
         else:
             monkeypatch.setattr(conversation_roster_action, "PREPARE_BINDING",
                                 replace(binding, eligible=eligible))
@@ -234,7 +234,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             if "answer" in fields:
                 assert body["state"]["sheets"] == {"sheet_0": "Brute", "sheet_1": "Brutes"}
                 assert "sb_" not in str(body["state"])
-            options = {"requested_work": "prepare_combat", "source_scope": "exclude",
+            options = {"domain": "run", "requested_work": "prepare_combat", "source_scope": "exclude",
                        "grounding": "unresolved" if case in ("uncertain_missing", "uncertain_match") else "supported",
                        "answer": "cancel" if case == "cancel" else "sheet_0",
                        "group_0": "ambiguous" if ambiguous else "missing" if case in ("missing", "uncertain_missing") else "unique"}
@@ -251,7 +251,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         calls.append(("groups",))
         if case == "failed":
             raise ValueError("Provider unavailable")
-        return validate({"rows": [dict(creatures=list(state["creatures"]), count=2, quote="Two stronger keepers")]})[0]
+        return validate({"rows": [dict(creatures=list(state["creatures"]), count=2, first_word=2, last_word=4)]})[0]
 
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     monkeypatch.setattr(roster_selection, "resolve_arguments", extract)
@@ -320,7 +320,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert "prepared_roster" not in saved and read(selected).json() is None
         assert _outcome(world_chat.client, WORLD, key).json()["saved_turn"]["assistant_text"] == saved["assistant_text"]
         assert send()["turn_id"] == saved["turn_id"]
-        assert calls == [("requested_work", "source_scope")]
+        assert calls == [("domain",), ("requested_work", "source_scope")]
         with unit_of_work() as conn:
             assert conn.execute("""SELECT t.status, a.outcome FROM agent.turn t
                 JOIN agent.objective_transition a USING (turn_id) WHERE t.turn_id=%s""",
@@ -351,7 +351,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         if case not in ("saving", "saving_choice"):
             assert "unchanged" in saved["assistant_text"] and read(selected).json() is None
             assert send()["turn_id"] == saved["turn_id"]
-            assert calls == [("requested_work", "source_scope")]
+            assert calls == [("domain",), ("requested_work", "source_scope")]
             payload.pop("pending_scene")
             followup(saved, saved["turn_id"])
             return
@@ -359,7 +359,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             payload.pop("pending_scene")
     else:
         saved = send()
-    assert calls == [("requested_work", "source_scope"), ("groups",)] + ([] if case == "failed" else [("grounding", "group_0")])
+    assert calls == [("domain",), ("requested_work", "source_scope"), ("groups",)] + ([] if case == "failed" else [("grounding", "group_0")])
     previous = len(calls)
     if ambiguous:
         assert read(selected).json() is None
