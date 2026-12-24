@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
 from . import native_graph_explorer as explorer
 from .pi_graph_connect import ask_identity, identity_decision, name_matches, permitted, DirectedFact
-from .pi_connect_reasoning import interpret
+from .pi_connect_reasoning import interpret, predicate_supported
 
 
 def search(envelope, world, principal, query):
@@ -216,7 +216,7 @@ async def resolve(action, command, hits=None):
     decisions = {}
     if len(refs.groups) == 2:
         for label in graph["capabilities"]["allowed_predicates"]:
-            if permitted(graph["capabilities"], label) and any(name_matches(label.replace("_", " "), command.message.casefold())):
+            if permitted(graph["capabilities"], label):
                 for source, target in (("a", "b"), ("b", "a")):
                     decisions[f"fact_{len(decisions)}"] = dict(action="connect", source=source, target=target, predicate=label)
     if decisions:
@@ -224,9 +224,14 @@ async def resolve(action, command, hits=None):
                    for k, v in decisions.items()}
         options.update(interpret="The requested fact is not listed or needs context.", unknown="Role or direction is unspecified.")
         choice, counterpart = await identity_decision(action, state, options,
-            "Which entire directed relationship is specified? Keep role modifiers. Preserve unresolved names as groups.",
+            "Which entire directed relationship has the GM specified? Resolve references from dialogue. "
+            "Honor corrections. Assistant suggestions alone cannot establish a fact. "
+            "Keep modifiers and unresolved groups. Choose interpret for an unlisted relationship, "
+            "never its nearest match. Choose unknown for missing direction or role.",
             counterparts=refs.labels)
         if choice in decisions:
+            if not predicate_supported(decisions[choice]["predicate"], state):
+                return action.declined
             return directed(command, action.envelope, refs, dict(decisions[choice], counterpart=counterpart))
         if choice == "unknown":
             return action.declined

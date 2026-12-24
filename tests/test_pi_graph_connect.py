@@ -84,6 +84,10 @@ class Wire(httpx2.AsyncBaseTransport):
                 assert body["state"]["additional_relationship_from_new_object"] == "smuggler at"
             assert set(body["state"]) == fields
             assert set(labels) == {"graph_create_and_connect", "discuss", "clarify"}
+        elif self.selected == "interpret":
+            assert body["state"]["objects"] == {"a": "Harbor", "b": "Zara"}
+            assert {"interpret", "unknown"} < labels.keys()
+            assert "Harbor → allied with → Zara" in labels.values()
         elif body["state"]["request"] == ADD:
             assert self.opening is None  # Only a standalone legacy request may ask about action here.
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
@@ -240,7 +244,7 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
     before = _read(explorer).json()["graph"]
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
     calls, events = [], []
-    context = dict(trace=None, transport=Wire(), calls=calls, renew=lambda: None, observe=events.append)
+    context = dict(trace=None, transport=Wire("interpret"), calls=calls, renew=lambda: None, observe=events.append)
     request = connect.ConnectRequest(message)
     reply = chat.execute(request, **turn, **context)
     after = _read(explorer).json()["graph"]
@@ -259,7 +263,7 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
         assert edge == dict(source_id=ids["alice"], target_id=ids["tower"],
                             predicate="patron_of", id=reply.receipt.assertion_id)
         assert before["nodes"] == after["nodes"]
-    assert len(interpretations) == 1 and not calls
+    assert len(interpretations) == 1 and len(calls) == context["transport"].calls == 1
 
 
 def test_binding_requires_independent_mentions_and_keeps_long_labels():
@@ -2624,3 +2628,44 @@ def test_catalog_fact_direction_must_match_independent_same_call_selection():
     action = SimpleNamespace(envelope=dict(graph=graph), decide=decide, previous_user_messages=())
     output = asyncio.run(facts.resolve(action, connect.ConnectRequest("Connect Ash as mentor of Briar.")))
     assert len(calls) == 1 and "Nothing changed" in output
+
+@pytest.mark.parametrize(("message", "earlier", "expected"), [
+    ("Connect Ash as mentor of Briar.", "", "mentor_of"),
+    ("Briar’s mentor is Ash. Record it.", "", "mentor_of"),
+    ("Link Ash and Briar as discussed.", "Ash is the mentor of Briar.", "mentor_of"),
+    ("Record that relationship between Ash and Briar.", "Ash is Briar's mentor.", "mentor_of"),
+    ("Record that relationship between Ash and Briar.", "Tell me about Ash.", None),
+    ("Link Ash and Briar as discussed.", "Ash is a tormentor of Briar.", None),
+])
+def test_catalog_offers_do_not_depend_on_label_wording(monkeypatch, message, earlier, expected):
+    async def unexpected(*args):
+        pytest.fail("Catalog resolution unexpectedly reached the open resolver")
+    monkeypatch.setattr(facts, "interpret", unexpected)
+    from types import SimpleNamespace
+
+    graph = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                 for n in ("Ash", "Briar")], completeness={},
+                 capabilities=dict(connect=True, allowed_predicates=["mentor_of", "allied_with"],
+                                   allows_custom_predicates=False))
+    dialogue = (dict(role="user", content=earlier),
+                dict(role="assistant", content="Ash could be the mentor of Briar.")) if earlier else ()
+    calls = []
+    async def decide(request):
+        calls.append(request)
+        fact, target = request.questions
+        if dialogue:
+            assert request.state["dialogue"] == list(dialogue)
+        assert set(fact.option_descriptions.values()) >= {
+            "Ash → mentor of → Briar", "Briar → mentor of → Ash",
+            "Ash → allied with → Briar", "Briar → allied with → Ash",
+        }
+        return {"action": next(k for k,v in fact.option_descriptions.items() if v == "Ash → mentor of → Briar"),
+                "counterpart": next(k for k,v in target.option_descriptions.items() if v == "Briar")}
+
+    action = SimpleNamespace(envelope=dict(graph=graph), decide=decide, previous_user_messages=(), declined="clarify")
+    result = asyncio.run(facts.resolve(action, connect.ConnectRequest(message, dialogue=dialogue)))
+    assert len(calls) == 1
+    if expected:
+        assert (result.source.name, result.predicate, result.target.name) == ("Ash", expected, "Briar")
+    else:
+        assert result == "clarify"

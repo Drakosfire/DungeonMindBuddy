@@ -80,6 +80,15 @@ def directed_options(objects, required):
     return choices
 
 
+def predicate_supported(label, state):
+    """Check literal GM evidence only after resolution. Never derive the menu from prose."""
+    basis = [state["request"], *state.get("previous_user_messages", [])]
+    basis.extend(row["content"] for row in state.get("dialogue", ()) if row["role"] == "user")
+    wordings = {label, label.removesuffix("_of")}
+    return any(re.search(r"(?<![\w-])" + re.escape(phrase) + r"(?![\w-])", turn.casefold())
+               for turn in basis for term in wordings for phrase in (term, term.replace("_", " ")))
+
+
 async def interpret(action, state):
     def choice(values):
         return dict(type="string", enum=list(values))
@@ -149,13 +158,7 @@ async def interpret(action, state):
         resolution = data["action"]
         if "predicate" in data:
             label = data["predicate"]
-            basis = [state["request"], *state.get("previous_user_messages", [])]
-            basis.extend(row["content"] for row in state.get("dialogue", ()) if row["role"] == "user")
-            # Derive the evidence span from the single proposed label. A possessive
-            # supplies a relation suffix, while the actual role must occur verbatim.
-            wordings = {label, label.removesuffix("_of")}
-            if not any(re.search(r"(?<![\w-])" + re.escape(phrase) + r"(?![\w-])", turn.casefold())
-                       for turn in basis for term in wordings for phrase in (term, term.replace("_", " "))):
+            if not predicate_supported(label, state):
                 resolution = "ungrounded_predicate"
                 data = dict(action="missing_relationship")
         return data, {"connect_resolution": resolution}
