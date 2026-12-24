@@ -43,24 +43,24 @@ summary:focus-visible{outline:2px solid #85e6cf;outline-offset:2px}
 .checkpoint{margin-top:14px;padding:12px 16px;border-left:3px solid #86d7c0;background:#111b29}.checkpoint p{margin:6px 0;white-space:pre-wrap}.checkpoint blockquote{margin:6px 0;color:#c1cee1}
 nav{margin:3px 0;padding:5px 0}#flow{padding:6px 0}#flow button{padding:5px 9px}
 #display article{margin:6px 0;padding:10px 13px}
-.domainCard>small,.domainCard>h2,.domainCard>p.note{display:none}
-.domainCard .ballot{background:none;border:0;margin:0;padding:0}
-.domainCard .option-title{margin:0;gap:7px}
-.domainCard .option-title meter{margin-left:0;width:72px}
-.domainCard .option-title strong{font-size:18px;letter-spacing:-.3px}
-.domainCard .option-title span{font-size:13px;font-variant-numeric:tabular-nums}
-.domainCard .chosen{margin:6px 0 4px;padding:8px 11px;border-left:3px solid #77dbc6}
-.domainCard .chosen .prose{margin-top:3px;max-width:none}
-.domainCard .option:not(.chosen){display:grid;grid-template-columns:185px 1fr;gap:10px;align-items:start;padding:7px 0}
-.domainCard .option:not(.chosen) meter{margin-left:auto;width:47px}
-.domainCard .option:not(.chosen) .prose{color:#c0d1e5;font-size:12px}
-.domainCard summary{padding:4px 0}
-.domainCard blockquote{padding:7px 10px;margin:6px 0;max-height:9em}
-.domainCard .stamp{display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;color:#b5cadf;font-size:12px}
-.domainCard .stamp b{color:#eef4ff;font-size:14px}
-.domainCard .stamp span:last-child{margin-left:auto}
-.domainCard .meta{border-top:1px solid #34475c;margin-top:3px}
-@media(max-width:540px){.domainCard .option:not(.chosen){grid-template-columns:1fr;gap:3px}.domainCard .stamp span:last-child{margin-left:0}#display article{padding:9px}#view{width:auto}nav .row{width:auto;gap:5px}nav button,nav select{padding:6px}#flow button{min-width:128px;flex-basis:128px}}
+.routingCard>small,.routingCard>h2,.routingCard>p.note{display:none}
+.routingCard .ballot{background:none;border:0;margin:0;padding:0}
+.routingCard .option-title{margin:0;gap:7px}
+.routingCard .option-title meter{margin-left:0;width:72px}
+.routingCard .option-title strong{font-size:18px;letter-spacing:-.3px}
+.routingCard .option-title span{font-size:13px;font-variant-numeric:tabular-nums}
+.routingCard .chosen{margin:6px 0 4px;padding:8px 11px;border-left:3px solid #77dbc6}
+.routingCard .chosen .prose{margin-top:3px;max-width:none}
+.routingCard .option:not(.chosen){display:grid;grid-template-columns:185px 1fr;gap:10px;align-items:start;padding:7px 0}
+.routingCard .option:not(.chosen) meter{margin-left:auto;width:47px}
+.routingCard .option:not(.chosen) .prose{color:#c0d1e5;font-size:12px}
+.routingCard summary{padding:4px 0}
+.routingCard blockquote{padding:7px 10px;margin:6px 0;max-height:9em}
+.routingCard .stamp{display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;color:#b5cadf;font-size:12px}
+.routingCard .stamp b{color:#eef4ff;font-size:14px}
+.routingCard .stamp span:last-child{margin-left:auto}
+.routingCard .meta{border-top:1px solid #34475c;margin-top:3px}
+@media(max-width:540px){.routingCard .option:not(.chosen){grid-template-columns:1fr;gap:3px}.routingCard .stamp span:last-child{margin-left:0}#display article{padding:9px}#view{width:auto}nav .row{width:auto;gap:5px}nav button,nav select{padding:6px}#flow button{min-width:128px;flex-basis:128px}}
 #collection:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 #casePick{flex:1 1 290px;min-width:0}
 </style></head><body><main>
@@ -305,9 +305,9 @@ function field(parent,key,value){
   element(line,'div',data===null?'null':data===''?'Empty string':String(data),'prose')
  }
 }
-function questionPanel(parent,key,question,answer){
+function questionPanel(parent,key,question,answer,compact=false){
  const box=element(parent,'section',null,'ballot')
- if(key!=='domain'){
+ if(!compact){
   element(box,'small',question?.type??'Question')
  element(box,'h3',label(key))
  if(question?.question)element(box,'p',pretty(question.question))
@@ -332,11 +332,12 @@ function questionPanel(parent,key,question,answer){
  }
  if(!selected.length)element(box,'p','No selection recorded','note')
  for(const name of selected)option(box,name,true)
- if(key!=='domain'&&answer?.confidence!=null)element(box,'small','Confidence · '+pretty(answer.confidence))
+ if(!compact&&answer?.confidence!=null)element(box,'small','Confidence · '+pretty(answer.confidence))
  const others=[...options].filter(k=>!selected.includes(k)).sort((a,b)=>(scores[b]??0)-(scores[a]??0))
- if(key==='domain'){
+ if(compact&&others.length){
   const extra=element(box,'details')
-  element(extra,'summary',(selected.length?'Other domains':'Available domains')+' · '+others.length)
+  const noun=key==='domain'?'domains':'actions'
+  element(extra,'summary',(selected.length?'Other ':'Available ')+noun+' · '+others.length)
   others.forEach(k=>option(extra,k,false))
  }
  else if(others.length)fold(box,selected.length?'Other choices · '+others.length:'Available choices · '+others.length,
@@ -371,17 +372,20 @@ function writerInput(box,body,frames){
  return true
 }
 
-function inspectModel(box,s){
- const {call,body,output}=s
- const questions=body?.questions,answers=output?.answers
- if(obj(questions)||obj(answers)){
-  if(body?.state?.user_utterance)element(box,'blockquote',body.state.user_utterance)
-  if(body?.state?.surface)element(box,'p','Surface · '+body.state.surface,'note')
-  if(!parse(call.response)?.answers&&answers)element(box,'p','Selections from the recorded interpretation.','note')
+function otherVotes(box,questions,answers,primary){
   const batches=new Map()
   for(const key of new Set([...Object.keys(questions??{}),...Object.keys(answers??{})])){
+   if(key===primary)continue
    const family=voteFamily(key)
-   if(!family){questionPanel(box,key,questions?.[key],answers?.[key]);continue}
+   if(!family){
+    const answer=answers?.[key]
+    if(primary){
+     const pick=answer?.choice??answer?.selected
+     fold(box,label(key)+' · '+(typeof pick==='string'?label(pick):'Inspect choice'),
+      node=>questionPanel(node,key,questions?.[key],answer))
+    }else questionPanel(box,key,questions?.[key],answer)
+    continue
+   }
    if(!batches.has(family))batches.set(family,[])
    batches.get(family).push(key)
   }
@@ -392,6 +396,15 @@ function inspectModel(box,s){
      row=>questionPanel(row,k,questions?.[k],answers?.[k]))
    })
   }
+}
+function inspectModel(box,s){
+ const {call,body,output}=s
+ const questions=body?.questions,answers=output?.answers
+ if(obj(questions)||obj(answers)){
+  if(body?.state?.user_utterance)element(box,'blockquote',body.state.user_utterance)
+  if(body?.state?.surface)element(box,'p','Surface · '+body.state.surface,'note')
+  if(!parse(call.response)?.answers&&answers)element(box,'p','Selections from the recorded interpretation.','note')
+  otherVotes(box,questions,answers)
  }else{
   const frames=Array.isArray(body?.input)?body.input:list(body?.messages)
   if(!writerInput(box,body,frames)){
@@ -562,15 +575,16 @@ function renderStep(s,mode,parent=$('display')){
  if(s.route)explainRoute(box,s);else if(s.item)explainCheckpoint(box,s.item)
  if(s.call){
   const c=s.call,u=s.usage
-  if(s.routing==='domain'&&mode!=='History'&&mode!=='Performance'&&mode!=='Full flow'){
-   box.classList.add('domainCard')
+  if(s.routing&&mode!=='History'&&mode!=='Performance'&&mode!=='Full flow'){
+   box.classList.add('routingCard')
    const top=element(box,'div',null,'stamp')
-   element(top,'b','Domain')
+   element(top,'b',s.routing==='domain'?'Domain':'Action')
    element(top,'span',c.model)
    const ms=u?.duration_ms??c.elapsed_ms
    element(top,'span',[ms!=null?Math.round(ms)+' ms':null,u?.input_tokens!=null?u.input_tokens+' in · '+u.output_tokens+' out':null].filter(Boolean).join(' · '))
-   const q=s.body?.questions?.domain,v=s.output?.answers?.domain
-   questionPanel(box,'domain',q,v)
+   const q=s.body?.questions?.[s.routing],v=s.output?.answers?.[s.routing]
+   questionPanel(box,s.routing,q,v,true)
+   otherVotes(box,s.body?.questions,s.output?.answers,s.routing)
    const panel=box.querySelector('.ballot')
    const more=element(box,'details',null,'meta')
    element(more,'summary','Decision details & raw trace')
@@ -582,9 +596,10 @@ function renderStep(s,mode,parent=$('display')){
    if(s.body?.state?.user_utterance)element(box,'blockquote',s.body.state.user_utterance)
    const prior=exchanges(s.body)
    if(prior?.length)fold(box,'History · '+prior.length+(prior.length===1?' earlier exchange':' earlier exchanges'),node=>history(node,s.body,c))
-   detail(more,'Exact request',c.request)
-   if(c.response)detail(more,'Exact response',c.response)
-   else element(more,'p','Only the recorded interpretation is available for this response.')
+   if(c.request)detail(more,'Exact serialized request',c.request)
+   else element(more,'p','Request unavailable in this capture.')
+   if(c.response)detail(more,'Exact serialized response',c.response)
+   else element(box,'p',c.omission||(s.output?'Only the recorded interpretation is available for this response.':'Response unavailable in this capture.'))
    detail(more,'Recorded interpretation',s.snapshot)
    detail(more,'Lifecycle and usage',c.events)
    box.append(more)

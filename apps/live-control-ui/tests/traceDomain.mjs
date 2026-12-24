@@ -44,11 +44,22 @@ try {
  await display.getByText(/History · 1 earlier/).click()
  await display.getByText('The bridge fell.',{exact:true}).waitFor({timeout:2000})
  await page.locator('#next').click()
- assert.match(await display.innerText(),/Action · jev/)
+ assert.match(await display.innerText(),/Action/)
+ for(const width of [390,831,1280]){
+  await page.setViewportSize({width,height:850})
+  assert.equal(await display.locator('meter:visible').count(),1)
+  const others=display.getByText('Other actions · 1')
+  await others.click()
+  assert.equal(await display.locator('meter:visible').count(),2)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await others.click()
+  if(process.env.TRACE_PREVIEW)await page.screenshot({path:process.env.TRACE_PREVIEW+'action-'+width+'.png'})
+ }
  assert.match(await display.innerText(),/Read source/)
  await page.selectOption('#view',{label:'Decisions'})
  assert.equal(await display.locator('article').count(),2)
- assert.equal(await display.getByText('Source scope',{exact:true}).count(),1)
+ await display.getByText('Source scope · Include').click()
+ await display.getByText('Use sources',{exact:true}).waitFor({timeout:2000})
  // The collection uses the same reader and never confuses Next with another case.
  const fixture=(user,answer)=>({schema:'buddy_trace_export_v1',calls,trace:{
   schema:'dmb_turn_context_trace_v1',exchange:{user_text:user,assistant_text:answer},
