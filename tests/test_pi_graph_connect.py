@@ -2636,6 +2636,8 @@ def test_catalog_fact_direction_must_match_independent_same_call_selection():
     ("Record that relationship between Ash and Briar.", "Ash is Briar's mentor.", "mentor_of"),
     ("Record that relationship between Ash and Briar.", "Tell me about Ash.", None),
     ("Link Ash and Briar as discussed.", "Ash is a tormentor of Briar.", None),
+    ("Link Ash and Briar as discussed.", "Elm is the mentor of Oak.", None),
+    ("Link Ash and Briar as discussed.", "Ash is the mentor of Oak.", None),
 ])
 def test_catalog_offers_do_not_depend_on_label_wording(monkeypatch, message, earlier, expected):
     async def unexpected(*args):
@@ -2644,7 +2646,7 @@ def test_catalog_offers_do_not_depend_on_label_wording(monkeypatch, message, ear
     from types import SimpleNamespace
 
     graph = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
-                 for n in ("Ash", "Briar")], completeness={},
+                 for n in ("Ash", "Briar", "Oak", "Elm")], completeness={},
                  capabilities=dict(connect=True, allowed_predicates=["mentor_of", "allied_with"],
                                    allows_custom_predicates=False))
     dialogue = (dict(role="user", content=earlier),
@@ -2669,3 +2671,21 @@ def test_catalog_offers_do_not_depend_on_label_wording(monkeypatch, message, ear
         assert (result.source.name, result.predicate, result.target.name) == ("Ash", expected, "Briar")
     else:
         assert result == "clarify"
+
+
+def test_open_resolver_cannot_borrow_another_pairs_predicate(monkeypatch):
+    from types import SimpleNamespace
+
+    graph = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                 for n in ("Ash", "Briar", "Oak", "Elm")], completeness={},
+                 capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    dialogue = (dict(role="user", content="Elm is the mentor of Oak."),
+                dict(role="assistant", content="Perhaps Ash is the mentor of Briar."))
+    async def interpret(action, state):
+        assert state["dialogue"] == list(dialogue)
+        return dict(action="connect", source="a", target="b", predicate="mentor_of", counterpart="b")
+
+    monkeypatch.setattr(facts, "interpret", interpret)
+    action = SimpleNamespace(envelope=dict(graph=graph), previous_user_messages=(), declined="clarify")
+    command = connect.ConnectRequest("Connect Ash and Briar as discussed.", dialogue=dialogue)
+    assert asyncio.run(facts.resolve(action, command)) == "clarify"

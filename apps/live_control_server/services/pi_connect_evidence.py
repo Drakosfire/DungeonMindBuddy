@@ -198,6 +198,26 @@ def directed(command, envelope, refs, decision):
         revision_id=envelope["graph"]["revision_id"]))
 
 
+def grounded_pair(graph, refs, state, decision):
+    """A historical role must have a GM witness for this pair of Graph identities."""
+    predicate = decision["predicate"]
+    if predicate_supported(predicate, {"request": state["request"]}):
+        return True
+    pair = {frozenset(p.object_id for p in refs.groups[decision[key]]) for key in ("source", "target")}
+    history = list(state.get("previous_user_messages", ()))
+    history.extend(row["content"] for row in state.get("dialogue", ()) if row["role"] == "user")
+    for turn in history:
+        if not predicate_supported(predicate, {"request": turn}):
+            continue
+        witness = references(graph, turn)
+        if not isinstance(witness, References):
+            continue
+        aliases = witness.competing if len(witness.competing) >= 2 else witness.groups
+        if pair == {frozenset(p.object_id for p in witness.groups[key]) for key in aliases}:
+            return True
+    return False
+
+
 async def resolve(action, command, hits=None):
     graph = action.envelope["graph"]
     history = action.previous_user_messages
@@ -230,7 +250,7 @@ async def resolve(action, command, hits=None):
             "never its nearest match. Choose unknown for missing direction or role.",
             counterparts=refs.labels)
         if choice in decisions:
-            if not predicate_supported(decisions[choice]["predicate"], state):
+            if not grounded_pair(graph, refs, state, decisions[choice]):
                 return action.declined
             return directed(command, action.envelope, refs, dict(decisions[choice], counterpart=counterpart))
         if choice == "unknown":
@@ -264,6 +284,9 @@ async def resolve(action, command, hits=None):
         return action.declined
     if decision["action"] == "search":
         return Search(decision["query"])
+    if decision["action"] in {"connect", "resolve"} and "setting" not in decision and not grounded_pair(
+            graph, refs, state, decision):
+        return action.declined
     return directed(command, action.envelope, refs, decision)
 
 
