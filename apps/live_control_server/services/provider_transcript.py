@@ -143,11 +143,14 @@ def _finish(call):
                 return
             if decoder.unused_data or (not decoder.eof and call["phase"] != "interrupted"):
                 raise ValueError()
-        if call["phase"] == "interrupted":
-            if call.get("provider") != "fal" and chunks.startswith((b"event:", b"data:")):
+        if call.get("provider") != "fal" and chunks.startswith((b"event:", b"data:")):
+            if not chunks.endswith((b"\n\n", b"\r\n\r\n")):
+                call["phase"] = "interrupted"
+            if call["phase"] == "interrupted":
                 _interrupted_events(call, chunks)
-            else:
-                call["omission"] = "incomplete_response"
+                return
+        if call["phase"] == "interrupted":
+            call["omission"] = "incomplete_response"
             return
         text = chunks.decode("utf-8")
         if call.get("provider") == "fal":

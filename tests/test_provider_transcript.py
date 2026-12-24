@@ -175,3 +175,12 @@ def test_incomplete_stream_does_not_retain_unverified_data(bad):
     call = dict(_bytes=bad, provider="openai", encoding="identity", status=200, phase="interrupted")
     capture._finish(call)
     assert "response" not in call and "private" not in str(call)
+
+
+def test_clean_eof_without_sse_separator_is_not_a_dispatched_event():
+    prefix = b'data: {"type":"response.output_text.delta","delta":"first"}\n\n'
+    tail = b'data: {"type":"response.output_text.delta","delta":"last"}\n'
+    call = dict(_bytes=prefix + tail, provider="openai", encoding="identity", status=200, phase="complete")
+    capture._finish(call)
+    assert call["response"].encode() == prefix
+    assert call["phase"] == "interrupted" and call["omission"] == "incomplete_stream_tail"
