@@ -98,4 +98,23 @@ try {
  await page.locator('#flow').getByText('Writer’s proposed answer').click()
  assert.doesNotMatch(await display.innerText(),/what Buddy accepted/)
  assert.equal(await page.locator('#collection').isVisible(),false)
+ response.answers.source_scope={choice:'exclude',probabilities:{include:0,exclude:1}}
+ calls[1].response=JSON.stringify(response)
+ const finish={controller_attempt_id:'requested_work',operation:'finish_retrieval',selected_count:0}
+ for(const [routes,folded] of [
+  [[finish],true],[[{...finish,controller_attempt_id:'other'}],false],
+  [[{...finish,operation:'discover_more'}],false],[[{...finish,selected_count:2}],false],
+  [[finish,{...finish,operation:'select_candidates'}],false]
+ ]){
+  await page.locator('#load').click()
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls,
+   trace:{schema:'dmb_turn_context_trace_v1',observations:[],effective_retrieval_selections:routes},gaps:[]}))
+  await page.locator('#parse').click()
+  assert.equal(await page.locator('#flow').getByText('Retrieval',{exact:true}).count(),folded?0:1)
+  await page.locator('#flow').getByText(/Action ·/).click()
+  if(folded){
+   await display.getByText('Source lookup · Not requested').click()
+   await display.getByText(/finish_retrieval · Timing/).waitFor({timeout:2000})
+  }
+ }
 }finally{await browser.close()}

@@ -173,6 +173,12 @@ function read(text){
  }
  for(const item of list(t.effective_retrieval_selections)){
   const controller=byId.get(item.controller_attempt_id)
+  const action=controller&&sequence.find(step=>step.routing==='requested_work'&&step.call===controller)
+  if(action&&item.operation==='finish_retrieval'&&item.selected_count===0&&
+     list(t.effective_retrieval_selections).filter(r=>r.controller_attempt_id===item.controller_attempt_id).length===1){
+   action.finish=item
+   continue
+  }
   const receipt=controller?.events.find(e=>e.outcome==='response_received')
   const decision=t.observations.find(o=>list(o.materials).some(m=>m.item_id?.split(':').includes(item.controller_attempt_id)))
   const titles={finish_retrieval:'End retrieval round',discover_more:'Look for sources',select_candidates:'Choose sources'};sequence.push({group:'routing',name:titles[item.operation]||item.operation,route:true,time:decision?.elapsed_ms??receipt?.elapsed_ms??controller?.start_ms,item})
@@ -372,10 +378,10 @@ function writerInput(box,body,frames){
  return true
 }
 
-function otherVotes(box,questions,answers,primary){
+function otherVotes(box,questions,answers,primary,folded=false){
   const batches=new Map()
   for(const key of new Set([...Object.keys(questions??{}),...Object.keys(answers??{})])){
-   if(key===primary)continue
+   if(key===primary||(folded&&key==='source_scope'))continue
    const family=voteFamily(key)
    if(!family){
     const answer=answers?.[key]
@@ -465,7 +471,7 @@ function explainRoute(box,s){
   if(events.length&&!events.includes('read'))element(box,'p','No read step was recorded in the agent loop.')
   element(box,'p',events.map(x=>({domain:'Classify domain',world:'Choose action',context:'Prepare context',write:'Write reply',place:'Prepare suggestion',complete:'Complete',read:'Read',review:'Review evidence',choose:'Choose sources'})[x]||label(x)).join(' → '))
  }
- const next=allSteps[allSteps.indexOf(s)+1]
+ const next=allSteps[allSteps.indexOf(s.parentAction??s)+1]
  if(next)element(box,'p','Next recorded step · '+next.name,'note')
  element(box,'small',op+' · Timing refers to the associated decision, not an extra model call.')
  detail(box,'Recorded selection and controller ID',s.item)
@@ -575,6 +581,16 @@ function renderStep(s,mode,parent=$('display')){
  if(s.route)explainRoute(box,s);else if(s.item)explainCheckpoint(box,s.item)
  if(s.call){
   const c=s.call,u=s.usage
+  function lookup(){
+   if(!s.finish)return
+   const vote=s.output?.answers?.source_scope
+   const excluded=(vote?.choice??vote?.selected)==='exclude'
+   const summary=excluded?'Source lookup · Not requested':'Source lookup · No further search requested at this step'
+   fold(box,summary,node=>{
+    explainRoute(node,{item:s.finish,parentAction:s})
+    if(vote)questionPanel(node,'source_scope',s.body?.questions?.source_scope,vote)
+   })
+  }
   if(s.routing&&mode!=='History'&&mode!=='Performance'&&mode!=='Full flow'){
    box.classList.add('routingCard')
    const top=element(box,'div',null,'stamp')
@@ -584,7 +600,8 @@ function renderStep(s,mode,parent=$('display')){
    element(top,'span',[ms!=null?Math.round(ms)+' ms':null,u?.input_tokens!=null?u.input_tokens+' in · '+u.output_tokens+' out':null].filter(Boolean).join(' · '))
    const q=s.body?.questions?.[s.routing],v=s.output?.answers?.[s.routing]
    questionPanel(box,s.routing,q,v,true)
-   otherVotes(box,s.body?.questions,s.output?.answers,s.routing)
+   lookup()
+   otherVotes(box,s.body?.questions,s.output?.answers,s.routing,!!s.finish)
    const panel=box.querySelector('.ballot')
    const more=element(box,'details',null,'meta')
    element(more,'summary','Decision details & raw trace')
@@ -605,6 +622,7 @@ function renderStep(s,mode,parent=$('display')){
    box.append(more)
    return
   }
+  lookup()
   element(box,'p',[c.provider,c.api_mode,c.phase,c.provider_attempt_id].filter(Boolean).join(' · '),'note')
   const duration=u?.duration_ms??c.elapsed_ms
   const cost=u?.cost_usd??s.output?.observation?.cost_usd
