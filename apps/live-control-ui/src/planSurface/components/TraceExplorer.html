@@ -428,7 +428,7 @@ function inspectModel(box,s){
 }
 function explainRoute(box,s){
  const op=s.item.operation
- const parent=steps.find(x=>x.call?.provider_attempt_id===s.item.controller_attempt_id)
+ const parent=allSteps.find(x=>x.call?.provider_attempt_id===s.item.controller_attempt_id)
  const proof=bundle.benchmark
  const opening=proof&&s.item.controller_attempt_id&&proof.opening_provider_attempt_id===s.item.controller_attempt_id&&proof.turn===trace.turn_id
  const descriptions={
@@ -519,7 +519,10 @@ function groupRetrieval(sequence){
 function showRetrieval(box,panel){
  const batches=panel.members.filter(s=>s.votes)
  if(!batches.length){
-  for(const s of panel.members)if(s.route)explainRoute(box,s)
+  for(const s of panel.members){
+   if(s.route)explainRoute(box,s)
+   else renderStep(s,'Full flow',box)
+  }
   return
  }
  element(box,'p','Jev marked these options for inclusion. Actual reads and citations are recorded separately.','note')

@@ -66,6 +66,18 @@ try {
   await panel.getByText('Provider attempt · second').waitFor({timeout:2000})
   await page.selectOption('#view',{label:'Models'})
   assert.equal(await panel.locator('article').count(),2)
+  calls[0].application=[{operation:'read',outcome:'ok'}]
+  await page.locator('#load').click()
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls,
+    trace:{schema:'dmb_turn_context_trace_v1',observations:[],effective_retrieval_selections:[
+      {controller_attempt_id:'second',operation:'select_candidates',selected_count:1}
+    ]},gaps:[]}))
+  await page.locator('#parse').click()
+  await page.locator('#next').click()
+  assert.match(await panel.innerText(),/Jev/)
+  await page.locator('#flow button').filter({hasText:'Retrieval'}).last().click()
+  await panel.getByText(/Retrieval steps/).click()
+  await panel.getByText('Recorded controller decision').waitFor({timeout:2000})
 } finally {
   await batchBrowser.close()
 }
