@@ -168,7 +168,7 @@ async def _send_saving_card(chat, payload, selected, case, calls):
 @pytest.mark.parametrize("case", ["ready", "missing", "choice", "session_choice", "free", "failed", "cancel", "split", "revoked",
                                   "late_denied", "late_error", "late_removed", "late_revoked",
                                   "answer_loss", "bound_loss", "lost_sheet", "intervening", "owner_fault", "saving", "saving_choice", "no_save", "edited",
-                                  "other_card", "other_save", "uncertain_missing", "uncertain_match"])
+                                  "other_card", "other_save", "no_sheets", "uncertain_missing", "uncertain_match"])
 def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     """Exercise real HTTP, opening transfer, APP transactions and recovery with synthetic provider answers."""
     import json
@@ -212,7 +212,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             monkeypatch.setattr(conversation_roster_action, "PREPARE_BINDING",
                                 replace(binding, eligible=eligible))
 
-    if case == "uncertain_missing":
+    if case == "no_sheets":
         from apps.live_control_server.services import conversation_roster
         monkeypatch.setattr(conversation_roster, "iter_saved_mechanics", lambda *args, **kwargs: ())
 
@@ -372,7 +372,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             payload.pop("pending_scene")
     else:
         saved = send()
-    assert calls == [("domain",), ("requested_work", "source_scope"), ("groups",)] + ([] if case == "failed" else [("grounding", "group_0")])
+    assert calls == [("domain",), ("requested_work", "source_scope"), ("groups",)] + ([] if case in ("failed", "no_sheets") else [("grounding", "group_0")])
     previous = len(calls)
     if ambiguous:
         assert read(selected).json() is None
@@ -446,15 +446,16 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert read(selected).json() is None
     elif case == "cancel":
         assert "Cancelled" in saved["assistant_text"] and read(selected).json() is None
-    elif case in ("failed", "missing", "lost_sheet", "uncertain_missing", "uncertain_match"):
+    elif case in ("failed", "missing", "lost_sheet", "no_sheets", "uncertain_missing", "uncertain_match"):
         assert "unchanged" in saved["assistant_text"] and "prepared_roster" not in saved
         if case == "lost_sheet":
             assert "creature sheets" in saved["assistant_text"]
-        if case in ("uncertain_missing", "uncertain_match"):
-            assert "how many" in saved["assistant_text"] and "user_question" not in saved
+        if case in ("no_sheets", "uncertain_missing", "uncertain_match"):
+            assert ("how many" in saved["assistant_text"]) == (case == "uncertain_match")
+            assert "user_question" not in saved
             assert "I matched" not in saved["assistant_text"]
-            assert ("design" in saved["assistant_text"]) == (case == "uncertain_missing")
-        if case in ("missing", "uncertain_missing"):
+            assert ("design" in saved["assistant_text"]) == (case != "uncertain_match")
+        if case in ("missing", "no_sheets", "uncertain_missing"):
             assert "Two stronger keepers" in saved["assistant_text"] and "design" in saved["assistant_text"]
         assert read(selected).json() is None
     else:

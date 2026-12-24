@@ -403,3 +403,21 @@ def test_card_ids_distinguish_context_and_preserve_spacing():
     assert rows[0]["quote"] == body[slice(*spans[0])] == "Two\tWardens   defend."
     with pytest.raises(ValueError, match="Invalid roster row"):
         selection._validate({"rows": rows}, visible, {}, locate, selection._words(visible))
+
+
+def test_empty_catalog_retains_card_evidence_without_sheet_vote(monkeypatch, grounding):
+    from apps.live_control_server.services.conversation_roster_action import _review
+
+    inputs = offer()
+    inputs.update(mechanics=[], body="2 Ironhide Brutes,3 goblins attack immediately. A dragon might arrive later.")
+    review = exercise(monkeypatch, inputs, [
+        dict(creatures=[], count=2, quote="2 Ironhide Brutes"),
+        dict(creatures=[], count=3, quote="3 goblins attack immediately")])
+    assert grounding == [] and not review.composition_supported and not review.matches
+    assert [gap.reason for gap in review.gaps] == ["missing", "missing"]
+    text, question = _review(review, None)
+    assert question is None and "how many" not in text and "dragon" not in text
+    assert "2 Ironhide Brutes" in text and "3 goblins attack immediately" in text
+    assert "unchanged" in text and "design" in text
+    with pytest.raises(ValueError):
+        review.with_answers({})
