@@ -919,6 +919,25 @@ it.each(placements)("opens the shared trace only for the saved turn after naviga
   expect(requests).toHaveLength(1);
 });
 
+it("shares the evidence read with the trace toolbar across tabs", async () => {
+  const binding={worldId:"world",conversationId:thread,turnId:crypto.randomUUID()};
+  const read=vi.mocked(getWorldAgentTurnContextTrace);
+  read.mockResolvedValueOnce({schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",
+    turn_id:binding.turnId,attempts:[{schema:"dmb_turn_context_trace_v1",trace_id:"attempt",
+      world_id:"world",conversation_id:thread,turn_id:binding.turnId,attempt:1,execution_start_sequence:0,
+      started_at:"2026-10-13T00:00:00Z",closed_at:"2026-10-13T00:00:01Z",
+      terminal_status:"completed",capture_status:"complete",capture_failure_code:null,observations:[]}]});
+  render(<WorldReplyTrace {...binding} lifecycle="completed"/>);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Trace"));
+  expect(await screen.findByRole("button",{name:"Explore trace"})).toBeVisible();
+  for (const name of ["Summary","Developer","Evidence"]) {
+    fireEvent.click(screen.getByRole("tab",{name}));
+    expect(screen.getByRole("button",{name:"Copy trace"})).toBeVisible();
+  }
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it.each([false,true])("resolves the shared trace default on first open and retains the reader's choice (opened while running %s)",async early=>{
   const binding={worldId:"world",conversationId:thread,turnId:crypto.randomUUID()};
   const read=vi.mocked(getWorldAgentTurnContextTrace);
