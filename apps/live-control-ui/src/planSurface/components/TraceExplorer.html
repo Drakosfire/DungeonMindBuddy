@@ -463,9 +463,13 @@ function explainCheckpoint(box,e){
   for(const k of ['phase','code','cause_type','exception_type'])if(e[k])field(box,k,e[k])
  }else if(e.kind==='context_snapshot'){
   const proposed=e.snapshot_kind==='provider_response',accepted=e.snapshot_kind==='validated_answer'
-  element(box,'p',proposed?'This is what the writer returned, before Buddy checked it. The next checkpoint shows what Buddy accepted.':accepted?'Buddy checked the answer and recorded this text. Compare it with the reply saved in the conversation.':'Buddy recorded the information available at this point.')
+  element(box,'p',proposed?'This is what the writer returned, before Buddy checked it. Acceptance requires a separate validation record.':accepted?'Buddy checked the answer and recorded this text. Compare it with the reply saved in the conversation.':'Buddy recorded the information available at this point.')
   element(box,'small','Saved checkpoint · No additional model call')
   for(const m of list(e.materials)){
+   if(accepted&&m.item_id!=='validated-answer'){
+    field(box,'Provider input',m)
+    continue
+   }
    const data=parse(m.text),parts=list(data?.answer_segments)
    if(proposed&&parts.length){
     for(const seg of parts){

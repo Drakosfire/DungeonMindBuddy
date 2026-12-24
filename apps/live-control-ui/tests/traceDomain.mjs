@@ -54,7 +54,7 @@ try {
   schema:'dmb_turn_context_trace_v1',exchange:{user_text:user,assistant_text:answer},
   effective_retrieval_selections:[{controller_attempt_id:'requested_work',operation:'discover_more',selected_count:0}],
   observations:['provider_response','validated_answer'].map((snapshot_kind,i)=>({
-   kind:'context_snapshot',snapshot_kind,elapsed_ms:10+i,materials:[{
+   kind:'context_snapshot',snapshot_kind,elapsed_ms:10+i,materials:[{item_id:'input',text:'Context only'},{item_id:i?'validated-answer':'unvalidated-provider-answer',
     text:i?answer:JSON.stringify({answer_segments:[{kind:'discussion',text:answer}]})}]
   }))}})
  const cases=['First','Second'].map(title=>({title,traces:[fixture(title,'New'),fixture(title,'Old')]}))
@@ -73,7 +73,18 @@ try {
  assert.match(await display.innerText(),/Old/)
  await page.locator('#next').click()
  assert.match(await display.innerText(),/Exact match/)
+ assert.doesNotMatch(await display.innerText(),/Text differs/)
  assert.equal(await display.locator('pre:visible').count(),0)
  await page.locator('#next').click()
  assert.match(await display.innerText(),/Old/)
+ const stopped=fixture('Why?','Draft')
+ stopped.trace.observations.pop()
+ stopped.trace.terminal_status='interrupted'
+ stopped.trace.exchange.assistant_text=null
+ await page.locator('#load').click()
+ await page.locator('#paste').fill(JSON.stringify(stopped))
+ await page.locator('#parse').click()
+ await page.locator('#flow').getByText('Writer’s proposed answer').click()
+ assert.doesNotMatch(await display.innerText(),/what Buddy accepted/)
+ assert.equal(await page.locator('#collection').isVisible(),false)
 }finally{await browser.close()}
