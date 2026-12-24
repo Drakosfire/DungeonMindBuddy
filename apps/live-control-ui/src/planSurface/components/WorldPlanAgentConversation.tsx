@@ -7606,7 +7606,7 @@ export function WorldPlanAgentConversation({
     return <><ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
       sending={sending || buildCompose.busy || playCompose.busy} open={open} onOpenChange={(next, tab) => setOpenedTraceTurns(current => Boolean(current[key]) === next ? current : {...current, [key]: next ? tab : false})}
       onTabChange={tab => setOpenedTraceTurns(current => current[key] === tab ? current : {...current, [key]: tab})}
-      initialTab={typeof selection === 'string' ? selection : deliveryNotice(turn.lifecycle_status) || turn.lifecycle_status === 'failed' || turn.lifecycle_status === 'interrupted' ? 'timeline' : 'evidence'}
+      initialTab={typeof selection === 'string' ? selection : deliveryNotice(turn.lifecycle_status) || turn.lifecycle_status === 'failed' || turn.lifecycle_status === 'interrupted' ? 'diagnostics' : 'evidence'}
       loaded={loaded} load={(signal, disclose) => inspectSavedMessage(turn, signal, disclose)} reviewLabel={savedReview ? 'Review new page' : undefined}
       showSources={Boolean(!previewReady && turn.assistant_text && turn.lifecycle_status === 'completed' && !buildCompose.items.some(item => item.originTurnId === turn.turn_id))}>
       {!guestBuildActive() && verifiedWorldId && history?.conversation_id && <BuddyContextTraceLoader enabled={open} replyDetails omitEvidence

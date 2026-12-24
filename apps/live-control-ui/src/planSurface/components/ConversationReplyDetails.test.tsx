@@ -102,12 +102,12 @@ it('switches Trace tabs using the keyboard while keeping the selected tab focuse
   evidence.focus();
   fireEvent.keyDown(evidence, {key: 'ArrowRight'});
   expect(screen.queryByRole('tab', {name: 'Graph crawler'})).not.toBeInTheDocument();
-  const timeline = screen.getByRole('tab', {name: 'Summary'});
+  const timeline = screen.getByRole('tab', {name: 'Inspector'});
   expect(timeline).toHaveFocus();
   expect(timeline).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', timeline.id);
   fireEvent.keyDown(timeline, {key: 'End'});
-  expect(screen.getByRole('tab', {name: 'Developer'})).toHaveFocus();
+  expect(screen.getByRole('tab', {name: 'Inspector'})).toHaveFocus();
 });
 
 
@@ -117,7 +117,7 @@ it('confines saved suggestion review to Evidence when switching Trace tabs', () 
   </ConversationReplyDetails>);
   const suggestion = screen.getByRole('region', {name: 'Saved suggestion review'});
   expect(suggestion).toBeVisible();
-  for (const name of ['Summary', 'Prompt', 'Developer']) {
+  for (const name of ['Inspector']) {
     fireEvent.click(screen.getByRole('tab', {name}));
     expect(suggestion).not.toBeVisible();
   }
@@ -131,7 +131,7 @@ it('shows saved turn information only in Diagnostics',()=>{
   <TraceDiagnostics><p>Turn 6 · completed</p></TraceDiagnostics>
  </ConversationReplyDetails>);
  expect(screen.getByText('Turn 6 · completed')).not.toBeVisible();
- fireEvent.click(screen.getByRole('tab',{name:'Developer'}));
+ fireEvent.click(screen.getByRole('tab',{name:'Inspector'}));
  expect(screen.getByText('Turn 6 · completed')).toBeVisible();
 });
 
@@ -141,7 +141,7 @@ it('folds the trace with the keyboard while retaining the active tab and mounted
   render(<ConversationReplyDetails id="reply" open onOpenChange={() => {}} loaded load={load}>
     <details><summary>Captured prompt section</summary><p>Exact captured text</p></details>
   </ConversationReplyDetails>);
-  await user.click(screen.getByRole('tab', {name: 'Prompt'}));
+  await user.click(screen.getByRole('tab', {name: 'Inspector'}));
   const section = screen.getByText('Captured prompt section').closest('details')!;
   section.open = true;
 
@@ -156,7 +156,7 @@ it('folds the trace with the keyboard while retaining the active tab and mounted
   await user.keyboard(' ');
   expect(fold).toHaveFocus();
   expect(fold).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByRole('tab', {name: 'Prompt'})).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tab', {name: 'Inspector'})).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByText('Captured prompt section').closest('details')).toBe(section);
   expect(section).toHaveAttribute('open');
   expect(screen.getByText('Exact captured text')).toBeVisible();
