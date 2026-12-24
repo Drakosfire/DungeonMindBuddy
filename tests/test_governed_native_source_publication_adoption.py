@@ -762,12 +762,14 @@ def test_exact_installed_package_not_checkout_overlay():
     from pathlib import Path
 
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
-    expected = project["tool"]["uv"]["sources"]["dungeonmind"]["rev"]
-    assert installed_core_identity()["commit"] == expected
+    dependencies = project["project"]["dependencies"]
+    core = installed_core_identity()["commit"]
+    assert f"dungeonmind[postgres] @ git+https://github.com/Drakosfire/DungeonMind.git@{core}" in dependencies
     wk_url = json.loads(
         importlib.metadata.distribution("worldkeeper").read_text("direct_url.json")
     )
-    assert wk_url["vcs_info"]["commit_id"] == "ef9c50f2d6aa89a35e9408f83fc4d0ba47825ca2"
+    wk = wk_url["vcs_info"]["commit_id"]
+    assert f"worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@{wk}" in dependencies
 
 
 @pytest.fixture
