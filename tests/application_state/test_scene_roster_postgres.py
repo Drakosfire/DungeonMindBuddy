@@ -85,10 +85,10 @@ def _resolve(selected, monkeypatch, *, origin=None, world=WORLD, authorize=lambd
     async def extract(action, state, *, validate, **kwargs):
         action.renew()
         assert state["creatures"] == {"creature_0": "Ironhide Brute"}
-        quote = "Two Ironhide Brutes" if "Ironhide Brutes" in state["card"] else "Two stronger keepers"
-        assert state["card"] == f"🐉 {quote} stand guard. More might arrive.\n"
+        quote = "Two Ironhide Brutes" if "Ironhide Brutes" in "".join(state["card_words"].values()) else "Two stronger keepers"
+        assert "".join(state["card_words"].values()) == f"🐉 {quote} stand guard. More might arrive.\n"
         choices = ["creature_0"] if quote == "Two Ironhide Brutes" else []
-        return validate({"rows": [dict(creatures=choices, count=2, quote=quote)]})[0]
+        return validate({"rows": [dict(creatures=choices, count=2, first_word=2, last_word=4)]})[0]
 
     async def decide(action, request, project):
         action.renew()
@@ -808,3 +808,33 @@ def test_verified_world_cleanup_only_removes_its_receipts(scene_case, target, re
         conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
         conn.execute("SET LOCAL ROLE dmb_app_runtime")
         assert conn.execute("DELETE FROM combat.scene_roster_receipt").rowcount == removed
+
+
+def test_card_groups_without_space_use_distinct_saved_spans(selected, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from apps.live_control_server.services import conversation_roster, roster_selection
+
+    selected.obj, selected.rev = commit_plan(str(selected.obj.work_object_id),
+        selected.rev.markdown.replace("Two stronger keepers", "2 Ironhide Brutes,3 goblins"),
+        expected_world_id=WORLD, expected_revision=selected.obj.object_revision)
+
+    async def extract(action, state, *, validate, **kwargs):
+        assert state["card_words"]["5"] == ","
+        return validate({"rows": [
+            dict(creatures=["creature_0"], count=2, first_word=2, last_word=4),
+            dict(creatures=[], count=3, first_word=6, last_word=7),
+        ]})[0]
+
+    async def check(action, request, project):
+        assert [row["quote"] for row in request.state["proposed_roster"]] == ["2 Ironhide Brutes", "3 goblins"]
+        return dict(grounding="supported", group_0="unique", group_1="missing")
+
+    monkeypatch.setattr(roster_selection, "resolve_arguments", extract)
+    monkeypatch.setattr(roster_selection, "decide_arguments", check)
+    action = SimpleNamespace(calls=[], trace=None, observe=None, transport=None, renew=lambda: None)
+    review = asyncio.run(conversation_roster.select_card_roster(action, world_id=WORLD,
+        origin=_origin(selected), operation_id=uuid4(), authorize=lambda world: None))
+    row = review.matches[0].row
+    assert row.quote == "2 Ironhide Brutes" and row.start == 2 and row.end == 19
+    assert review.gaps[0].quote == "3 goblins" and read(selected).json() is None
