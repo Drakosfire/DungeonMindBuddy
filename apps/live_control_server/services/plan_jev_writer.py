@@ -666,6 +666,8 @@ class PlanJevWriter:
                 self.provider_work = build_wire(self.provider_work)
             elif receipt.work_context.surface_id == "plan":
                 self.provider_work = plan_wire(self.provider_work)
+            from application_state.agent_conversation.evidence_selection import review_frame
+            self.provider_work = review_frame(self.provider_work, self.work_frame)
             with measure("writer_output_schema"):
                 self.output_format=native_output_format(self.frame,rule_frame,
                     self.work_frame | self.provider_work,
@@ -868,10 +870,13 @@ class PlanJevWriter:
                     instructions += "\nStart with a single level-two Markdown heading for the Scene title, then a nonempty body. Use no other headings. The host adds the playable identity."
             if self.shared and self.provider_work.get('related_authored_pages', {}).get('pages'):
                 instructions += '\n' + _page_response_guidance(self.provider_work) + '\n'
+            if self.shared and "review_origins" in self.provider_work.get("build_work", {}):
+                instructions += ("\nFor a connected page or relationship choose passage_id from review_origins. "
+                                 "Buddy supplies the exact saved text. If none applies, leave collaboration null.\n")
             from application_state.agent_conversation.plan_jev_decision import connected_page_review_enabled
             if self.shared and connected_page_review_enabled(adapter._broker_execution()):
                 instructions += ('\nPrepare the requested new location page as a connected_page collaboration, '
-                    'using one included saved authored page local read_id and a unique exact quote from that page. '
+                    'selecting passage_id from review_origins. Buddy supplies the exact saved text. '
                     'Its origin is authoring context, not proof that a newly invented place is a played fact. '
                     'Use the author-selected name and scope; preserve deferred development and other-page edits '
                     'as unexecuted. Nothing has been created, saved or published. Do not write this into the Plan. '

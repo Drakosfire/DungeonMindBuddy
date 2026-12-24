@@ -656,6 +656,8 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             body_cites.extend(body)
             statement_cites.extend(statement)
             assertion_cites.extend(assertion)
+    from .evidence_selection import bind_review
+    review = bind_review(review, evidence.output_work_frame)
     if review_enabled and evidence.build_local and review is not None:
         from .native_build_work_view import resolve_selectors
         review=resolve_selectors(review,evidence.work_frame)

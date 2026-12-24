@@ -178,3 +178,90 @@ def plan_wire(work):
     pages = [p | {"markdown": project_retained_source_markdown(p["markdown"])}
              for p in related["pages"]]
     return page_wire(work | {"related_authored_pages": related | {"pages": pages}})
+
+
+def review_choices(work):
+    """Only visible, unambiguous saved origins can back a legacy review object."""
+    build = work.get("build_work")
+    if build is not None:
+        request = build.get("requested_work", {})
+        task = request.get("requested_work")
+        if request.get("barrier") or task not in ("review_connected_page", "review_relationship"):
+            return None
+        pages = build.get("related_pages", ()) if task == "review_connected_page" else ()
+        sections = build.get("saved_sections", ())
+    elif work.get("requested_work") == "review_connected_page" and indexed(work):
+        pages = work.get("related_authored_pages", {}).get("pages", ())
+        sections = ()
+    else:
+        return None
+    choices = {}
+    for section in sections:
+        text = section.get("text")
+        if section.get("body_ref") == "current_draft":
+            text = build["current_draft"].get("markdown")
+        if text:
+            label = section["selection"]
+            choices.update({f"{label}/{key}": part.text for key, part in
+                            EvidenceSelection([(label, text)]).passages.items()})
+    for page in pages:
+        label = page["selection"] if build is not None else page["read_id"]
+        choices.update({f"{label}/{key}": text for key, text in page["passages"].items()})
+    return choices
+
+
+def review_frame(work, host):
+    """Bind the actual offer to an exact saved occurrence, before generation."""
+    choices = review_choices(work)
+    if choices is None:
+        return work
+    from .build_draft_context import resolve_body_aliases
+    from .native_build_work_view import selection_aliases
+    build = "build_work" in work
+    rows = host.get("related_authored_pages", {}).get("pages", ())
+    if build:
+        aliases = selection_aliases(host)
+        originals = {aliases[str(r["read_id"])]: r["markdown"] for r in rows}
+        originals.update({aliases[str(r["read_id"])]: r["text"]
+                          for r in resolve_body_aliases(host)["artifact_under_edit"]["sections"]})
+    else:
+        originals = {f"page{i}": r["markdown"] for i, r in enumerate(rows)}
+    menu = {}
+    for key, text in choices.items():
+        body = originals[key.split("/")[0]]
+        start = body.find(text)
+        if start < 0 or body.find(text, start + 1) >= 0:
+            continue
+        if work.get("build_work", {}).get("requested_work", {}).get("requested_work") != "review_relationship":
+            line_start = body.rfind("\n", 0, start) + 1
+            end = body.find("\n", start + len(text))
+            if len(body[line_start:end if end >= 0 else None]) > 4000:
+                continue
+        menu[key] = text
+    field = "build_work" if build else "related_authored_pages"
+    return work | {field: work[field] | {"review_origins": menu}}
+
+
+def review_menu(work):
+    return work.get("build_work", work.get("related_authored_pages", {})).get("review_origins")
+
+
+def review_schema(schema, menu):
+    if not menu:
+        return {"type": "null"}
+    props = schema["properties"]
+    del props["read_id"], props["quote"]
+    props["passage_id"] = {"type": "string", "enum": list(menu)}
+    schema["required"] = list(props)
+    return schema
+
+
+def bind_review(row, work):
+    menu = review_menu(work)
+    if menu is None or not isinstance(row, dict) or row.get("kind") not in ("relationship", "connected_page"):
+        return row
+    row = dict(row)
+    key = row.pop("passage_id", None)
+    if "read_id" in row or "quote" in row or not isinstance(key, str) or key not in menu:
+        raise ValueError("Choose one offered saved origin")
+    return row | {"read_id": key.split("/")[0], "quote": menu[key]}
