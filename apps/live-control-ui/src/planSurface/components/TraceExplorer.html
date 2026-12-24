@@ -261,6 +261,35 @@ function renderStep(s,mode){
   detail(box,'Recorded selection',a)
  }
 }
+function timeline(){
+ const panel=$('display')
+ const dispatch=[]
+ const byCall=new Map(steps.filter(s=>s.call).map(s=>[s.call.provider_attempt_id,s]))
+ // Keep capture-relative offsets separate from the turn collector clock.
+ for(const call of bundle.calls){
+  const step=byCall.get(call.provider_attempt_id)
+  if(!step)continue
+  dispatch.push({...step,time:call.start_ms})
+  for(const item of list(call.application))
+   dispatch.push({group:'tool',name:'Buddy · '+item.operation,time:item.dispatch_ms,
+     item:{provider_attempt_id:call.provider_attempt_id,outcome:item.outcome}})
+ }
+ if(dispatch.length){
+  element(panel,'h2','Provider calls and application steps')
+  element(panel,'p','Offsets start at dispatch capture. Durations are per call.','note')
+  dispatch.sort((a,b)=>(a.time??Infinity)-(b.time??Infinity))
+  for(const step of dispatch)renderStep(step,'Performance')
+ }
+ if(trace.observations.length){
+  element(panel,'h2','Turn observations')
+  element(panel,'p','Offsets start at turn capture. Several observations can describe the same call.','note')
+  for(const e of trace.observations){
+   const when=Number.isFinite(e.elapsed_ms)?(e.elapsed_ms/1000).toFixed(3)+' s':'Time unavailable'
+   detail(panel,when+' · '+e.kind+' · '+(e.outcome??e.stage??''),e)
+  }
+ }
+ if(!panel.childElementCount)element(panel,'p','No timing records captured.')
+}
 function render(){
  const mode=$('view').value
  $('display').replaceChildren()
@@ -272,8 +301,7 @@ function render(){
  $('flow').scrollLeft=active.offsetLeft-$('flow').offsetLeft-15
  if(mode==='History')compare()
  if(mode==='Raw record')element($('display'),'pre',pretty(bundle))
- else if(mode==='Timeline'&&bundle.schema==='buddy_operation_trace_v1')for(const s of steps.filter(x=>x.call))renderStep(s,'Performance')
- else if(mode==='Timeline')for(const e of trace.observations)detail($('display'),(e.elapsed_ms/1000).toFixed(3)+' s · '+e.kind+' · '+(e.outcome??e.stage??''),e)
+ else if(mode==='Timeline')timeline()
  else {
   const groups={'Models':'model','History':'model','Performance':'model','Decisions':'decision','Tools & effects':'tool','Evidence':'evidence'}
   for(const s of steps)if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode])renderStep(s,mode)
