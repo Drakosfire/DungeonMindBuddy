@@ -86,7 +86,19 @@ SEVEN_WORKERS = (SIX_WORKERS[1], "ad4d1d0975585296bce67c276c60966ad1eb58c0650c61
 SEVEN_INVENTORIES = (INVENTORIES[1], "55bdcf8abe9446a6e4606e4fcfb6259898df6cd83ccbe6d1017c899597386fbc")
 
 
+DOMAIN_PAIR = ("7dad6cd9908a74f17cd3e6f944fd59f18af53ca7", "75936e3f0a1ec73c8379949af6516ddfd88786b2")
+DOMAIN_UI = ("ba5b170e8da49fb1431d30ed191d23e45ea31646ca910194f4eadbd601af8bcb",
+             "b753fc07db2cabf1b2ba7316372d5d7390dc49bc381d82e8bcd3be9059310b01")
+DOMAIN_WORKERS = (SEVEN_WORKERS[1], pi_capture.domain_capture.SCHEDULER)
+DOMAIN_ENGINE = "613345728e1b4bbf370d14808c8653bfeafd915b3a5294f89a9591f129c10e65"
+DOMAIN_REPORT = ROOT + "domain-admission.md"
+
+
 def engine_binding(arm, evidence=SIX_REPORT):
+    if evidence == DOMAIN_REPORT:
+        return dict(commit="d7e1b9d7ca8bed8fde7ca4f9df6a0a3a574fb129", inventory=DOMAIN_ENGINE, manifests={
+            "uv.lock":"365b59558fe585257ae5e9058b8c1b446f9eadc75ff2176a7372d5eb228d547d",
+            "pyproject.toml":"7a10b679b3b88f9870b8e7993a2133af30b800bb5b8e36d39939836c12b4348f"})
     idx = ARMS.index(arm)
     if evidence == SEVEN_REPORT:
         if arm == "control":
@@ -141,6 +153,10 @@ SLICE_FIVE_FILES = (
 
 def check_overlay(releases, arm, paths):
     extra = tuple(p for p in paths if not p.startswith((ROOT, "evals/twm")))
+    if releases == DOMAIN_PAIR:
+        if extra or a.git("diff","--name-only",*releases,"--","evals"):
+            raise ValueError("Unexpected serving evaluator difference")
+        return
     if releases in (SLICE_SIX, SLICE_SEVEN) and arm == "control":
         expected = a.git("diff","--name-only","--no-renames",*releases,"--","evals").splitlines()
         allowed = tuple(x for x in expected if not x.endswith(".md") and not x.startswith((ROOT,"evals/twm")))
@@ -181,7 +197,7 @@ def loop_contract(product):
 
 def options(product):
     loop = loop_contract(product)
-    if product.get("revision") in SLICE_SEVEN:
+    if product.get("revision") in SLICE_SEVEN + DOMAIN_PAIR:
         loop["native_calls"] = True
     result = dict(expected_scheduler=product["scheduler"], projection=True)
     if product["registered_reads"]:
@@ -202,6 +218,15 @@ def check_release_options(spec):
     seven = tuple(spec[k]["revision"] for k in ARMS) == SLICE_SEVEN
     if seven != (spec.get("evidence") == SEVEN_REPORT):
         raise ValueError("Wrong Slice 7 evidence")
+    domain = tuple(spec[k]["revision"] for k in ARMS) == DOMAIN_PAIR
+    if domain != (spec.get("evidence") == DOMAIN_REPORT):
+        raise ValueError("Wrong Domain evidence")
+    if domain:
+        for arm in ARMS:
+            row = spec[arm]
+            if (row["bundle"] != DOMAIN_UI[ARMS.index(arm)] or row["scheduler"] != DOMAIN_WORKERS[ARMS.index(arm)]
+                    or loop_contract(row) != dict(single_loop=True, max_reviews=2)):
+                raise ValueError("Unexpected Domain build or loop")
     if six or seven:
         workers = SEVEN_WORKERS if seven else SIX_WORKERS
         for arm, scheduler in zip(ARMS, workers, strict=True):
@@ -261,7 +286,13 @@ def products(spec):
         if a.git("cat-file", "-t", rev) != "commit":
             raise ValueError("Expected release commit")
         for path in (*LOCKS, *(ROOT + n for n in FROZEN)):
-            if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT) and path in MANIFESTS:
+            if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT, DOMAIN_REPORT) and path in MANIFESTS:
+                continue
+            if spec["evidence"] == DOMAIN_REPORT and path in (ROOT+"quality.py", ROOT+"quality.md", ROOT+"assessment.md"):
+                # Serving omits the axes and has an earlier assessment document.
+                # Both overlays must use the exact frozen benchmark editions.
+                if a.git("rev-parse", "HEAD:"+path) != a.git("rev-parse", BASE+":"+path):
+                    raise ValueError("Wrong assessment edition")
                 continue
             if tree(path) != a.git("rev-parse", BASE + ":" + path) or tree(
                 path
@@ -336,7 +367,7 @@ def inspect_pair(gate, spec, arm):
         ]
         for n in reference["dependencies"]
     }
-    if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT):
+    if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT, DOMAIN_REPORT):
         check_engine(arm, freeze["files"], spec["evidence"])
         if deps["generationengine"] != engine_binding(arm, spec["evidence"])["commit"]:
             raise ValueError("Wrong engine")
@@ -345,6 +376,10 @@ def inspect_pair(gate, spec, arm):
         for name in MANIFESTS:
             freeze["files"][name] = freeze["arm_dependencies"]["control"]["manifests"][name]
         deps["generationengine"] = freeze["arm_dependencies"]["control"]["commit"]
+    if spec["evidence"] == DOMAIN_REPORT:
+        reference = dict(reference, dependencies=dict(reference["dependencies"], generationengine=engine_binding(arm,DOMAIN_REPORT)["commit"]))
+        from evals.think_with_me.observed import PROFILE, PAIRED
+        freeze.update(profile=PROFILE, paired_fixture=PAIRED)
     if spec["evidence"] == SEVEN_REPORT:
         # The historical reference predates both engines. Only its engine moves.
         reference = dict(reference, dependencies=dict(reference["dependencies"], generationengine=ENGINES[1]))
@@ -393,6 +428,8 @@ FULL_REPORT = ROOT + "pi-composition-diagnostic-2026-12-21.md"
 
 
 def family(pair, freeze=None):
+    if freeze and freeze.get("evidence") == DOMAIN_REPORT:
+        return PREFIX + "domain-" + pair["candidate"]["revision"]
     if freeze and freeze.get("evidence")==STATIC_REPORT:
         return PREFIX+"static-"+pair["candidate"]["revision"]
     if freeze and freeze.get("evidence")==FULL_REPORT:
@@ -441,6 +478,12 @@ def plan(gate, actual, freeze):
           prior_work="The first automation attempt stopped on a deferred asset failure at B03 after seven replies. Earlier interrupted and split runs remain separate.",
           success="Verify all 99 new originals and measure under 60 seconds overhead. No promotion.",
           repeat_reason="Independent transport and orchestration experiment with a new browser and build contract. No prior receipt reused.")
+    if freeze.get("evidence") == DOMAIN_REPORT:
+        result.update(
+            question="Does Domain then Action improve delivered help over the serving Jev opening?",
+            prior_work="Right Action full menu 92/103 vs 93/103. Development classification alone cannot prove delivered help.",
+            repeat_reason="First whole conversation assessment of the two-call release against its serving parent.",
+        )
     return result
 
 
@@ -474,8 +517,10 @@ def matched(spec, arm, pair):
     if spec["pair"]["first"] != "control" or spec["pair"]["arm"] != arm:
         raise ValueError("Unregistered build or schedule")
     releases = tuple(pair[k].get("revision") for k in ARMS)
-    if releases in (SLICE_SIX, SLICE_SEVEN):
+    if releases in (SLICE_SIX, SLICE_SEVEN, DOMAIN_PAIR):
         inventories = SEVEN_INVENTORIES if releases == SLICE_SEVEN else INVENTORIES
+        if releases == DOMAIN_PAIR:
+            inventories = (DOMAIN_ENGINE,)*2
         deps = dict(spec["runtime"]["dependencies"])
         if deps["generationengine"]["sha256"] != inventories[ARMS.index(arm)]:
             raise ValueError("Wrong installed engine inventory")
@@ -493,9 +538,11 @@ class ReleasePair(c3.LocalPair):
         self.products = freeze["products"]
         self.family = family(self.products, freeze)
         self.options = options(self.products[arm])
+        if spec["evidence"] == DOMAIN_REPORT and arm == "candidate":
+            self.experiment = {"version": "world_experiment_v1"}
 
     def verify_browser_entry(self, recipe):
-        if self.release_spec["evidence"] not in (STATIC_REPORT, SIX_REPORT, SEVEN_REPORT):
+        if self.release_spec["evidence"] not in (STATIC_REPORT, SIX_REPORT, SEVEN_REPORT, DOMAIN_REPORT):
             return super().verify_browser_entry(recipe)
         # Byte-for-byte registered UI on both arms, including all lazy chunks.
         from evals.buddy_benchmark.browser_capture import verified_bundle
@@ -527,6 +574,10 @@ class ReleasePair(c3.LocalPair):
             if gate.load(p)["status"] != "blocked"
         ] != ["started"]:
             raise ValueError("Release already attempted")
+        if self.release_spec["evidence"] == DOMAIN_REPORT:
+            from evals.think_with_me.observed import PAIRED
+            if gate.load(self.recipe)["logical_sha256"] != PAIRED:
+                raise ValueError("Wrong synthetic template")
         counts = super().construct()
         clone = json.loads((self.current[2] / "clone.json").read_bytes())
         check_schemas(dict(self.spec, app=clone))
