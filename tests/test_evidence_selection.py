@@ -73,3 +73,20 @@ def test_session_selection_uses_only_the_offered_record():
     for bad in ({"selection_id": "record0.0"}, {"supporting_quote": "Open"}):
         with pytest.raises(ValueError):
             bind_session(row | bad, work)
+
+
+def test_focused_coordinates_exclude_duplicate_beyond_visible_source():
+    from application_state.agent_conversation.native_execution import FocusedRecapRead
+    from application_state.agent_conversation.evidence_selection import page_wire
+    from types import SimpleNamespace
+
+    text = "Élan. Élan. ![map](dmb-media:private)\n" + "x" * 8100 + " Élan."
+    focus = FocusedRecapRead.model_construct(markdown=text)
+    assert focus.locate("Élan.") is None
+    spans = focus.offered_spans()
+    assert (0, 5) in spans.values() and (6, 11) in spans.values()
+    assert (text.rindex("Élan."), len(text)) not in spans.values()
+    work = dict(saved_work={"read_id": "page0"}, related_authored_pages={
+        "pages": [dict(read_id="page0", markdown="Élan. Élan. [Image]")]})
+    packet = page_wire(work, SimpleNamespace(focused_recap=focus))
+    assert list(packet["related_authored_pages"]["pages"][0]["passages"].values()) == ["Élan.", "Élan."]

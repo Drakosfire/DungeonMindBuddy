@@ -76,13 +76,20 @@ def page_catalog(work):
                              for page in work["related_authored_pages"]["pages"])
 
 
-def page_wire(work):
+def page_wire(work, saved=None):
     if sessions := work.get("completed_sessions"):
         work = work | {"completed_sessions": sessions | {"format": "session_selection_v1"}}
     related = work.get("related_authored_pages")
     if not related or not related.get("pages"):
         return work
-    choices = page_catalog(work).by_source()
+    catalog = page_catalog(work)
+    choices = catalog.by_source()
+    focus = getattr(saved, "focused_recap", None)
+    if focus is not None:
+        alias = work["saved_work"]["read_id"]
+        allowed = focus.offered_spans()
+        choices[alias] = {key: p.text for key, p in catalog.passages.items()
+                          if p.source == alias and (p.start, p.end) in allowed}
     pages = []
     for original in related["pages"]:
         page = dict(original)

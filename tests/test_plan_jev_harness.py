@@ -1869,7 +1869,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 page, = work["related_authored_pages"]["pages"]
                 assert page["role"] == "saved_session_recap_v1" and page["session"] == 31
                 assert page["campaign_group"] == 1 and "east" not in json.dumps(page)
-                assert sum(map(len, page["passages"].values())) <= 8000 and req.content.count(b"silver bell") == 1
+                assert "[Image" not in str(page["passages"]) and sum(map(len, page["passages"].values())) <= 8000 and req.content.count(b"silver bell") == 1
                 assert b"Unread ending" not in req.content and b"dmb-media:" not in req.content
                 assert "A designated session recap can establish" in packet["instructions"]
                 assert "nor what actually happened" not in packet["instructions"]
@@ -3785,7 +3785,7 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
         assert stop.review.move == "finish" and stop.review.basis_event_id == event.event_id
     if kind == "review":
         claim, = turn.completion.answer_segments
-        assert claim.source == "scene_note" and claim.support.quote == "The ferryman joined."
+        assert claim.source == "scene_note" and claim.support.quote == "The ferryman joined. The boat left."
     if surface == "build":
         from application_state.agent_conversation.world_session_records import visible_record
         assert len(event.record.session.title) == 240

@@ -283,6 +283,10 @@ def normalize_native_segment(row, *, draft_record, saved_sections, related_pages
                         and str(read.read_id) == selected), None)
         if focused is not None:
             material[selected], locate = focused.visible_excerpt()[1], focused.locate
+            if passage is not None:
+                span = focused.offered_spans().get((passage.start, passage.end))
+                def locate(quote):
+                    return span if quote == passage.text else None
         elif projected_pages and selected in material:
             from .model_markdown import retained_quote_locator
             material[selected], locate = retained_quote_locator(material[selected])

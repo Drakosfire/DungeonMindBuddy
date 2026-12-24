@@ -698,7 +698,8 @@ def validate_claims(completion, execution):
                 quote = excerpt.decode("utf-8")
                 if isinstance(read, FocusedRecapRead):
                     start = len(content[:passage.start_byte].decode("utf-8"))
-                    if read.locate(quote) != (start, start + len(quote)):
+                    span = (start, start + len(quote))
+                    if read.locate(quote) != span and span not in read.offered_spans().values():
                         raise ValueError("Focused recap passage outside visible evidence")
             except UnicodeDecodeError as error:
                 raise ValueError("Related page passage must contain complete UTF-8 characters") from error

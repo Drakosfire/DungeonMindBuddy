@@ -615,7 +615,7 @@ class PlanJevWriter:
                 from application_state.agent_conversation.native_evidence_view import discussion_wire_frame
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
                 from application_state.agent_conversation.evidence_selection import page_wire
-                self.provider_work = page_wire(self.provider_work)
+                self.provider_work = page_wire(self.provider_work, proof.get("discussion_saved"))
                 wire = self.provider_frame
                 if pi_project is not None and not rule_frame.lookups:
                     wire = discussion_wire_frame(self.provider_frame, self.provider_work, turn.graph_context_execution)
