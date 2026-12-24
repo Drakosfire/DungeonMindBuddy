@@ -94,9 +94,15 @@ def _discussion(turn, observed, context):
     pairs = context["completed_exchanges"]
     if not pairs:
         return []
+    # An initial creation with no command can ask for missing content. A
+    # resolved choice, cancellation or committed write closes that context.
     with pages.page_read_snapshot() as conn:
         rows = conn.execute("""SELECT t.turn_id,t.user_text,t.status,
-                EXISTS(SELECT 1 FROM agent.capability_claim c WHERE c.turn_id=t.turn_id)
+                EXISTS(SELECT 1 FROM agent.capability_claim c WHERE c.turn_id=t.turn_id
+                    AND NOT EXISTS (SELECT 1 FROM agent.objective_transition o
+                        WHERE o.turn_id=c.turn_id AND o.capability=c.capability
+                        AND c.capability='write_document' AND o.outcome='rejected'
+                        AND o.previous_question IS NULL))
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s AND sequence<%s
             ORDER BY sequence DESC LIMIT %s""",
             (turn.world_id, turn.conversation_id, turn.sequence, len(pairs))).fetchall()
