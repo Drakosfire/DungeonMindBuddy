@@ -6,13 +6,16 @@ from pydantic import BaseModel, ConfigDict
 from application_state.content import page_presentation as presentation
 
 
-class Patch(BaseModel):
+class PatchFields(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     target: Literal["named", "previous", "unresolved"]
     title: str
     operation: Literal["replace", "before", "after", "append", "rewrite", "clarify", "unsupported"]
-    original: str
     replacement: str
+
+
+class Patch(PatchFields):
+    original: str
 
     def apply(self, markdown, layout):
         envelope = presentation.leading_yaml(markdown)
