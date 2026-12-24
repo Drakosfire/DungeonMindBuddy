@@ -651,3 +651,5 @@ Tests enumerate reachability for the primary and alternate development labels
 and all domains for unresolved cases. That is a static coverage check, not
 a model result. Freeze the paths across A–D and report menu exclusions even
 when the predicted domain is wrong.
+
+[First matched Domain and Action results](right-action-domain-results.md)
