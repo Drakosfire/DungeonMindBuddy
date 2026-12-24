@@ -38,7 +38,7 @@ The two isolated Session 32 replays matched the actual #380 Action request bytes
 
 ### Creation writer boundary
 
-After write_document, the writer receives the complete conversation and resolves content, copy, blank or missing material. A missing-material response carries a question and cannot carry a title or campaign binding. No document command is issued. The trace distinguishes that outcome from accepted document arguments. The old decline route in row 03 describes the baseline. The new schema removes its open-ended chat alternative. Keep live verification of the changed writer separate from the Action-only release and from historical trace replay.
+After write_document, the writer receives the complete conversation and resolves content, copy, blank or missing material. A missing-material response identifies missing events, selection or subject. Buddy renders the question. The response cannot carry prose, a title or campaign binding. No document command is issued. The trace distinguishes that outcome from accepted document arguments. The old decline route in row 03 describes the baseline. The new schema removes its open-ended chat alternative. Keep live verification of the changed writer separate from the Action-only release and from historical trace replay.
 
 ## Downstream register
 

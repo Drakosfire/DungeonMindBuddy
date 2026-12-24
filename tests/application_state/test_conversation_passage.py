@@ -361,7 +361,7 @@ def test_document_creation(chat, surface):
     assert chat.calls == [("domain",), ("requested_work", "source_scope"), ("writer",)]
 
 
-@pytest.mark.parametrize("mode", ["duplicate", "decline", "missing", "preview", "empty_question", "mixed_question"])
+@pytest.mark.parametrize("mode", ["duplicate", "decline", "missing", "preview", "false_save", "mixed_question"])
 def test_document_no_effect(chat, mode):
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
@@ -369,16 +369,16 @@ def test_document_no_effect(chat, mode):
         chat.creation.update(title="MIRATHORN")
     elif mode == "decline":
         chat.creation.update(mode="decline", markdown="")
-    elif mode == "empty_question":
-        chat.creation.update(mode="missing_material", title="", kind="document", markdown=" ")
+    elif mode == "false_save":
+        chat.creation.update(mode="need_notes", title="", kind="document", markdown="I saved the recap.")
     elif mode == "mixed_question":
-        chat.creation.update(mode="missing_material", markdown="Which notes?")
+        chat.creation.update(mode="need_notes", markdown="")
     elif mode == "missing":
         chat.creation.update(mode="copy_reply", markdown="")
     else:
         chat.creation.update(mode="preview")
     saved = chat.post("workspace", "Show me a potential page.")
-    assert saved["assistant_text"] != "What would you like to explore next?"
+    assert saved["assistant_text"] not in ("I saved the recap.", "What would you like to explore next?")
     assert "saved_document" not in saved
     assert chat.read().markdown == OLD
     assert len(pages.list_pages(world_id=WORLD)) == 2
@@ -407,7 +407,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
         wires.append(wire)
         output = dict(mode="copy_reply", title="River", kind="document", session=None, campaign=None, markdown="")
         if mismatch == "missing_material":
-            output.update(mode="missing_material", title="", markdown="Which part of the crossing should I include?")
+            output.update(mode="need_selection", title="", markdown="")
         if wire["text"]["format"]["name"] == "undo_document":
             output = dict(target="previous", title=None)
         if wire["text"]["format"]["name"] == "edit_document":
@@ -448,13 +448,13 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert json.loads(writer["request"]) == wire
     assert wire["instructions"].startswith("The selected action is write_document.")
     assert set(wire["text"]["format"]["schema"]["properties"]["mode"]["enum"]) == {
-        "compose", "copy_reply", "blank", "missing_material"}
+        "compose", "copy_reply", "blank", "need_notes", "need_selection", "need_subject"}
     assert writer["phase"] == opening["phase"] == "complete"
     text = json.loads(writer["response"])["output"][0]["content"][0]["text"]
     if mismatch == "missing_material":
-        assert json.loads(text)["mode"] == "missing_material"
+        assert json.loads(text)["mode"] == "need_selection"
         assert writer["application"][0]["outcome"].startswith("Missing document material.")
-        assert saved["assistant_text"] == "Which part of the crossing should I include?"
+        assert saved["assistant_text"] == "Which part of our conversation should I save?"
         assert not saved.get("saved_document")
         return
     assert json.loads(text)["mode"] == "copy_reply"
@@ -1116,8 +1116,9 @@ def test_prior_save_is_background_for_creation(chat):
     first = chat.post("workspace", "Create a lore document called Crossing. " + OLD)
     assert first.get("saved_document")
     later = chat.discuss(first, "What about the crossing?")
-    chat.creation.update(mode="missing_material", title="", kind="document", markdown="Who witnessed the crossing?")
+    chat.creation.update(mode="need_subject", title="", kind="document", markdown="")
     last = chat.post("plan", NEW, previous=later)
+    assert last["assistant_text"] == "What should the new document cover?"
     assert "first 1 completed_exchanges are background only" in chat.instructions
     assert [pair["earlier_request"] for pair in chat.input["completed_exchanges"]] == [
         first["user_text"], later["user_text"]]
@@ -1129,10 +1130,10 @@ def test_prior_save_is_background_for_creation(chat):
 def test_answer_to_missing_material_retains_requested_campaign(chat, monkeypatch):
     _bind_campaigns(monkeypatch)
     chat.vote = "write_document"
-    chat.creation = dict(mode="missing_material", title="", kind="document", session=None, campaign=None,
-                         markdown="What happened during that session?")
+    chat.creation = dict(mode="need_notes", title="", kind="document", session=None, campaign=None, markdown="")
     initial = chat.post("workspace", "Create a recap for Session 32 in C20. I will supply the notes next.")
     assert not initial.get("saved_document")
+    assert initial["assistant_text"] == "What happened during the session?"
     chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
     saved = chat.post("plan", OLD, previous=initial)
     assert "background only" not in chat.instructions

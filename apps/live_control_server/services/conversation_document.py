@@ -25,9 +25,16 @@ _MISSING_REPLY = "I couldn’t match the complete reply. Please paste the text t
 _NO_CAMPAIGN = "There are no available campaigns for this recap."
 
 
+_QUESTIONS = {
+    "need_notes": "What happened during the session?",
+    "need_selection": "Which part of our conversation should I save?",
+    "need_subject": "What should the new document cover?",
+}
+
+
 class Creation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    mode: Literal["compose", "copy_reply", "blank", "missing_material"]
+    mode: Literal["compose", "copy_reply", "blank", "need_notes", "need_selection", "need_subject"]
     title: str
     kind: Literal["recap", "lore", "document"]
     session: int | None
@@ -57,10 +64,11 @@ _INSTRUCTIONS = (
     "the GM in user_utterance or earlier_request for this material, never from earlier_reply alone. "
     "Prefer current explicit identifiers. For missing or conflicting identifiers use null. "
     "Copy the campaign identifier verbatim. Otherwise use lore for lore or document for general prose "
-    "and null for session and campaign. Use missing_material only when essential content is unavailable, "
-    "including when the GM will send notes later. Ask one specific question for that material in "
-    "markdown, with empty title, kind document and null identifiers. Never ask for approval, "
-    "invent missing events or claim a save. A missing title alone does not require a question."
+    "and null for session and campaign. If essential material is missing, select need_notes for play events "
+    "the GM still needs to supply, need_selection when multiple passages could be meant, or "
+    "need_subject if no topic is available. For these modes return empty title and markdown, "
+    "kind document and null identifiers. Never invent events. A missing title alone does not "
+    "require a question."
 )
 
 
@@ -121,17 +129,16 @@ def _discussion(turn, observed, context):
 def _describe_creation(data):
     if not isinstance(data, str):
         return "Document arguments accepted"
-    return "Missing document material. Asked for the required content without issuing a command."
+    return f"Missing document material. Buddy selected this question without issuing a command: {data}"
 
 
 def _materialize(raw, state):
     output = Creation.model_validate(raw)
-    if output.mode == "missing_material":
-        question = output.markdown.strip()
-        if (not question or output.title or output.kind != "document"
+    if output.mode in _QUESTIONS:
+        if (output.markdown or output.title or output.kind != "document"
                 or output.session is not None or output.campaign is not None):
-            raise ValueError("Expected only a question about missing material")
-        return question, {}
+            raise ValueError("A material request cannot supply prose or document arguments")
+        return _QUESTIONS[output.mode], {}
     if output.mode == "copy_reply":
         if output.markdown or not state["completed_exchanges"]:
             raise ValueError("Missing unambiguous previous reply")
