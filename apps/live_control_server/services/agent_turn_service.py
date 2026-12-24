@@ -9796,16 +9796,22 @@ def execute_agent_turn(
                         code="rules_execution_unavailable", status_code=503, provider_dispatched=False)
                 result = rules_only_adapter.run_observed(guarded_run, invocation)
             else:
-                result = run_with_private_evidence(
-                    selected_runtime, invocation,
-                    binding={
-                        "world_id": canonical_world_id,
-                        "turn_id": str(running_turn.turn_id) if running_turn else request.turn_id,
-                        "conversation_id": str(running_turn.conversation_id) if running_turn else None,
-                        "attempt": running_turn.attempt if running_turn else None,
-                        "trace_id": trace.trace_id,
-                    },
-                )
+                from contextlib import nullcontext as no_capture
+                from .provider_transcript import saved_scope
+                scope = (saved_scope(renewer, conversation_service)
+                         if type(selected_runtime) is SavedDiscussion and running_turn is not None
+                         and renewer is not None and conversation_service is not None else no_capture())
+                with scope:
+                    result = run_with_private_evidence(
+                        selected_runtime, invocation,
+                        binding={
+                            "world_id": canonical_world_id,
+                            "turn_id": str(running_turn.turn_id) if running_turn else request.turn_id,
+                            "conversation_id": str(running_turn.conversation_id) if running_turn else None,
+                            "attempt": running_turn.attempt if running_turn else None,
+                            "trace_id": trace.trace_id,
+                        },
+                    )
             if plan_continuity and result.status == "ok":
                 if not result.runtime_session_id:
                     raise AgentTurnServiceError(

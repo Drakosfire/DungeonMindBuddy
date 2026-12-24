@@ -426,7 +426,7 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
     from apps.live_control_server.services.saved_discussion import SavedDiscussion
 
     note = "Retain this exact saved scene detail. " * 400
-    _, _, execute, retained, read_retained = case(tmp_path, monkeypatch, surface, note=note)
+    req, service, execute, retained, read_retained = case(tmp_path, monkeypatch, surface, note=note)
     monkeypatch.setenv("OPENAI_API_KEY", "fixture")
     calls = []
 
@@ -439,7 +439,7 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
             assert body["input"][0]["content"].count(note) == 1
             assert note not in body["instructions"]
         if surface == "plan" and len(calls) == 1:
-            return httpx.Response(200, json={"status": "completed", "output": [{
+            return httpx.Response(200, json={"object":"response","status": "completed", "output": [{
                 "type": "function_call", "call_id": "call_1", "name": "lookup_rules",
                 "arguments": json.dumps({"question": "Can I end my move in a prone ally space?",
                                          "ruleset_id": "dnd_2024_srd_5_2_1"})}]})
@@ -450,7 +450,7 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
                 "rules_segments": [{"kind": "rules_claim", "text": capsule["excerpt_text"],
                                     "support_ids": [capsule["support_id"]]}],
                 "ordered_refs": [{"domain": "rules", "segment_index": 0}]})
-        return httpx.Response(200, json={"status": "completed", "output": [{
+        return httpx.Response(200, json={"object":"response","status": "completed", "output": [{
             "type": "message", "role": "assistant",
             "content": [{"type": "output_text", "text": text}]}]})
 
@@ -459,6 +459,14 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
     assert response.answer.status == "ok"
     assert execute(runtime, replay=True).answer.text == response.answer.text
     assert len(calls) == (2 if surface == "plan" else 1)
+    from apps.live_control_server.services.trace_export import export_attempt
+    world = req.owner_scope.world_id
+    saved, = service.list_turns(world, service.get_world_pointer(world).active_conversation_id)
+    trace, = service.list_context_trace_attempts(world_id=world, turn_id=getattr(saved, "envelope", saved).turn_id)
+    records = export_attempt(trace, service)["calls"]
+    assert [json.loads(c["request"]) for c in records] == calls
+    assert all(c["response_format"] == "http" and json.loads(c["response"])["object"] == "response" for c in records)
+    assert "Bearer fixture" not in json.dumps(records)
     assert read_retained() == retained
 
 
@@ -500,3 +508,15 @@ def test_response_usage_counts_cached_subset_once():
         "input_tokens_details": {"cached_tokens": 80}, "output_tokens_details": {"reasoning_tokens": 10}}))
     assert usage["uncached_input_tokens"] == 20 and usage["total_tokens"] == 130
     assert usage["reasoning_tokens"] == 10
+
+
+def test_invalid_receipt_cannot_advance_diagnostic_phase():
+    from apps.live_control_server.services.rules_only_runtime import RulesOnlyRuntime
+    runtime = object.__new__(RulesOnlyRuntime)
+    runtime.failure = None
+    runtime.last_provider_attempt_id = uuid4()
+    runtime._entered = runtime._received = False
+    recorded = []
+    runtime._record = recorded.append
+    assert not runtime.record_lifecycle({"transition": "response_received"})
+    assert recorded == []

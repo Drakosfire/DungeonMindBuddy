@@ -34,7 +34,7 @@ class RulesOnlyRuntime:
 
     def run_observed(self, run, invocation):
         from .agent_context_trace_collector import ContextTraceCollector
-        from .provider_transcript import _persist
+        from .provider_transcript import _persist, direct_scope
 
         self._calls = {}
         self._started = monotonic()
@@ -43,11 +43,12 @@ class RulesOnlyRuntime:
         except Exception:
             logging.getLogger(__name__).warning("Rules trace unavailable")
         try:
-            return run(self.invocation(invocation), self.authorize, request_budget=self.budget,
-                       on_graph_operation=self.broker_operation,
-                       on_provider_lifecycle=self.record_lifecycle,
-                       on_native_provider_reply=self.capture_native_provider_reply,
-                       native_rules_capture_required=True)
+            with direct_scope(self._calls, self._started, self):
+                return run(self.invocation(invocation), self.authorize, request_budget=self.budget,
+                           on_graph_operation=self.broker_operation,
+                           on_provider_lifecycle=self.record_lifecycle,
+                           on_native_provider_reply=self.capture_native_provider_reply,
+                           native_rules_capture_required=True)
         finally:
             _persist(self, self._calls)
 
@@ -69,6 +70,9 @@ class RulesOnlyRuntime:
             if lookup is not None:
                 call["application"].append(dict(operation="lookup_rules", outcome=lookup["resultJson"],
                                                 dispatch_ms=now))
+                return
+            if call.get("response_format") == "http":
+                call["application"].append(dict(operation="native lifecycle", outcome=transition, dispatch_ms=now))
                 return
             call.update(phase=transition, elapsed_ms=now-call["start_ms"])
             if reply is not None and reply.status != "failed":
@@ -166,8 +170,6 @@ class RulesOnlyRuntime:
             if self.failure is not None or self.last_provider_attempt_id is None:
                 return False
             transition = lifecycle.get("transition")
-            if transition in {"sdk_entered", "response_received", "known_not_sent", "outcome_unknown"}:
-                self._record(transition)
             if transition == "sdk_entered":
                 if self._entered:
                     raise ValueError("Rules-only SDK entry was already acknowledged")
@@ -183,6 +185,8 @@ class RulesOnlyRuntime:
                 self.failure = ValueError("Rules-only provider delivery did not complete")
             else:
                 raise ValueError("Unknown Rules-only provider lifecycle")
+            if transition == "response_received" or not self._received:
+                self._record(transition)
             return True
         except Exception as exc:
             self.failure = exc

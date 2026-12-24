@@ -231,3 +231,69 @@ def operation_trace(world_id, operation, calls, outcome, result):
     return dict(schema="buddy_operation_trace_v1", world_id=world_id,
                 operation=operation, outcome=outcome, result=result,
                 calls=list(calls.values()), gaps=gaps)
+
+
+_direct = ContextVar("direct_discussion_capture", default=None)
+
+
+@contextmanager
+def direct_scope(calls, started, rules=None):
+    token = _direct.set((calls, started, rules))
+    try:
+        yield
+    finally:
+        _direct.reset(token)
+
+
+@contextmanager
+def saved_scope(renewer, service):
+    """Only a claimed conversation attempt may own a persisted transcript."""
+    from types import SimpleNamespace
+    from .agent_context_trace_collector import ContextTraceCollector
+
+    try:
+        collector = ContextTraceCollector(SimpleNamespace(renewer=renewer, service=service))
+    except Exception:
+        logging.getLogger(__name__).warning("Saved discussion trace unavailable")
+        yield
+        return
+    calls = {}
+    try:
+        with direct_scope(calls, monotonic()):
+            yield
+    finally:
+        _persist(SimpleNamespace(context_capture=collector), calls)
+
+
+def send_discussion(client, request, *, request_id, provider, model, mode):
+    """The direct Responses adapter uses HTTPX outside GenerationEngine."""
+    scope = _direct.get()
+    if scope is None:
+        return client.send(request)
+    calls, started, rules = scope
+    before = monotonic()
+    response = None
+    try:
+        response = client.send(request)
+        return response
+    finally:
+        try:
+            raw = request.content.decode("utf-8")
+            key = str(rules.last_provider_attempt_id) if rules is not None else request_id
+            call = calls.get(key)
+            if rules is None:
+                call = calls[key] = dict(provider_attempt_id=key, provider=provider, model=model,
+                                         api_mode=mode, request=raw, start_ms=(before-started)*1000)
+            if call is None or call["request"] != raw:
+                raise ValueError("Unbound discussion call")
+            call.update(response_format="http", api_request_id=request_id,
+                        elapsed_ms=(monotonic()-before)*1000, phase="interrupted")
+            if response is not None:
+                call.update(status=response.status_code, phase="complete")
+                if response.is_success:
+                    call.update(encoding="identity", _bytes=response.content)
+                    _finish(call)
+                else:
+                    call["omission"] = "provider_error_body"
+        except Exception:
+            logging.getLogger(__name__).warning("Direct provider record unavailable")

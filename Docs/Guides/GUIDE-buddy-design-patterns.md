@@ -472,7 +472,8 @@ includes private prompts, history, provider outputs and source passages.
 Never log the clipboard payload. Preserve the legacy single-attempt JSON
 reader and list missing evidence in new exports.
 
-The older Rules-only child exposes prepared requests and native SDK replies.
+Saved discussion captures Responses HTTP bodies. An injected Rules-only child
+may expose only prepared requests and native SDK replies.
 Label that format separately from raw HTTP, retain each lookup with its
 producing call and leave interrupted replies absent.
 
