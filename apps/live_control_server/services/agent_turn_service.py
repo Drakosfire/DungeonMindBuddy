@@ -9274,7 +9274,9 @@ def execute_agent_turn(
                 adapter.build_intent_access = _pending_build_app_access(canonical_world_id, authorize_build_world, native_principal)
             adapter.prepare_deferred_build_query = prepare_deferred_build_query
             adapter.build_image_owner = operator_subject
-            return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
+            from .provider_transcript import capture_dispatch
+            with capture_dispatch(adapter):
+                return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
         if governed:
             if (request.world_question and native_principal is not None and native_principal.role == "gm"
                     and native_principal.auth_method != "hosted_guest" and callable(authorize_build_world)):
@@ -9350,8 +9352,10 @@ def execute_agent_turn(
                 retained_navigation = conversation_service.retained_graph_navigation(
                     world_id=canonical_world_id, conversation_id=conversation_id,
                     authority=authority, previous_turns=previous_turns)
-            return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace,
-                dialogue=history, retained_navigation=retained_navigation)
+            from .provider_transcript import capture_dispatch
+            with capture_dispatch(adapter):
+                return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace,
+                    dialogue=history, retained_navigation=retained_navigation)
         span_id = trace.start_phase("runtime_dispatch")
         try:
             invocation = replace(
@@ -9445,9 +9449,11 @@ def execute_agent_turn(
                 run_options["source_read_enabled"] = True
             if adapter.context_read_enabled:
                 run_options["context_read_enabled"] = True
-            policy_result = guarded_run(
-                invocation, adapter.authorize, **run_options,
-            )
+            from .provider_transcript import capture_dispatch
+            with capture_dispatch(adapter):
+                policy_result = guarded_run(
+                    invocation, adapter.authorize, **run_options,
+                )
             trace.capture_accounting(
                 model_calls=policy_result.model_calls,
                 extra_warnings=policy_result.telemetry_warnings,

@@ -1,0 +1,66 @@
+import gzip
+from types import SimpleNamespace
+
+import pytest
+from generationengine.dispatch_observation import DispatchObservation
+
+from apps.live_control_server.services import provider_transcript as capture
+
+
+@pytest.mark.parametrize("mode", ["normal", "early", "http", "event", "compressed", "oversized", "raw", "storage"])
+def test_private_observation_never_changes_delivery(monkeypatch, mode):
+    saved = []
+    adapter = SimpleNamespace(context_capture=SimpleNamespace(trace=object()))
+
+    def save(trace, calls):
+        saved.extend(calls)
+        if mode == "storage":
+            raise OSError("unavailable")
+
+    monkeypatch.setattr(capture, "_save", save)
+    monkeypatch.setattr(capture, "MAX_PROMPT_BYTES", 256)
+    text = 'data: {"type":"response.output_text.delta","delta":"hello"}\n\n'
+    if mode in ("http", "event"):
+        text = 'data: {"type":"response.failed","response":{"error":"private"}}\n\n'
+    body = text.encode() * (10 if mode in ("oversized", "raw") else 1)
+    compressed = mode in ("compressed", "oversized")
+    if compressed:
+        body = gzip.compress(body)
+    events = []
+
+    def emit(phase, payload=b"", **kwargs):
+        events.append(phase)
+        sink(DispatchObservation("id", "openai", "responses", "model", phase, 0., payload, **kwargs))
+
+    def observe(callback):
+        from contextlib import nullcontext
+        nonlocal sink
+        sink = callback
+        return nullcontext()
+
+    sink = None
+    monkeypatch.setattr(capture, "observe_dispatch", observe)
+    with capture.capture_dispatch(adapter):
+        emit("prepared", b"{}")
+        emit("sending")
+        emit("headers", status=401 if mode == "http" else 200,
+             encoding="gzip" if compressed else "identity")
+        emit("chunk", body)
+        emit("interrupted" if mode == "early" else "complete")
+    call, = saved
+    assert events.count("sending") == 1 and call["phase"] == events[-1]
+    if mode in ("http", "event", "oversized", "raw"):
+        assert "response" not in call and "omission" in call and "private" not in str(call.get("response"))
+    else:
+        assert call["response"] == text
+
+
+@pytest.mark.parametrize("text", [
+    'data: {"type":"response.error","message":"private"}',
+    'data: {"type":"response.unknown","message":"private"}',
+    '{"message":"credential echoed"}',
+    'event: response.failed\ndata: {"type":"response.output_text.delta","delta":"private"}\n\n',
+    'data: {"message":"private"}\n\n',
+])
+def test_unrecognized_success_or_failure_event_is_withheld(text):
+    assert not capture._safe_response(text)
