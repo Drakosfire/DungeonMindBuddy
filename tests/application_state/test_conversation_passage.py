@@ -348,7 +348,7 @@ def test_selected_original_cannot_be_redirected_to_another_valid_paragraph(chat,
 @pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
 def test_document_creation(chat, surface):
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     saved = chat.post(surface, "Save a new page called River. " + OLD)
     assert saved["assistant_text"] == "Created “River”."
     link = saved["saved_document"]
@@ -364,7 +364,7 @@ def test_document_creation(chat, surface):
 @pytest.mark.parametrize("mode", ["duplicate", "decline", "missing", "preview", "false_save", "mixed_question"])
 def test_document_no_effect(chat, mode):
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     if mode == "duplicate":
         chat.creation.update(title="MIRATHORN")
     elif mode == "decline":
@@ -405,7 +405,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     def respond(request):
         wire = json.loads(request.content)
         wires.append(wire)
-        output = dict(mode="copy_reply", title="River", kind="document", session=None, campaign=None, markdown="")
+        output = dict(mode="copy_reply", title="River", kind="document", session=None, session_literal=None, campaign=None, markdown="")
         if mismatch == "missing_material":
             output.update(mode="need_selection", title="", markdown="")
         if wire["text"]["format"]["name"] == "undo_document":
@@ -511,7 +511,7 @@ def test_recap_argument_binding(chat, monkeypatch, case):
     _bind_campaigns(monkeypatch, unavailable=case == "unavailable")
     from application_state.unit_of_work import unit_of_work
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, session_literal="32", campaign="C20", markdown=OLD)
     message = "Save a new Session 32 recap for C20. " + OLD
     if case in ("choose", "chat_cancel", "text_cancel", "stale", "cancel", "changed"):
         chat.creation.update(campaign=None)
@@ -553,10 +553,12 @@ def test_recap_argument_binding(chat, monkeypatch, case):
         chat.creation.update(campaign="C2")
     elif case == "other":
         message += " Also C2."
+        chat.creation.update(campaign=None)
     elif case == "wrong_session":
         chat.creation.update(session=31)
     elif case == "multiple":
         message += " Include Session 31."
+        chat.creation.update(session=None, session_literal=None)
     elif case in {"omitted", "unavailable"}:
         chat.creation.update(campaign=None)
     saved = chat.post("workspace", message)
@@ -617,7 +619,7 @@ def test_recap_argument_binding(chat, monkeypatch, case):
 @pytest.mark.parametrize("changed", [False, True])
 def test_duplicate_requires_explicit_separate_choice(chat, changed):
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Mirathorn", kind="lore", session=None, campaign=None, markdown=NEW)
+    chat.creation = dict(mode="compose", title="Mirathorn", kind="lore", session=None, session_literal=None, campaign=None, markdown=NEW)
     first = chat.post("build", "Save a new Mirathorn page. " + NEW)
     choice, = first["user_question"]["choices"]
     assert choice["kind"] == "Create separate copy"
@@ -641,7 +643,7 @@ def test_duplicate_requires_explicit_separate_choice(chat, changed):
 
 def test_edit_previous_document(chat):
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     first = chat.post(message="Save a new page called River. " + OLD)
     document = first["saved_document"]["document_id"]
     chat.vote = "edit_document"
@@ -712,7 +714,7 @@ def test_quoted_title_in_previous_result_edit(chat, case, tmp_path):
     selection = "named" if case.endswith("_named") else "previous"
     case = case.removesuffix("_named")
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="River", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     first = chat.post(message="Save a new page called River. " + OLD)
     document = first["saved_document"]["document_id"]
     if case == "stale":
@@ -738,7 +740,7 @@ def test_quoted_title_in_previous_result_edit(chat, case, tmp_path):
 @pytest.mark.parametrize("mode", ["discussion", "two", "three", "action", "other", "undone", "stale_browser"])
 def test_followup_through_discussion(chat, mode):
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     saved = chat.post(message="Save a new page called Crossing. " + OLD)
     doc = saved["saved_document"]["document_id"]
     topic = "What about Mirathorn?" if mode == "other" else "Discuss the mood of that scene."
@@ -777,7 +779,7 @@ def test_prior_correction_across_discussion(chat, competing, monkeypatch):
 
     monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 2)
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     saved = chat.post(message="Save a new page called Crossing. " + OLD)
     doc = saved["saved_document"]["document_id"]
     latest = saved
@@ -804,7 +806,7 @@ def test_prior_correction_across_discussion(chat, competing, monkeypatch):
 @pytest.mark.parametrize("selection", ["named", "previous"])
 def test_title_in_replacement_after_long_discussion(chat, selection):
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     saved = chat.post(message="Save a new page called Crossing. " + OLD)
     doc = saved["saved_document"]["document_id"]
     correction = "Later, change the word dusk. Just discuss for now."
@@ -867,7 +869,7 @@ def test_chat_undo_target(chat, mode, monkeypatch):
     from application_state.unit_of_work import unit_of_work
 
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     first = chat.post("workspace", "Create Sundial. " + OLD)
     latest = first
     if mode != "created":
@@ -907,7 +909,7 @@ def test_chat_undo_target(chat, mode, monkeypatch):
 def test_chat_undo_execution(chat, mode):
     if mode == "creation":
         chat.vote = "write_document"
-        chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+        chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
         saved = chat.post("workspace", "Create Sundial. " + OLD)
     else:
         chat.vote = "edit_document"
@@ -966,7 +968,7 @@ def _bind_campaigns(monkeypatch, *, unavailable=False):
     monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
 
 
-@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown"])
+@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown", "comparison", "words", "corrected"])
 def test_develop_then_create(chat, monkeypatch, case):
     _bind_campaigns(monkeypatch)
     topics = ["Session 32 for C20. The courier reached the crossing at dusk.",
@@ -987,22 +989,36 @@ def test_develop_then_create(chat, monkeypatch, case):
         topics.append("Also compare C2.")
     if case == "prior_unknown":
         topics.append("Actually, campaign C99.")
+    if case == "comparison":
+        topics.append("Compare with Session 31 in C2 for background only.")
+    if case == "words":
+        topics[0] = "For C20, session thirty-two. The courier arrived at dusk."
+    if case == "corrected":
+        topics.extend(["I meant Session 31 in C2.", "Correction, use Session 32 in C20 after all."])
     latest = None
     for topic in topics:
         earlier, latest = latest, chat.discuss(latest, topic)
     message = "Create a new document page, of type recap and populate it with these details"
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=NEW)
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, session_literal="32", campaign="C20", markdown=NEW)
     if case == "lore":
         message = "Create a new lore document with these details."
-        chat.creation.update(kind="lore", session=None, campaign=None)
+        chat.creation.update(kind="lore", session=None, session_literal=None, campaign=None)
+    if case == "words":
+        chat.creation.update(session_literal="thirty-two")
+    if case == "multiple":
+        chat.creation.update(session=None, session_literal=None)
+    if case == "campaign":
+        chat.creation.update(campaign=None)
+    if case in ("unknown", "bare_unknown", "prior_unknown"):
+        chat.creation.update(campaign="C99")
     if case == "bare_unknown":
         message += " for C99"
     if case == "unknown":
         message += " for campaign C99"
     if case == "override":
         message = "Create the recap from those details for Session 33 in C20."
-        chat.creation.update(session=33)
+        chat.creation.update(session=33, session_literal="33")
     result = chat.post("build", message, previous=earlier if case == "stale" else latest)
     if case in ("multiple", "missing", "campaign", "stale", "unknown", "bare_unknown", "prior_unknown"):
         assert not result.get("saved_document")
@@ -1054,7 +1070,7 @@ def test_successive_document_undo(chat, mode, monkeypatch):
     from application_state.agent_conversation import document_destination
     monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 1)
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     previous = chat.post("workspace", "Create Sundial. " + OLD)
     edits = []
     for old, new in [("dusk", "dawn"), ("dawn", "noon"), ("noon", "midnight")]:
@@ -1090,7 +1106,7 @@ def test_successive_document_undo_stops_after_creation(chat):
     chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
     older = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     created = chat.post("workspace", "Create Sundial. " + OLD, previous=older)
     chat.vote = "edit_document"
     chat.edit = dict(target="previous", title="Sundial", operation="replace", original="dusk", replacement="noon")
@@ -1119,7 +1135,7 @@ def test_same_notes_after_creation_or_recall(chat, monkeypatch, pending):
     prior = chat.discuss(None, first)
     if pending:
         chat.vote = "write_document"
-        chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32,
+        chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, session_literal="32",
                              campaign="C20", markdown=OLD)
         saved = chat.post("plan", OLD, previous=prior)
         assert chat.input == dict(user_utterance=OLD, completed_exchanges=[
@@ -1140,7 +1156,7 @@ def test_same_notes_after_creation_or_recall(chat, monkeypatch, pending):
 
 def test_prior_save_is_background_for_creation(chat):
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, session_literal=None, campaign=None, markdown=OLD)
     first = chat.post("workspace", "Create a lore document called Crossing. " + OLD)
     assert first.get("saved_document")
     later = chat.discuss(first, "What about the crossing?")
@@ -1158,11 +1174,11 @@ def test_prior_save_is_background_for_creation(chat):
 def test_answer_to_missing_material_retains_requested_campaign(chat, monkeypatch):
     _bind_campaigns(monkeypatch)
     chat.vote = "write_document"
-    chat.creation = dict(mode="need_notes", title="", kind="document", session=None, campaign=None, markdown="")
+    chat.creation = dict(mode="need_notes", title="", kind="document", session=None, session_literal=None, campaign=None, markdown="")
     initial = chat.post("workspace", "Create a recap for Session 32 in C20. I will supply the notes next.")
     assert not initial.get("saved_document")
     assert initial["assistant_text"] == "What happened during the session?"
-    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, session_literal="32", campaign="C20", markdown=OLD)
     saved = chat.post("plan", OLD, previous=initial)
     assert "background only" not in chat.instructions
     page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
@@ -1174,10 +1190,10 @@ def test_answer_to_missing_material_retains_requested_campaign(chat, monkeypatch
 def test_failed_creation_does_not_supply_a_campaign(chat, monkeypatch):
     _bind_campaigns(monkeypatch)
     chat.vote = "write_document"
-    chat.creation = dict(mode="invalid", title="", kind="document", session=None, campaign=None, markdown="")
+    chat.creation = dict(mode="invalid", title="", kind="document", session=None, session_literal=None, campaign=None, markdown="")
     first = chat.post("workspace", "Create a recap for Session 32 in C20.")
     assert not first.get("saved_document")
-    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, session_literal="32", campaign="C20", markdown=OLD)
     second = chat.post("plan", "Save a recap for Session 32. " + OLD, previous=first)
     assert "background only" in chat.instructions
     assert not second.get("saved_document") and second["user_question"]["mode"] == "choose"
@@ -1187,7 +1203,7 @@ def test_failed_creation_does_not_supply_a_campaign(chat, monkeypatch):
 def test_title_only_edit_reply(chat, monkeypatch, session, campaign):
     _bind_campaigns(monkeypatch)
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, session_literal="32", campaign="C20", markdown=OLD)
     saved = chat.post("workspace", "Create a recap for Session 32 in C20. " + OLD)
     doc = saved["saved_document"]["document_id"]
     correction = "Use dawn instead of dusk. Reject noon."

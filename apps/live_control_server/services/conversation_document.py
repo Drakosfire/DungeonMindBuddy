@@ -38,6 +38,7 @@ class Creation(BaseModel):
     title: str
     kind: Literal["recap", "lore", "document"]
     session: int | None
+    session_literal: str | None
     campaign: str | None
     markdown: str
 
@@ -46,6 +47,7 @@ def _schema():
     # Use the exact nullable form dispatched by GenerationEngine.
     schema = Creation.model_json_schema()
     schema["properties"]["session"] = {"type": ["integer", "null"]}
+    schema["properties"]["session_literal"] = {"type": ["string", "null"]}
     schema["properties"]["campaign"] = {"type": ["string", "null"]}
     return schema
 
@@ -62,7 +64,11 @@ _INSTRUCTIONS = (
     "completed exchanges, including early details and later corrections. Omit rejected alternatives. "
     "Use session and campaign identifiers supplied by "
     "the GM in user_utterance or earlier_request for this material, never from earlier_reply alone. "
-    "Prefer current explicit identifiers. For missing or conflicting identifiers use null. "
+    "Bind only the destination. Comparisons, background events, titles and quoted examples "
+    "can refer to other sessions or campaigns. Apply the latest correction. Do not carry a "
+    "campaign from an unrelated session. If destinations compete without a resolution use null. "
+    "Return session as a positive integer and session_literal as the exact number alone copied "
+    "from the GM (for example 32 or thirty-two). When absent return null for both. "
     "Copy the campaign identifier verbatim. Otherwise use lore for lore or document for general prose "
     "and null for session and campaign. If essential material is missing, select need_notes for play events "
     "the GM still needs to supply, need_selection when multiple passages could be meant, or "
@@ -83,8 +89,17 @@ def _mentioned(text, identifier):
     return re.search(r"(?<![\w.-])" + re.escape(identifier) + r"(?![\w-]|\.[\w.-])", text) is not None
 
 
-def _sessions(message):
-    return set(re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", message))
+def _session_supported(output, requests):
+    """Check the selected literal against GM evidence. The resolver owns its meaning."""
+    value, literal = output.session, output.session_literal
+    if value is None or not 1 <= value <= 2147483647 or not literal or literal != literal.strip():
+        return False
+    if literal.isdecimal():
+        if literal.lstrip("0") != str(value):
+            return False
+    elif not any(c.isalpha() for c in literal) or any(c.isnumeric() for c in literal):
+        return False
+    return any(_mentioned(request, literal) for request in requests)
 
 
 def _campaign_labels(text, campaigns):
@@ -134,6 +149,8 @@ def _describe_creation(data):
 
 def _materialize(raw, state):
     output = Creation.model_validate(raw)
+    if output.kind != "recap" and output.session_literal is not None:
+        raise ValueError("Session evidence allowed only for a recap")
     if output.mode in _QUESTIONS:
         if (output.markdown or output.title or output.kind != "document"
                 or output.session is not None or output.campaign is not None):
@@ -210,22 +227,15 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     token, options = None, [None]
     needs_campaign = False
     if output.kind == "recap":
-        current = _sessions(turn.user_text)
-        prior = {number for text in history for number in _sessions(text)}
-        if output.session is None or (current or prior) != {str(output.session)}:
+        requests = [turn.user_text, *history]
+        if not _session_supported(output, requests):
             return "Which session should this recap cover? I still have the discussion.", None
         token, campaigns = list_recap_campaigns(world)
-        mentioned = [key for key in campaigns if _mentioned(turn.user_text, key)]
-        # Do not carry a campaign from a different session into a new request.
-        labels = _campaign_labels(turn.user_text, campaigns)
-        if not mentioned and not labels and prior == {str(output.session)}:
-            mentioned = [key for key in campaigns if any(_mentioned(text, key) for text in history)]
-            labels = {value for text in history for value in _campaign_labels(text, campaigns)}
-        if labels - set(mentioned):
-            mentioned = []
         if not campaigns:
             return _NO_CAMPAIGN, None
-        needs_campaign = output.campaign not in campaigns or mentioned != [output.campaign]
+        needs_campaign = output.campaign not in campaigns or not any(
+            _mentioned(request, output.campaign) for request in requests
+        )
         options = campaigns if needs_campaign else [output.campaign]
     targets = []
     with pages.page_read_snapshot() as conn:
