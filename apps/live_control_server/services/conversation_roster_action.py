@@ -16,6 +16,7 @@ from application_state.errors import ApplicationStateConflictError
 from .action_arguments import decide_arguments
 from .conversation_opening import Binding, Resolution
 from .conversation_roster import select_card_roster
+from .roster_selection import EmptyCatalogReview
 
 
 def _allows(request, principal):
@@ -115,10 +116,12 @@ def _review(result, saved_scene):
     missing = [gap.quote for gap in result.gaps if gap.reason == "missing"]
     if not result.composition_supported:
         # Exact card passages are known. The proposed counts and roles are not.
-        offer = ""
-        if missing:
-            passages = ", ".join(f"“{quote}”" for quote in missing)
-            offer = f"I couldn’t match {passages} to a saved sheet. I can help design the missing creatures. "
+        passages = ", ".join(f"“{quote}”" for quote in missing)
+        if isinstance(result, EmptyCatalogReview):
+            return (f"I couldn’t find saved creature sheets for {passages}. "
+                    "I left combat unchanged. I can help design the missing creatures."), None
+        offer = (f"I couldn’t match {passages} to a saved sheet. I can help design the missing creatures. "
+                 if missing else "")
         return (offer + "I left combat unchanged because I couldn’t verify the starting lineup. "
                 "Who joins the fight at the start, and how many of each?"), None
     if missing:
