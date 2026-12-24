@@ -185,6 +185,11 @@ function CopyTrace({ trace }: { trace: BuddyTurnContextTrace }) {
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
+  useEffect(() => {
+    if (status !== 'copied' && status !== 'failed') return
+    const timer = window.setTimeout(() => setStatus('idle'), status === 'copied' ? 2200 : 6000)
+    return () => window.clearTimeout(timer)
+  }, [status])
   async function copy() {
     const controller = new AbortController()
     pending.current = controller
