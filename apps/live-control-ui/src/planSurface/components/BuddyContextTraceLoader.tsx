@@ -40,9 +40,11 @@ interface Props {
 
 export function BuddyContextTraceLoader({ enabled, worldId, turnId, conversationId, replyDetails, omitEvidence }: Props) {
   const tab = useContext(TraceTabContext)
-  enabled = enabled && !(omitEvidence && tab === 'evidence')
-  const { data, error: message, refresh, running } = useBuddyTurnInspection({ worldId, conversationId, turnId }, enabled)
-  if (!enabled) return null
+  const evidenceOnly = omitEvidence && tab === 'evidence'
+  const { data, error: message, refresh, running } = useBuddyTurnInspection({ worldId, conversationId, turnId }, enabled && !evidenceOnly)
+  // Inline retrieval owns the Evidence read. Reuse its loaded attempt for
+  // the toolbar portal without duplicating retrieval content or demand.
+  if (!enabled || (evidenceOnly && !data?.attempts.length)) return null
   const error = message ? <div><p role="alert">{message}</p><button type="button" onClick={refresh}>Retry trace read</button></div> : null
   if (error && !data) return error
   if (!data) return <p role="status">Loading execution trace…</p>
@@ -61,7 +63,7 @@ export function BuddyContextTraceLoader({ enabled, worldId, turnId, conversation
       </details>)}
     </details>}
   </>
-  return <div>{replyDetails ? content : <TraceFold>{content}</TraceFold>}</div>
+  return <div hidden={evidenceOnly}>{replyDetails ? content : <TraceFold>{content}</TraceFold>}</div>
 }
 
 function DebugAttempt({ trace, running, replyDetails }: { trace: BuddyTurnContextTrace | null; running: boolean; replyDetails?: boolean }) {
