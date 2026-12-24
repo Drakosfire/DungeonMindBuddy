@@ -8,6 +8,8 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Graph.** [Standalone and combined creation](../Reports/REPORT-domain-action-audit.md#graph-delivery-evidence) now resolve arguments after Action. Workspace offers shipped in #8923. Signed-in Graph verified a standalone person and an atomic alliance after reload. Unsupported relationship feedback shipped in #8927. #8930 added a history fallback. #8931 replaced the fallback and the grammar for both governed creation paths with typed arguments. Existing-object Connect and legacy entry points remain in the [cross-tool migration order](../Reports/REPORT-typed-arguments.md). Keep the existing World predicate policy. Optimization owns publication latency.
 
+**Recap creation.** [Typed destination verification](../Reports/REPORT-typed-arguments.md#typed-recap-delivery) shipped. Isolated Elderwyld saved the correct recap. Hosted verification reached an empty campaign catalog.
+
 ## Delivery order
 
 Deliver serially against main. Keep each behavior change independently reviewable with its tests and evidence. Reuse the existing harness and populated Elderwyld copies. Preserve historical traces and measure the serving version before each change.
