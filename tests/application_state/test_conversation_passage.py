@@ -1249,7 +1249,7 @@ def test_pending_campaign_cannot_target_unbound_lore(chat, monkeypatch):
     asked = chat.post("workspace", "In the recap in C20 replace dusk with dawn.")
     assert asked["assistant_text"] == "Which saved document should I change?"
     chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
-    chat.edit.update(requires_recap=True, campaign="C20")
+    # The writer omitted the pending restriction. The catalog must still bind it.
     result = chat.post("plan", "Mirathorn", previous=asked)
     assert "no matching campaign" in result["assistant_text"]
     assert "saved_document" not in result and chat.read().markdown == OLD
@@ -1311,7 +1311,7 @@ def test_campaign_cannot_migrate_between_sessions(chat, monkeypatch, topics):
     assert len(pages.list_pages(world_id=WORLD)) == 2
 
 
-@pytest.mark.parametrize("content", ["Session 31 in campaign C99", "Mirathorn"])
+@pytest.mark.parametrize("content", ["Session 31 in campaign C99", "Mirathornian"])
 def test_named_edit_keeps_content_separate_from_target(chat, content):
     chat.vote = "edit_document"
     chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement=content)
@@ -1320,3 +1320,9 @@ def test_named_edit_keeps_content_separate_from_target(chat, content):
     assert chat.read().markdown == OLD.replace("dusk", content)
     chat.undo(saved)
     assert chat.read().markdown == OLD
+
+def test_repeated_patch_title_cannot_identify_destination(chat):
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="Mirathorn")
+    reply = chat.post("plan", "Replace dusk with Mirathorn. Spell it Mirathorn.")
+    assert "saved_document" not in reply and chat.read().markdown == OLD

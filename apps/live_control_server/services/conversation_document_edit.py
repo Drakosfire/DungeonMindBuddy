@@ -1,13 +1,13 @@
 """One bounded body edit under the existing Page transaction."""
 
-import re
+from application_state.agent_conversation.revision_destination import named_original
 
 from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import campaign, resolve_edit
 from application_state.agent_conversation.document_patch import Patch
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
 from application_state.agent_conversation.conversation_objective import actor_key
-from application_state.content import repository
+from application_state.content from application_state.agent_conversation.revision_destination import named_originalpository
 from application_state.errors import ApplicationStateConflictError
 from application_state.unit_of_work import checked_unit_of_work
 
@@ -58,6 +58,11 @@ def _schema():
 
 def _matches_destination(patch, page, token, requests, campaigns):
     if not token:
+        for request in requests[1:]:
+            ids = create._series_ids(request, campaigns)
+            ids.update(key for key in campaigns if create._mentioned(request.casefold(), key.casefold()))
+            if ids.difference(patch.background_campaigns):
+                return False
         return not (patch.requires_recap or patch.campaign is not None
                     or patch.session is not None or patch.session_literal is not None)
     meta = page.metadata
@@ -122,9 +127,11 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if pending is None:
             return _UNAVAILABLE, None
         token = campaign(conn, page)
+        pending_binding = pending and not token and conn.execute("""SELECT 1 FROM workspace.world_native_binding
+            WHERE world_id=%s AND status='active'""", (turn.world_id,)).fetchone()
         working = repository.get_working_copy_revision(conn, page.document_id)
         source, layout = page.history(conn)
-    campaigns = ()
+    campaigns = create.list_recap_campaigns(turn.world_id)[1] if pending_binding else ()
     if token:
         actual, campaigns = create.list_recap_campaigns(turn.world_id)
         if token != actual or page.metadata.recap_campaign_id not in campaigns:
@@ -170,14 +177,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         return "I can edit the saved document’s text here. Its metadata and unsaved draft are unchanged.", None
     selector = patch.target
     if selector == "named":
-        # Literal overlap cannot establish independent title evidence.
-        # If only the patch mentions the title, require the same Page and
-        # revision to be independently proven by the previous receipt.
-        title = page.title.strip().casefold()
-        spans = [patch.original.casefold(), patch.replacement.casefold()]
-        literal = re.compile(r"(?<!\w)" + re.escape(title) + r"(?!\w)")
-        occurrences = sum(len(literal.findall(span)) for span in spans)
-        if occurrences and len(literal.findall(turn.user_text.casefold())) <= occurrences:
+        # A title inside patch content needs independent saved-result proof.
+        if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement)):
             selector = "previous"
     if selector == "previous" and not history:
         return "Which document should I edit? Please name it separately from the text.", None
