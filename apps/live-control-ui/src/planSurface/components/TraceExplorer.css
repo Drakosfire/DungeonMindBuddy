@@ -1,0 +1,20 @@
+dialog.trace-explorer {
+  width: min(96vw, 1480px);
+  max-width: 100vw;
+  height: 94dvh;
+  max-height: 100dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid #465d75;
+  border-radius: 12px;
+  background: #101622;
+  color: #ebeff8;
+}
+dialog.trace-explorer[open] { display: flex; flex-direction: column; }
+dialog.trace-explorer::backdrop { background: #080c15cc; }
+dialog.trace-explorer header { display: flex; justify-content: space-between; padding: 8px 14px; border-bottom: 1px solid #35465e; }
+dialog.trace-explorer button { color: inherit; background: transparent; border: 1px solid #516781; padding: 4px 12px; border-radius: 6px; }
+dialog.trace-explorer button:last-child { font-size: 20px; }
+dialog.trace-explorer iframe { flex: 1; width: 100%; border: none; }
+dialog.trace-explorer p { padding: 12px; }
+@media (max-width: 600px) { dialog.trace-explorer { width: 100vw; height: 100dvh; border-radius: 0; } }

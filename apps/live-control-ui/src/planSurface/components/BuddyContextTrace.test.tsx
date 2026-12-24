@@ -570,3 +570,17 @@ describe('Copy trace exchange', () => {
     expect(buddyTraceText(trace([]))).toContain('Original message unavailable.')
   })
 })
+
+import { explorerPage } from './TraceExplorer'
+it('embeds exported traces as inert data without changing scripts or model text', () => {
+  const saved = trace([])
+  const unsafe = '</script><img src="x" onerror="alert(1)"> $& $1'
+  const bundle: exportApi.TraceExport = {schema: 'buddy_trace_export_v1',
+    trace:{...saved, exchange:{user_text:unsafe,assistant_text:'saved'}},
+    calls:[],prompts:{},historical_passages:[],gaps:['Unavailable']}
+  const doc = new DOMParser().parseFromString(explorerPage(bundle),'text/html')
+  expect(doc.querySelector('img')).toBeNull()
+  expect(JSON.parse(doc.getElementById('embedded')!.textContent!)).toEqual(bundle)
+  expect(doc.querySelectorAll('script')).toHaveLength(2)
+  expect(explorerPage()).not.toContain(unsafe)
+})
