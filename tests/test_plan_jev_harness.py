@@ -390,7 +390,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
             message_override="Create an NPC who fears bells.", hosted=boundary,
             writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
-    assert events == ["world", "context", "write", "complete"]
+    assert events == ["domain", "world", "context", "write", "complete"]
     assert turn.assistant_text == idea
     assert not turn.provenance.owner_reply and not turn.graph_write_receipt
 
@@ -593,7 +593,7 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
                                  message_override="What did Névé hide?", hosted=boundary,
                                  inspect_relationship=hosted == "inspect")
     assert not any(getattr(event, "world_action", None) for event in turn.graph_context_execution.events)
-    assert events[:4] == ["world", "read", "choose", "read"]
+    assert events[:5] == ["domain", "world", "read", "choose", "read"]
     assert events[-3:] == ["context", "write", "complete"]
     assert events.count("world") == 1 and "handoff" not in events
 
