@@ -222,6 +222,8 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
                 )
             trace = client.get(route + "/turns/" + turn["turn_id"] + "/context-trace")
             immutable_save(dest, "context-trace", workflow.response_envelope(trace))
+            from evals.trace_collection import retain_exports
+            retain_exports(client, dest, route, turn["turn_id"], trace, failure=failure)
             if failure:
                 raise failure
             from .interrupted import delivery_code

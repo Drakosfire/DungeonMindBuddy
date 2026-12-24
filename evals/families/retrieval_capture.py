@@ -107,6 +107,8 @@ def _close(client, directory, pos, sink):
     immutable_save(directory, "context-trace", response_envelope(trace))
     observed = AgentConversationService().inspect_turn(world_id=WORLD, turn_id=turn)
     sink.finalize(observed)
+    from evals.trace_collection import retain_exports
+    retain_exports(client, directory, ROOT, turn, trace)
     trace.raise_for_status()
     if (
         observed.turn_id != turn

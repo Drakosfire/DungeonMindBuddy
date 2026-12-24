@@ -675,6 +675,8 @@ def preserve_failure(session, dest, thread):
                             immutable_save(
                                 dest, "failure-call-events-" + str(index), events
                             )
+                            from evals.trace_collection import retain_exports
+                            retain_exports(client, dest, route, row["turn_id"], response, failure=error)
             except Exception as capture_error:
                 error.add_note("Incomplete failure readback: " + str(capture_error))
                 immutable_save(
