@@ -113,8 +113,11 @@ function read(text){
   const usage=[...call.events].reverse().find(e=>e.input_tokens!=null)??output?.usage
   const time=call.events[0]?.elapsed_ms??call.start_ms
   const decided=snapshot.length?t.observations.find(o=>list(o.materials).includes(snapshot[0]))?.elapsed_ms:undefined
-  const name=call.model||'Provider'
-  sequence.push({group:'model',name,call,body,output,usage,time,snapshot})
+  const questions=body?.questions
+  const routing=questions?.domain?'domain':questions?.requested_work?'requested_work':null
+  const model=call.model||'Provider'
+  const name=routing?(routing==='domain'?'Domain':'Action')+' · '+model:model
+  sequence.push({group:'model',name,routing,call,body,output,usage,time,snapshot})
   for(const step of list(call.application)){
    if(!obj(step)||typeof step.operation!=='string'||typeof step.outcome!=='string')throw Error()
    sequence.push({group:'tool',name:'Buddy · '+step.operation,order:call.events.at(-1)?.elapsed_ms??time,
@@ -122,7 +125,7 @@ function read(text){
   }
   const batches=new Map()
   for(const [key,v] of Object.entries(output?.answers||{})){
-   if(!obj(v))continue
+   if(!obj(v)||routing)continue
    const vote={name:key,answer:v,question:body?.questions?.[key]}
    const family=voteFamily(key)
    const timing={group:'decision',time:decided,order:decided??time}
@@ -164,6 +167,9 @@ function read(text){
   const button=element($('flow'),'button')
   element(button,'small',String(i+1).padStart(2,'0')+' · '+s.group)
   element(button,'div',s.name)
+  const result=s.output?.answers?.[s.routing]
+  const selected=result?.choice??result?.selected
+  if(s.routing&&typeof selected==='string')element(button,'strong',label(selected))
   if(s.answer)element(button,'strong',s.answer.choice??s.answer.selected)
   button.onclick=()=>go(i)
  })
@@ -292,7 +298,8 @@ function questionPanel(parent,key,question,answer){
  for(const name of selected)option(box,name,true)
  if(answer?.confidence!=null)element(box,'small','Confidence · '+pretty(answer.confidence))
  const others=[...options].filter(k=>!selected.includes(k)).sort((a,b)=>(scores[b]??0)-(scores[a]??0))
- if(others.length)fold(box,selected.length?'Other choices · '+others.length:'Available choices · '+others.length,
+ if(key==='domain')others.forEach(k=>option(box,k,false))
+ else if(others.length)fold(box,selected.length?'Other choices · '+others.length:'Available choices · '+others.length,
   node=>others.forEach(k=>option(node,k,false)))
  fold(box,'Question and result fields',node=>{
   if(question!=null)detail(node,key,question,true)
@@ -448,7 +455,7 @@ function render(){
  else if(mode==='Timeline')timeline()
  else {
   const groups={'Models':'model','History':'model','Performance':'model','Decisions':'decision','Tools & effects':'tool','Evidence':'evidence'}
-  for(const s of steps)if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode])renderStep(s,mode)
+  for(const s of steps)if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode]||(mode==='Decisions'&&s.routing))renderStep(s,mode)
   if(mode==='Evidence')detail($('display'),'Resolved historical passages',bundle.historical_passages??[],true)
   if(mode==='Tools & effects'||mode==='Full flow'){
    detail($('display'),'Application decisions',trace.decision_actions??[],true)
