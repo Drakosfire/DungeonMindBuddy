@@ -57,7 +57,10 @@ export function TraceExplorer({trace}: {trace: BuddyTurnContextTrace | Operation
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   return <>
-    <button ref={trigger} type="button" onClick={() => setOpen(true)}>Explore trace</button>
+    <button ref={trigger} type="button" onClick={() => setOpen(true)}>
+      {!("operation" in trace) && <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6" />
+      </svg>}<span>Explore trace</span></button>
     {open && <Panel key={'operation' in trace ? trace.operation : trace.trace_id} trace={trace} close={() => {
       setOpen(false)
       requestAnimationFrame(() => trigger.current?.focus())

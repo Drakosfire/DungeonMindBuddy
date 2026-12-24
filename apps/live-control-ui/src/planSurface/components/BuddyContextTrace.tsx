@@ -1,5 +1,6 @@
 import { TraceExplorer } from "./TraceExplorer"
-import { TraceTabContext } from './ConversationReplyDetails'
+import { createPortal } from "react-dom"
+import { TraceActionsContext, TraceTabContext } from './ConversationReplyDetails'
 import { BuddyTraceTimeline } from './BuddyTraceTimeline'
 import { nativeRetrievalActivity } from './nativeRetrievalActivity'
 import './BuddyEvidence.css'
@@ -197,8 +198,11 @@ function CopyTrace({ trace }: { trace: BuddyTurnContextTrace }) {
       setStatus('failed')
     }
   }
-  return <div><button type="button" onClick={() => void copy()} disabled={status === 'copying'}
-    title="Copy private model requests, responses, history and evidence for this attempt">{status === 'copying' ? 'Copying…' : 'Copy trace'}</button>
+  return <div className="trace-copy"><button type="button" onClick={() => void copy()} disabled={status === 'copying'}
+    title="Copy private model requests, responses, history and evidence for this attempt">
+      <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="8" y="8" width="13" height="13" rx="2" /><path d="M15 5V3H3v12h2" />
+      </svg><span>{status === 'copying' ? 'Copying…' : 'Copy trace'}</span></button>
     <span role="status">{status === 'copied' ? 'Trace copied.' : status === 'failed' ? 'Couldn’t copy the trace. Try again or allow clipboard access.' : ''}</span></div>
 }
 
@@ -254,6 +258,7 @@ function ReplyTraceOverview({ trace, passages, ownerActive }: {
 export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: { trace: BuddyTurnContextTrace | null; ownerActive: boolean; replyDetails?: boolean }) {
   const [promptOpen, setPromptOpen] = useState(false)
   const tab = useContext(TraceTabContext)
+  const slot = useContext(TraceActionsContext)
   if (!trace) return <p className="buddy-context-trace__muted">No execution trace was captured for this turn.</p>
   const failed = trace.terminal_status === 'failed' || trace.terminal_status === 'interrupted'
   const failures = trace.observations.filter((event): event is Extract<BuddyTraceObservation, {kind: 'failure'}> => event.kind === 'failure' && event.phase !== 'trace_capture')
@@ -261,7 +266,7 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
   const rows = traceRows(trace.observations)
   const last = trace.observations.at(-1)
   const passages = trace.observations.filter((event): event is BuddyTraceSourcePassage => event.kind === 'source_passage' || event.kind === 'source_passage_reuse')
-  const copy = <><CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} /><TraceExplorer key={trace.trace_id} trace={trace} /></>
+  const copy = <div className="trace-actions" role="group" aria-label="Trace actions"><CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} /><TraceExplorer key={trace.trace_id} trace={trace} /></div>
   const diagnostics = <details onToggle={event => setPromptOpen(event.currentTarget.open)}>
     <summary>The Prompt</summary>
     {promptOpen && <BuddyPromptInspector trace={trace} />}
@@ -276,13 +281,14 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
       {!replyDetails && copy}
       <span>{trace.capture_status === 'incomplete' || (!ownerActive && !trace.closed_at) ? 'Incomplete capture' : trace.closed_at ? 'Captured' : 'In progress'}{last ? ` · Trace window ${(last.elapsed_ms / 1000).toFixed(1)}s` : ''}</span></header>
   const timeline = <BuddyTraceTimeline trace={trace} />
-  const diagnosticActivity = <>{traceHeader}{replyDetails && copy}
+  const diagnosticActivity = <>{traceHeader}
     {failure && <p>Recorded failure: <code>{failure.code}</code> · {failure.stage ?? failure.phase}
       {failure.exception_type && <> · {failure.exception_type}</>}
       {failure.diagnostic_id && <> · <code>{failure.diagnostic_id}</code></>}</p>}
-    {activity}
+    {tab === 'diagnostics' ? <details><summary>Provider and runtime events ({rows.length})</summary>{activity}</details> : activity}
   </>
   return <section className="buddy-context-trace" aria-label="Buddy context trace">
+    {replyDetails && (slot ? createPortal(copy, slot) : copy)}
     {replyDetails && (tab === null || tab === 'evidence') && <ReplyTraceOverview trace={trace} passages={passages} ownerActive={ownerActive} />}
     {replyDetails && (tab === null ? <details><summary>Execution timeline</summary>{timeline}</details> : tab === 'timeline' && timeline)}
     {replyDetails && tab === 'prompt' && <BuddyPromptInspector trace={trace} />}

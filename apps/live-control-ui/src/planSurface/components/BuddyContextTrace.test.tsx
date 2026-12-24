@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { BuddyContextTrace, type BuddyTurnContextTrace } from './BuddyContextTrace'
-import { TraceTabContext } from './ConversationReplyDetails'
+import { ConversationReplyDetails, TraceTabContext } from './ConversationReplyDetails'
 import {buddyTraceText} from './buddyTraceText'
 import type { BuddyTraceGraphResult, BuddyTraceSourcePassage } from '../../api/buddyContextTraceTypes'
 
@@ -612,4 +612,23 @@ it('preserves the open inspector on same-attempt refresh and restores focus on E
     }
     vi.restoreAllMocks()
   }
+})
+
+it('keeps trace actions on the summary and separates developer events from the outcome', () => {
+  const record = trace([
+    {kind:'failure',phase:'delivery',code:'plan_writer_completion_rejected',sequence:0,elapsed_ms:120},
+    {kind:'failure',phase:'delivery',code:'plan_jev_delivery_failure',sequence:1,elapsed_ms:121},
+  ])
+  render(<ConversationReplyDetails id="result" loaded open initialTab="timeline" onOpenChange={() => {}}>
+    <BuddyContextTrace replyDetails ownerActive={false} trace={{...record,terminal_status:'failed'}} />
+  </ConversationReplyDetails>)
+  const actions = screen.getByRole('group', {name:'Trace actions'})
+  expect(within(actions).getByRole('button', {name:'Explore trace'})).toBeVisible()
+  expect(screen.getByText(/could not finalize the writer/)).toBeVisible()
+  expect(screen.queryByText(/Provider and runtime events/)).toBeNull()
+  fireEvent.click(screen.getByRole('tab', {name:'Developer'}))
+  expect(screen.getByRole('group', {name:'Trace actions'})).toBe(actions)
+  expect(within(actions).getByRole('button', {name:'Copy trace'})).toBeVisible()
+  expect(screen.getByText(/Provider and runtime events/).closest('details')).not.toHaveAttribute('open')
+  expect(screen.queryByText(/could not finalize the writer/)).toBeNull()
 })
