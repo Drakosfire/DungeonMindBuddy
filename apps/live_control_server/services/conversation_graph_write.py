@@ -108,25 +108,11 @@ CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, resolve_questio
                           lambda root: journal_step(root, pi_graph_connect.ConnectRecovery()), undo_connection)
 
 
-def _creation_binding(spec, command_type, parser, clarification):
+def _creation_binding(spec, command_type, parse):
     def start(adapter, turn, decision, state, dialogue, calls, transport, *, run_action=None):
         # Bind only the selected operation. A failed extraction never authorizes
         # a different tool or a partial save of a compound instruction.
-        if command_type is pi_graph_connect.AddRequest:
-            command = pi_graph_connect.selected_add(turn.user_text, tuple(dialogue))
-        else:
-            command = pi_graph_connect.bounded_arguments(turn.user_text, parser)
-        if command is None:
-            from application_state.agent_conversation.types import TurnResult
-            from application_state.errors import ApplicationStateError
-            current, error = adapter.fence.stop()
-            if error is not None:
-                raise ApplicationStateError("Graph turn claim expired") from error
-            completed = adapter.service.complete_turn(TurnResult(
-                world_id=current.world_id, conversation_id=current.conversation_id,
-                turn_id=current.turn_id, expected_revision=current.revision, assistant_text=clarification,
-            ))
-            return Resolution(completed, "declined") if run_action else completed
+        command = parse(turn.user_text, tuple(dialogue))
         grant = Dispatch(capability=spec.key, turn_id=turn.turn_id, attempt=turn.attempt)
         return complete_claim(adapter.fence, replace(command, dispatch=grant), principal=adapter.native_principal,
                               calls=calls, transport=transport, capture=adapter.context_capture, run_action=run_action)
@@ -139,10 +125,9 @@ def _creation_binding(spec, command_type, parser, clarification):
 
 
 CREATION_BINDINGS = (
-    _creation_binding(pi_graph_connect.ADD, pi_graph_connect.AddRequest, pi_graph_connect.standalone,
-                      pi_graph_connect.GraphAdd.declined),
+    _creation_binding(pi_graph_connect.ADD, pi_graph_connect.AddRequest, pi_graph_connect.selected_add),
     _creation_binding(pi_graph_connect.CREATE_CONNECTED, pi_graph_connect.ConnectedRequest,
-                      pi_graph_connect.connected_offer, pi_graph_connect.GraphCreateConnected.declined),
+                      pi_graph_connect.selected_connected),
 )
 
 
