@@ -143,7 +143,7 @@ def test_jev_grounding_wire_requires_a_majority(monkeypatch, support):
 
     names = {"creature_0": "Warden", "creature_1": "Wardens"}
     proposal = [dict(creatures=["creature_0"], quote="Two Wardens", count=2)]
-    body = "Two Wardens guard the gate."
+    body = "Two Wardens guard the gate. Scouts may arrive later."
     monkeypatch.setattr(selection, "decide_arguments", decide_arguments)
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
 
@@ -152,6 +152,10 @@ def test_jev_grounding_wire_requires_a_majority(monkeypatch, support):
             payload = json.loads(request.content)
             assert payload["state"] == {"card": body, "creatures": names, "proposed_roster": proposal}
             assert set(payload["questions"]) == {"grounding", "group_0"}
+            check = payload["questions"]["grounding"]
+            assert "later or conditional arrivals" in check["instructions"]
+            assert "Leaving them out is correct" in check["instructions"]
+            assert "nonstarter" in check["criteria"]["unresolved"]
             answer = dict(type="choice", choice="supported", confidence=support,
                           probabilities={"supported": support, "unresolved": 1 - support})
             return httpx2.Response(200, request=request, json={"model": payload["model"],
@@ -441,3 +445,29 @@ def test_unverified_mixed_roster_still_clarifies_composition(monkeypatch):
     text, question = _review(review, None)
     assert question is None and "how many" in text and "A Shade" in text
     assert "unchanged" in text and "I matched" not in text
+
+
+@pytest.mark.parametrize("case", ["starting_only", "future_included", "wrong_count", "starter_omitted"])
+def test_starting_composition_gate_preserves_card_and_proposed_groups(monkeypatch, case):
+    inputs = offer()
+    inputs["body"] = "Three Wardens attack immediately. A Shade " + (
+        "attacks too." if case == "starter_omitted" else "might arrive later.")
+    rows = [dict(creatures=["creature_0"], count=2 if case == "wrong_count" else 3, quote="Three Wardens")]
+    if case == "future_included":
+        rows.append(dict(creatures=["creature_1"], count=1, quote="A Shade"))
+
+    async def decide(action, request, project):
+        assert request.state["card"] == inputs["body"]
+        assert request.state["proposed_roster"] == rows
+        return dict(grounding="supported" if case == "starting_only" else "unresolved",
+                    **{f"group_{i}": "unique" for i in range(len(rows))})
+
+    monkeypatch.setattr(selection, "decide_arguments", decide)
+    result = exercise(monkeypatch, inputs, rows)
+    if case == "starting_only":
+        assert isinstance(result, selection.PrepareSceneRosterRequest)
+        assert [row.count for row in result.rows] == [3]
+    else:
+        assert isinstance(result, selection.RosterReview) and not result.composition_supported
+        with pytest.raises(ValueError):
+            result.with_answers({})
