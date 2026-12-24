@@ -46,6 +46,8 @@ class Wire(httpx2.AsyncBaseTransport):
             question = body["questions"]["object_kind"]
             assert question["instructions"].startswith("The selected action is graph_add.")
             assert set(question["criteria"]) == {"person", "location", "clarify"}
+            assert "even if the surname is also a geographic word" in question["criteria"]["person"]
+            assert "when the name or request indicates a place" in question["criteria"]["location"]
             kind = self.selected.removeprefix("add_")
             assert kind in question["criteria"]
             return httpx2.Response(200, request=request, json={"model": body["model"],

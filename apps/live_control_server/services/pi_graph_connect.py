@@ -675,15 +675,16 @@ class GraphAdd(GraphAction):
         if kind in self.offer["choices"]["kind"]:
             return dict(name="requested", kind=kind)
 
+    kind_descriptions = {
+        "person": "Create one character. A given name followed by a surname is a person, even if the surname is also a geographic word.",
+        "location": "Create one named place or landmark when the name or request indicates a place.",
+    }
+
     def kind_decision(self, question):
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
 
         kinds = self.offer["choices"]["kind"]
-        descriptions = {
-            "person": "One character. A surname shared with a place can still be a family name.",
-            "location": "One named place or landmark.",
-        }
-        options = {kind: descriptions[kind] for kind in kinds}
+        options = {kind: self.kind_descriptions[kind] for kind in kinds}
         options["clarify"] = "The name or type is unclear, incomplete or inconsistent with one standalone object."
         state = {"request": question, "name": self.binding.name}
         if self.binding.shared_ending_kinds:
@@ -698,11 +699,7 @@ class GraphAdd(GraphAction):
         if self.binding.dispatch is not None:
             return self.kind_decision(message)
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
-        descriptions = {
-            "person": "Create one character. A given name followed by a surname is a person, even if the surname is also a geographic word.",
-            "location": "Create one named place or landmark when the name or request indicates a place.",
-        }
-        options = {f"add_{kind}": descriptions[kind] for kind in self.offer["choices"]["kind"]}
+        options = {f"add_{kind}": self.kind_descriptions[kind] for kind in self.offer["choices"]["kind"]}
         state = {"request": message, "name": self.binding.name}
         if self.binding.shared_ending_kinds:
             state["existing_kinds_sharing_last_word"] = list(self.binding.shared_ending_kinds)
