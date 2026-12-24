@@ -1277,3 +1277,42 @@ def test_authoring_criteria_change_only_existing_options():
     for change in (dict(capabilities=()), dict(history_format="completed_pairs")):
         with pytest.raises(ValidationError):
             c.NativeRetrievalDecisionInputV2(**(args | change), authoring_intent="destination_v1")
+
+
+def test_domain_reuses_full_world_context_independent_of_action_menu():
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+    from application_state.agent_conversation.surface_action_catalog import prepare_opening_intent
+
+    state = dict(surface="world", user_utterance="Why did she do that?",
+                 completed_exchanges=[dict(earlier_request=str(i), earlier_reply="Earlier") for i in range(12)])
+    opening = prepare_opening_intent("world", state, world_opening_version="v4", source_scope="optional_v1")
+    before = opening.model_dump()
+    domain = prepare_domain_v1(opening)
+    assert opening.model_dump() == before
+    assert domain.state == state
+    assert domain.state["completed_exchanges"] is not opening.state["completed_exchanges"]
+    question, = domain.questions
+    assert question.name == "domain"
+    assert question.options == ("remember", "understand", "imagine", "decide", "make", "change", "run")
+    assert prepare_domain_v1(prepare_opening_intent("world", state, world_opening_version="v4")) == domain
+    with pytest.raises(ValueError, match="World work opening"):
+        prepare_domain_v1(domain)
+
+
+def test_domain_requires_a_complete_unambiguous_vote_without_a_majority_threshold():
+    from application_state.agent_conversation.help_domain import selected_domain_v1
+
+    def vote(weights, selected="understand"):
+        return result(answers={"domain": ChoiceDecisionAnswer(selected=selected, probabilities=weights)})
+
+    weights = dict(remember=.25, understand=.3, imagine=.1, decide=.15, make=.1, change=.1, run=0)
+    assert selected_domain_v1(vote(weights)) == "understand"
+    for bad in (None, dict(weights, other=0), dict(weights, remember=.3), dict(weights, run=-.1),
+                {k: v for k, v in weights.items() if k != "run"}):
+        with pytest.raises(ValueError):
+            selected_domain_v1(vote(bad))
+    for choice in ("read_source", "remember"):
+        with pytest.raises(ValueError):
+            selected_domain_v1(vote(weights, choice))
+    with pytest.raises(ValueError):
+        selected_domain_v1(result())
