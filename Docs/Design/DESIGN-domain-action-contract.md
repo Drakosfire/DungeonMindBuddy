@@ -37,3 +37,7 @@ Find the first disagreement between the GM's requested outcome and the observed 
 Show the selected domain and action first in the explorer. Group retrieval by loop, expose the selected evidence and preserve expandable alternatives, exact calls and application transformations. Keep private campaign data in scoped traces. Publish aggregate results only.
 
 Before retiring a duplicate decision, prove both positive execution and negative non-execution on the same existing cases. Keep the prior behavior available for historical replay. A low-confidence score alone neither grants permission nor justifies adding a new veto.
+
+## Typed arguments
+
+After Jev chooses a capability, resolve arguments from the current request and complete admitted conversation using one typed contract for all phrasings. A host may verify literal provenance, supported values, permissions, identity, revision, and receipts. Do not parse English command syntax or use punctuation to reroute the request. Report ambiguity against the selected operation and never silently save a subset. See the [tool audit](../Reports/REPORT-typed-arguments.md).
