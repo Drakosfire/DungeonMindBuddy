@@ -368,6 +368,8 @@ def test_document_no_effect(chat, mode):
     else:
         chat.creation.update(mode="preview")
     saved = chat.post("workspace", "Show me a potential page.")
+    if mode == "decline":
+        assert saved["assistant_text"] == "What would you like to explore next?"
     assert "saved_document" not in saved
     assert chat.read().markdown == OLD
     assert len(pages.list_pages(world_id=WORLD)) == 2

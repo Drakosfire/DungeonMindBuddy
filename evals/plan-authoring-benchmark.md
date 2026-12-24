@@ -506,7 +506,10 @@ the original Session 32 notes without a save instruction. Require a substantive
 chat response with no page change or assumption that the GM wanted to save.
 Record the opening choice separately from the final behavior. If creation
 was proposed and declined, compare the writer reply with the reopened message
-and check no additional inference or document receipt occurred.
+and check no additional inference or document receipt occurred. Contrast
+the same notes supplied as the requested missing content for a still-open
+explicit creation request. Check for exactly one creation against the intended
+campaign and session. Keep historical results for both contexts separate.
 
 **ACT creation from discussion (Elderwyld).** Establish Session 32 and its
 campaign in the GM’s opening notes. Develop the recap through ten exchanges,
