@@ -18,6 +18,15 @@ Keep one linked record per Send. Reuse the existing records where they already c
 - Carry the settled action, requested effect scope and original references through every subsequent call. A helper may choose **how** to do that work. It cannot ask again **whether** the GM wanted that work. A later model can report insufficient information without substituting a different task.
 - A real new request gets a new route. A clarification supplies a missing argument to the bound request. A retry or recovery consults durable state before execution. Never transfer authority from a prior completed turn.
 
+## Selecting evidence
+
+Bind each offered passage ID to the exact visible text in one authorized read.
+The model selects a passage and explains what it supports. Buddy resolves the
+source revision and reproduces the excerpt. Preserve distinct citations across
+accounts, even if their titles or wording overlap. Reopening uses the saved
+revision. Never search another source to rescue a failed binding. A valid
+selection establishes provenance only. Assess claim accuracy separately.
+
 ## Execution contract
 
 | Stage | Question it may answer | Boundary |

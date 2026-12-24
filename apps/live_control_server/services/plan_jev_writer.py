@@ -460,6 +460,10 @@ def _page_response_guidance(provider_work):
             "and copy exact nonblank supporting_quotes from its markdown. Keep draft-only "
             "details separate. Saved pages establish authored text, not played events."
         )
+    from application_state.agent_conversation.evidence_selection import indexed
+    if indexed(provider_work):
+        from application_state.agent_conversation.response_prompt import PAGE_SELECTION
+        return "Saved authored pages describe authored material, not played truth. " + PAGE_SELECTION
     if provider_work.get("related_authored_pages", {}).get("pages"):
         return RELATED_PAGE_RESPONSE
     return None
@@ -610,6 +614,8 @@ class PlanJevWriter:
             if receipt.work_context.surface_id == "world":
                 from application_state.agent_conversation.native_evidence_view import discussion_wire_frame
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
+                from application_state.agent_conversation.evidence_selection import page_wire
+                self.provider_work = page_wire(self.provider_work)
                 wire = self.provider_frame
                 if pi_project is not None and not rule_frame.lookups:
                     wire = discussion_wire_frame(self.provider_frame, self.provider_work, turn.graph_context_execution)
@@ -758,8 +764,10 @@ class PlanJevWriter:
             related = self.provider_work.get("related_authored_pages") or {}
             recap_pages = (receipt.work_context.surface_id == "world" and related.get("role") == "see_each_page"
                            and any(page.get("role") == RECAP_ROLE for page in related["pages"]))
+            from application_state.agent_conversation.evidence_selection import indexed, selected_sessions
             prompt = compose_response_prompt(
-                recap_pages=recap_pages,
+                session_selection=selected_sessions(self.provider_work),
+                recap_pages=recap_pages, page_selection=indexed(self.provider_work),
                 answer_schema=self.output_format["schema"],
                 build_review=("placed" if "build_suggestion" in self.proof else "chat")
                     if self.shared and receipt.work_context.surface_id == "world"

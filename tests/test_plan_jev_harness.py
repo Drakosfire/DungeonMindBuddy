@@ -708,10 +708,10 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
         assert events[-4:] == ["world", "context", "write", "complete"]
         return
     if move in ("invalid", "revoked"):
-        assert events[:5] == ["world", "read", "choose", "read", "review"]
+        assert events[:6] == ["domain", "world", "read", "choose", "read", "review"]
         assert "write" not in events and events.count("review") == 1
         return
-    assert events == ["world", "read", "choose", "read", "review",
+    assert events == ["domain", "world", "read", "choose", "read", "review",
                       *(["read", "choose", "read"] if move in ("read_source", "second", "third_read") else []),
                       *(["review"] if move in ("second", "third_read") else []),
                       *(["read", "choose", "read", "choose"] if move == "third_read" else []),
@@ -1765,7 +1765,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert ("stayed behind" in req.content.decode()) == (session_kind == "compare_records")
                 def claim(source, quote):
                     return dict(kind="session_record_claim", text=quote,
-                                selection_id=passages[source]["selection_id"], supporting_quote=quote)
+                                selection_id=passages[source]["selection_id"])
                 writer_claims = [
                     claim("original_plan", "Send a diver, pilot and scout."),
                     claim("prepared_roster", "Pilot\nScout"),
@@ -1786,7 +1786,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "Each factual segment" in packet["instructions"]
                     assert "session_record_claim" in json.dumps(packet["text"]["format"])
                     segment = dict(kind="session_record_claim", text="The notes say the ferryman joined.",
-                                   selection_id=note["selection_id"], supporting_quote="The ferryman joined.")
+                                   selection_id=note["selection_id"])
                 else:
                     if session_kind == "stale":
                         assert selected["status"] == "unavailable"
@@ -1801,7 +1801,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "For each premise drawn from a session passage" in packet["instructions"]
                     assert "related_page_claim" in json.dumps(packet["text"]["format"])
                 if review_move == "read_source":
-                    assert len(pages) == (3 if third_read else 2) and "unhelpful first read" in pages[0]["markdown"]
+                    assert len(pages) == (3 if third_read else 2) and "unhelpful first read" in str(pages[0]["passages"])
                 else:
                     assert len(pages) == 1
                 page = pages[-1]
@@ -1821,11 +1821,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "A designated session recap can establish" not in packet["instructions"]
                     assert "Use the passage to date events" not in packet["instructions"]
                     assert "Saved authored pages describe authored material" in packet["instructions"]
-                    assert set(page) == {"title", "read_id", "markdown"}
+                    assert set(page) == {"title", "read_id", "passages"}
                 assert "private red herring" not in req.content.decode()
                 assert "early ferry" not in req.content.decode() and "somewhere else" not in req.content.decode()
                 segment = dict(kind="related_page_claim", text="Névé hid the silver bell.",
-                               read_id=page["read_id"], supporting_quotes=["Névé hid the silver bell."])
+                               passage_id=next(k for k,v in page["passages"].items() if "silver bell" in v))
             elif source and not (placement and self.calls):
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
@@ -1869,13 +1869,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 page, = work["related_authored_pages"]["pages"]
                 assert page["role"] == "saved_session_recap_v1" and page["session"] == 31
                 assert page["campaign_group"] == 1 and "east" not in json.dumps(page)
-                assert len(page["markdown"]) == 8000 and req.content.count(b"silver bell") == 1
+                assert sum(map(len, page["passages"].values())) <= 8000 and req.content.count(b"silver bell") == 1
                 assert b"Unread ending" not in req.content and b"dmb-media:" not in req.content
                 assert "A designated session recap can establish" in packet["instructions"]
                 assert "nor what actually happened" not in packet["instructions"]
                 assert "related_page_claim" in json.dumps(packet["text"]["format"])
                 claim = dict(kind="related_page_claim", text="Névé hid the silver bell.",
-                             read_id="page0", supporting_quotes=["Névé hid the silver bell."])
+                             passage_id=next(k for k,v in page["passages"].items() if "silver bell" in v))
                 segments = [claim, segment] if compare_saved else [claim]
             if session_kind in ("compare_records", "without_notes"):
                 segments = [*writer_claims, segment]
@@ -2645,9 +2645,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert segment["text"] == saved["assistant_text"] and segment["title"] == claim.title
         from hashlib import sha256 as digest
         assert "quote" not in segment and segment["world_id"] == world
-        assert segment["quote_sha256"] == digest(b"The ferryman joined.").hexdigest()
+        assert segment["quote_sha256"] == digest(b"The ferryman joined. The boat left.").hexdigest()
         asyncio.run(check_hosted_history(app, owner_headers, saved, claim.read_event_id,
-                                         "The ferryman joined.", monkeypatch, session=True))
+                                         "The ferryman joined. The boat left.", monkeypatch, session=True))
         execution = turn.graph_context_execution
         for key, quote in (("record0.0", "The ferryman fled."), ("record0.1", "The ferryman joined."),
                            ("record1.0", "The ferryman joined.")):
@@ -4224,9 +4224,8 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
         assert linked == dict(opened, related_indices=[i for i in range(len(claims)) if i != index])
         context = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id, include_context=True)
         if claim.source == "prepared_roster":
-            assert context == dict(opened, passage_context="Docks\nPilot\nScout")
-        else:
-            assert context == opened
+            assert opened["quote"] == "Docks\nPilot\nScout"
+        assert context == opened
         with pytest.raises(ValueError):
             answers.open_quote(turn, "managed", turn.turn_id, index, claims[index-1].read_event_id)
 

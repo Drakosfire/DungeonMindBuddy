@@ -291,7 +291,13 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         variants.extend(_authored_variants(work_frame,ASSERTION_POLICY,prose))
     if work_frame.get('schema') in (PLAN_WORK_SCHEMA, "dmb_world_discussion_v1"):
         related = work_frame.get('related_authored_pages', {}).get('pages', [])
-        if related:
+        from .evidence_selection import indexed
+        if indexed(work_frame):
+            ids = [key for page in related for key in page["passages"]]
+            if ids:
+                variants.append(_object({"kind": _literal("related_page_claim"), "text": prose,
+                                         "passage_id": _enum(ids)}))
+        elif related:
             variants.append(_object({'kind': _literal('related_page_claim'), 'text': prose,
                 'read_id': _enum(_values(related, 'read_id')),
                 'supporting_quotes': _array(prose, nonempty=True)}))
@@ -299,8 +305,12 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
             passages = [p for record in work_frame.get("completed_sessions", {}).get("records", [])
                         for p in record["passages"]]
             if passages:
-                variants.append(_object({"kind": _literal("session_record_claim"), "text": prose,
-                    "selection_id": _enum(_values(passages, "selection_id")), "supporting_quote": prose}))
+                from .evidence_selection import selected_sessions
+                props = {"kind": _literal("session_record_claim"), "text": prose,
+                         "selection_id": _enum(_values(passages, "selection_id"))}
+                if not selected_sessions(work_frame):
+                    props["supporting_quote"] = prose
+                variants.append(_object(props))
             variants.append(_object({"kind": _literal("discussion"), "text": prose}))
     elif work_frame.get('schema') == 'dmb_native_play_work_v1':
         variants.extend(_authored_variants(work_frame,ASSERTION_POLICY,prose))
