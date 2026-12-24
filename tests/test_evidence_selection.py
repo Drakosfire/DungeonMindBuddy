@@ -90,3 +90,29 @@ def test_focused_coordinates_exclude_duplicate_beyond_visible_source():
         "pages": [dict(read_id="page0", markdown="Élan. Élan. [Image]")]})
     packet = page_wire(work, SimpleNamespace(focused_recap=focus))
     assert list(packet["related_authored_pages"]["pages"][0]["passages"].values()) == ["Élan.", "Élan."]
+
+
+def test_replay_second_visible_occurrence_rejects_hidden_substitution(monkeypatch):
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation import build_related_pages as related
+    from application_state.agent_conversation.native_execution import FocusedRecapRead
+
+    text = "Élan. Élan. " + "x" * 8100 + " Élan."
+    page = related.PageReference.model_construct()
+    read = FocusedRecapRead.model_construct(markdown=text, read_id=uuid4(), page=page)
+    monkeypatch.setattr(related, "citation_pages", lambda _: [read])
+
+    def check(start):
+        left = len(text[:start].encode())
+        quote = "Élan.".encode()
+        span = related.RelatedPagePassage(start_byte=left, end_byte=left + len(quote),
+                                          content_sha256=sha256(quote).hexdigest())
+        claim = related.RelatedPageClaim.model_construct(
+            read_id=read.read_id, page=page, passages=[span], kind="related_page_claim", text="Claim")
+        related.validate_claims(SimpleNamespace(answer_segments=[claim]), None)
+
+    check(6)
+    with pytest.raises(ValueError, match="outside visible evidence"):
+        check(text.rindex("Élan."))
