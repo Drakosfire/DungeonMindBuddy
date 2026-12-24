@@ -471,6 +471,8 @@ surface. Resolve the selected attempt only on explicit demand. The copy
 includes private prompts, history, provider outputs and source passages.
 Never log the clipboard payload. Preserve the legacy single-attempt JSON
 reader and list missing evidence in new exports.
+Keep provider dispatch offsets and turn observations on separate timelines.
+A receipt and usage update for one attempt describe the same call.
 
 Saved discussion captures Responses HTTP bodies. An injected Rules-only child
 may expose only prepared requests and native SDK replies.
