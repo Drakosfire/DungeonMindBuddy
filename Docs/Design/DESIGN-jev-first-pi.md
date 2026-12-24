@@ -471,3 +471,13 @@ their original authorization and trace before accepting the link.
 Action receives the selected label in the work question. All previously
 offered choices, their order, independent questions and the compiled
 conversation remain intact. Only the host sees receipt and attempt IDs.
+
+### Persisted Domain evidence
+
+The initial native authorization uses `domain_step="domain_v1"`. The
+next authorization carries the Domain link only after the original
+provider response is recorded. Admission verifies the original response
+in the current attempt's protected trace and reconstructs both requests.
+Domain cannot supply a retrieval selection or authorize an effect. The
+linked Action still needs its own verified selection. Absent fields
+preserve previous authorization records.
