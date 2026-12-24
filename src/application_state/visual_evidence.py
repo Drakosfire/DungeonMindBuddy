@@ -83,9 +83,15 @@ def renew_visual_reading(work: VisualReadingWork) -> bool:
         return result.rowcount == 1
 
 
-def settle_visual_reading(work: VisualReadingWork, reading: dict | None, *, retryable: bool = False) -> bool:
+def settle_visual_reading(work: VisualReadingWork, reading: dict | None, *, retryable: bool = False, diagnostic: dict | None = None) -> bool:
     state = "complete" if reading is not None else "pending" if retryable and work.attempt < _MAX_ATTEMPTS else "failed"
     with unit_of_work() as conn:
+        # Lock in deletion order before writing a child referencing this asset.
+        if diagnostic is not None and not conn.execute(
+            "SELECT 1 FROM media.asset WHERE asset_id=%s AND owner_id=%s AND content_sha256=%s FOR KEY SHARE",
+            (work.asset_id, work.owner, work.content_sha256),
+        ).fetchone():
+            return False
         result = conn.execute(
             """UPDATE media.visual_reading
                SET state = %s, lease_id = NULL, reading = %s,
@@ -94,4 +100,43 @@ def settle_visual_reading(work: VisualReadingWork, reading: dict | None, *, retr
                  AND due_at > clock_timestamp()""",
             (state, Jsonb(reading) if reading is not None else None, work.asset_id, READER_VERSION, work.lease_id),
         )
-        return result.rowcount == 1
+        if result.rowcount != 1:
+            return False
+        if diagnostic is not None:
+            # A separate version per attempt follows the same asset deletion
+            # and World purge transaction. Never join it as candidate regions.
+            import logging
+            try:
+                with conn.transaction():
+                    conn.execute(
+                        """INSERT INTO media.visual_reading(asset_id,reader_version,state,attempts,reading)
+                           SELECT a.asset_id,%s,'complete',%s,%s FROM media.asset a
+                           WHERE a.asset_id=%s AND a.owner_id=%s AND a.content_sha256=%s""",
+                        (_trace_version(work.attempt), work.attempt, Jsonb(diagnostic),
+                         work.asset_id, work.owner, work.content_sha256),
+                    )
+            except Exception:
+                logging.getLogger(__name__).warning("Visual diagnostics unavailable")
+        return True
+
+
+def _trace_version(attempt):
+    return f"{READER_VERSION}:private-transcript-v1:{attempt}"
+
+
+def visual_diagnostics(asset_id: UUID, owner: str):
+    """Read only the authorized asset, including explicit historical gaps."""
+    with unit_of_work() as conn:
+        rows = conn.execute(
+            """SELECT r.state,r.attempts,t.attempts,t.reading
+               FROM media.asset a JOIN media.visual_reading r USING(asset_id)
+               LEFT JOIN media.visual_reading t ON t.asset_id=a.asset_id AND t.reader_version=ANY(%s)
+               WHERE a.asset_id=%s AND a.owner_id=%s AND r.reader_version=%s
+               ORDER BY t.attempts""",
+            ([_trace_version(i) for i in range(1, _MAX_ATTEMPTS+1)], asset_id, owner, READER_VERSION)
+        ).fetchall()
+    if not rows:
+        return {"state": "unavailable", "attempts": 0, "records": []}
+    state, attempts = rows[0][:2]
+    return {"state": state, "attempts": attempts,
+            "records": [{"attempt": n, "trace": record} for _, _, n, record in rows if record]}

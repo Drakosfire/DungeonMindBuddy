@@ -500,3 +500,12 @@ returned transcription. Statblock review lists each OCR call before the
 structured model request. Only an immediate same-tab transition carries the
 private trace to the review. Saved reviews and URLs contain no trace.
 Reopening an existing review does not repeat extraction or reconstruct calls.
+
+In Image Studio open an image, then expand Visual reading trace. This
+fetches private reader attempts on demand. Missing historical or expired
+attempts show as a difference between attempts started and records captured.
+Closing the disclosure drops the client copy. The reader stores a separate
+versioned diagnostic per settled provider attempt in media.visual_reading,
+in the same transaction as settlement. These records contain the actual
+model input image. The existing asset deletion and World purge remove all
+versions. Diagnostics are never used as candidate regions or map evidence.

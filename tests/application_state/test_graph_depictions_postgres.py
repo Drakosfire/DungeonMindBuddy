@@ -159,3 +159,35 @@ def test_visual_reading_reclaims_work_and_preserves_original(application_state_d
             "SELECT state, attempts, reading FROM media.visual_reading WHERE asset_id = %s",
             (image,),
         ).fetchall() == [("failed", 2, None)]
+
+
+def test_visual_diagnostics_retries_scoped_to_original_then_deleted(application_state_dsn):
+    from application_state.media_deletion import removal
+    from application_state.visual_evidence import (
+        admit_visual_reading, claim_visual_reading, settle_visual_reading, visual_diagnostics,
+    )
+    owner = "visual:private"
+    original = saved_image(owner)
+    asset = original["asset_id"]
+    with unit_of_work() as conn:
+        admit_visual_reading(conn, asset)
+    first = claim_visual_reading()
+    assert settle_visual_reading(first, None, retryable=True, diagnostic={"first": "failed"})
+    assert not settle_visual_reading(first, None, diagnostic={"late": "duplicate"})
+    with unit_of_work() as conn:
+        conn.execute("UPDATE media.visual_reading SET due_at=now() WHERE asset_id=%s", (asset,))
+    second = claim_visual_reading()
+    assert second.attempt == 2
+    assert settle_visual_reading(second, {"regions":[]}, diagnostic={"second": "read"})
+    assert claim_visual_reading() is None
+    assert visual_diagnostics(asset, "other")["records"] == []
+    assert visual_diagnostics(asset, owner) == {
+        "state":"complete", "attempts":2, "records":[
+            {"attempt":1,"trace":{"first":"failed"}},
+            {"attempt":2,"trace":{"second":"read"}},
+        ],
+    }
+    with removal(asset, owner, original["created_at"], "staged"):
+        pass
+    with unit_of_work() as conn:
+        assert not conn.execute("SELECT 1 FROM media.visual_reading WHERE asset_id=%s", (asset,)).fetchall()

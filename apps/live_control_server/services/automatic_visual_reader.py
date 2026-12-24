@@ -115,18 +115,27 @@ async def run_visual_reader(stop: asyncio.Event, *, poll_seconds: float = 15) ->
         try:
             work = await asyncio.to_thread(claim_visual_reading)
             if work is not None:
-                try:
-                    content = await asyncio.to_thread(read_staged_bytes, work.asset_id, work.owner)
-                    reading = await read_visual_evidence(content, current_work=work)
-                    reading["content_sha256"] = work.content_sha256
-                    await asyncio.to_thread(settle_visual_reading, work, reading)
-                except GenerationEngineError as error:
-                    await asyncio.to_thread(
-                        settle_visual_reading, work, None, retryable=error.failure.code in _RETRYABLE,
+                from .provider_transcript import capture_calls, operation_trace
+                reading = None
+                retryable = False
+                with capture_calls() as calls:
+                    try:
+                        content = await asyncio.to_thread(read_staged_bytes, work.asset_id, work.owner)
+                        reading = await read_visual_evidence(content, current_work=work)
+                        reading["content_sha256"] = work.content_sha256
+                    except GenerationEngineError as error:
+                        retryable = error.failure.code in _RETRYABLE
+                    except (OSError, ValueError) as error:
+                        _LOG.warning("Visual reading could not be completed (%s)", type(error).__name__)
+                options = {}
+                if retryable:
+                    options["retryable"] = True
+                if calls:
+                    options["diagnostic"] = operation_trace(
+                        None, f"Visual reading · {work.asset_id}", calls,
+                        "Regions" if reading is not None else "Failed", reading,
                     )
-                except (OSError, ValueError) as error:
-                    _LOG.warning("Visual reading could not be completed (%s)", type(error).__name__)
-                    await asyncio.to_thread(settle_visual_reading, work, None)
+                await asyncio.to_thread(settle_visual_reading, work, reading, **options)
                 continue
         except Exception as error:
             _LOG.warning("Visual reading deferred (%s)", type(error).__name__)

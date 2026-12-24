@@ -3468,6 +3468,16 @@ def test_hosted_saved_artwork_owner_and_original(hosted, application_state_dsn, 
     metadata = hosted.client.request("GET", f"{path}/metadata")
     assert metadata.status_code == 200, metadata.text
     assert metadata.json()["asset_id"] == str(asset["asset_id"])
+    assert "visual" not in metadata.json()
+    diagnostic_path = f"{path}/metadata?visual_trace=true"
+    diagnostic = hosted.client.request("GET", diagnostic_path)
+    assert diagnostic.status_code == 200, diagnostic.text
+    assert diagnostic.headers["cache-control"] == "no-store"
+    assert diagnostic.json()["visual"]["records"] == []
+    assert hosted.client.request("GET", diagnostic_path, session="other-session").status_code == 403
+    for invalid in (diagnostic_path+"&visual_trace=true", diagnostic_path+"&world_id=other",
+                    f"{path}/original?visual_trace=true"):
+        assert hosted.client.request("GET", invalid).status_code == 403
     original = hosted.client.request("GET", f"{path}/original")
     assert original.status_code == 200, original.text
     assert original.content == payload
