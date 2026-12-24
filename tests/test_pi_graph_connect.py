@@ -27,7 +27,8 @@ COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
 class Wire(httpx2.AsyncBaseTransport):
-    def __init__(self, selected="graph_connect", *, opening=None):
+    def __init__(self, selected="graph_connect", *, opening=None, dialogue=()):
+        self.dialogue = dialogue
         self.opening = opening
         self.selected = selected
         self.calls = 0
@@ -89,7 +90,7 @@ class Wire(httpx2.AsyncBaseTransport):
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
             assert body["state"] == dict(request=SAVE, objects={"a":"Elira Vale","b":"Northern Watch"},
-                                         previous_user_messages=[])
+                                         **(dict(dialogue=list(self.dialogue)) if self.dialogue else dict(previous_user_messages=[])))
             if selected == "graph_connect":
                 selected = next(k for k, text in labels.items() if text == "Elira Vale → allied with → Northern Watch")
             else:
@@ -151,7 +152,7 @@ def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypa
     request = connect.ConnectRequest(SAVE, (
         dict(role="user", content=prior), dict(role="assistant", content="The provinces are at peace."),
     ))
-    wire = Wire()
+    wire = Wire(dialogue=request.dialogue)
     result = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
                           trace=None, transport=wire, calls=[], renew=lambda: None)
     assert isinstance(result, chat.CommittedGraphWrite)
