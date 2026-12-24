@@ -55,6 +55,10 @@ One observation each. No end-to-end latency or billed cost comparison.
 
 Signed-in Home used a dedicated test World. After [Action activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51628879354), a correction stayed in discussion with the prior exchange visible in the trace. Both replies reopened without a document receipt. After [writer activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51630688527), a request for a Session 32 recap with notes to follow reached the new writer. Its exact response contained need_notes. Buddy saved “What happened during the session?” Both test threads were removed. These checks leave signed-in populated creation, navigation, editing and Undo open.
 
+### Edit boundary
+
+Keep the edit action fixed. The writer uses the full conversation to identify the accepted correction, target reference and exact patch. An unresolved destination, unclear passage or unsupported operation has a distinct no-write result. The journal still verifies identity and revision. A quoted title in replacement prose cannot redirect the write. Audit row 05 remains open for campaign qualifiers and real cross-page follow-ups.
+
 ## Downstream register
 
 Paths below are relative to [services](../../apps/live_control_server/services/) or [agent_conversation](../../src/application_state/agent_conversation/). Numbers refer to the baseline. **Conflict** identifies another intent decision or silent substitution. **Inspect** requires effect or trace proof before changing a rule. **Keep** identifies a necessary boundary. Each row gives the verification needed for closure.
