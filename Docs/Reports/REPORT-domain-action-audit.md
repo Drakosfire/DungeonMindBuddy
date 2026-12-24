@@ -17,6 +17,17 @@ The two isolated Session 32 follow-ups in [registration 377](https://github.com/
 
 The [earlier comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/8894) used synthetic fixtures. Paired delivery went from 11 to 15 of 20 with 19 identical Action choices. All four gains had unchanged Action. Recall went from 39 to 37 of 52 and attribution from 3 to 2 of 4. Median paired display went from 2,029 to 2,448 ms. These numbers cannot attribute gains to Domain or substitute for Elderwyld.
 
+### Action question experiment
+
+Reused both recorded Make decisions, original Elderwyld history and full menus. Each variant ran once per input on Jev 1.14.0. In the order refresh then outstanding creation:
+
+| Change | Refresh | Outstanding creation | Observed request times |
+| --- | --- | --- | --- |
+| [Descriptions only](https://github.com/Drakosfire/DungeonOverMind/pull/379) | write_document 60% | write_document 100% | 967 / 194 ms |
+| [Question only](https://github.com/Drakosfire/DungeonOverMind/pull/380) | discuss 55% | write_document 98% | 318 / 210 ms |
+
+Each variant reported 3,206 input and 426 output tokens total. No billed cost was returned. No writer or executor ran. The question alone separated these inputs. Retain the original menu and check broader Right Action behavior and actual delivery before removing the second election. Two observations per variant do not measure reliability or latency improvement.
+
 ## Downstream register
 
 Paths below are relative to [services](../../apps/live_control_server/services/) or [agent_conversation](../../src/application_state/agent_conversation/). Numbers refer to the baseline. **Conflict** identifies another intent decision or silent substitution. **Inspect** requires effect or trace proof before changing a rule. **Keep** identifies a necessary boundary. Each row gives the verification needed for closure.

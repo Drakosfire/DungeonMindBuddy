@@ -492,3 +492,14 @@ and records separate attempts. The first question contains only the
 seven help choices and the original compiled conversation. The second
 receives the primary label and its own authorized choices. A pending
 answer bound to an existing operation follows its established owner.
+
+### Document follow-ups
+
+Fresh World follow-ups offering document creation record `request_v1`
+in the opening parent. Only the Action instructions change compared
+with the same menu under `destination_v1`.
+Supplying missing material can complete the GM's open creation request.
+Supplying it after a lookup alone gives no instruction to save. Preserve
+the original conversation for both votes. Replay uses the stored version
+and edit-only follow-ups retain v1. Keep the writer check pending the
+[paired Elderwyld evidence](../Reports/REPORT-domain-action-audit.md#elderwyld-evidence).
