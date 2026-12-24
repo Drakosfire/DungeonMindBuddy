@@ -8,9 +8,9 @@ from application_state.content import page_presentation as presentation
 
 class Patch(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    target: Literal["named", "previous", "decline"]
+    target: Literal["named", "previous", "unresolved"]
     title: str
-    operation: Literal["replace", "before", "after", "append", "rewrite", "decline"]
+    operation: Literal["replace", "before", "after", "append", "rewrite", "clarify", "unsupported"]
     original: str
     replacement: str
 
@@ -18,7 +18,7 @@ class Patch(BaseModel):
         envelope = presentation.leading_yaml(markdown)
         body = markdown[len(envelope):]
         quote, text = self.original, self.replacement
-        if (self.target == "decline" or self.operation == "decline"
+        if (self.target == "unresolved" or self.operation in ("clarify", "unsupported")
                 or "\x00" in text or "\r" in text):
             raise ValueError("No usable document edit")
         if self.operation in ("append", "rewrite"):
