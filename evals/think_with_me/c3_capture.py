@@ -666,6 +666,8 @@ def preserve_failure(session, dest, thread):
                             ),
                         )
                         if response.is_success:
+                            from evals.trace_collection import retain_exports
+                            retain_exports(client, dest, route, row["turn_id"], response)
                             events = [
                                 event
                                 for attempt in response.json()["attempts"]

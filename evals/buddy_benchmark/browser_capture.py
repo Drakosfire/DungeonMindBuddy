@@ -1042,6 +1042,8 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                             artifacts.immutable_save(directory, "image-" + name + "-trace",
                                                      workflow.response_envelope(response))
                             if response.is_success:
+                                from evals.trace_collection import retain_exports
+                                retain_exports(client, directory, route, turn_id, response)
                                 attempts = response.json().get("attempts", [])
                                 if len(attempts) == 1 and attempts[0]["turn_id"] == turn_id:
                                     acquisition[name] = observed_acquisitions(attempts[0])
@@ -1346,6 +1348,8 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         durable_id = turns[0]["turn_id"]
                         trace = client.get(route + "/turns/" + durable_id + "/context-trace")
                         artifacts.immutable_save(directory, "context-trace", workflow.response_envelope(trace))
+                        from evals.trace_collection import retain_exports
+                        retain_exports(client, directory, route, durable_id, trace)
                         if chat_kind:
                             from evals.negative_retrieval.trace_observation import (
                                 controller_observations, observed_acquisitions,
@@ -1455,6 +1459,8 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                     if not live:
                         trace = client.get(route + "/turns/" + turn_id + "/context-trace").raise_for_status()
                         artifacts.immutable_save(directory, "context-trace", workflow.response_envelope(trace))
+                        from evals.trace_collection import retain_exports
+                        retain_exports(client, directory, route, turn_id, trace)
             finally:
                 server.should_exit = True
                 # Keep the exact-wire and writer guards until the application

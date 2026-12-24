@@ -832,6 +832,13 @@ available for historical replay.
 
 ## Review retained traces offline
 
+Mounted conversation captures save one private `trace-export-<trace_id>.json` per
+attempt beside the context trace before the lab closes. Open it directly in
+Trace Explorer using **Open file or paste**. Keep these files outside the
+repository. They include private conversations, source text and model calls.
+For multiple attempts choose the specific export. Single-attempt folders
+prefer the full export and retain the older evidence fallback for archived runs.
+
 Run `python -m evals.trace_collection cases.json review.html` from Buddy.
 Use a new private output path outside the repo. This reads local evidence
 only. It embeds the shipped Trace Explorer, never a second renderer.

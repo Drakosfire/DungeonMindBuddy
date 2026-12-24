@@ -83,3 +83,50 @@ def test_collection_reuses_shell_and_checks_private_evidence(tmp_path):
     )
     with pytest.raises(ValueError, match="one path"):
         render(manifest)
+
+
+def test_copy_trace_survives_lab_cleanup(tmp_path):
+    import httpx
+    from evals.trace_collection import export, retain_exports
+
+    route = "/api/live/agent/worlds/lab/conversation"
+    attempts = [
+        dict(schema="dmb_turn_context_trace_v1", world_id="lab", turn_id="turn",
+             trace_id=str(uuid4()), attempt=i, terminal_status=status,
+             observations=[], exchange=dict(user_text="Who?", assistant_text="reply"))
+        for i, status in enumerate(("interrupted", "completed"), 1)
+    ]
+    body = dict(world_id="lab", turn_id="turn", attempts=attempts)
+    records = {}
+    for trace in attempts:
+        projected = json.loads(json.dumps(trace))
+        if trace["attempt"] == 1:
+            projected["exchange"]["assistant_text"] = None
+        records[trace["trace_id"]] = dict(
+            schema="buddy_trace_export_v1", trace=projected,
+            calls=[dict(request="exact input", response="exact output")],
+            gaps=["partial"] if trace["attempt"] == 1 else [],
+        )
+
+    def respond(request):
+        key = request.url.path.split("/")[-2]
+        assert request.url.path == f"{route}/turns/turn/context-trace/{key}/export"
+        return httpx.Response(200, json=records[key])
+
+    with httpx.Client(transport=httpx.MockTransport(respond), base_url="http://test") as client:
+        def capture():
+            retain_exports(client, tmp_path, route, "turn", httpx.Response(200, json=body))
+        capture()
+        capture()
+        for key, record in records.items():
+            path = tmp_path / f"trace-export-{key}.json"
+            assert path.stat().st_mode & 0o077 == 0
+            assert export(path) == record
+        record["calls"][0]["response"] = "changed"
+        with pytest.raises(ValueError, match="collision"):
+            capture()
+        record["trace"]["world_id"] = "different"
+        with pytest.raises(ValueError, match="Mismatched"):
+            capture()
+    (tmp_path / "context-trace.json").write_text(json.dumps({"body": {"attempts": attempts[1:]}}))
+    assert export(tmp_path)["calls"][0]["response"] == "exact output"
