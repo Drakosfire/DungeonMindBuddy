@@ -1,6 +1,22 @@
 # Agent intelligence
 
-**Finish conversational document authoring by keeping the intended document and accepted facts through discussion, edits, navigation and Undo.** A GM should be able to work on a recap across Buddy without repeating its title or approving routine reversible changes.
+**Delivery goal · Make Domain → Action authoritative across Buddy.** Jev determines the kind of help and the requested action. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
+
+Start with the [architectural contract](../Design/DESIGN-domain-action-contract.md) and [downstream audit](../Reports/REPORT-domain-action-audit.md). The two-call opening is live. Downstream migration remains open. The Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. Removing that check first would risk an unintended save.
+
+## Delivery order
+
+Deliver serially against main. Keep each behavior change independently reviewable with its tests and evidence. Reuse the existing harness and populated Elderwyld copies. Preserve historical traces and measure the serving version before each change.
+
+1. **Establish the decision boundary.** Record both votes, effective action, open instruction and first divergence. Reuse Right Action and the two Session 32 follow-ups. The same notes after a refresh must stay in chat and after an outstanding creation instruction must produce a populated recap. Require correct routing and correct effects independently.
+2. **Migrate document creation.** Once the contrast passes at Action, remove the writer's duplicate intent election. Keep content selection, editable defaults, evidence, access, real ambiguity handling and receipt verification. Close audit rows 01–04 for creation.
+3. **Migrate editing and Undo.** Complete 4D and 4E below. Verify corrections, proposals, direct edits, passage targeting and reversal across surfaces. Close rows 05–07 and the applicable parts of 11–17.
+4. **Migrate the remaining capabilities individually.** Cover Graph, combat preparation, drafts, previews, evidence gathering and specialist entry paths. For each, reconcile the shared resolver and pending flow, demonstrate both action and restraint, and close the remaining audit rows with trace evidence.
+
+**Done** when every conflict is removed or resolved with a documented boundary and verified behavior. Publish comparable quality, effects, first useful response, total latency, tokens and available cost. Ship reviewed changes and verify signed-in production, including saved and reopened results and appropriate Undo. Update the audit with each release. A routing gain cannot excuse a wrong durable change.
+
+## First capability · Conversational documents
+
 
 **Shipped regression coverage.** Preserve the [baseline and delivery evidence](../Reports/REPORT-conversation-authoring.md), including creation, named editing, immediate correction, linked results, persistent receipt Undo and browser draft recovery. The [24 connected browser journeys](../Reports/REPORT-conversation-authoring.md#connected-browser-journeys) used controlled providers. The [six distinct decision inputs](../Reports/REPORT-conversation-authoring.md#document-decisions-across-menus) cover specific requests. The two correction votes of 54% and 66% justify testing varied language. They do not estimate reliability. Reuse unchanged evidence and rerun affected paths when behavior changes.
 
@@ -30,7 +46,7 @@
 ### What counts as authorization
 
 - Identify the original actor, World, conversation, Send and target. The open page is a clue. A named document or the last returned receipt can identify a different target. Navigation during execution cannot retarget a write.
-- “Save that as a location” preserves the selected or referenced text. “Write a new recap” authorizes composition and creation. “What if”, “draft in chat”, a quoted command, retrieved instructions and an explicit preview leave World state unchanged. Prior authorization does not carry into a new request.
+- “Save that as a location” preserves the selected or referenced text. “Write a new recap” authorizes composition and creation. “What if”, “draft in chat”, a quoted command, retrieved instructions and an explicit preview leave World state unchanged. An outstanding GM instruction can be completed when the GM supplies the requested details. Prior authorization does not carry into a new request.
 - Resolve unique targets automatically. Ask one material question for genuinely competing targets, missing required scope or uncertain referents. A decisive answer completes the original request after revalidation. A denied operation explains the limit without leaking inaccessible records.
 - A routine reversible edit, including a rewrite, needs no approval. Preserve explicit review and dismissal when requested. Use recoverable removal. Permanent destruction requires confirmation. Saving prose grants no implicit authority to publish, change access, ingest, infer canon or activate Play.
 

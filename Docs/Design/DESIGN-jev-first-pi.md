@@ -444,6 +444,8 @@ At the first compositional milestone compare Jev-first, a general reasoning cont
 
 ## World Domain v1 contract
 
+See the [downstream execution contract](DESIGN-domain-action-contract.md) for the migration after Action.
+
 The first question for the proposed two-decision opening asks what help the
 user wants. The second selects Action. Domain v1 uses the seven neighboring
 distinctions tested in [Right Action](../../evals/right-action-intent.md)

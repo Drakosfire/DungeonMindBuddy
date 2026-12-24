@@ -1,0 +1,39 @@
+# Domain → Action governs conversation
+
+**Target architecture.** The [current opening and replay rules](DESIGN-jev-first-pi.md#world-domain-v1-contract) are in service. The [downstream audit](../Reports/REPORT-domain-action-audit.md) tracks where execution still disagrees. This contract governs new work and migration under the [Agent Intelligence roadmap](../Roadmaps/ROADMAP-agent-intelligence.md).
+
+## Two decisions about intent
+
+1. **Domain.** Jev identifies the help the GM wants now. Remember retrieves what happened, Understand explains it, Imagine opens possibilities, Decide weighs them, Make produces something new, Change modifies something existing, and Run operates the game or application. Keep the recorded name Change until a measured, versioned change to Edit. Domain supplies context. It grants no access and excludes no authorized action.
+2. **Action.** Jev selects the requested outcome from the actual available menu, using the domain and the same ordered conversation. Distinguish discussion, reading, drafting in chat, previewing, proposing, committing and reversing. A request to Make can end in chat. A request to Run can save a document. The action owns the outcome.
+
+Preserve every exchange, its speaker, corrections and the current utterance. Distinguish GM instructions from quoted text, evidence and assistant suggestions. No arbitrary turn or token cutoffs. Make any missing context visible. If a GM asks to create a recap, Buddy asks for notes and the GM supplies them, the creation request is still open. If Buddy merely refreshed the GM on earlier sessions, the same notes alone do not request a save. Completion, cancellation, deferral or supersession ends the original mandate. A new instruction can resume work.
+
+## What crosses the boundary
+
+Keep one linked record per Send. Reuse the existing records where they already carry these facts.
+
+- Bind actor, World, conversation, original client turn, attempt, original surface, focus, selection and saved or draft revision. Record parent question, outstanding instruction and accepted correction by reference when relevant.
+- Retain both exact requests and responses, model and prompt versions, offered options, selected labels, available probabilities and provider IDs. Keep raw votes separate from the effective action. Any difference needs an explicit rule, reason and corresponding trace event. Preserve historical decoders.
+- Carry the settled action, requested effect scope and original references through every subsequent call. A helper may choose **how** to do that work. It cannot ask again **whether** the GM wanted that work. A later model can report insufficient information without substituting a different task.
+- A real new request gets a new route. A clarification supplies a missing argument to the bound request. A retry or recovery consults durable state before execution. Never transfer authority from a prior completed turn.
+
+## Execution contract
+
+| Stage | Question it may answer | Boundary |
+| --- | --- | --- |
+| Resolve | Which object, passage, sheet, content or title? | Use conversation and receipts. Default editable details. Clarify genuinely competing targets or material missing facts. Keep original focus across navigation. |
+| Gather | What evidence is needed to perform this action? | Respect no-lookup and scope. Preserve provenance through selection, observation, writer and citations. A recap can establish reported play. A plan or roster alone cannot. |
+| Compose | What text or arguments fulfill this action? | For creation choose composition, a referenced copy or an explicitly empty page. For editing supply a revision-bound change. No fresh discussion versus write election. |
+| Validate and execute | Is this exact operation valid, authorized and still safe? | Recheck actor, access, target, revision, schema and constraints. Distinguish missing input, conflict, denial and invalid output. Never convert a preview into a save or a failed operation into an unrelated success. |
+| Deliver and recover | What actually happened? | Bind visible, saved and reopened answers to the receipt. Verify effects by readback. Preserve Undo, idempotence, explicit review requests and permanent destruction safeguards. A lost acknowledgement is not permission to repeat a write. |
+
+A tool result can change the plan for fulfilling the action. For example, an ambiguous document title can cause a targeted question. A source contradicting a premise can change the answer. Neither authorizes a different effect. Ordinary reversible changes need no extra approval.
+
+## How to judge a turn
+
+Find the first disagreement between the GM's requested outcome and the observed chain. Record later rescues and failures separately. A mistaken save vote rescued by a writer is a routing miss and a correct no-write outcome. A correct save vote followed by an unexplained refusal is a downstream miss. A correct refusal of an unauthorized target is a permission success. Missing evidence stays unknown.
+
+Show the selected domain and action first in the explorer. Group retrieval by loop, expose the selected evidence and preserve expandable alternatives, exact calls and application transformations. Keep private campaign data in scoped traces. Publish aggregate results only.
+
+Before retiring a duplicate decision, prove both positive execution and negative non-execution on the same existing cases. Keep the prior behavior available for historical replay. A low-confidence score alone neither grants permission nor justifies adding a new veto.
