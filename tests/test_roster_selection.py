@@ -182,14 +182,14 @@ def test_roster_provider_envelope(monkeypatch):
         state = json.loads(wire["input"][0]["content"])
         assert state["creatures"] == {"creature_0": "Warden", "creature_1": "Shade"}
         assert state["card_words"]["2"] == "Two "
-        assert state["card_words"]["8"] == "Shade "
+        assert state["card_words"]["9"] == "Shade "
         fields = wire["text"]["format"]["schema"]["properties"]["rows"]["items"]["properties"]
         assert set(fields) == {"count", "creatures", "first_word", "last_word"}
         for value in (inputs["operation_id"], inputs["pin"]["document_id"],
                       inputs["mechanics"][0][1], inputs["mechanics"][0][2]["definition_digest"]):
             assert str(value) not in request.content.decode()
         answer = {"rows": [dict(creatures=["creature_0"], first_word=2, last_word=3, count=2),
-                           dict(creatures=["creature_1"], first_word=7, last_word=8, count=1)]}
+                           dict(creatures=["creature_1"], first_word=8, last_word=9, count=1)]}
         return httpx.Response(200, json=dict(
             id="resp_test", object="response", created_at=1, status="completed", model=action_arguments.MODEL,
             output=[dict(type="message", id="msg_test", role="assistant", status="completed",
@@ -398,7 +398,7 @@ def test_unoffered_word_range_cannot_ground_roster(first, last):
 def test_card_ids_distinguish_context_and_preserve_spacing():
     body = "  Two Wardens flee.\nTwo\tWardens   defend.  "
     visible, locate = selection.retained_quote_locator(body)
-    row = dict(first_word=4, last_word=6, count=2, creatures=[])
+    row = dict(first_word=5, last_word=8, count=2, creatures=[])
     (rows, spans), _ = selection._validate({"rows": [row]}, visible, {}, locate, selection._words(visible))
     assert rows[0]["quote"] == body[slice(*spans[0])] == "Two\tWardens   defend."
     with pytest.raises(ValueError, match="Invalid roster row"):
