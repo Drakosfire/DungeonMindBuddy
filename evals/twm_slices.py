@@ -154,7 +154,9 @@ SLICE_FIVE_FILES = (
 def check_overlay(releases, arm, paths):
     extra = tuple(p for p in paths if not p.startswith((ROOT, "evals/twm")))
     if releases == DOMAIN_PAIR:
-        if extra or a.git("diff","--name-only",*releases,"--","evals"):
+        if (extra != ("evals/buddy_benchmark/workflow.py",)
+                or a.git("rev-parse", "HEAD:" + extra[0]) != "79f0a59483dfa6a4b447c0c3f963aec609420104"
+                or a.git("diff","--name-only",*releases,"--","evals")):
             raise ValueError("Unexpected serving evaluator difference")
         return
     if releases in (SLICE_SIX, SLICE_SEVEN) and arm == "control":
@@ -429,7 +431,7 @@ FULL_REPORT = ROOT + "pi-composition-diagnostic-2026-12-21.md"
 
 def family(pair, freeze=None):
     if freeze and freeze.get("evidence") == DOMAIN_REPORT:
-        return PREFIX + "domain-" + pair["candidate"]["revision"]
+        return PREFIX + "domain-reader-" + pair["candidate"]["revision"]
     if freeze and freeze.get("evidence")==STATIC_REPORT:
         return PREFIX+"static-"+pair["candidate"]["revision"]
     if freeze and freeze.get("evidence")==FULL_REPORT:
@@ -482,7 +484,7 @@ def plan(gate, actual, freeze):
         result.update(
             question="Does Domain then Action improve delivered help over the serving Jev opening?",
             prior_work="Right Action full menu 92/103 vs 93/103. Development classification alone cannot prove delivered help.",
-            repeat_reason="First whole conversation assessment of the two-call release against its serving parent.",
+            repeat_reason="Original control B01 stopped before SQL projection with the controller-only reader. The disposed clone cannot supply the missing execution. Repeat B01 once with the native reader in a fresh pair, no pooled credit.",
         )
     return result
 

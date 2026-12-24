@@ -38,7 +38,7 @@ from . import (
 from .reload_evidence import load
 
 STATIC = Path(__file__).with_name("domain-admission.md")
-FAMILIES = {"static": "buddy-domain-serving-supplement","supplemental": "buddy-pi-composition-supplemental",
+FAMILIES = {"static": "buddy-domain-reader-supplement","supplemental": "buddy-pi-composition-supplemental",
             "automation": "buddy-pi-composition-automation"}
 AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
 
@@ -110,8 +110,9 @@ def identity(gate, bundle, series):
     if (
         a.git("status", "--porcelain", "--untracked-files=all")
         or a.git("rev-parse", "HEAD^") != parent
+        or a.git("rev-parse", "HEAD:evals/buddy_benchmark/workflow.py") != "79f0a59483dfa6a4b447c0c3f963aec609420104"
         or any(
-            not f.startswith("evals/think_with_me/")
+            f != "evals/buddy_benchmark/workflow.py" and not f.startswith("evals/think_with_me/")
             for f in a.git("diff", "--name-only", parent, "HEAD").splitlines()
         )
         or actual["apps"] != PRODUCT["apps"]
