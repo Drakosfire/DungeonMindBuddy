@@ -968,7 +968,7 @@ def _bind_campaigns(monkeypatch, *, unavailable=False):
     monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
 
 
-@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown", "comparison", "words", "corrected"])
+@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown", "comparison", "words", "corrected", "later_campaign"])
 def test_develop_then_create(chat, monkeypatch, case):
     _bind_campaigns(monkeypatch)
     topics = ["Session 32 for C20. The courier reached the crossing at dusk.",
@@ -989,6 +989,9 @@ def test_develop_then_create(chat, monkeypatch, case):
         topics.append("Also compare C2.")
     if case == "prior_unknown":
         topics.append("Actually, campaign C99.")
+    if case == "later_campaign":
+        topics[0] = "Session 32. The courier reached the crossing at dusk."
+        topics.append("Use campaign C20 for that recap.")
     if case == "comparison":
         topics.append("Compare with Session 31 in C2 for background only.")
     if case == "words":
@@ -1274,4 +1277,17 @@ def test_recap_rejects_stale_or_false_evidence(chat, monkeypatch, correction, li
     result = chat.post("build", correction, previous=prior)
     assert not result.get("saved_document")
     assert expected in result["assistant_text"].lower()
+    assert len(pages.list_pages(world_id=WORLD)) == 2
+
+
+def test_prior_campaign_cannot_bind_a_different_later_session(chat, monkeypatch):
+    _bind_campaigns(monkeypatch)
+    first = chat.discuss(None, "Session 32 in C20.")
+    second = chat.discuss(first, "Session 33 was at dusk.")
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=33,
+                         session_literal="33", background_campaigns=[], campaign="C20", markdown=OLD)
+    result = chat.post("build", "Save that recap.", previous=second)
+    assert not result.get("saved_document")
+    assert result["user_question"]["mode"] == "choose"
     assert len(pages.list_pages(world_id=WORLD)) == 2
