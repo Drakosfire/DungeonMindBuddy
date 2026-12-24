@@ -421,3 +421,23 @@ def test_empty_catalog_retains_card_evidence_without_sheet_vote(monkeypatch, gro
     assert "unchanged" in text and "design" in text
     with pytest.raises(ValueError):
         review.with_answers({})
+
+
+def test_unverified_mixed_roster_still_clarifies_composition(monkeypatch):
+    from apps.live_control_server.services.conversation_roster_action import _review
+
+    inputs = offer()
+    inputs["mechanics"] = inputs["mechanics"][:1]
+
+    async def check(action, request, project):
+        assert request.state["creatures"] == {"creature_0": "Warden"}
+        return dict(grounding="unresolved", group_0="unique", group_1="missing")
+
+    monkeypatch.setattr(selection, "decide_arguments", check)
+    review = exercise(monkeypatch, inputs, [
+        dict(creatures=["creature_0"], count=2, quote="Two Wardens"),
+        dict(creatures=[], count=1, quote="A Shade")])
+    assert len(review.matches) == 1 and not review.composition_supported
+    text, question = _review(review, None)
+    assert question is None and "how many" in text and "A Shade" in text
+    assert "unchanged" in text and "I matched" not in text

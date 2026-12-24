@@ -451,7 +451,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         if case == "lost_sheet":
             assert "creature sheets" in saved["assistant_text"]
         if case in ("no_sheets", "uncertain_missing", "uncertain_match"):
-            assert ("how many" in saved["assistant_text"]) == (case == "uncertain_match")
+            assert ("how many" in saved["assistant_text"]) == (case != "no_sheets")
             assert "user_question" not in saved
             assert "I matched" not in saved["assistant_text"]
             assert ("design" in saved["assistant_text"]) == (case != "uncertain_match")

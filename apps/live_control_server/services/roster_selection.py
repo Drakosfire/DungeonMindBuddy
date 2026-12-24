@@ -21,6 +21,10 @@ For a missing sheet keep the group with an empty list. Never discard the other g
 Exclude speculative reinforcements, bystanders and environmental effects."""
 
 
+class EmptyCatalogReview(RosterReview):
+    """No saved sheets were offered. No composition verdict was requested."""
+
+
 def _closed(**properties):
     return dict(type="object", properties=properties, required=list(properties), additionalProperties=False)
 
@@ -162,7 +166,8 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
         raise ValueError("Repeated roster identity")
     supported = checks is not None and checks["grounding"] == "supported"
     if gaps or not supported:
-        return RosterReview(operation_id, PlanScenePin.model_validate(pin),
+        review_type = EmptyCatalogReview if checks is None else RosterReview
+        return review_type(operation_id, PlanScenePin.model_validate(pin),
             ExpectedEncounter.model_validate(expected) if expected is not None else None,
             title, digest, tuple(matches), tuple(gaps), supported)
     return PrepareSceneRosterRequest(operation_id=operation_id, pin=pin, expected=expected,
