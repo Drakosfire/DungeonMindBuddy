@@ -80,6 +80,20 @@ def directed_options(objects, required):
     return choices
 
 
+def gm_messages(state):
+    history = list(state.get("previous_user_messages", ()))
+    history.extend(row["content"] for row in state.get("dialogue", ()) if row["role"] == "user")
+    return {**{f"gm_{i}": turn for i, turn in enumerate(history, 1)}, "request": state["request"]}
+
+
+def predicate_supported(label, state):
+    """Check literal GM evidence only after resolution. Never derive the menu from prose."""
+    basis = gm_messages(state).values()
+    wordings = {label, label.removesuffix("_of")}
+    return any(re.search(r"(?<![\w-])" + re.escape(phrase) + r"(?![\w-])", turn.casefold())
+               for turn in basis for term in wordings for phrase in (term, term.replace("_", " ")))
+
+
 async def interpret(action, state):
     def choice(values):
         return dict(type="string", enum=list(values))
@@ -117,6 +131,14 @@ async def interpret(action, state):
     }
     for key in ("connect", "resolve", "named_role", "identify"):
         fields[key]["counterpart"] = choice([*objects, "alternatives"]) if key == "identify" else endpoint
+    if "connect" in state["actions"] or ("resolve" in state["actions"] and not contextual):
+        messages = gm_messages(state)
+        if len(messages) > 1:
+            instructions += (" For connect or resolve, select role_source for the latest applicable GM wording "
+                             "including corrections. Count earlier user messages from gm_1, ignoring assistant "
+                             "messages. Use request for the current message.")
+            for key in ("connect", "resolve"):
+                fields[key]["role_source"] = choice(messages)
     variants = {key: dict(action=choice([key]), **fields[key]) for key in state["actions"]}
     schema = closed({"decision": {"anyOf": [closed(v) for v in variants.values()]}})
 
@@ -149,13 +171,7 @@ async def interpret(action, state):
         resolution = data["action"]
         if "predicate" in data:
             label = data["predicate"]
-            basis = [state["request"], *state.get("previous_user_messages", [])]
-            basis.extend(row["content"] for row in state.get("dialogue", ()) if row["role"] == "user")
-            # Derive the evidence span from the single proposed label. A possessive
-            # supplies a relation suffix, while the actual role must occur verbatim.
-            wordings = {label, label.removesuffix("_of")}
-            if not any(re.search(r"(?<![\w-])" + re.escape(phrase) + r"(?![\w-])", turn.casefold())
-                       for turn in basis for term in wordings for phrase in (term, term.replace("_", " "))):
+            if not predicate_supported(label, state):
                 resolution = "ungrounded_predicate"
                 data = dict(action="missing_relationship")
         return data, {"connect_resolution": resolution}

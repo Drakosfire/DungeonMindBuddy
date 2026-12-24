@@ -668,10 +668,22 @@ async def identity_decision(action, state, options, instruction, *, counterparts
         questions.append(ChoiceDecisionQuestion(name="counterpart", options=tuple(choices),
             option_descriptions=choices,
             question="Which object does the requested relationship point to? For a role, whose role holder is described?"))
+    if counterparts is not None:
+        from .pi_connect_reasoning import gm_messages
+        sources = gm_messages(state)
+        if len(sources) > 1:
+            descriptions = {key: f"Earlier user message {i}" for i, key in enumerate(sources, 1)}
+            descriptions["request"] = "Current message"
+            questions.append(ChoiceDecisionQuestion(name="role_source", options=tuple(sources),
+                option_descriptions=descriptions,
+                question="Which GM message supplies the requested role? Count only user messages. "
+                         "Select the latest applicable correction. For unknown or interpret use request."))
     request = DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
         questions=tuple(questions))
     answers = await action.decide(request)
-    return answers["action"] if counterparts is None else (answers["action"], answers["counterpart"])
+    if counterparts is None:
+        return answers["action"]
+    return answers["action"], answers["counterpart"], answers.get("role_source", "request")
 
 
 async def classify_continuation(action, pending, turn_id, message):
