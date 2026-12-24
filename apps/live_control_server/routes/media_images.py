@@ -518,11 +518,18 @@ def _saved_artwork_owner(request: Request, asset_id: UUID) -> str:
 
 
 @router.get('/{asset_id}/metadata')
-def image_metadata(asset_id: UUID, request: Request, response: Response):
+def image_metadata(asset_id: UUID, request: Request, response: Response, visual_trace: bool = False):
     owner = _saved_artwork_owner(request, asset_id)
     response.headers['Cache-Control'] = 'no-store'
     try:
-        return _public_record(media.get_asset(asset_id, owner))
+        record = _public_record(media.get_asset(asset_id, owner))
+        if visual_trace:
+            from application_state.visual_evidence import visual_diagnostics
+            report = visual_diagnostics(asset_id, owner)
+            if _saved_artwork_owner(request, asset_id) != owner:
+                raise HTTPException(403, detail="Image access denied.")
+            return {"asset_id": str(asset_id), "visual": report}
+        return record
     except ApplicationStateError as error:
         raise HTTPException(error.status_code, detail='Media asset unavailable.') from error
 

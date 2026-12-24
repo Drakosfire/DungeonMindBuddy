@@ -1,3 +1,4 @@
+import { VisualDiagnostics } from './VisualDiagnostics';
 import {OperationDiagnostics, useOperationTrace, type OperationTrace} from '../planSurface/components/TraceExplorer';
 import {resumeLibrary} from "./useToolboxImages";
 import { importWorldImage } from "./importWorldImage";
@@ -490,6 +491,8 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
     </div>
       <p>{guest ? 'Generated images are retained privately in this guest World.' : 'Generation is billed to DungeonBuddy’s configured fal account. New images are retained privately in your library. Save uploads the artwork to a public CDN; prompts and settings stay private.'}</p>
       {purpose === 'map' && <details><summary>Map framing added to your prompt</summary><p>{mapFraming}</p></details>}
+      {!guest && port === livePort && result?.images.map(image =>
+        <VisualDiagnostics key={image.asset_id} assetId={image.asset_id}/>)}
       {result && <><details><summary>Prompt used</summary><p>{result.prompt}</p></details>
         {!guest && result.images.map(image => <div key={image.asset_id}>{image.state === 'ready' ? <span role="status">Saved to CDN</span> : <button type="button" disabled={saving !== null || !storageConfigured} onClick={() => saveImage(image.asset_id)}>{saving === image.asset_id ? 'Saving…' : image.state === 'staged' ? 'Save image' : 'Check Save status'}</button>}
           {!storageConfigured && image.state !== 'ready' && <p>CDN storage needs configuration; your image is retained.</p>}

@@ -1279,7 +1279,9 @@ async def resolve_hosted_saved_artwork(request: Request) -> str:
 
     subject = _hosted_subject(request)
     asset_id = getattr(request.state, "hosted_route_asset_id", None)
-    if not asset_id or request.query_params:
+    diagnostics = (request.method == "GET" and request.url.path.endswith("/metadata")
+                   and request.query_params.multi_items() == [("visual_trace", "true")])
+    if not asset_id or (request.query_params and not diagnostics):
         raise _denied()
     if request.method == "POST":
         if request.url.path.endswith("/save") and await request.json() != {}:
