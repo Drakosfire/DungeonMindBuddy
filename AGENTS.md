@@ -50,6 +50,28 @@ and verified records to supply its details. Let Buddy choose editable defaults,
 show the result and offer correction or Undo. Avoid making the GM repeat
 known details or approve routine saves.
 
+### Resolve tool arguments from typed data
+
+After Domain → Action selects a tool, bind its arguments through a typed
+contract. Reuse structured selections, receipts and verified data directly.
+For meaning expressed in prose, resolve the fields against the current request
+and relevant admitted conversation, including corrections and follow-ups.
+Do not extract intent, names, roles, direction or destinations with regex,
+keyword lists, punctuation tests or sentence templates. Never run a second
+intent classifier in validation. Missing fields stay unresolved or use a
+documented editable default. Never silently change tools or save half a request.
+
+Validate the resulting data independently. Keep permission, identity, source,
+revision and effect checks. Pattern matching is appropriate for formal syntax
+and literal evidence checks. A typed wrapper around a prose parser fails review.
+For new or changed bindings, update the argument inventory in
+`tests/test_jev_retrieval_contract.py` and test equivalent phrasings, a
+contextual follow-up and a contrasting request through the actual binding.
+Review the [migration audit](Docs/Reports/REPORT-typed-arguments.md) when
+touching a legacy path. Do not extend legacy exceptions.
+
+### Limits and interruptions
+
 Do not impose token or turn caps without demonstrated need. This includes
 history windows, output budgets and equivalent silent truncation by character
 count. Apply the same test to inherited limits. Document the measured failure
