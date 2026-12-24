@@ -2176,9 +2176,12 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     text='# A neighboring workshop\n\n' + '| 1 | An errand awaits. |\n' * 260)]
                     if connected_review=='full_page' else [])
                 candidate['collaboration']={'kind':'connected_page','title':'A proposed neighboring workshop',
-                    'read_id':str(uuid4()) if connected_review=='foreign_read' else section['selection'],
-                    'quote':'A phrase absent from the source.' if connected_review=='foreign_quote' else 'A proposed conversation.',
+                    'passage_id': 'unavailable' if connected_review=='foreign_read' else next(
+                        key for key, text in work['review_origins'].items()
+                        if key.startswith(section['selection']+'/') and text=='A proposed conversation.'),
                     'person_label':None,'relationships':[],'instructions':'Prepare a separate page for author review.'}
+                if connected_review=='foreign_quote':
+                    candidate['collaboration']['quote']='A phrase absent from the source.'
             if failure == "mixed_questions" and self.review:
                 candidate["answer_segments"] = [
                     dict(kind="discussion", text="We can discuss the route before choosing.")
