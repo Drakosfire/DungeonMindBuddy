@@ -22,7 +22,7 @@ from application_state.unit_of_work import checked_unit_of_work
 from . import adoption, repository as repo, scene_templates as templates
 from .access import guard
 from .rulesets import DND5E_MANUAL_V1, ruleset_digest
-from .scene_roster import PrepareSceneRosterRequest, ResolvedRow
+from .scene_roster import EditedActorRemovalConflict, PrepareSceneRosterRequest, ResolvedRow
 from .scene_template_types import CreateSceneTemplateRequest, SceneTemplateBinding
 from .service import _require_integrity
 from .types import (
@@ -62,7 +62,7 @@ def _assemble(draft, rows, fingerprints):
         actors.sort(key=lambda a: (_fingerprint(a) == fingerprints[a.id], a.order))
         for actor in actors[counts.get(key, 0) :]:
             if _fingerprint(actor) != fingerprints[actor.id]:
-                raise Conflict(
+                raise EditedActorRemovalConflict(
                     "Reducing this roster would remove a manually edited actor"
                 )
             remove.add(actor.id)

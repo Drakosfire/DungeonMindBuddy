@@ -165,7 +165,7 @@ async def _send_saving_card(chat, payload, selected, case, calls):
         return frames[-1]["response"]["saved_turn"]
 
 
-@pytest.mark.parametrize("case", ["ready", "missing", "choice", "session_choice", "free", "failed", "cancel", "split", "revoked",
+@pytest.mark.parametrize("case", ["ready", "edited_reduction", "missing", "choice", "session_choice", "free", "failed", "cancel", "split", "revoked",
                                   "late_denied", "late_error", "late_removed", "late_revoked",
                                   "answer_loss", "bound_loss", "lost_sheet", "intervening", "owner_fault", "saving", "saving_choice", "no_save", "edited",
                                   "other_card", "other_save", "no_sheets", "uncertain_missing", "uncertain_match"])
@@ -251,7 +251,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         calls.append(("groups",))
         if case == "failed":
             raise ValueError("Provider unavailable")
-        return validate({"rows": [dict(creatures=list(state["creatures"]), count=2, first_word=2, last_word=4)]})[0]
+        return validate({"rows": [dict(creatures=list(state["creatures"]), count=1 if case == "edited_reduction" else 2, first_word=2, last_word=4)]})[0]
 
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     monkeypatch.setattr(roster_selection, "resolve_arguments", extract)
@@ -263,6 +263,21 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             ("Brute", row.draft_id, row.locator),
             ("Brutes", uuid4(), row.locator.model_copy(update={"statblock_id": "sb_other"}))])
     world_chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Choices())
+    if case == "edited_reduction":
+        from application_state.combat_encounters.service import save_encounter
+        from application_state.combat_encounters.types import SaveCombatEncounterRequest
+        from application_state.content.service import commit_plan
+
+        first = prepare(selected.selection)
+        draft = read(selected).json()["encounter"]["draft"]
+        for actor in draft["entities"]:
+            actor["notes"] = "Keep my changes"
+        save_encounter(world_id=WORLD, encounter_id=first.encounter_id,
+                       request=SaveCombatEncounterRequest(expected_revision=1, draft=draft))
+        selected.obj, selected.rev = commit_plan(
+            str(selected.obj.work_object_id), selected.rev.markdown.replace("Two stronger keepers", "One stronger keeper"),
+            expected_world_id=WORLD, expected_revision=selected.obj.object_revision)
+        before = read(selected).json()
     key = str(uuid4())
     payload = {**world_chat.payload, "turn_id": key, "client_thread_id": key,
         "surface": {"surface_id": "plan", "instance_id": key},
@@ -441,7 +456,12 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             monkeypatch.setattr(conversation_opening, "resolve_question", resolve)
         followup(saved, saved["turn_id"])
         return
-    if case == "split":
+    if case == "edited_reduction":
+        assert "remove a combatant you edited" in saved["assistant_text"]
+        assert "Combat Tracker" in saved["assistant_text"]
+        assert "prepared_roster" not in saved and "user_question" not in saved
+        assert read(selected).json() == before
+    elif case == "split":
         assert saved["user_question"]["question_turn"] == saved["turn_id"]
         assert read(selected).json() is None
     elif case == "cancel":
@@ -462,7 +482,11 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         receipt = saved["prepared_roster"]
         assert receipt["roster_count"] == 2 and receipt["turn_id"] == saved["turn_id"]
         assert receipt["encounter_id"] == read(selected).json()["encounter"]["encounter_id"]
-    assert send()["turn_id"] == saved["turn_id"]
+    replay = send()
+    assert replay["turn_id"] == saved["turn_id"]
+    if case == "edited_reduction":
+        assert replay["assistant_text"] == saved["assistant_text"]
+        assert read(selected).json() == before
     outcome = _outcome(world_chat.client, WORLD, key, expected_conversation_id=saved["conversation_id"])
     assert outcome.json()["saved_turn"].get("prepared_roster") == saved.get("prepared_roster")
     assert len(calls) == previous
