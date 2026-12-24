@@ -121,7 +121,18 @@ def _finish(call):
             if not decoder.eof or decoder.unused_data:
                 raise ValueError()
         text = chunks.decode("utf-8")
-        if _safe_response(text):
+        if call.get("provider") == "fal":
+            # Image results carry bearer URLs. Only expose a positive list
+            # of numeric metadata and a digest of the unmodified result.
+            call["response_sha256"] = sha256(chunks).hexdigest()
+            call["omission"] = "image_result_links_withheld"
+            body = json.loads(text)
+            if isinstance(body, dict) and isinstance(body.get("images"), list):
+                call["image_metadata"] = [
+                    {k: item[k] for k in ("width", "height") if type(item.get(k)) is int}
+                    for item in body["images"] if isinstance(item, dict)
+                ]
+        elif _safe_response(text):
             call["response"] = text
         else:
             call["omission"] = "provider_error_or_unknown_format"
@@ -143,7 +154,8 @@ def application_step(attempt_id, operation, outcome):
 
 
 @contextmanager
-def capture_dispatch(adapter):
+def capture_calls():
+    """Scope transport evidence to one request, independent of conversation storage."""
     calls = {}
     lock = Lock()
     started = monotonic()
@@ -179,15 +191,43 @@ def capture_dispatch(adapter):
     token = _application.set(record)
     try:
         with observe_dispatch(observe):
-            yield
+            yield calls
     finally:
         _application.reset(token)
         try:
             with lock:
-                trace = getattr(adapter.context_capture, "trace", None)
-                if calls and trace:
-                    for call in calls.values():
-                        _finish(call)
-                    _save(trace, list(calls.values()))
+                for call in calls.values():
+                    _finish(call)
         except Exception:
+            calls.clear()
             logging.getLogger(__name__).warning("Private provider transcript unavailable")
+
+
+@contextmanager
+def capture_dispatch(adapter):
+    calls = {}
+    try:
+        with capture_calls() as calls:
+            yield
+    finally:
+        _persist(adapter, calls)
+
+
+def _persist(adapter, calls):
+    try:
+        trace = getattr(adapter.context_capture, "trace", None)
+        if calls and trace:
+            _save(trace, list(calls.values()))
+    except Exception:
+        logging.getLogger(__name__).warning("Private provider transcript unavailable")
+
+
+def operation_trace(world_id, operation, calls, outcome, result):
+    """Return only to the authorized caller. Never persist uploaded images."""
+    gaps = [] if calls else ["No provider request captured."]
+    for call in calls.values():
+        if "response" not in call or call.get("omission"):
+            gaps.append(f"{call['provider_attempt_id']} · {call.get('omission', call['phase'])}")
+    return dict(schema="buddy_operation_trace_v1", world_id=world_id,
+                operation=operation, outcome=outcome, result=result,
+                calls=list(calls.values()), gaps=gaps)

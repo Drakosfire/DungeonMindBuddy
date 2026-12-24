@@ -1401,6 +1401,7 @@ def test_guest_image_generation_and_document_reopen(guests, monkeypatch):
     assert second.post(path, params={"world_id": world}, headers={"X-DMB-Index-Graph-CSRF": other_token}, json=body).status_code == 403
     generated = first.post(path, params={"world_id": world}, headers=headers, json=body)
     assert generated.status_code == 200, generated.text
+    assert generated.json()["trace"]["world_id"] == world
     asset = generated.json()["images"][0]["asset_id"]
     monkeypatch.setattr(guest_media_access, "MAX_GUEST_ASSET_BYTES", len(image.getvalue()))
     assert first.post(path, params={"world_id": world}, headers=headers, json=body).status_code == 409

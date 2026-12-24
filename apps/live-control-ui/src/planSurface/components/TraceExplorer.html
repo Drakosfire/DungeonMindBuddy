@@ -68,14 +68,16 @@ let bundle,trace,steps,index=0
 function read(text){
  const json=text.trim()
  const marker='\n\n    {\n      "schema": "buddy_trace_export_v1"'
- const saved=json.lastIndexOf(marker)
+ const saved=Math.max(json.lastIndexOf(marker),json.lastIndexOf(marker.replace('buddy_trace_export','buddy_operation_trace')))
  const legacyMarker='Private exception diagnostic files are not included.'
  const raw=json.startsWith('{')?json:json.slice(saved>=0?saved:json.lastIndexOf(legacyMarker)+legacyMarker.length)
  const source=JSON.parse(raw)
  const legacy=source.schema==='dmb_turn_context_trace_v1'
  const data=legacy?{trace:source,calls:[],prompts:{},gaps:['Legacy trace · exact provider bodies may be unavailable.']}:source
- const t=data.trace
- if((!legacy&&data.schema!=='buddy_trace_export_v1')||t?.schema!=='dmb_turn_context_trace_v1'||!Array.isArray(t.observations)||!t.observations.every(obj)||!Array.isArray(data.calls)||!data.calls.every(obj))throw Error()
+ const op=source.schema==='buddy_operation_trace_v1'
+ if(op&&![source.operation,source.world_id??'',source.outcome].every(x=>typeof x==='string'))throw Error()
+ const t=op?{observations:[],world_id:source.world_id}:data.trace
+ if((!op&&((!legacy&&data.schema!=='buddy_trace_export_v1')||t?.schema!=='dmb_turn_context_trace_v1'))||!Array.isArray(t.observations)||!t.observations.every(obj)||!Array.isArray(data.calls)||!data.calls.every(obj))throw Error()
  if(legacy&&!t.exchange&&!json.startsWith('{')){
   const prior=json.slice(0,json.indexOf('\n\n## Execution timeline'))
   const parts=prior.split('\n\n## User\n\n')[1]?.split('\n\n## Buddy\n\n')
@@ -90,13 +92,13 @@ function read(text){
   if(!byId.has(id))byId.set(id,{provider_attempt_id:id,model:event.model,events:[],request:data.prompts?.[id]})
   byId.get(id).events.push(event)
  }
- const sequence=[{name:'GM message',group:'entry',text:t.exchange?.user_text}]
+ const sequence=[op?{name:source.operation,group:'entry',text:source.world_id??'Selected asset or local operation'}:{name:'GM message',group:'entry',text:t.exchange?.user_text}]
  for(const call of byId.values()){
   const id=call.provider_attempt_id
   const snapshot=t.observations.flatMap(o=>list(o.materials)).filter(m=>m?.item_id?.split(":").includes(id))
   const output=parse(call.response)||snapshot.map(m=>parse(m.text)).find(x=>x?.answers)
   const body=parse(call.request)
-  const usage=[...call.events].reverse().find(e=>e.input_tokens!=null)
+  const usage=[...call.events].reverse().find(e=>e.input_tokens!=null)??output?.usage
   const time=call.events[0]?.elapsed_ms??call.start_ms
   const decided=snapshot.length?t.observations.find(o=>list(o.materials).includes(snapshot[0]))?.elapsed_ms:undefined
   const name=call.model||'Provider'
@@ -125,9 +127,9 @@ function read(text){
  const first=sequence.shift()
  sequence.sort((a,b)=>(a.order??a.time??Infinity)-(b.order??b.time??Infinity))
  sequence.unshift(first)
- sequence.push({group:'reply',name:'Buddy reply',text:t.exchange?.assistant_text})
+ sequence.push(op?{group:'reply',name:source.outcome,text:pretty(source.result)}:{group:'reply',name:'Buddy reply',text:t.exchange?.assistant_text})
  bundle=data;trace=t;steps=sequence;index=0
- $('info').textContent=[t.world_id,'Attempt '+t.attempt,t.terminal_status,t.started_at,t.trace_id].join(' · ')
+ $('info').textContent=op?[source.world_id??'Private',source.operation,source.outcome].join(' · '):[t.world_id,'Attempt '+t.attempt,t.terminal_status,t.started_at,t.trace_id].join(' · ')
  $('warning').textContent=list(data.gaps).join('\n')
  $('workspace').hidden=false;$('import').hidden=true;$('view').selectedIndex=0
  $('flow').replaceChildren()
@@ -207,6 +209,7 @@ function renderStep(s,mode){
   const cost=u?.cost_usd??s.output?.observation?.cost_usd
   const estimate=u?.provider==='typesafe'&&/^(typesafe-ai[/])?jev-1[.](13|14)[.]0$/.test(c.model)&&Number.isFinite(u?.input_tokens)?u.input_tokens*.042/1000000:null
   element(box,'p',[(duration==null?'Duration unavailable':Math.round(duration)+' ms'),(u?.input_tokens??'?')+' in',(u?.output_tokens??'?')+' out',cost!=null?'$'+cost:estimate==null?'Cost unavailable':'$'+estimate.toFixed(6)+' list estimate (Oct 2026)'].join(' · '))
+  if(c.image_metadata)detail(box,'Image metadata · private links withheld',c.image_metadata,true)
   if(mode==='Performance')return
   if(mode==='History'||mode==='Step through')history(box,s.body)
   const grid=element(box,'div',null,'grid')
@@ -250,6 +253,7 @@ function render(){
  $('flow').scrollLeft=active.offsetLeft-$('flow').offsetLeft-15
  if(mode==='History')compare()
  if(mode==='Raw record')element($('display'),'pre',pretty(bundle))
+ else if(mode==='Timeline'&&bundle.schema==='buddy_operation_trace_v1')for(const s of steps.filter(x=>x.call))renderStep(s,'Performance')
  else if(mode==='Timeline')for(const e of trace.observations)detail($('display'),(e.elapsed_ms/1000).toFixed(3)+' s · '+e.kind+' · '+(e.outcome??e.stage??''),e)
  else {
   const groups={'Models':'model','History':'model','Performance':'model','Decisions':'decision','Tools & effects':'tool','Evidence':'evidence'}
@@ -257,7 +261,8 @@ function render(){
   if(mode==='Evidence')detail($('display'),'Resolved historical passages',bundle.historical_passages??[],true)
   if(mode==='Tools & effects'||mode==='Full flow'){
    detail($('display'),'Application decisions',trace.decision_actions??[],true)
-   detail($('display'),'Recorded reply',trace.exchange?.assistant_text??'Unavailable',true)
+   if(bundle.schema==='buddy_operation_trace_v1')detail($('display'),bundle.outcome,bundle.result,true)
+   else detail($('display'),'Recorded reply',trace.exchange?.assistant_text??'Unavailable',true)
   }
   if(!$('display').childElementCount)element($('display'),'p','No recorded items in this view.')
  }

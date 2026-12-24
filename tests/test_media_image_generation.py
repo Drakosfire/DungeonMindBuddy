@@ -473,7 +473,7 @@ async def test_real_sdk_refusal_reaches_image_route_without_retry_or_retention(s
     monkeypatch.setattr(media_images, '_image_client', lambda: client)
     stage = Mock()
     monkeypatch.setattr(media_images.media, 'stage_image', stage)
-    with patch('generationengine.providers.fal_provider.fal_client.subscribe_async',
+    with patch('generationengine.providers.fal_provider.fal_client.AsyncClient.subscribe',
                new=AsyncMock(side_effect=captured.value)) as wire:
         result = await submit(setup, {'prompt':'Synthetic illustration', 'model':'flux-2-pro'})
     assert result.status_code == 502
@@ -557,3 +557,42 @@ async def test_delete_verifies_public_image_before_removal(monkeypatch, outcome)
             with pytest.raises(ApplicationStateIntegrityError if outcome == "wrong-object" else storage.MediaStorageUnavailable):
                 await storage.remove_public_copy(row, client=client)
     assert methods == (["GET"] if outcome == "wrong-object" else ["GET", "DELETE"])
+
+
+@pytest.mark.parametrize("reject", [True, False])
+async def test_private_queue_trace_has_submission_not_signed_urls(setup, monkeypatch, reject):
+    from generationengine import GenerationClient
+
+    posts = []
+
+    async def fake(self, request):
+        if request.method == "POST":
+            posts.append(request.content)
+            if reject:
+                return httpx.Response(422, json={"detail": "PRIVATE_ERROR"})
+            return httpx.Response(200, json={
+                "request_id": "a", "response_url": "https://example.org/result",
+                "status_url": "https://example.org/status", "cancel_url": "https://example.org/cancel",
+            })
+        if request.url.path == "/status":
+            return httpx.Response(200, json={"status": "COMPLETED", "logs": [], "metrics": {}})
+        if request.url.path == "/result":
+            return httpx.Response(200, json={"images": [
+                {"width": 1, "url": "https://example.org/download?token=PRIVATE_LINK"},
+            ]})
+        assert request.url.path == "/download"
+        return httpx.Response(200, content=b"\x89PNG\r\n\x1a\n")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake)
+    client = GenerationClient(image_provider=media_images.FalProvider(api_key="PRIVATE_KEY"))
+    monkeypatch.setattr(media_images, "_image_client", lambda: client)
+    result = await submit(setup, {"prompt": "Synthetic illustration", "model": "flux-2-pro"})
+    assert result.status_code == (502 if reject else 200), result.text
+    assert "PRIVATE_" not in result.text
+    trace = result.json()["trace"]
+    call, = trace["calls"]
+    assert posts == [call["request"].encode()]
+    assert trace["gaps"] and "response" not in call
+    if not reject:
+        assert call["image_metadata"] == [{"width": 1}]
+        assert trace["result"]["retained"][0]["asset_id"] == result.json()["images"][0]["asset_id"]

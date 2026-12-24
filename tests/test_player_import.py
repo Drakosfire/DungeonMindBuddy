@@ -25,7 +25,10 @@ def test_visual_player_import_wire(monkeypatch):
     async def check():
         calls.append("owner")
 
+    wire = []
+
     def handle(request):
+        wire.append(request.content)
         body = json.loads(request.content)
         assert calls == ["owner"]
         assert body["model"] == "gpt-6-luna" and body["store"] is False
@@ -65,9 +68,15 @@ def test_visual_player_import_wire(monkeypatch):
             },
         )
 
-    result = asyncio.run(
-        importer.extract(pages, check, transport=httpx.MockTransport(handle))
-    )
+    from apps.live_control_server.services.provider_transcript import capture_calls
+    with capture_calls() as captured:
+        result = asyncio.run(
+            importer.extract(pages, check, transport=httpx.MockTransport(handle))
+        )
+    call, = captured.values()
+    assert call["request"].encode() == wire[0]
+    assert "Scout" in call["response"]
+    assert "Authorization" not in json.dumps(call)
     assert result["name"] == "Scout" and result["level"] is None
     assert result["current_hp"] == 0 and result["max_hp"] is None
     assert result["player"] == "" and result["extraction"] == "luna"
@@ -140,3 +149,37 @@ def test_explicit_level_free_save(monkeypatch, binary):
     raw = json.dumps(data).encode() + (b"\n%PDF" if binary else b"")
     saved = players.save(None, "test", raw, binary)
     assert saved["sheet"].level is None and saved["pdf"] == b"%PDF"
+
+
+@pytest.mark.parametrize("revoked", [True, False])
+def test_failed_private_extraction_rechecks_access(monkeypatch, revoked):
+    from fastapi import Response
+    from apps.live_control_server.routes import players
+
+    async def uploaded(_):
+        return b"%PDF"
+
+    async def extract(*_):
+        raise RuntimeError("private exception")
+
+    def check(*_):
+        if revoked:
+            raise HTTPException(403, "revoked")
+
+    monkeypatch.setattr(players, "authorized", lambda *_: nullcontext((None, None, 1)))
+    monkeypatch.setattr(players, "_uploaded_pdf", uploaded)
+    monkeypatch.setattr(players, "validate_pdf", lambda _: 1)
+    monkeypatch.setattr(importer, "render", lambda *_: ["page"])
+    monkeypatch.setattr(importer, "extract", extract)
+    monkeypatch.setattr(players, "check", check)
+    task = players.extract_sheet(None, Response(), "test", True)
+    if revoked:
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(task)
+        assert exc.value.status_code == 403
+    else:
+        response = asyncio.run(task)
+        assert response.status_code == 503
+        assert response.headers["cache-control"] == "no-store"
+        assert json.loads(response.body)["trace"]["outcome"] == "Failed"
+        assert b"private exception" not in response.body

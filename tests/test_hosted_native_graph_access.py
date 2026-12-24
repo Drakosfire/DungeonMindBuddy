@@ -8936,7 +8936,8 @@ def test_players_owner_routes(hosted, monkeypatch, session, expected):
 
 
 @pytest.mark.parametrize("session, expected", [("owner-session", 200), ("other-session", 403)])
-def test_players_visual_import_is_owner_only(hosted, monkeypatch, session, expected):
+@pytest.mark.parametrize("suffix", ["", "?trace=true"])
+def test_players_visual_import_is_owner_only(hosted, monkeypatch, session, expected, suffix):
     from apps.live_control_server.routes import players
     from apps.live_control_server.services import player_import
 
@@ -8952,10 +8953,16 @@ def test_players_visual_import_is_owner_only(hosted, monkeypatch, session, expec
     monkeypatch.setattr(player_import, "render", lambda *_: ["page"])
     monkeypatch.setattr(player_import, "extract", extract)
     result = hosted.client.request(
-        "POST", "/api/live/worlds/managed/players/extract", session=session, origin=FRONTEND_ORIGIN,
+        "POST", "/api/live/worlds/managed/players/extract"+suffix, session=session, origin=FRONTEND_ORIGIN,
         headers={"Content-Type": "application/pdf"}, content=b"%PDF-illustration",
     )
     assert result.status_code == expected, result.text
+    if expected == 200 and suffix:
+        assert result.headers["cache-control"] == "no-store"
+        assert result.json()["draft"] == {"name": "Test"}
+        assert result.json()["trace"]["gaps"] == ["No provider request captured."]
+    else:
+        assert "trace" not in result.json()
     assert calls == ([["page"]] if expected == 200 else [])
 
 

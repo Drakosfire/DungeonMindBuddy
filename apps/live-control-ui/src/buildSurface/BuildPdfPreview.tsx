@@ -1,3 +1,4 @@
+import {OperationDiagnostics, useOperationTrace} from "../planSurface/components/TraceExplorer";
 import "./BuildPdfPreview.css";
 import { createPortal } from "react-dom";
 import { PdfAdventureEventReview } from "./PdfAdventureEventReview";
@@ -38,6 +39,7 @@ function pagePoint(event: PointerEvent<HTMLCanvasElement>): PagePoint {
 }
 
 export function CropOcr({ worldId, region, hasPdfText }: { worldId: string; region: PdfLocator; hasPdfText: boolean }) {
+  const [trace, inspect] = useOperationTrace(worldId);
   const [instruction, setInstruction] = useState("");
   const [review, setReview] = useState(false);
   const [pending, setPending] = useState(false);
@@ -46,6 +48,7 @@ export function CropOcr({ worldId, region, hasPdfText }: { worldId: string; regi
   const [error, setError] = useState("");
 
   async function read(withBuddy: boolean) {
+    inspect(undefined);
     setReview(withBuddy);
     setPending(true);
     setError("");
@@ -53,9 +56,16 @@ export function CropOcr({ worldId, region, hasPdfText }: { worldId: string; regi
     try {
       const { response } = await authenticatedApiFetch(`/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources/${withBuddy ? "review" : "ocr"}`, {
         method: "POST",
-        body: JSON.stringify(withBuddy ? { region, instruction } : region),
+        body: JSON.stringify(withBuddy ? { region, instruction, trace: true } : region),
       });
       const result = await response.json();
+      const record = result.trace;
+      if (withBuddy && record?.schema === "buddy_operation_trace_v1" && record.world_id === worldId
+          && Object.entries(region).every(([key, value]) => record.result?.region?.[key] === value)
+          && (response.ok ? record.result.text === result.text && Object.entries(region).every(
+            ([key, value]) => result.region?.[key] === value) : record.result.text === null)) {
+        inspect(record);
+      }
       if (!response.ok || typeof result.text !== "string") {
         throw new Error(typeof result.detail === "string" ? result.detail : "Could not read the capture.");
       }
@@ -80,6 +90,7 @@ export function CropOcr({ worldId, region, hasPdfText }: { worldId: string; regi
       </label>
       <button type="button" disabled={pending} onClick={() => void read(true)}>Ask Buddy about this capture</button>
       {error && <p role="alert">{error}</p>}
+      {trace?.world_id === worldId && <OperationDiagnostics trace={trace} />}
       {imageOnly && <p role="status">OCR found an image in this region without transcribing any text.</p>}
       {text && !imageOnly && <label>{review ? `Buddy’s review · Page ${region.page}` : "OCR transcription"}<textarea readOnly rows={8} value={text} /></label>}
       {!review && text && !imageOnly && <PdfAdventureEventReview key={pdfRegionKey(region)} worldId={worldId} locator={region} text={text} />}
