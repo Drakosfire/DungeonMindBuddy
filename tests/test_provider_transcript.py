@@ -43,11 +43,15 @@ def test_private_observation_never_changes_delivery(monkeypatch, mode):
     with capture.capture_dispatch(adapter):
         emit("prepared", b"{}")
         emit("sending")
+        capture.application_step("different", "other", "Ignored")
+        capture.application_step("id", "test", "Accepted")
         emit("headers", status=401 if mode == "http" else 200,
              encoding="gzip" if compressed else "identity")
         emit("chunk", body)
         emit("interrupted" if mode == "early" else "complete")
     call, = saved
+    step, = call["application"]
+    assert step["operation"] == "test" and step["outcome"] == "Accepted"
     assert events.count("sending") == 1 and call["phase"] == events[-1]
     if mode in ("http", "event", "oversized", "raw"):
         assert "response" not in call and "omission" in call and "private" not in str(call.get("response"))

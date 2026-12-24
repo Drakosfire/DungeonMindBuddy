@@ -374,7 +374,7 @@ def test_document_no_effect(chat, mode):
 
 
 @pytest.mark.parametrize(("model", "mismatch"), [
-    ("gpt-6-luna", None), ("gpt-6.1-sol", None),
+    ("gpt-6-luna", None), ("gpt-6-luna", "decline"), ("gpt-6.1-sol", None),
     ("gpt-6.1-sol", "undo_document"), ("gpt-6.1-sol", "create_document"), ("gpt-6.1-sol", "edit_document"),
 ])
 def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, mismatch):
@@ -395,6 +395,8 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
         wire = json.loads(request.content)
         wires.append(wire)
         output = dict(mode="copy_reply", title="River", kind="document", session=None, campaign=None, markdown="")
+        if mismatch == "decline":
+            output.update(mode="decline", title="")
         if wire["text"]["format"]["name"] == "undo_document":
             output = dict(target="previous", title=None)
         if wire["text"]["format"]["name"] == "edit_document":
@@ -434,7 +436,15 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert json.loads(writer["request"]) == wire
     assert writer["phase"] == opening["phase"] == "complete"
     text = json.loads(writer["response"])["output"][0]["content"][0]["text"]
+    if mismatch == "decline":
+        assert json.loads(text)["mode"] == "decline"
+        assert writer["application"][0]["outcome"].startswith("Writer declined.")
+        assert "What would you like saved" in saved["assistant_text"]
+        assert not saved.get("saved_document")
+        return
     assert json.loads(text)["mode"] == "copy_reply"
+    if not mismatch:
+        assert writer["application"][0]["outcome"] == "Arguments accepted"
     check_attempt()
     assert wire["model"] == model
     assert not wire["tools"] and wire["text"]["format"]["name"] == "create_document"

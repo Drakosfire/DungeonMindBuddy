@@ -152,7 +152,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     result = await resolve_arguments(action, context, instructions=_INSTRUCTIONS,
         document_writer=adapter.budget["providerRoles"]["writer"],
         schema=_schema(), name="create_document", effort="low",
-        validate=lambda raw: _materialize(raw, context))
+        validate=lambda raw: _materialize(raw, context),
+        empty_reason="Writer declined. Buddy supplied the save question without creating a document.")
     if result is None:
         return "I left the World unchanged. What would you like saved as a new document?", None
     output, body = result
