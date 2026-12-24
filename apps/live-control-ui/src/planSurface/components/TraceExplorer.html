@@ -40,8 +40,35 @@ textarea{display:block;width:100%;margin:10px 0;min-height:125px}
 details>details{padding-left:min(2vw,16px);border-left:1px solid #35465e}
 summary:focus-visible{outline:2px solid #85e6cf;outline-offset:2px}
 @media(max-width:620px){nav{position:static}#view{width:100%}#step{flex:1;text-align:center}.row{width:100%}h1{font-size:18px}}
+.checkpoint{margin-top:14px;padding:12px 16px;border-left:3px solid #86d7c0;background:#111b29}.checkpoint p{margin:6px 0;white-space:pre-wrap}.checkpoint blockquote{margin:6px 0;color:#c1cee1}
+nav{margin:3px 0;padding:5px 0}#flow{padding:6px 0}#flow button{padding:5px 9px}
+#display article{margin:6px 0;padding:10px 13px}
+.domainCard>small,.domainCard>h2,.domainCard>p.note{display:none}
+.domainCard .ballot{background:none;border:0;margin:0;padding:0}
+.domainCard .option-title{margin:0;gap:7px}
+.domainCard .option-title meter{margin-left:0;width:72px}
+.domainCard .option-title strong{font-size:18px;letter-spacing:-.3px}
+.domainCard .option-title span{font-size:13px;font-variant-numeric:tabular-nums}
+.domainCard .chosen{margin:6px 0 4px;padding:8px 11px;border-left:3px solid #77dbc6}
+.domainCard .chosen .prose{margin-top:3px;max-width:none}
+.domainCard .option:not(.chosen){display:grid;grid-template-columns:185px 1fr;gap:10px;align-items:start;padding:7px 0}
+.domainCard .option:not(.chosen) meter{margin-left:auto;width:47px}
+.domainCard .option:not(.chosen) .prose{color:#c0d1e5;font-size:12px}
+.domainCard summary{padding:4px 0}
+.domainCard blockquote{padding:7px 10px;margin:6px 0;max-height:9em}
+.domainCard .stamp{display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;color:#b5cadf;font-size:12px}
+.domainCard .stamp b{color:#eef4ff;font-size:14px}
+.domainCard .stamp span:last-child{margin-left:auto}
+.domainCard .meta{border-top:1px solid #34475c;margin-top:3px}
+@media(max-width:540px){.domainCard .option:not(.chosen){grid-template-columns:1fr;gap:3px}.domainCard .stamp span:last-child{margin-left:0}#display article{padding:9px}#view{width:auto}nav .row{width:auto;gap:5px}nav button,nav select{padding:6px}#flow button{min-width:128px;flex-basis:128px}}
+#collection:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+#casePick{flex:1 1 290px;min-width:0}
 </style></head><body><main>
 <header><h1>Trace explorer</h1><button id="load">Open file or paste</button></header>
+<div id="collection" hidden>
+<select id="casePick" aria-label="Benchmark question"></select>
+<select id="armPick" aria-label="Build"></select>
+</div>
 <div id="import"><h2>Inspect a saved attempt</h2><p>Open Buddy Markdown or JSON. Data stays in this window.</p>
 <input type="file" id="file" accept=".txt,.md,.json"><textarea id="paste" aria-label="Paste a trace" placeholder="Paste the output of Copy trace"></textarea>
 <button id="parse">Inspect trace</button><p id="error" role="alert"></p></div>
@@ -72,7 +99,7 @@ function detail(parent,label,value,open=false){
  const node=element(parent,'details')
  node.open=open
  element(node,'summary',label)
- element(node,'pre',pretty(value)??'Unavailable')
+ if(typeof value==='object'&&value!==null&&label!=='Raw record'){for(const [k,v] of Object.entries(value))field(node,k,v)}else element(node,'pre',pretty(value)??'Unavailable')
 }
 const views=['Step through','Full flow','Timeline','Models','History','Decisions','Evidence','Tools & effects','Performance','Raw record']
 for(const name of views)element($('view'),'option',name)
@@ -146,19 +173,19 @@ function read(text){
   const controller=byId.get(item.controller_attempt_id)
   const receipt=controller?.events.find(e=>e.outcome==='response_received')
   const decision=t.observations.find(o=>list(o.materials).some(m=>m.item_id?.split(':').includes(item.controller_attempt_id)))
-  sequence.push({group:'tool',name:item.operation,order:decision?.elapsed_ms??receipt?.elapsed_ms??controller?.start_ms,item})
+  const titles={finish_retrieval:'End retrieval round',discover_more:'Look for sources',select_candidates:'Choose sources'};sequence.push({group:'routing',name:titles[item.operation]||item.operation,route:true,time:decision?.elapsed_ms??receipt?.elapsed_ms??controller?.start_ms,item})
  }
  for(const event of t.observations){
   if(['provider_call','prompt_reference'].includes(event.kind))continue
   if(event.kind==='context_snapshot'&&list(event.materials).every(m=>m?.item_id?.startsWith('unvalidated-native-retrieval-result:')))continue
-  sequence.push({group:/source|context/.test(event.kind)?'evidence':'tool',name:event.kind,item:event,time:event.elapsed_ms})
+  sequence.push({group:/source|context/.test(event.kind)?'evidence':'tool',name:checkTitle(event),item:event,time:event.elapsed_ms})
  }
  const first=sequence.shift()
  sequence.sort((a,b)=>(a.order??a.time??Infinity)-(b.order??b.time??Infinity))
  sequence.unshift(first)
  sequence.push(op?{group:'reply',name:source.outcome,text:pretty(source.result)}:{group:'reply',name:'Buddy reply',text:t.exchange?.assistant_text})
  bundle=data;trace=t;steps=sequence;index=0
- $('info').textContent=op?[source.world_id??'Private',source.operation,source.outcome].join(' · '):[t.world_id,'Attempt '+t.attempt,t.terminal_status,t.started_at,t.trace_id].join(' · ')
+ $('info').textContent=op?[source.world_id??'Private',source.operation,source.outcome].join(' · '):[t.world_id,t.attempt!=null?'Attempt '+t.attempt:null,t.terminal_status,t.started_at,t.trace_id].filter(Boolean).join(' · ')
  $('warning').textContent=list(data.gaps).join('\n')
  $('workspace').hidden=false;$('import').hidden=true;$('view').selectedIndex=0
  $('flow').replaceChildren()
@@ -273,10 +300,12 @@ function field(parent,key,value){
 }
 function questionPanel(parent,key,question,answer){
  const box=element(parent,'section',null,'ballot')
- element(box,'small',question?.type??'Question')
+ if(key!=='domain'){
+  element(box,'small',question?.type??'Question')
  element(box,'h3',label(key))
  if(question?.question)element(box,'p',pretty(question.question))
  if(question?.instructions)element(box,'p',pretty(question.instructions),'prose')
+ }
  const choice=answer?.choice??answer?.selected
  const scores=answer?.probabilities??{},criteria=question?.criteria??{}
  const selected=choice==null?[]:[choice].flat().map(String)
@@ -296,9 +325,13 @@ function questionPanel(parent,key,question,answer){
  }
  if(!selected.length)element(box,'p','No selection recorded','note')
  for(const name of selected)option(box,name,true)
- if(answer?.confidence!=null)element(box,'small','Confidence · '+pretty(answer.confidence))
+ if(key!=='domain'&&answer?.confidence!=null)element(box,'small','Confidence · '+pretty(answer.confidence))
  const others=[...options].filter(k=>!selected.includes(k)).sort((a,b)=>(scores[b]??0)-(scores[a]??0))
- if(key==='domain')others.forEach(k=>option(box,k,false))
+ if(key==='domain'){
+  const extra=element(box,'details')
+  element(extra,'summary',(selected.length?'Other domains':'Available domains')+' · '+others.length)
+  others.forEach(k=>option(extra,k,false))
+ }
  else if(others.length)fold(box,selected.length?'Other choices · '+others.length:'Available choices · '+others.length,
   node=>others.forEach(k=>option(node,k,false)))
  fold(box,'Question and result fields',node=>{
@@ -306,6 +339,31 @@ function questionPanel(parent,key,question,answer){
   if(answer!=null)detail(node,'Recorded answer',answer,true)
  })
 }
+function writerInput(box,body,frames){
+ const decoded=frames.map(f=>parse(f?.content)),pairs=exchanges(body)
+ if(!pairs||!decoded.every(obj)||decoded.filter(f=>Array.isArray(f.dialogue_reference)).length!==1||decoded.filter(f=>typeof f.user_question==='string').length!==1)return false
+ const question=decoded.find(f=>typeof f.user_question==='string')
+ element(box,'h3','Current request')
+ element(box,'blockquote',question.user_question)
+ if(!pairs.length)element(box,'p','No earlier exchanges supplied.')
+ else fold(box,'Earlier conversation · '+pairs.length+(pairs.length===1?' exchange':' exchanges'),node=>{
+  pairs.forEach(([q,a],i)=>{
+   element(node,'strong','GM · '+(i+1));element(node,'blockquote',q)
+   element(node,'strong','Buddy · '+(i+1));element(node,'p',a,'prose')
+  })
+ })
+ element(box,'small',frames.length+' input sections sent to the writer. These are sections of one request.')
+ for(const f of decoded){
+  for(const [key,value] of Object.entries(f)){
+   if(['user_question','dialogue_reference'].includes(key)||value==null)continue
+   if(key==='requested_work')element(box,'p','Task · '+label(String(value)))
+   else field(box,key,value)
+  }
+ }
+ if(body.instructions)fold(box,'Writer instructions',node=>element(node,'p',body.instructions,'prose'))
+ return true
+}
+
 function inspectModel(box,s){
  const {call,body,output}=s
  const questions=body?.questions,answers=output?.answers
@@ -329,10 +387,12 @@ function inspectModel(box,s){
   }
  }else{
   const frames=Array.isArray(body?.input)?body.input:list(body?.messages)
+  if(!writerInput(box,body,frames)){
   if(body?.instructions)field(box,'instructions',body.instructions)
   if(typeof body?.input==='string')field(box,'input',body.input)
   if(frames.length)element(box,'h3','Messages · '+frames.length)
   frames.forEach((frame,i)=>field(box,(i+1)+' · '+(frame?.role??frame?.type??'Message'),frame?.content??frame))
+  }
   if(body?.tools?.length)field(box,'tools',body.tools)
   const completed=typeof call.response==='string'&&!output?call.response.split(/\r?\n/).filter(l=>l.startsWith('data:'))
     .map(l=>parse(l.slice(5))).find(e=>e?.type==='response.completed')?.response:null
@@ -359,14 +419,115 @@ function inspectModel(box,s){
   if(typeof raw==='string')detail(box,'Exact serialized '+name,raw)
  }
 }
+function explainRoute(box,s){
+ const op=s.item.operation
+ const parent=steps.find(x=>x.call?.provider_attempt_id===s.item.controller_attempt_id)
+ const proof=bundle.benchmark
+ const opening=proof&&s.item.controller_attempt_id&&proof.opening_provider_attempt_id===s.item.controller_attempt_id&&proof.turn===trace.turn_id
+ const descriptions={
+  finish_retrieval:'Buddy ended this retrieval decision without requesting another search. This is a routing instruction. It does not run a tool, prove a search took place or prevent a later lookup.',
+  discover_more:'Buddy requested another round of source discovery. This decision alone does not establish which sources were read.',
+  select_candidates:'Buddy chose candidates from the offered batch for further processing. Selection does not prove the answer used or cited them.'
+ }
+ element(box,'p',descriptions[op]||'Buddy recorded a retrieval decision. Check later observations for execution.')
+ const names={requested_work:'Action',requested_result:'Requested outcome',source_scope:'Offer source lookup'}
+ for(const [key,vote] of Object.entries(parent?.output?.answers||{})){
+  if(!Object.hasOwn(names,key))continue
+  const pick=vote.selected??vote.choice,prob=vote.probabilities?.[pick]
+  element(box,'p',names[key]+' · '+label(String(pick))+(Number.isFinite(prob)?' ('+(prob*100).toFixed(1)+'%)':''))
+ }
+ element(box,'p','Candidates selected in this decision · '+s.item.selected_count)
+ if(opening){
+  element(box,'h3','What happened on this turn')
+  element(box,'p','Effective work · '+label(String(proof.work??'unknown')))
+  if(proof.optional_read?.offered)element(box,'p',proof.optional_read.first_read?'The writer requested the optional source read.':'The writer had the option to read a source and did not take it.')
+  const events=list(proof.events).filter(x=>typeof x==='string')
+  if(events.length&&!events.includes('read'))element(box,'p','No read step was recorded in the agent loop.')
+  element(box,'p',events.map(x=>({domain:'Classify domain',world:'Choose action',context:'Prepare context',write:'Write reply',place:'Prepare suggestion',complete:'Complete',read:'Read',review:'Review evidence',choose:'Choose sources'})[x]||label(x)).join(' → '))
+ }
+ const next=steps[steps.indexOf(s)+1]
+ if(next)element(box,'p','Next recorded step · '+next.name,'note')
+ element(box,'small',op+' · Timing refers to the associated decision, not an extra model call.')
+ detail(box,'Recorded selection and controller ID',s.item)
+ if(parent?.output)detail(box,'Recorded controller decision',parent.output)
+}
+
+function checkTitle(e){
+ if(e.kind==='failure')return e.code==='controller_finished_with_gaps'?'Source search left gaps':label(e.code||'Recorded failure')
+ if(e.kind!=='context_snapshot')return label(e.kind)
+ return ({provider_response:'Writer’s proposed answer',validated_answer:'Answer accepted by Buddy'})[e.snapshot_kind]||'Recorded context'
+}
+function explainCheckpoint(box,e){
+ if(e.kind==='failure'){
+  element(box,'p',e.code==='controller_finished_with_gaps'?'The search ended with missing information. Check the next steps to see whether Buddy still gave an answer.':'Buddy recorded a problem during '+label(e.phase||'processing')+'.')
+  for(const k of ['phase','code','cause_type','exception_type'])if(e[k])field(box,k,e[k])
+ }else if(e.kind==='context_snapshot'){
+  const proposed=e.snapshot_kind==='provider_response',accepted=e.snapshot_kind==='validated_answer'
+  element(box,'p',proposed?'This is what the writer returned, before Buddy checked it. Acceptance requires a separate validation record.':accepted?'Buddy checked the answer and recorded this text. Compare it with the reply saved in the conversation.':'Buddy recorded the information available at this point.')
+  element(box,'small','Saved checkpoint · No additional model call')
+  for(const m of list(e.materials)){
+   if(accepted&&m.item_id!=='validated-answer'){
+    field(box,'Provider input',m)
+    continue
+   }
+   const data=parse(m.text),parts=list(data?.answer_segments)
+   if(proposed&&parts.length){
+    for(const seg of parts){
+     const part=element(box,'section',null,'checkpoint')
+     element(part,'small',({discussion:'Conversation',proposal:'Suggested change',session_record_claim:'Claim about a session',related_page_claim:'Claim from another page',native_body_claim:'Claim from a source',limitation:'Missing information'})[seg.kind]||label(seg.kind||'Answer'))
+     element(part,'p',seg.text,'prose')
+     const quotes=[seg.supporting_quote,...list(seg.supporting_quotes)].filter(Boolean)
+     if(quotes.length)element(part,'small','Supporting text supplied by the writer')
+     for(const q of quotes)if(typeof q==='string')element(part,'blockquote',q);else field(part,'Supporting passage',q)
+     if(seg.excerpt_handles)field(part,'Referenced excerpts',seg.excerpt_handles)
+    }
+   }else if(accepted&&typeof m.text==='string'){
+    const saved=trace.exchange?.assistant_text
+    element(box,'h3',typeof saved!=='string'?'Saved reply unavailable':saved===m.text?'Exact match with the saved reply':'Text differs from the saved reply')
+    element(box,'p',m.text,'prose')
+    if(typeof saved==='string'&&saved!==m.text){element(box,'h3','Saved reply');element(box,'p',saved,'prose')}
+   }else field(box,'Recorded content',data??m.text)
+  }
+ }else for(const [k,v] of Object.entries(e))if(v!=null)field(box,k,v)
+ detail(box,'Raw record',e)
+}
+
 function renderStep(s,mode){
  const box=element($('display'),'article')
  element(box,'small',s.group.toUpperCase()+(Number.isFinite(s.time)?' · '+(s.time/1000).toFixed(3)+' s':' · time unavailable'))
  element(box,'h2',s.name)
  if(s.group==='entry'||s.group==='reply')element(box,'blockquote',s.text??'No captured message')
- if(s.item)element(box,'pre',pretty(s.item))
+ if(s.route)explainRoute(box,s);else if(s.item)explainCheckpoint(box,s.item)
  if(s.call){
   const c=s.call,u=s.usage
+  if(s.routing==='domain'&&mode!=='History'&&mode!=='Performance'&&mode!=='Full flow'){
+   box.classList.add('domainCard')
+   const top=element(box,'div',null,'stamp')
+   element(top,'b','Domain')
+   element(top,'span',c.model)
+   const ms=u?.duration_ms??c.elapsed_ms
+   element(top,'span',[ms!=null?Math.round(ms)+' ms':null,u?.input_tokens!=null?u.input_tokens+' in · '+u.output_tokens+' out':null].filter(Boolean).join(' · '))
+   const q=s.body?.questions?.domain,v=s.output?.answers?.domain
+   questionPanel(box,'domain',q,v)
+   const panel=box.querySelector('.ballot')
+   const more=element(box,'details',null,'meta')
+   element(more,'summary','Decision details & raw trace')
+   more.append(panel.lastElementChild)
+   if(q?.question)element(more,'p',q.question)
+   if(q?.instructions)element(more,'p',q.instructions)
+   if(v?.confidence!=null)element(more,'p','Reported confidence · '+v.confidence)
+   element(more,'p','Provider attempt · '+c.provider_attempt_id,'note')
+   if(s.body?.state?.user_utterance)element(box,'blockquote',s.body.state.user_utterance)
+   const prior=exchanges(s.body)
+   if(prior?.length)fold(box,'History · '+prior.length+(prior.length===1?' earlier exchange':' earlier exchanges'),node=>history(node,s.body,c))
+   detail(more,'Exact request',c.request)
+   if(c.response)detail(more,'Exact response',c.response)
+   else element(more,'p','Only the recorded interpretation is available for this response.')
+   detail(more,'Recorded interpretation',s.snapshot)
+   detail(more,'Lifecycle and usage',c.events)
+   box.append(more)
+   return
+  }
   element(box,'p',[c.provider,c.api_mode,c.phase,c.provider_attempt_id].filter(Boolean).join(' · '),'note')
   const duration=u?.duration_ms??c.elapsed_ms
   const cost=u?.cost_usd??s.output?.observation?.cost_usd
@@ -377,7 +538,7 @@ function renderStep(s,mode){
   if(mode==='History'){history(box,s.body,s.call);return}
   if(mode==='Full flow')fold(box,'Inspect request and response',node=>inspectModel(node,s))
   else{
-   if(exchanges(s.body)?.length||(s.body&&directDialogue(c,s.body)?.pairs.length))
+   if((exchanges(s.body)?.length&&!list(s.body?.input).some(f=>typeof parse(f?.content)?.user_question==='string'))||(s.body&&directDialogue(c,s.body)?.pairs.length))
     fold(box,'Conversation supplied to this call',node=>history(node,s.body,c))
    inspectModel(box,s)
   }
@@ -455,7 +616,7 @@ function render(){
  else if(mode==='Timeline')timeline()
  else {
   const groups={'Models':'model','History':'model','Performance':'model','Decisions':'decision','Tools & effects':'tool','Evidence':'evidence'}
-  for(const s of steps)if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode]||(mode==='Decisions'&&s.routing))renderStep(s,mode)
+  for(const s of steps)if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode]||(s.route&&['Decisions','Tools & effects'].includes(mode))||(mode==='Decisions'&&s.routing))renderStep(s,mode)
   if(mode==='Evidence')detail($('display'),'Resolved historical passages',bundle.historical_passages??[],true)
   if(mode==='Tools & effects'||mode==='Full flow'){
    detail($('display'),'Application decisions',trace.decision_actions??[],true)
@@ -470,7 +631,41 @@ $('back').onclick=()=>go(Math.max(0,index-1))
 $('next').onclick=()=>go((index+1)%steps.length)
 $('view').onchange=render
 $('load').onclick=()=>{$('import').hidden=!$('import').hidden;if(!$('import').hidden)$('paste').focus()}
+// A collection changes only which ordinary trace is inspected.
+function openCollection(data){
+ const {cases,builds}=data
+ if(!Array.isArray(cases)||!cases.length||!Array.isArray(builds)||!builds.length||
+    !builds.every(b=>typeof b==='string')||
+    !cases.every(c=>typeof c?.title==='string'&&Array.isArray(c.traces)&&c.traces.length===builds.length))throw Error()
+ const picker=$('casePick'),arm=$('armPick')
+ picker.replaceChildren()
+ arm.replaceChildren()
+ cases.forEach(c=>element(picker,'option',c.title))
+ builds.forEach(b=>element(arm,'option',b))
+ function choose(){
+  const row=cases[picker.selectedIndex]
+  try{
+   read(JSON.stringify(row.traces[arm.selectedIndex]))
+   $('error').textContent=''
+   $('paste').value=''
+   window.scrollTo(0,0)
+  }catch{
+   steps=null
+   $('workspace').hidden=true
+   $('import').hidden=false
+   $('error').textContent='Unable to read the selected trace.'
+  }
+ }
+ picker.onchange=arm.onchange=choose
+ $('collection').hidden=false
+ choose()
+}
 function inspect(text){
+ $('collection').hidden=true
+ const data=parse(text)
+ if(data?.schema==='buddy_trace_collection_v1'){
+  try{return openCollection(data)}catch{ text='' }
+ }
  try{read(text);$('error').textContent='';$('paste').value=''}
  catch{$('workspace').hidden=true;steps=null;$('error').textContent='Unable to read this trace. Use Buddy Copy trace Markdown or JSON.';$('import').hidden=false}
 }
