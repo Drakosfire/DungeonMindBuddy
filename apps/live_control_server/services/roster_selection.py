@@ -21,6 +21,10 @@ For a missing sheet keep the group with an empty list. Never discard the other g
 Exclude speculative reinforcements, bystanders and environmental effects."""
 
 
+class EmptyCatalogReview(RosterReview):
+    """No saved sheets were offered. No composition verdict was requested."""
+
+
 def _closed(**properties):
     return dict(type="object", properties=properties, required=list(properties), additionalProperties=False)
 
@@ -134,7 +138,9 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
     proposal, spans = await resolve_arguments(action, {"card_words": words, "creatures": names},
         instructions=_INSTRUCTIONS, schema=_closed(rows=dict(type="array", items=row)),
         name="scene_roster", effort="low", validate=lambda answer: _validate(answer, visible, names, locate, boundaries))
-    checks = await _check(action, visible, names, proposal)
+    # No sheet can be selected or committed from an empty catalog. Preserve
+    # the proposed passages for discussion without asserting verified counts.
+    checks = await _check(action, visible, names, proposal) if names else None
     digest = sha256(body.encode()).hexdigest()
     matches, gaps = [], []
     for index, item in enumerate(proposal):
@@ -145,10 +151,10 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
         options = tuple(SheetChoice(name, SceneRosterRow(draft_id=draft, locator=locator, count=count,
                         start=start, end=end, quote=body[start:end]))
                         for name, draft, locator in entries if name_key(name) in keys)
-        decision = checks[f"group_{index}"]
+        decision = checks[f"group_{index}"] if checks is not None else "missing"
         if decision == "unique" and len(options) == 1:
             matches.append(options[0])
-        elif not names or decision == "missing":
+        elif decision == "missing":
             gaps.append(RosterGap(quote, count, "missing", (), binding))
         # Multiple host-bound options always need the GM. A split vote cannot
         # select one, but it must not discard an explicit choice between them.
@@ -158,9 +164,10 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
             gaps.append(RosterGap(quote, count, "unresolved", options, binding))
     if len({m.row.locator.statblock_id for m in matches}) != len(matches):
         raise ValueError("Repeated roster identity")
-    supported = checks["grounding"] == "supported"
+    supported = checks is not None and checks["grounding"] == "supported"
     if gaps or not supported:
-        return RosterReview(operation_id, PlanScenePin.model_validate(pin),
+        review_type = EmptyCatalogReview if checks is None else RosterReview
+        return review_type(operation_id, PlanScenePin.model_validate(pin),
             ExpectedEncounter.model_validate(expected) if expected is not None else None,
             title, digest, tuple(matches), tuple(gaps), supported)
     return PrepareSceneRosterRequest(operation_id=operation_id, pin=pin, expected=expected,
