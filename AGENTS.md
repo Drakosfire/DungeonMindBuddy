@@ -65,7 +65,7 @@ Validate the resulting data independently. Keep permission, identity, source,
 revision and effect checks. Pattern matching is appropriate for formal syntax
 and literal evidence checks. A typed wrapper around a prose parser fails review.
 For new or changed bindings, update the argument inventory in
-`tests/test_pi_execution_ownership.py` and test equivalent phrasings, a
+`tests/test_jev_retrieval_contract.py` and test equivalent phrasings, a
 contextual follow-up and a contrasting request through the actual binding.
 Review the [migration audit](Docs/Reports/REPORT-typed-arguments.md) when
 touching a legacy path. Do not extend legacy exceptions.

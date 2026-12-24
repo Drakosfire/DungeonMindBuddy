@@ -238,49 +238,5 @@ async def _world_opening():
         self.assertEqual(modified - EXPECTED, {("services/pi_world_loop._world_opening", "rounds.decide"): 1})
 
 
-
-
-class ToolArgumentOwnership(unittest.TestCase):
-    def test_every_binding_has_a_reviewed_argument_source(self):
-        from apps.live_control_server.services.conversation_opening import bindings
-
-        # Review additions against AGENTS.md. Shrink the legacy set as the
-        # exceptions in REPORT-typed-arguments.md are migrated.
-        typed = {"graph_add", "graph_create_and_connect"}
-        structured = {"undo_document", "prepare_combat", "revise_passage"}
-        legacy = {"graph_connect", "write_document", "edit_document"}
-        self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
-
-    def test_graph_creation_defers_prose_to_the_selected_argument_contract(self):
-        from types import SimpleNamespace
-        from unittest.mock import patch
-        from uuid import uuid4
-
-        from apps.live_control_server.services import conversation_graph_write as graph
-        from apps.live_control_server.services import pi_graph_connect as tools
-        from apps.live_control_server.services.conversation_opening import bindings
-
-        adapter = SimpleNamespace(fence=None, native_principal=None, context_capture=None)
-        dialogue = ({"role": "user", "content": "The character is O’Neil Vale."},)
-        entries = {b.capability.key: b for b in bindings()}
-        for key, request_type, examples in (
-            ("graph_add", tools.AddRequest, ("Create Corvin Vale", "Add him")),
-            ("graph_create_and_connect", tools.ConnectedRequest,
-             ("Create Corvin Vale as Elira’s brother", "Add him as Elira's brother")),
-        ):
-            for text in examples:
-                turn = SimpleNamespace(user_text=text, turn_id=uuid4(), attempt=1)
-                with self.subTest(key=key, text=text), patch.object(graph, "complete_claim") as claim:
-                    entries[key].execute(adapter, turn, None, None, dialogue, [], None)
-                    claim.assert_called_once()
-                    command = claim.call_args.args[1]
-                    self.assertIsInstance(command, request_type)
-                    self.assertEqual(command.dispatch.capability, key)
-                    self.assertEqual((command.message, command.dialogue), (text, dialogue))
-                    self.assertFalse(command.name)
-                    if key == "graph_create_and_connect":
-                        self.assertTrue(command.needs_arguments)
-
-
 if __name__ == "__main__":
     unittest.main()
