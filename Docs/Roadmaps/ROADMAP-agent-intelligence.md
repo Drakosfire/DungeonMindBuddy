@@ -12,7 +12,7 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Document editing.** [Typed qualifiers and Undo](../Reports/REPORT-typed-arguments.md#typed-document-edit) passed the isolated Elderwyld follow-up. The writer was slower on this sample. [Elderwyld citation verification](../Reports/REPORT-typed-arguments.md#evidence-selection-and-the-multi-record-refresh) confirmed exact passage reproduction after reload. Claim coverage and the interrupted transport record remain open.
 
-**Combat preparation.** [#8961](https://github.com/Drakosfire/DungeonMindBuddy/pull/8961) shipped through #8962. In a signed-in test World, Run → Prepare combat correctly selected two adjacent groups by ID and excluded a possible reinforcement. The first failure came at sheet verification. With zero sheets offered, Jev voted unique on one group and questioned the lineup. The 4.75-second reply asked for counts again. Skip sheet verification on an empty catalog, preserve the exact passages for design help and leave combat unchanged. Keep independent verification when sheets exist. Check this separately from successful roster creation and manual edit preservation in PLAN-CARDS.
+**Combat preparation.** [The signed-in comparison](../Reports/REPORT-domain-action-audit.md#combat-preparation-with-no-saved-sheets) verified two card passages by ID, no speculative reinforcement and no redundant count question after #8964. With no saved sheets the path now takes three provider calls. Continue PLAN-CARDS with a populated catalog, successful roster creation, the destination link and preservation of manual edits.
 
 ## Delivery order
 

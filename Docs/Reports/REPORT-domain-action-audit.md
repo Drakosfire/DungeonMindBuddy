@@ -132,7 +132,7 @@ Paths below are relative to [services](../../apps/live_control_server/services/)
 | 07 Inspect · Original passage | `direct_passage.py:33–52` selects original versus mention. `conversation_passage.py:69–184` resolves pending replies, command, question or decline. | Keep evidence matching and unique target checks. Distinguish no matching original from a second refusal to correct. Verify readback and no collateral change. |
 | 08 Conflict · Graph writes | `pi_graph_connect.py:216–267,523–578,762` includes self-contained save checks, discuss/page/advice alternatives and preview continuation. `conversation_graph_write.py:126–196` can decline graph_add or graph_create_and_connect. | Separate new intent from resolving entities, direction and attributes. Test graph_connect, add, combined creation, advice, preview acceptance and cancel_connection. Verify atomicity and no orphan object. |
 | 09 Inspect · Graph evidence | `pi_connect_evidence.py:297–324` can decline during resolution. `conversation_connection.py` owns connection continuation. | Identify no match, ambiguous endpoints, denial and genuine redirection separately. Keep permissions and pending object identity. |
-| 10 Keep · Prepare combat | `conversation_roster_action.py:21–236`, `conversation_roster.py:42` bind original card, saved scene, sheet choice and outcome. | Check preparation versus design, missing sheet, answer from another surface, stale card, manual roster edits, count and no Play mutation. Classify each decline by cause. |
+| 10 [Partial · Prepare combat](#combat-preparation-with-no-saved-sheets) | `conversation_roster_action.py:21–236`, `conversation_roster.py:42` bind original card, saved scene, sheet choice and outcome. | Check preparation versus design, missing sheet, answer from another surface, stale card, manual roster edits, count and no Play mutation. Classify each decline by cause. |
 | 11 Inspect · Editor suggestions | `surface_action_catalog.py:345–377`, `conversation_placement.py:112–115` cover Build and Adventure proposals with or without sources. | Placement may resolve selection and location. Distinguish proposal from immediate edit. Verify missing selection, draft access, review, Save and Discard. |
 | 12 Inspect · Draft and preview | `surface_action_catalog.py:304–345`, `conversation_variant_markdown.py`, `conversation_variant_save.py` separate editable_chat_drafts, sky/theme previews and later explicit saves. | Check multiple alternatives and retained edits independently. No placement, settings mutation or document creation from a preview. |
 | 13 Inspect · Read scope | `surface_action_catalog.py:380`, `jev_retrieval_contract.py:772`, `plan_jev_dispatch.py:307` offer saved work, draft, either with sources, read_source or optional research on discuss. | Compare no-lookup, ordinary creative discussion, recap and grounded creation. Separate offered, selected, authorized, observed and cited. A tool offer is not a read. |
@@ -154,3 +154,20 @@ For each row record the reviewed change or justified retention, existing case an
 [Activation of #8933](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51658293561) succeeded on attempt two after a TCP timeout. In a signed-in isolated test World the first request added a person with an internal curly apostrophe. The next created a second person with a straight apostrophe and linked the two as allies using a curly possessive. Buddy reported one combined commit. Both exact names, the directed alliance and both replies survived reload. The two test turns remain available for review. This covers the shared Graph entry. Existing-object Connect and older discovery paths remain open.
 
 See [typed recap delivery](REPORT-typed-arguments.md#typed-recap-delivery) for the creation follow-up and limits of hosted verification.
+
+## Combat preparation with no saved sheets
+
+One signed-in Adventure card in an isolated verification World held two adjacent groups separated by a comma without a space and a possible later reinforcement. Each release received the same request once in a fresh conversation. The original traces remain in the test World. This is a delivery check outside the Elderwyld scores.
+
+| Recorded result | [#8962](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51682816522) | [#8964](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51684799568) |
+| --- | --- | --- |
+| Opening | Run → Prepare combat | Run → Prepare combat |
+| Luna selected words | 1–3 and 5–8 | 1–3 and 5–6 |
+| Counts | 2 and 3 | 2 and 3 |
+| First divergence after extraction | Jev selected a unique match with zero sheets offered and marked composition unresolved | Buddy reported missing sheets directly |
+| Saved reply after reload | Asked for counts again | Offered design help without repeating the question |
+| Model calls and trace duration | 4 calls in 4.750 s | 3 calls in 4.379 s |
+
+Neither answer added the possible reinforcement or created a combat link. The second trace reported 2,552 input and 510 output tokens. The removed Jev check cost approximately $0.000031 at the trace list rate. The trace supplied no Luna price. One pair with different selected spans cannot establish typical latency or total savings.
+
+[Selection](../../tests/test_roster_selection.py) and [mounted preparation](../../tests/application_state/test_conversation_roster_commit.py) still check unresolved composition when sheets exist. Each tree passed 50 selection and 72 mounted and storage checks using simulated decisions. Successful hosted preparation and preservation of manual edits remain separate checks.
