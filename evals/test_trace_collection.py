@@ -49,6 +49,23 @@ def test_collection_reuses_shell_and_checks_private_evidence(tmp_path):
     assert "</script><b>" not in html
     data = json.loads(html.split('id="embedded">')[1].split("</script>")[0])
     assert data["cases"][0]["traces"][1]["prompts"]["call"] == prompt.read_text()
+    copied = json.loads(source.read_bytes())
+    copied["trace"] = trace
+    copied["prompts"] = {"call": "different"}
+    source.write_text(json.dumps(copied))
+    with pytest.raises(ValueError, match="Changed prompt"):
+        render(manifest)
+    copied["prompts"] = {}
+    copied["gaps"] = ["Missing request"]
+    source.write_text(json.dumps(copied))
+    render(manifest)
+    trace["attempt"] = 1
+    (send / "context-trace.json").write_text(
+        json.dumps({"body": {"attempts": [trace]}})
+    )
+    (send / "pi-verified.json").write_text('{"turn":"turn","attempt":2}')
+    with pytest.raises(ValueError, match="Wrong attempt"):
+        render(manifest)
     prompt.write_text("changed")
     with pytest.raises(ValueError, match="Changed prompt"):
         render(manifest)

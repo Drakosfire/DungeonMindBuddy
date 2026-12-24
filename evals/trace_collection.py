@@ -22,6 +22,16 @@ def export(path):
         record = read(path)
         if record.get("schema") != "buddy_trace_export_v1":
             raise ValueError(f"Expected a Buddy JSON export at {path}")
+        for event in record["trace"]["observations"]:
+            if event["kind"] != "prompt_reference":
+                continue
+            prompt = record.get("prompts", {}).get(event["provider_attempt_id"])
+            if (
+                prompt is not None
+                and hashlib.sha256(prompt.encode()).hexdigest()
+                != event["payload_sha256"]
+            ):
+                raise ValueError(f"Changed prompt at {path}")
         return record
     (trace,) = read(path / "context-trace.json")["body"]["attempts"]
     prompts = {}
@@ -49,6 +59,13 @@ def export(path):
         summary = read(proof)
         if not trace.get("turn_id") or summary["turn"] != trace["turn_id"]:
             raise ValueError(f"Wrong turn at {path}")
+        for key, source in (
+            ("attempt", "attempt"),
+            ("conversation", "conversation_id"),
+            ("world", "world_id"),
+        ):
+            if trace.get(source) is None or trace[source] != summary.get(key):
+                raise ValueError(f"Wrong {key} at {path}")
         record["benchmark"] = summary
     return record
 
