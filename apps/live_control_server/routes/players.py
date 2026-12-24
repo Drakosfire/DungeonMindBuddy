@@ -293,7 +293,9 @@ async def preview_upload(request: Request, response: Response, world_id: str):
 
 
 @router.post("/extract")
-async def extract_sheet(request: Request, response: Response, world_id: str):
+async def extract_sheet(request: Request, response: Response, world_id: str, trace: bool = False):
+    from fastapi.responses import JSONResponse
+    from apps.live_control_server.services.provider_transcript import capture_calls, operation_trace
     from apps.live_control_server.services import player_import
 
     def access():
@@ -307,18 +309,27 @@ async def extract_sheet(request: Request, response: Response, world_id: str):
     async def recheck():
         await run_in_threadpool(check, request, scope, version)
 
-    try:
-        pages = await run_in_threadpool(player_import.render, pdf, count)
-        draft = await player_import.extract(pages, recheck)
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(
-            503, "Luna could not read this sheet. Retry or enter it manually."
-        ) from None
+    error = "Luna could not read this sheet. Retry or enter it manually."
+    draft = None
+    with capture_calls() as calls:
+        try:
+            pages = await run_in_threadpool(player_import.render, pdf, count)
+            draft = await player_import.extract(pages, recheck)
+        except HTTPException:
+            raise
+        except Exception:
+            if not trace:
+                raise HTTPException(503, error) from None
     await recheck()
     response.headers["Cache-Control"] = "no-store"
-    return draft
+    if not trace:
+        return draft
+    record = operation_trace(world_id, "Player sheet extraction", calls,
+                             "Draft for review" if draft is not None else "Failed", draft)
+    if draft is None:
+        return JSONResponse({"detail": error, "trace": record}, status_code=503,
+                            headers={"Cache-Control": "no-store"})
+    return {"draft": draft, "trace": record}
 
 
 class ReadingRequest(Record):

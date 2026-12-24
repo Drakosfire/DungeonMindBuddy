@@ -478,3 +478,12 @@ or editor. Default to the first step with the full sequence accessible.
 Allow paste and local files inside the dialog without executing imported
 markup or loading referenced resources. Escape or Close restores focus to
 the trigger. Stack the inspector below the flow on narrow screens.
+
+### Private import diagnostics
+
+Keep Diagnostics collapsed next to the import result, outside the editable
+fields. Copy trace and Explore trace share a line where space permits and
+wrap on narrow screens. Warn that the trace includes uploaded content.
+Players returns the owner a no-store response on explicit trace requests.
+The UI keeps the extraction trace in memory until another scan, file change
+or closing the review. It never includes diagnostics in saved sheet data.

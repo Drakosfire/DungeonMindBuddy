@@ -1,3 +1,4 @@
+import {OperationDiagnostics,type OperationTrace} from "../planSurface/components/TraceExplorer";
 import {useEffect,useRef,useState} from "react";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -52,6 +53,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   mode:Mode;world:string;catalog:Catalog;prior?:Snapshot;close:()=>void;done:(s:Snapshot,notice?:string)=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null), pending=useRef<Blob|null>(null);
+  const [trace,inspect]=useState<OperationTrace>();
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
   const [levelFree,chooseProfile]=useState(mode==="correct"&&prior?.sheet.level===null);
@@ -115,8 +117,8 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   }
   async function scan(){
     if(!file)return;
-    work("Reading pages with Luna…");fail("");
-    try{const s=await luna(world,file);if(s.level!=null)chooseProfile(false);setDraft({...s,player:draft?.player??""});}
+    inspect(undefined);work("Reading pages with Luna…");fail("");
+    try{const s=await luna(world,file,inspect);if(s.level!=null)chooseProfile(false);setDraft({...s,player:draft?.player??""});}
     catch(e){fail(message(e));}finally{work("");}
   }
   async function submit(){
@@ -142,8 +144,9 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
       <button className="pc-push" disabled={!!busy&&!controller} aria-label={controller?"Cancel reading":"Close"} onClick={cancel}>×</button></div>
     {prior&&<p>{prior.sheet.name}{prior.sheet.level==null?"":" · Level "+prior.sheet.level} · Revision {prior.revision}</p>}
     {(mode==="add"||mode==="update")&&<label>Character sheet PDF
-      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){chooseProfile(false);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
+      <input disabled={!!busy||retry} type="file" accept="application/pdf,.pdf" onChange={e=>{const f=e.target.files?.[0];if(f){inspect(undefined);chooseProfile(false);setFile(f);show(undefined);confirmReading(false);}}}/></label>}
     {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
+    {trace?.world_id===world&&<OperationDiagnostics trace={trace}/>}
     <div className={readOnly?"":"pc-split"}>{pdf&&<Preview pdf={pdf}/>}
     {draft&&<form onSubmit={e=>{e.preventDefault();void submit();}}>
       <fieldset disabled={!!busy||retry}>
