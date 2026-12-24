@@ -27,7 +27,8 @@ COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
 class Wire(httpx2.AsyncBaseTransport):
-    def __init__(self, selected="graph_connect", *, opening=None):
+    def __init__(self, selected="graph_connect", *, opening=None, dialogue=()):
+        self.dialogue = dialogue
         self.opening = opening
         self.selected = selected
         self.calls = 0
@@ -89,7 +90,7 @@ class Wire(httpx2.AsyncBaseTransport):
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
             assert body["state"] == dict(request=SAVE, objects={"a":"Elira Vale","b":"Northern Watch"},
-                                         previous_user_messages=[])
+                                         **(dict(dialogue=list(self.dialogue)) if self.dialogue else dict(previous_user_messages=[])))
             if selected == "graph_connect":
                 selected = next(k for k, text in labels.items() if text == "Elira Vale → allied with → Northern Watch")
             else:
@@ -151,7 +152,7 @@ def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypa
     request = connect.ConnectRequest(SAVE, (
         dict(role="user", content=prior), dict(role="assistant", content="The provinces are at peace."),
     ))
-    wire = Wire()
+    wire = Wire(dialogue=request.dialogue)
     result = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
                           trace=None, transport=wire, calls=[], renew=lambda: None)
     assert isinstance(result, chat.CommittedGraphWrite)
@@ -2558,3 +2559,36 @@ def test_argument_schema_retains_canonical_field_meaning():
     assert "surname" in add["kind"]["description"]
     assert connected["predicate"] == connected["additional_predicate"]
     assert "sibling_of" in connected["predicate"]["description"]
+
+
+@pytest.mark.parametrize("request_text", ["Connect Dara and Nia as discussed.", "Record that link between Nia and Dara."])
+@pytest.mark.parametrize("role", ["mentor", "patron"])
+def test_connect_history_with_two_named_endpoints(monkeypatch, request_text, role):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import pi_connect_reasoning as reasoning
+
+    dialogue = (dict(role="user", content="Dara is the mentor of Nia."),
+                dict(role="assistant", content="Or perhaps her patron?"),
+                dict(role="user", content="Keep the original relationship."),
+                dict(role="assistant", content="Understood."))
+    command = connect.ConnectRequest(request_text, dialogue=dialogue, turn_id=uuid4())
+    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                for name in ("Dara", "Nia")], completeness={},
+                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    action = SimpleNamespace(envelope=dict(graph=view), previous_user_messages=tuple(
+        row["content"] for row in dialogue if row["role"] == "user"), declined="clarify")
+
+    async def answer(action, state, *, schema, validate, **kwargs):
+        assert state["dialogue"] == list(dialogue)
+        assert "previous_user_messages" not in state
+        choices = schema["properties"]["decision"]["anyOf"]
+        pairs = next(item["properties"]["pair"]["enum"] for item in choices if "pair" in item["properties"])
+        pair = next(label for label in pairs if label.index("Dara") < label.index("Nia"))
+        return validate(dict(decision=dict(action="connect", pair=pair, predicate=role + "_of")))[0]
+
+    monkeypatch.setattr(reasoning, "resolve_arguments", answer)
+    result = asyncio.run(facts.resolve(action, command))
+    if role == "patron":
+        assert result == "clarify"
+    else:
+        assert result.predicate == "mentor_of"

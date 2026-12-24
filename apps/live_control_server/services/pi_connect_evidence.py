@@ -275,8 +275,11 @@ async def resolve(action, command, hits=None):
         return refs
     if not command.turn_id and any(len(g) > 1 for g in refs.groups.values()):
         return "I found several matching objects. Which one did you mean?"
-    state = dict(request=command.message, objects=refs.labels,
-                 previous_user_messages=[] if len(refs.explicit) >= 2 else list(history))
+    state = dict(request=command.message, objects=refs.labels)
+    if command.dialogue:
+        state["dialogue"] = list(command.dialogue)
+    else:
+        state["previous_user_messages"] = list(history)
     if hits is not None:
         state["search_matches"] = [refs.search_alias]
     decisions = {}

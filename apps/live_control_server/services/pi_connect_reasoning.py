@@ -31,7 +31,8 @@ Use the relationship clause for the direction and predicate. If no group is offe
 aliases and common alias.
 An uncertain person does not make a known role or direction missing. Never choose one spelling over another. An ambiguous alias already
 stands for all its alternatives. Never pick one member. If a fact would discard a conflicting name, identify.
-Use earlier dialogue only for references. Search for missing evidence using a short targeted query.
+Use admitted dialogue to resolve references and the relationship the GM asks to record.
+Honor the latest GM correction. Assistant suggestions alone cannot establish a fact. Search for missing evidence using a short targeted query.
 Return missing_relationship if the requested direction or role cannot be established, or references
 remain unresolved after search. Never report success."""
 
@@ -144,6 +145,7 @@ async def interpret(action, state):
         if "predicate" in data:
             label = data["predicate"]
             basis = [state["request"], *state.get("previous_user_messages", [])]
+            basis.extend(row["content"] for row in state.get("dialogue", ()) if row["role"] == "user")
             # Derive the evidence span from the single proposed label. A possessive
             # supplies a relation suffix, while the actual role must occur verbatim.
             wordings = {label, label.removesuffix("_of")}
