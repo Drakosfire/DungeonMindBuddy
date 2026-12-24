@@ -136,7 +136,10 @@ def application_step(attempt_id, operation, outcome):
     """Attach only host-selected labels to the exact originating transport."""
     record = _application.get()
     if record is not None:
-        record(str(attempt_id), operation, outcome)
+        try:
+            record(str(attempt_id), operation, outcome)
+        except Exception:
+            logging.getLogger(__name__).warning("Application step unavailable")
 
 
 @contextmanager

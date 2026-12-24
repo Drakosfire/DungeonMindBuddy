@@ -68,3 +68,16 @@ def test_private_observation_never_changes_delivery(monkeypatch, mode):
 ])
 def test_unrecognized_success_or_failure_event_is_withheld(text):
     assert not capture._safe_response(text)
+
+
+def test_application_record_failure_does_not_change_control_flow(caplog):
+    def unavailable(*args):
+        raise ValueError("private content")
+
+    token = capture._application.set(unavailable)
+    try:
+        capture.application_step("id", "test", "Accepted")
+        assert "Application step unavailable" in caplog.text
+        assert "private content" not in caplog.text
+    finally:
+        capture._application.reset(token)
