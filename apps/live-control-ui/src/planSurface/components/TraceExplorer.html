@@ -4,9 +4,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Buddy · Trace explorer</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101622;color:#ebeff8;font:15px/1.55 system-ui,sans-serif;color-scheme:dark}
-main{max-width:1450px;margin:auto;padding:clamp(12px,3vw,38px)}
-h1,h2,h3,p{margin:0 0 10px}h1{font-size:26px;letter-spacing:-.6px}h2{font-size:21px}h3{font-size:16px}
+*{box-sizing:border-box}body{margin:0;background:#101622;color:#ebeff8;font:13px/1.45 system-ui,sans-serif;color-scheme:dark}
+main{max-width:1450px;margin:auto;padding:clamp(10px,1.5vw,20px)}
+h1,h2,h3,p{margin:0 0 10px}h1{font-size:18px;letter-spacing:-.6px}h2{font-size:16px}h3{font-size:16px}
 button,select,textarea,input{font:inherit;max-width:100%;color:inherit}
 button,select,textarea{border:1px solid #495c78;border-radius:7px;background:#182437;padding:7px 12px}
 button,select,summary{cursor:pointer}button:hover,button:focus-visible,select:focus-visible{border-color:#76dfce}
@@ -21,7 +21,7 @@ header,nav{justify-content:space-between}nav{margin:13px 0;padding:9px 0;backgro
 #flow small{display:block}#flow span{align-self:center;color:#839dbc}
 article,#import{padding:clamp(13px,2vw,25px);border:1px solid #35465e;border-radius:12px;background:#192334;margin:12px 0;min-width:0;overflow-wrap:anywhere}
 pre,blockquote{margin:9px 0 15px;border-radius:6px;background:#101925;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto}
-pre{font:13px/1.55 ui-monospace,monospace}blockquote{font:18px/1.6 Georgia,serif;border-left:3px solid #e1b876}
+pre{font:13px/1.55 ui-monospace,monospace}blockquote{font:14px/1.5 system-ui,sans-serif;border-left:3px solid #e1b876}
 textarea{display:block;width:100%;margin:10px 0;min-height:125px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,385px),1fr));gap:12px}.grid>div{min-width:0}
 .vote{display:grid;grid-template-columns:minmax(0,5fr) 2fr 55px;gap:8px;align-items:center;margin:6px 0;font-size:14px}
@@ -29,7 +29,7 @@ textarea{display:block;width:100%;margin:10px 0;min-height:125px}
 #info{overflow-wrap:anywhere}
 .ballot{background:#111b2b;border:1px solid #364861;border-radius:10px;padding:clamp(12px,2vw,20px);margin:12px 0}
 .ballot>small,.field>small{display:block;text-transform:uppercase;font-size:11px;letter-spacing:.1em;margin-bottom:4px}
-.ballot h3{font-size:19px}
+.ballot h3{font-size:15px}
 .prose{white-space:pre-wrap;max-width:82ch;overflow-wrap:anywhere}
 .field{margin:10px 0;padding:10px 14px;background:#111b2b;border-radius:6px}
 .option{border-top:1px solid #35465e;padding:12px 0}
@@ -39,7 +39,7 @@ textarea{display:block;width:100%;margin:10px 0;min-height:125px}
 .option-title span{font-size:14px}
 details>details{padding-left:min(2vw,16px);border-left:1px solid #35465e}
 summary:focus-visible{outline:2px solid #85e6cf;outline-offset:2px}
-@media(max-width:620px){nav{position:static}#view{width:100%}#step{flex:1;text-align:center}.row{width:100%}h1{font-size:23px}}
+@media(max-width:620px){nav{position:static}#view{width:100%}#step{flex:1;text-align:center}.row{width:100%}h1{font-size:18px}}
 </style></head><body><main>
 <header><h1>Trace explorer</h1><button id="load">Open file or paste</button></header>
 <div id="import"><h2>Inspect a saved attempt</h2><p>Open Buddy Markdown or JSON. Data stays in this window.</p>
