@@ -143,7 +143,25 @@ function read(text){
  })
  render()
 }
-function history(parent,body){
+function directDialogue(call,body){
+ if(!['http','native_provider_reply'].includes(call.response_format))return null
+ const messages=list(body?.input).filter(row=>['user','assistant'].includes(row?.role))
+ if(!messages.length||messages.length%2!==1||!messages.every((m,i)=>
+    m.role===(i%2?'assistant':'user')&&typeof m.content==='string'))return null
+ const pairs=[]
+ for(let i=0;i<messages.length-1;i+=2)pairs.push([messages[i].content,messages[i+1].content])
+ return {pairs,current:messages.at(-1).content}
+}
+function history(parent,body,call){
+ const direct=directDialogue(call,body)
+ if(direct){
+  direct.pairs.forEach(([gm,buddy],i)=>{
+   element(parent,'strong','GM · '+(i+1));element(parent,'blockquote',gm)
+   element(parent,'strong','Buddy · '+(i+1));element(parent,'blockquote',buddy)
+  })
+  element(parent,'strong','Current user frame');element(parent,'blockquote',direct.current)
+  return
+ }
  const frames=[body?.state,...list(body?.input).map(m=>parse(m?.content))]
  let count=0
  for(const f of frames){
@@ -181,7 +199,7 @@ function compare(){
  const card=element($('display'),'article')
  element(card,'h2','History by call')
  element(card,'p','Compare serialized pairs in order. A difference can be an omission, a reordering or an edit. This view cannot establish what a model attended to.','note')
- const rows=calls.map(s=>exchanges(s.body))
+ const rows=calls.map(s=>directDialogue(s.call,s.body)?.pairs??exchanges(s.body))
  const first=rows.find(Array.isArray)
  calls.forEach((s,n)=>{
   const pairs=rows[n]
@@ -211,7 +229,8 @@ function renderStep(s,mode){
   element(box,'p',[(duration==null?'Duration unavailable':Math.round(duration)+' ms'),(u?.input_tokens??'?')+' in',(u?.output_tokens??'?')+' out',cost!=null?'$'+cost:estimate==null?'Cost unavailable':'$'+estimate.toFixed(6)+' list estimate (Oct 2026)'].join(' · '))
   if(c.image_metadata)detail(box,'Image metadata · private links withheld',c.image_metadata,true)
   if(mode==='Performance')return
-  if(mode==='History'||mode==='Step through')history(box,s.body)
+  if(mode==='History'||mode==='Step through')history(box,s.body,s.call)
+  if(mode==='History')return
   const grid=element(box,'div',null,'grid')
   for(const [title,raw] of [['Request',c.request],['Response',c.response]]){
    const panel=element(grid,'div')
