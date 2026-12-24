@@ -536,3 +536,8 @@ For private offline comparisons the embedded JSON or file input accepts
 Each row holds one ordinary trace export per build in the stated order.
 Keep campaign data local. From apps/live-control-ui run
 `node tests/traceDomain.mjs` for the responsive and navigation checks.
+
+In Step through, keep adjacent retrieval rounds together. Show the included
+source annotations per batch and their inclusion probabilities immediately.
+Keep other options and model details expandable. A vote is neither a read
+nor a citation. Preserve the individual calls in Models and Full flow.
