@@ -2549,3 +2549,12 @@ def test_no_creation_with_invalid_second_sibling(explorer):
     command = connect.ConnectedRequest("save", "Corvin Vale", "person", "Elira Vale", "source",
                                        "sibling_of", kinship=True, link=("Old Mill", "sibling_of"))
     assert "two people" in connect.bind_connected(command, view)
+
+
+def test_argument_schema_retains_canonical_field_meaning():
+    add = connect.argument_schema(connect.AddArguments)["properties"]
+    connected = connect.argument_schema(connect.ConnectedArguments)["properties"]
+    assert add["kind"] == connected["kind"]
+    assert "surname" in add["kind"]["description"]
+    assert connected["predicate"] == connected["additional_predicate"]
+    assert "sibling_of" in connected["predicate"]["description"]
