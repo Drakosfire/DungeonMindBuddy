@@ -1065,3 +1065,30 @@ def test_successive_document_undo_stops_after_creation(chat):
     assert len(pages.list_pages(world_id=WORLD)) == 2
     refused = chat.post("workspace", "Undo one more.", previous=latest)
     assert not refused.get("document_reversal") and chat.read().markdown == NEW
+
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_same_notes_after_creation_or_recall(chat, monkeypatch, pending):
+    """Control the two model outcomes and verify the inputs and actual page effects."""
+    _bind_campaigns(monkeypatch)
+    first = ("Create a recap for Session 32 in C20. I will supply the notes next."
+             if pending else "Refresh me on the previous sessions.")
+    chat.discussion_reply = "What happened in the session?" if pending else "The party rested."
+    prior = chat.discuss(None, first)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32,
+                         campaign="C20", markdown=OLD) if pending else dict(
+        mode="decline", title="", kind="document", session=None, campaign=None,
+        markdown="Who witnessed the crossing?")
+    saved = chat.post("plan", OLD, previous=prior)
+    assert chat.input == dict(user_utterance=OLD, completed_exchanges=[
+        dict(earlier_request=first, earlier_reply=prior["assistant_text"])])
+    assert len(pages.list_pages(world_id=WORLD)) == 2 + int(pending)
+    if pending:
+        page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+        assert page.metadata.recap_session == 32 and page.metadata.recap_campaign_id == "C20"
+        assert page.markdown == OLD
+    else:
+        assert not saved.get("saved_document")
+        assert saved["assistant_text"] == "Who witnessed the crossing?"
