@@ -20,6 +20,11 @@ from .tiptap_markdown_write import markdown_lossy_diagnostics
 _UNAVAILABLE = "I couldn’t save the new document. Nothing was created."
 
 
+_CHANGED = "This conversation changed. Check the latest reply before saving."
+_MISSING_REPLY = "I couldn’t match the complete reply. Please paste the text to save."
+_NO_CAMPAIGN = "There are no available campaigns for this recap."
+
+
 class Creation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mode: Literal["compose", "copy_reply", "blank", "decline"]
@@ -102,10 +107,12 @@ def _discussion(turn, observed, context):
                     AND NOT EXISTS (SELECT 1 FROM agent.objective_transition o
                         WHERE o.turn_id=c.turn_id AND o.capability=c.capability
                         AND c.capability='write_document' AND o.outcome='rejected'
-                        AND o.previous_question IS NULL))
+                        AND o.previous_question IS NULL
+                        AND t.assistant_text <> ALL(%s::text[])))
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s AND sequence<%s
             ORDER BY sequence DESC LIMIT %s""",
-            (turn.world_id, turn.conversation_id, turn.sequence, len(pairs))).fetchall()
+            ([_UNAVAILABLE, _CHANGED, _MISSING_REPLY, _NO_CAMPAIGN],
+             turn.world_id, turn.conversation_id, turn.sequence, len(pairs))).fetchall()
     if not rows or rows[0][0] != observed:
         return None
     history = []
@@ -171,7 +178,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     context = _context(dialogue, turn.user_text)
     history = _discussion(turn, adapter.request._admission.observed_reply_id, context)
     if history is None:
-        return "This conversation changed. Check the latest reply before saving.", None
+        return _CHANGED, None
     instructions = _INSTRUCTIONS
     background = len(context["completed_exchanges"]) - len(history)
     if background:
@@ -196,7 +203,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         rows = library.read_saved_turns(world, turn.conversation_id, limit=1, before_sequence=turn.sequence)["turns"]
         if (not rows or rows[0]["turn_id"] != str(adapter.request._admission.observed_reply_id)
                 or rows[0]["assistant_text"] != body):
-            return "I couldn’t match the complete reply. Please paste the text to save.", None
+            return _MISSING_REPLY, None
     token, options = None, [None]
     needs_campaign = False
     if output.kind == "recap":
@@ -214,7 +221,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if labels - set(mentioned):
             mentioned = []
         if not campaigns:
-            return "There are no available campaigns for this recap.", None
+            return _NO_CAMPAIGN, None
         needs_campaign = output.campaign not in campaigns or mentioned != [output.campaign]
         options = campaigns if needs_campaign else [output.campaign]
     targets = []
