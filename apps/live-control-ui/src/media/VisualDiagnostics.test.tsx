@@ -18,6 +18,8 @@ it('reads only on demand, shows gaps and drops results on access change', async 
   fireEvent.click(screen.getByText('Visual reading trace'))
   expect(await screen.findByText(/1 of 2 attempts captured/)).toBeTruthy()
   expect(screen.getByText('Explore trace')).toBeTruthy()
+  fireEvent(screen.getByText('Explore trace').closest('details')!, new Event('toggle'))
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(1)
   act(()=>{window.dispatchEvent(new Event(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT))})
   expect(screen.queryByText('Explore trace')).toBeNull()
 })

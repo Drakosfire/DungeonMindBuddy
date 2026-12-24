@@ -48,7 +48,7 @@ export function VisualDiagnostics({assetId}: {assetId: string}) {
       if (current()) setMessage('Visual reading unavailable.')
     }
   }
-  return <details onToggle={event => { if (event.currentTarget.open) void load(); else reset() }}>
+  return <details onToggle={event => { if (event.target !== event.currentTarget) return; if (event.currentTarget.open) void load(); else reset() }}>
     <summary>Visual reading trace</summary>
     {message && <p role="status">{message}</p>}
     {report && <>
