@@ -315,6 +315,10 @@ def hosted(monkeypatch, request):
         agent_routes.get_world_turn_context_trace, methods=["GET"],
     )
     app.add_api_route(
+        "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/export",
+        agent_routes.export_world_turn_trace, methods=["GET"],
+    )
+    app.add_api_route(
         "/api/live/agent/worlds/{world_id}/build-proposals",
         agent_routes.list_build_document_proposals, methods=["GET"],
     )
@@ -9438,3 +9442,31 @@ def test_hosted_cast_requires_both_world_scopes(hosted, monkeypatch):
         result = post("POST", path, json=payload)
         assert result.status_code == 200, result.text
     assert calls == [("managed", f"hosted_dms:{OWNER}", encounter)] * 2
+
+
+def test_hosted_trace_export(hosted, monkeypatch):
+    from datetime import UTC, datetime
+    from unittest.mock import Mock
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services import trace_export
+    from application_state.agent_conversation.context_trace import TurnContextTraceV1
+
+    service = Mock()
+    trace = TurnContextTraceV1(trace_id=uuid4(), world_id="managed", conversation_id=uuid4(),
+        turn_id=uuid4(), attempt=1, execution_start_sequence=0, started_at=datetime.now(UTC), observations=[])
+    service.list_context_trace_attempts.return_value = [trace]
+    monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
+    monkeypatch.setattr(agent, "_conversation_service", lambda request: service)
+    path = f"/api/live/agent/worlds/managed/conversation/turns/{trace.turn_id}/context-trace/{trace.trace_id}/export"
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "?world_id=foreign").status_code == 403
+    service.list_context_trace_attempts.assert_not_called()
+    assert hosted.client.request("GET", path).status_code == 200
+
+    def transfer(*args):
+        hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        return {"private":"private-body"}
+
+    monkeypatch.setattr(trace_export, "export_attempt", transfer)
+    denied = hosted.client.request("GET", path)
+    assert denied.status_code == 403 and "private-body" not in denied.text
