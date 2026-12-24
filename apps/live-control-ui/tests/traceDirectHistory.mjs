@@ -37,3 +37,29 @@ try {
 } finally {
   await browser.close()
 }
+
+const batchBrowser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined})
+try {
+  const page = await batchBrowser.newPage()
+  await page.setContent(readFileSync(new URL('../src/planSurface/components/TraceExplorer.html',import.meta.url),'utf8'))
+  const calls = ['first','second'].map(provider_attempt_id => ({
+    provider_attempt_id, model:'Jev', application:[], request:'{}',
+    response:JSON.stringify({answers:{
+      candidate_1:{selected:'exclude'},
+      candidate_2:{selected:'include',probabilities:{include:0.892,exclude:0.108}},
+      operation:{selected:'finish'}
+    }})
+  }))
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls,
+    trace:{schema:'dmb_turn_context_trace_v1',observations:[]},gaps:[]}))
+  await page.locator('#parse').click()
+  assert.equal(await page.locator('#flow button').count(),8)
+  const batches = page.locator('#flow button').filter({hasText:'1 of 2 marked for inclusion'})
+  assert.equal(await batches.count(),2)
+  await batches.last().click()
+  assert.match(await page.locator('#display').innerText(),/Provider attempt · second/)
+  await page.getByText('candidate_2 · include',{exact:true}).click()
+  assert.match(await page.locator('#display').innerText(),/89.2%/)
+} finally {
+  await batchBrowser.close()
+}
