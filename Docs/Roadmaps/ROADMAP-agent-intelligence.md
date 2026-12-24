@@ -66,9 +66,7 @@ original passages. Preserve the existing ACT scores and recovery checks.
 3. **Coverage.** Pass the [document matrix](#tool-benchmark-contract) for every eligible route. Record missing capabilities and failed routes explicitly. Preserve authority, no-action controls and existing release holds.
 4. **Release.** Record the reviewed merge, deployed revision and signed-in verification on a disposable authorized copy. Verify the ordinary entry point, saved state, reopened links and both reversals. Report implemented, merged, deployed and verified separately. Only verified behavior closes delivery.
 
-#**Graph.** [Standalone and combined creation](../Reports/REPORT-domain-action-audit.md#graph-delivery-evidence) now resolve arguments after Action. A signed-in Graph request exposed a missing workspace menu. Verify the same request there after restoring the offer. Track predicate support and history-based binding separately. Optimization owns publication latency.
-
-## Delivery order and dependencies
+### Delivery order and dependencies
 
 Use the [World runtime contract](../Design/DESIGN-pi-execution-ownership.md#world-runtime-contract), [Jev-first work](ROADMAP-jev-first-pi.md) and [recovery contract](ROADMAP-conversation-recovery.md). Extend existing owners through one Pi invocation. Each row follows the previous merged outcome. Keep independently useful changes reviewable and include their tests, migrations, operator guidance and benchmark evidence.
 
