@@ -124,17 +124,19 @@ def _session_supported(output, requests):
 def _campaign_supported(output, requests, campaigns):
     if output.campaign not in campaigns or output.campaign in output.background_campaigns:
         return False
-    for index, request in enumerate(requests):
+    campaign_seen = False
+    for request in requests:
         # Check complete catalog identifiers, including unavailable IDs in a
         # numbered series. These are literal conflicts, never inferred targets.
         tokens = _series_ids(request, campaigns)
         tokens.update(key for key in campaigns if _mentioned(request, key))
         if tokens.difference(output.background_campaigns, {output.campaign}):
             return False
-        if _mentioned(request, output.campaign):
-            # A later campaign can complete the selected session. An earlier
-            # campaign alone cannot bind a session introduced after it.
-            return _session_supported(output, requests[index:])
+        campaign_seen |= _mentioned(request, output.campaign)
+        # Walk back to the latest literal through compatible campaign
+        # evidence only. A subsequent GM clarification may supply the ID.
+        if _mentioned(request, output.session_literal):
+            return campaign_seen
     return False
 
 

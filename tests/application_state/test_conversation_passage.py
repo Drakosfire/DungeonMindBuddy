@@ -1280,10 +1280,14 @@ def test_recap_rejects_stale_or_false_evidence(chat, monkeypatch, correction, li
     assert len(pages.list_pages(world_id=WORLD)) == 2
 
 
-def test_prior_campaign_cannot_bind_a_different_later_session(chat, monkeypatch):
+@pytest.mark.parametrize("topics", [
+    ("Session 32 in C20.", "Session 33 was at dusk."),
+    ("Session 33 in C2.", "Session 32 in C20."),
+])
+def test_campaign_cannot_migrate_between_sessions(chat, monkeypatch, topics):
     _bind_campaigns(monkeypatch)
-    first = chat.discuss(None, "Session 32 in C20.")
-    second = chat.discuss(first, "Session 33 was at dusk.")
+    first = chat.discuss(None, topics[0])
+    second = chat.discuss(first, topics[1])
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=33,
                          session_literal="33", background_campaigns=[], campaign="C20", markdown=OLD)
