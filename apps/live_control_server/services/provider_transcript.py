@@ -103,9 +103,12 @@ def _safe_response(text):
     return seen
 
 
+_SEPARATORS = (b"\r\n\r\n", b"\n\n", b"\n\r\n")
+
+
 def _interrupted_events(call, chunks):
     """Only a complete, verified SSE prefix survives a broken connection."""
-    end = max((pos + len(separator) for separator in (b"\r\n\r\n", b"\n\n")
+    end = max((pos + len(separator) for separator in _SEPARATORS
                if (pos := chunks.rfind(separator)) >= 0), default=0)
     if not end:
         call["omission"] = "incomplete_stream_tail"
@@ -143,8 +146,8 @@ def _finish(call):
                 return
             if decoder.unused_data or (not decoder.eof and call["phase"] != "interrupted"):
                 raise ValueError()
-        if call.get("provider") != "fal" and chunks.startswith((b"event:", b"data:")):
-            if not chunks.endswith((b"\n\n", b"\r\n\r\n")):
+        if call.get("provider") != "fal" and chunks.lstrip(b"\r\n").startswith((b"event:", b"data:")):
+            if not chunks.endswith(_SEPARATORS):
                 call["phase"] = "interrupted"
             if call["phase"] == "interrupted":
                 _interrupted_events(call, chunks)
