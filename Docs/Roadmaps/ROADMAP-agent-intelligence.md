@@ -10,6 +10,8 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Recap creation.** [Typed destination verification](../Reports/REPORT-typed-arguments.md#typed-recap-delivery) shipped. Isolated Elderwyld saved the correct recap. Hosted verification reached an empty campaign catalog.
 
+**Document editing.** [Typed qualifiers and Undo](../Reports/REPORT-typed-arguments.md#typed-document-edit) passed the isolated Elderwyld follow-up. The writer was slower on this sample. Graph Connect remains open.
+
 ## Delivery order
 
 Deliver serially against main. Keep each behavior change independently reviewable with its tests and evidence. Reuse the existing harness and populated Elderwyld copies. Preserve historical traces and measure the serving version before each change.
