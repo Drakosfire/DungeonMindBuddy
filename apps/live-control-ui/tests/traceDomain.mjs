@@ -11,7 +11,7 @@ try {
  function call(key,options){
   const criteria=Object.fromEntries(options.map(k=>[k,'Help me '+k]))
   const probabilities=Object.fromEntries(options.map((k,i)=>[k,i===0 ? 0.85 : i===1 ? 0.15 : 0]))
-  return {model:'jev-1.14.0',provider_attempt_id:key,application:[],
+  return {start_ms:key==='domain'?1:2,model:'jev-1.14.0',provider_attempt_id:key,application:[],
    request:JSON.stringify({state,questions:{[key]:{type:'choice',criteria}}}),
    response:JSON.stringify({answers:{[key]:{choice:options[0],probabilities}}})}
  }
@@ -28,15 +28,20 @@ try {
  const display=page.locator('#display')
  assert.equal(await page.locator('#flow button').count(),4)
  await page.locator('#next').click()
- assert.match(await display.innerText(),/Domain · jev/)
+ assert.match(await display.innerText(),/Remember/)
  for(const width of [390,831,1280]){
   await page.setViewportSize({width,height:850})
+  assert.equal(await display.locator('meter:visible').count(),1)
+  const others=display.getByText('Other domains · 6')
+  await others.click()
   assert.equal(await display.locator('meter:visible').count(),7)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await others.click()
   assert.match(await display.innerText(),/85.0%/)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   if(process.env.TRACE_PREVIEW)await page.screenshot({path:process.env.TRACE_PREVIEW+width+'.png'})
  }
- await display.getByText('Conversation supplied to this call').click()
+ await display.getByText(/History · 1 earlier/).click()
  await display.getByText('The bridge fell.',{exact:true}).waitFor({timeout:2000})
  await page.locator('#next').click()
  assert.match(await display.innerText(),/Action · jev/)
@@ -44,4 +49,31 @@ try {
  await page.selectOption('#view',{label:'Decisions'})
  assert.equal(await display.locator('article').count(),2)
  assert.equal(await display.getByText('Source scope',{exact:true}).count(),1)
+ // The collection uses the same reader and never confuses Next with another case.
+ const fixture=(user,answer)=>({schema:'buddy_trace_export_v1',calls,trace:{
+  schema:'dmb_turn_context_trace_v1',exchange:{user_text:user,assistant_text:answer},
+  effective_retrieval_selections:[{controller_attempt_id:'requested_work',operation:'discover_more',selected_count:0}],
+  observations:['provider_response','validated_answer'].map((snapshot_kind,i)=>({
+   kind:'context_snapshot',snapshot_kind,elapsed_ms:10+i,materials:[{
+    text:i?answer:JSON.stringify({answer_segments:[{kind:'discussion',text:answer}]})}]
+  }))}})
+ const cases=['First','Second'].map(title=>({title,traces:[fixture(title,'New'),fixture(title,'Old')]}))
+ await page.locator('#load').click()
+ await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_collection_v1',builds:['Candidate','Control'],cases}))
+ await page.locator('#parse').click()
+ await page.locator('#casePick').selectOption({index:1})
+ await page.locator('#armPick').selectOption({index:1})
+ assert.match(await display.innerText(),/Second/)
+ await page.locator('#next').click()
+ assert.equal(await display.locator('meter:visible').count(),1)
+ await page.locator('#flow').getByText('Look for sources').click()
+ assert.match(await display.innerText(),/source discovery/)
+ await page.locator('#next').click()
+ assert.match(await display.innerText(),/Writer’s proposed answer/)
+ assert.match(await display.innerText(),/Old/)
+ await page.locator('#next').click()
+ assert.match(await display.innerText(),/Exact match/)
+ assert.equal(await display.locator('pre:visible').count(),0)
+ await page.locator('#next').click()
+ assert.match(await display.innerText(),/Old/)
 }finally{await browser.close()}

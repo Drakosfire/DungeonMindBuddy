@@ -518,3 +518,21 @@ versioned diagnostic per settled provider attempt in media.visual_reading,
 in the same transaction as settlement. These records contain the actual
 model input image. The existing asset deletion and World purge remove all
 versions. Diagnostics are never used as candidate regions or map evidence.
+
+### Trace inspection
+
+Use the same TraceExplorer.html for the conversation panel, standalone exports
+and benchmark collections. Back and Next move within one attempt. A collection
+adds separate question and build selectors above the trace. Changing either
+returns to the GM message. Stack the selectors on narrow screens.
+
+Lead with the selected domain and probability. Expand alternatives, history
+and technical details on demand. Label routing separately from executed tools.
+Show the proposed and accepted text as checkpoints, preserving the original
+records. Missing provider data stays unavailable.
+
+For private offline comparisons the embedded JSON or file input accepts
+`{"schema":"buddy_trace_collection_v1","builds":["New","Old"],"cases":[{"title":"A01","traces":[...]}]}`.
+Each row holds one ordinary trace export per build in the stated order.
+Keep campaign data local. From apps/live-control-ui run
+`node tests/traceDomain.mjs` for the responsive and navigation checks.
