@@ -40,6 +40,18 @@ class Wire(httpx2.AsyncBaseTransport):
                 "usage": {"input_tokens": 80, "output_tokens": 10},
                 "answers": {"domain": {"type": "choice", "choice": "make", "confidence": 1,
                     "probabilities": {k: float(k == "make") for k in criteria}}}})
+        if list(body["questions"]) == ["object_kind"]:
+            assert self.opening == "graph_add"
+            assert body["state"] == {"request": ADD, "name": "Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
+            question = body["questions"]["object_kind"]
+            assert question["instructions"].startswith("The selected action is graph_add.")
+            assert set(question["criteria"]) == {"person", "location", "clarify"}
+            kind = self.selected.removeprefix("add_")
+            assert kind in question["criteria"]
+            return httpx2.Response(200, request=request, json={"model": body["model"],
+                "usage": {"input_tokens": 103, "output_tokens": 11},
+                "answers": {"object_kind": {"type": "choice", "choice": kind, "confidence": 1,
+                    "probabilities": {k: float(k == kind) for k in question["criteria"]}}}})
         if "action" not in body["questions"]:
             work = self.opening or (self.selected if self.selected in {
                 "preview_graph_connect", "graph_create_and_connect"} else "graph_connect")
@@ -63,6 +75,7 @@ class Wire(httpx2.AsyncBaseTransport):
             assert set(body["state"]) == fields
             assert set(labels) == {"graph_create_and_connect", "discuss", "clarify"}
         elif body["state"]["request"] == ADD:
+            assert self.opening is None  # Only a standalone legacy request may ask about action here.
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
