@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 import json
 import re
-from . import optional_read
+from . import optional_read, domain_capture
 from threading import Lock
 from unittest.mock import patch
 from weakref import WeakKeyDictionary
@@ -254,7 +254,14 @@ def observe(
             return await decide(owner, *args, **kwargs)
         finally:
             if owner._world_request is not None and owner.adapter.fence is not None:
-                record["openings"].append(_opening_witness(owner, single_loop))
+                if getattr(owner, "domain_step", None) == "domain_v1":
+                    record.setdefault("domains", []).append(_witness(owner))
+                else:
+                    witness = _opening_witness(owner, single_loop)
+                    if getattr(owner, "domain_evidence", None):
+                        witness.update(parent=owner.parent.model_dump_json(by_alias=True),
+                                       link=owner.domain_step.model_dump_json())
+                    record["openings"].append(witness)
             elif (
                 getattr(owner, "_read_request", None) is not None
                 and owner.authorization
@@ -539,9 +546,10 @@ def _loop_events(record, question, work, interrupted, max_reviews, saved=None):
                 step["operation"] = name
         summary["steps"].append(step)
     start = json.loads(first["wire"])
+    paired = record.get("scheduler") == domain_capture.SCHEDULER
     messages, menu, reads = start["messages"], start["menu"], start["reads"]
     _require(
-        start["phase"] == first["event"] == "world"
+        start["phase"] == "world" and first["event"] == ("domain" if paired else "world")
         and messages == first["messages"]
         and messages[-1] == dict(role="user", content=question)
         and menu == first["menu"]
@@ -604,6 +612,9 @@ def _loop_events(record, question, work, interrupted, max_reviews, saved=None):
         "objective",
     )
     opening = [start[k] for k in keys if k in start]
+    if paired:
+        _require(start.pop("domain", None) == "v1", "missing Domain version")
+        opening.append("domain_v1")
     _require(
         set(start) <= {"phase", *keys} and _digest(opening) == first["digest"],
         "opening digest",
@@ -617,6 +628,11 @@ def _loop_events(record, question, work, interrupted, max_reviews, saved=None):
             "interruption",
         )
         active = rows[:-1]
+    if paired:
+        _require(len(active) >= 2 and active[1]["event"] == "world", "missing Action")
+        opening.append(active[1]["result"])
+        _require(active[1]["digest"] == _digest(opening), "Domain commitment")
+        active = active[1:]
     if len(active) < 2:
         _require(interrupted, "missing selection")
         return summary, messages, None, None
@@ -626,7 +642,7 @@ def _loop_events(record, question, work, interrupted, max_reviews, saved=None):
     _require(
         type(revision) is bool
         and choice == dict(work=work, revision=revision, **(
-            {"research": True} if record.get("scheduler")==optional_read.SCHEDULER
+            {"research": True} if record.get("scheduler") in (optional_read.SCHEDULER, domain_capture.SCHEDULER)
             and choice.get("research") is True and work=="discuss" and not revision else {}))
         and (work in menu or work is None)
         and (
@@ -949,7 +965,7 @@ def _native_history(record, index):
         for r in record["events"][: index + 1]
         if r["event"] == "review"
     ]
-    if record.get("scheduler")==optional_read.SCHEDULER:
+    if record.get("scheduler") in (optional_read.SCHEDULER, domain_capture.SCHEDULER):
         call = optional_read.first_call(record["events"])
         if call is not None:
             _require(len(frames)==1,"first read budget")
@@ -1248,6 +1264,10 @@ def verify(
             "missing decision",
         )
         return result
+    if expected_scheduler == domain_capture.SCHEDULER:
+        result.update(domain_capture.check_prefix(
+            directory, record, prompts, attempt["observations"], identity))
+        prompts = prompts[1:]
     first = prompts[0]
     _require(
         first["api_mode"] == "decision"
@@ -1269,7 +1289,7 @@ def verify(
         "writer attempts",
     )
     _require(not writers or ordinary is not None, "writer without selection")
-    seven = expected_scheduler == optional_read.SCHEDULER
+    seven = expected_scheduler in (optional_read.SCHEDULER, domain_capture.SCHEDULER)
     if seven:
         result["optional_read"] = optional_read.verify(record,attempt["observations"],decision,
             [bodies[w["provider"]] for w in writers],interrupted)

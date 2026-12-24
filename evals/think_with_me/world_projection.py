@@ -353,6 +353,10 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
             if pi:
                 from . import c3_capture, pi_pair, veto_projection
 
+                from . import domain_capture
+                if (pi_options or {}).get("expected_scheduler") == domain_capture.SCHEDULER:
+                    # pi_pair.replay independently checks the prefix and its Action binding.
+                    prompts = prompts[1:]
                 # Only a single-loop suggestion menu adds the second question.
                 vote = veto_projection.attach(
                     arm if single_loop else "control",

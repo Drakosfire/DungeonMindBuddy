@@ -191,6 +191,30 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     finally:
         pi._shutdown()
     summary = pc.verify(path, *args, **options)
+    assert summary["events"][:2] == ["domain", "world"]
+    assert summary["domain_provider_attempt_id"] != summary["opening_provider_attempt_id"]
+    assert summary["domain"] == "imagine"
+    assert len(summary["domain_probabilities"]) == 7
+    assert summary["domain_probabilities"]["imagine"] == 1
+    if evidence == "direct":
+        from copy import deepcopy
+        data = json.loads((path / "pi-capture.json").read_bytes())
+        for label in ("digest", "identity", "link", "votes"):
+            altered = deepcopy(data)
+            if label == "link":
+                owner = altered["openings"][0]
+                owner["link"] = json.dumps(dict(json.loads(owner["link"]), selected="run"))
+            elif label == "votes":
+                altered["domains"] *= 2
+            elif label == "identity":
+                altered["domains"][0]["provider"] = altered["openings"][0]["provider"]
+            else:
+                altered["domains"][0]["digest"] = "0" * 64
+            copy = path.parent / label
+            copy.mkdir()
+            (copy / "pi-capture.json").write_text(json.dumps(altered))
+            with pytest.raises(ValueError):
+                pc.verify(copy, *args, **options)
     if not interrupted:
         capture = path / "pi-capture.json"
         record = json.loads(capture.read_bytes())
@@ -241,7 +265,7 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     if interrupted:
         assert not summary["writer_provider_attempt_ids"]
         return
-    events = summary["events"]
+    events = summary["events"][1:]
     assert events[-3:] == ["context", "write", "complete"]
     if placement:
         assert ("place" in events) == (evidence == "propose")
