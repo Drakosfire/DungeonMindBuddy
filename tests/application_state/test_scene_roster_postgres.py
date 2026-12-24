@@ -482,7 +482,7 @@ def test_reductions_keep_edits_and_do_not_duplicate_names(selected):
         restored, _ = store._assemble(reduced, rows, kept)
         assert len({a.name for a in restored.entities}) == 2
         draft.entities[0].notes = "Keep both"
-        with pytest.raises(ApplicationStateConflictError, match="manually edited"):
+        with pytest.raises(roster.EditedActorRemovalConflict, match="manually edited"):
             store._assemble(draft, one, generated)
 
 

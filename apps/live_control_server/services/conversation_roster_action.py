@@ -10,7 +10,7 @@ from application_state.agent_conversation.conversation_objective import Transiti
 from application_state.agent_conversation.roster_question import PendingRoster, RosterReview, SheetReply
 from application_state.agent_conversation.surface_action_catalog import PREPARE
 from application_state.agent_conversation.types import TurnResult
-from application_state.combat_encounters.scene_roster import PrepareSceneRosterRequest
+from application_state.combat_encounters.scene_roster import EditedActorRemovalConflict, PrepareSceneRosterRequest
 from application_state.errors import ApplicationStateConflictError
 
 from .action_arguments import decide_arguments
@@ -227,6 +227,10 @@ def _prepare(adapter, turn, decision, state, calls, transport):
         except roster_commit.SheetsUnavailable:
             authorize()
             answer = "I couldn’t verify the saved creature sheets. I left combat unchanged."
+        except EditedActorRemovalConflict:
+            authorize()
+            answer = ("Matching the card would remove a combatant you edited. I left combat unchanged. "
+                      "Open Combat Tracker to choose which combatants to keep.")
         except ApplicationStateConflictError:
             # A rejected transaction rolls back. Unknown commit outcomes must use exact recovery.
             authorize()
