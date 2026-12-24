@@ -21,8 +21,8 @@ from evals.think_with_me import score, journey_replay
 
 HOME = Path.home()
 SOURCE = Path(__file__).resolve().parents[2]
-OM = "e02203a1ad33e9fd514bdb298edaface01073de7"
-EVALUATOR = "3d813589f9b778e506738e938d3db59596cd65b8"
+OM = "45b92764b6489f4e9ca2d5aa078f8822a2b8e4dc"
+EVALUATOR = "5c717723905f58455f6e3c2bb4f7f1fca5a65495"
 
 
 def clean():
@@ -38,7 +38,7 @@ def clean():
 
 def prepare(root):
     lab = root / "lab"
-    base, candidate = twm_slices.SLICE_SEVEN
+    base, candidate = twm_slices.DOMAIN_PAIR
     pins = assembly.plans(
         SOURCE, lab, baseline=base, candidate=candidate, harness=EVALUATOR
     )
@@ -55,7 +55,6 @@ def prepare(root):
 def child(root, name, args, stack):
     log = stack.enter_context((root / (name + ".log")).open("x"))
     env = assembly.environment(SOURCE)
-    env["DMB_SLICE_FIVE_PYTHON"] = os.environ["DMB_SLICE_FIVE_PYTHON"]
     env["TMPDIR"] = str(root)
     return subprocess.Popen(
         [
@@ -64,7 +63,6 @@ def child(root, name, args, stack):
             "evals.conversation_first.lanes",
             str(root),
             name,
-            str(args.seed.resolve()),
             str(args.migrations.resolve()),
             str(args.settings.resolve()),
         ],
@@ -158,7 +156,7 @@ def collect(root, children):
             print("Closed recall positions", end, flush=True)
         completed("journey")
         full_report.receipt(lab, "supplemental")
-        _, rows = journey_replay.replay(lab / "supplemental/run")
+        _, rows = journey_replay.replay(lab / "supplemental/run", legacy=True)
         print("Closed 99 positions, completing blind review", flush=True)
         jobs.append(pool.submit(full_report.journey_batch, root, rows, True, False))
         for job in jobs:
@@ -233,11 +231,6 @@ def main():
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--run", action="store_true")
     mode.add_argument("--verify", type=Path)
-    parser.add_argument(
-        "--seed",
-        type=Path,
-        default=HOME / "Projects/.codex/buddy-check.IJ3t6t/tmp3t13ku51",
-    )
     parser.add_argument(
         "--migrations",
         type=Path,
