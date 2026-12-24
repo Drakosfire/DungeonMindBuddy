@@ -21,6 +21,7 @@ SAVE = "Elira Vale is allied with the Northern Watch. Save that relationship."
 
 ADD = "Create Corvin Vale without any connections"
 SIBLING = "Create Corvin Vale, Elira's younger brother, and connect him to her."
+REVERSE = 'Create a person named "Corvin Vale" and connect from "Elira Vale" to it as sibling_of.'
 COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
@@ -63,6 +64,10 @@ class Wire(httpx2.AsyncBaseTransport):
                 assert state["additional_target_name"] == "the Old Mill"
                 assert state["new_object_end"] == "source"
                 assert state["additional_relationship_from_new_object"] == "smuggler at"
+            if state["request"] == REVERSE:
+                assert state["new_object_end"] == "target"
+                assert state["existing_name"] == "Elira Vale"
+                assert not any(k.startswith("additional_") for k in state)
             choice = "clarify" if self.selected == "clarify" else "matched"
             return httpx2.Response(200, request=request, json={"model": body["model"],
                 "usage": {"input_tokens": 103, "output_tokens": 11},
@@ -1014,6 +1019,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 
 
 @pytest.mark.parametrize("message, choice, expected", [
+    (REVERSE, "graph_create_and_connect", "linked"),
     (COMPOUND, "graph_create_and_connect", "hidden"),
     (COMPOUND, "graph_create_and_connect", "linked"),
     (COMPOUND, "clarify", "clarify"),
@@ -1069,7 +1075,8 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         return event
 
     monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
-    chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening={ADD: "graph_add", COMPOUND: "graph_create_and_connect"}.get(message))
+    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE) else "graph_add" if message == ADD else None
+    chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening=opening)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
     payload = {
@@ -1094,10 +1101,18 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == 2 + int(message in (SAVE, ADD, COMPOUND))
+        assert wire.calls == 2 + int(message in (SAVE, ADD, COMPOUND, REVERSE))
         assert events.count("world") == events.count("action") == events.count("complete") == 1
         assert events[:3] == ["domain", "world", "action"] and events[-1] == "complete"
         assert not set(events).intersection({"handoff", "write", "context"})
+        if message == REVERSE:
+            after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
+            new, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
+            edge, = after["edges"]
+            assert (edge["source_id"], edge["target_id"]) == (ids["alice"], new["id"])
+            assert edge["id"] == saved["graph_write_receipt"]["assertion_id"]
+            assert events.count("invoke") == 1
+            continue
         if message == COMPOUND and expected == "clarify":
             assert "invoke" not in events
             assert not saved.get("graph_write_receipt")
