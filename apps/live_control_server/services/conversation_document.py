@@ -38,6 +38,8 @@ class Creation(BaseModel):
     title: str
     kind: Literal["recap", "lore", "document"]
     session: int | None
+    session_literal: str | None
+    background_campaigns: list[str]
     campaign: str | None
     markdown: str
 
@@ -46,6 +48,7 @@ def _schema():
     # Use the exact nullable form dispatched by GenerationEngine.
     schema = Creation.model_json_schema()
     schema["properties"]["session"] = {"type": ["integer", "null"]}
+    schema["properties"]["session_literal"] = {"type": ["string", "null"]}
     schema["properties"]["campaign"] = {"type": ["string", "null"]}
     return schema
 
@@ -62,7 +65,14 @@ _INSTRUCTIONS = (
     "completed exchanges, including early details and later corrections. Omit rejected alternatives. "
     "Use session and campaign identifiers supplied by "
     "the GM in user_utterance or earlier_request for this material, never from earlier_reply alone. "
-    "Prefer current explicit identifiers. For missing or conflicting identifiers use null. "
+    "Bind only the destination. Comparisons, background events, titles and quoted examples "
+    "can refer to other sessions or campaigns. Apply the latest correction. Do not carry a "
+    "campaign from an unrelated session. If destinations compete without a resolution use null. "
+    "Return session as a positive integer and session_literal as the exact number alone copied "
+    "from the GM (for example 32 or thirty-two). When absent return null for both. "
+    "In background_campaigns copy only distinct campaign IDs that are background, "
+    "superseded, or unrelated to the selected destination. "
+    "Use [] if none or for non-recaps. Never discard an unresolved correction as background. "
     "Copy the campaign identifier verbatim. Otherwise use lore for lore or document for general prose "
     "and null for session and campaign. If essential material is missing, select need_notes for play events "
     "the GM still needs to supply, need_selection when multiple passages could be meant, or "
@@ -83,17 +93,64 @@ def _mentioned(text, identifier):
     return re.search(r"(?<![\w.-])" + re.escape(identifier) + r"(?![\w-]|\.[\w.-])", text) is not None
 
 
-def _sessions(message):
-    return set(re.findall(r"(?i)\bsession\s*#?\s*([0-9]+)(?![\w-]|\.[0-9])", message))
+def _cardinal(value):
+    """Render a positive metadata integer for literal comparison. Never interpret GM prose."""
+    if value < 20:
+        return ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                "fourteen fifteen sixteen seventeen eighteen nineteen").split()[value]
+    if value < 100:
+        tens, unit = divmod(value, 10)
+        word = "twenty thirty forty fifty sixty seventy eighty ninety".split()[tens - 2]
+        return word + (" " + _cardinal(unit) if unit else "")
+    for scale, label in ((10**9, "billion"), (10**6, "million"), (1000, "thousand"), (100, "hundred")):
+        if value >= scale:
+            count, rest = divmod(value, scale)
+            return _cardinal(count) + " " + label + (" " + _cardinal(rest) if rest else "")
+
+
+def _session_supported(output, requests):
+    """Compare the selected integer with the exact GM literal. Other numbers are content."""
+    value, literal = output.session, output.session_literal
+    if value is None or not 1 <= value <= 2147483647 or not literal or literal != literal.strip():
+        return False
+    if literal.isdecimal():
+        if literal.lstrip("0") != str(value):
+            return False
+    elif literal.casefold().replace("-", " ").replace(" and ", " ") != _cardinal(value):
+        return False
+    return any(_mentioned(request, literal) for request in requests)
+
+
+def _campaign_supported(output, requests, campaigns):
+    if output.campaign not in campaigns or output.campaign in output.background_campaigns:
+        return False
+    campaign_seen = False
+    for request in requests:
+        # Check complete catalog identifiers, including unavailable IDs in a
+        # numbered series. These are literal conflicts, never inferred targets.
+        tokens = _series_ids(request, campaigns)
+        tokens.update(key for key in campaigns if _mentioned(request, key))
+        if tokens.difference(output.background_campaigns, {output.campaign}):
+            return False
+        campaign_seen |= _mentioned(request, output.campaign)
+        # Walk back to the latest literal through compatible campaign
+        # evidence only. A subsequent GM clarification may supply the ID.
+        if campaign_seen and _mentioned(request, output.session_literal):
+            return True
+    return False
+
+
+def _series_ids(text, campaigns):
+    prefixes = {key.rstrip("0123456789") for key in campaigns if key[-1:].isdigit()}
+    return {token for prefix in prefixes if prefix
+            for token in re.findall(r"(?<![\w.-])" + re.escape(prefix) + r"[0-9]+(?![\w-]|\.[\w.-])", text, re.I)}
 
 
 def _campaign_labels(text, campaigns):
     """Detect explicit identifiers including unavailable siblings of numbered campaigns."""
     labels = re.findall(
         r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""", text)
-    prefixes = {re.sub(r"\d+$", "", key) for key in campaigns if re.fullmatch(r"[\w.-]*[A-Za-z._-]\d+", key)}
-    for prefix in prefixes:
-        labels.extend(re.findall(r"(?<![\w.-])" + re.escape(prefix) + r"\d+(?![\w-]|\.[\w.-])", text, re.I))
+    labels.extend(_series_ids(text, campaigns))
     return {value.rstrip(".") for value in labels}
 
 
@@ -134,6 +191,8 @@ def _describe_creation(data):
 
 def _materialize(raw, state):
     output = Creation.model_validate(raw)
+    if output.kind != "recap" and (output.session_literal is not None or output.background_campaigns):
+        raise ValueError("Session evidence allowed only for a recap")
     if output.mode in _QUESTIONS:
         if (output.markdown or output.title or output.kind != "document"
                 or output.session is not None or output.campaign is not None):
@@ -210,22 +269,13 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     token, options = None, [None]
     needs_campaign = False
     if output.kind == "recap":
-        current = _sessions(turn.user_text)
-        prior = {number for text in history for number in _sessions(text)}
-        if output.session is None or (current or prior) != {str(output.session)}:
+        requests = [turn.user_text, *history]
+        if not _session_supported(output, requests):
             return "Which session should this recap cover? I still have the discussion.", None
         token, campaigns = list_recap_campaigns(world)
-        mentioned = [key for key in campaigns if _mentioned(turn.user_text, key)]
-        # Do not carry a campaign from a different session into a new request.
-        labels = _campaign_labels(turn.user_text, campaigns)
-        if not mentioned and not labels and prior == {str(output.session)}:
-            mentioned = [key for key in campaigns if any(_mentioned(text, key) for text in history)]
-            labels = {value for text in history for value in _campaign_labels(text, campaigns)}
-        if labels - set(mentioned):
-            mentioned = []
         if not campaigns:
             return _NO_CAMPAIGN, None
-        needs_campaign = output.campaign not in campaigns or mentioned != [output.campaign]
+        needs_campaign = not _campaign_supported(output, requests, campaigns)
         options = campaigns if needs_campaign else [output.campaign]
     targets = []
     with pages.page_read_snapshot() as conn:
