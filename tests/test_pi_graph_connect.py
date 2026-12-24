@@ -33,6 +33,27 @@ class Wire(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request):
         self.calls += 1
         body = json.loads(request.content)
+        if list(body["questions"]) == ["domain"]:
+            criteria = body["questions"]["domain"]["criteria"]
+            assert "make" in criteria
+            return httpx2.Response(200, request=request, json={"model": body["model"],
+                "usage": {"input_tokens": 80, "output_tokens": 10},
+                "answers": {"domain": {"type": "choice", "choice": "make", "confidence": 1,
+                    "probabilities": {k: float(k == "make") for k in criteria}}}})
+        if list(body["questions"]) == ["object_kind"]:
+            assert self.opening == "graph_add"
+            assert body["state"] == {"request": ADD, "name": "Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
+            question = body["questions"]["object_kind"]
+            assert question["instructions"].startswith("The selected action is graph_add.")
+            assert set(question["criteria"]) == {"person", "location", "clarify"}
+            assert "even if the surname is also a geographic word" in question["criteria"]["person"]
+            assert "when the name or request indicates a place" in question["criteria"]["location"]
+            kind = self.selected.removeprefix("add_")
+            assert kind in question["criteria"]
+            return httpx2.Response(200, request=request, json={"model": body["model"],
+                "usage": {"input_tokens": 103, "output_tokens": 11},
+                "answers": {"object_kind": {"type": "choice", "choice": kind, "confidence": 1,
+                    "probabilities": {k: float(k == kind) for k in question["criteria"]}}}})
         if "action" not in body["questions"]:
             work = self.opening or (self.selected if self.selected in {
                 "preview_graph_connect", "graph_create_and_connect"} else "graph_connect")
@@ -56,6 +77,7 @@ class Wire(httpx2.AsyncBaseTransport):
             assert set(body["state"]) == fields
             assert set(labels) == {"graph_create_and_connect", "discuss", "clarify"}
         elif body["state"]["request"] == ADD:
+            assert self.opening is None  # Only a standalone legacy request may ask about action here.
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
@@ -896,7 +918,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         if clicked:
             assert saved["previous_question"] == str(pending.question_turn)
             assert "user_question" not in _outcome(session.client, session.world, key).json()["saved_turn"]
-        assert opening_wire.calls == 1 - (scenario == "restart")
+        assert opening_wire.calls == (0 if scenario == "restart" else 2)
         assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"}) - clicked
     if clicked:
         payload.pop("continuation", None)
@@ -1056,9 +1078,9 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == 1 + int(message in (SAVE, ADD, COMPOUND))
+        assert wire.calls == 2 + int(message in (SAVE, ADD, COMPOUND))
         assert events.count("world") == events.count("action") == events.count("complete") == 1
-        assert events[0:2] == ["world", "action"] and events[-1] == "complete"
+        assert events[:3] == ["domain", "world", "action"] and events[-1] == "complete"
         assert not set(events).intersection({"handoff", "write", "context"})
         if message == COMPOUND:
             assert terminals == [dict(owner=choice, outcome="committed")]
