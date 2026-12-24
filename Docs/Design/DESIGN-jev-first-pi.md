@@ -447,7 +447,7 @@ At the first compositional milestone compare Jev-first, a general reasoning cont
 The first question for the proposed two-decision opening asks what help the
 user wants. The second selects Action. Domain v1 uses the seven neighboring
 distinctions tested in [Right Action](../../evals/right-action-intent.md)
-variant D. The question receives the compiled World conversation without
+variant D. The question receives the compiled World or active Play conversation without
 the offered action list. New operations therefore need no Domain prompt
 change. Retain the original answer including all seven weights. Require
 a unique top choice without a majority threshold.

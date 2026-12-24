@@ -28,9 +28,9 @@ def _domains_v1():
 def prepare_domain_v1(opening: DecisionRequest) -> DecisionRequest:
     """Reuse the compiled conversation exactly. Do not reveal the downstream menu."""
     if (opening.provider != PROVIDER or opening.model != MODEL or opening.max_transport_retries != 0
-            or opening.state.get("surface") != "world"
+            or opening.state.get("surface") not in ("world", "play")
             or not any(q.name == "requested_work" for q in opening.questions)):
-        raise ValueError("Expected a World work opening")
+        raise ValueError("Expected a World or Play work opening")
     domains = _domains_v1()
     question = ChoiceDecisionQuestion(
         name="domain", question="What kind of help is the user asking for right now?",

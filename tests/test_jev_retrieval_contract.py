@@ -1295,7 +1295,7 @@ def test_domain_reuses_full_world_context_independent_of_action_menu():
     assert question.name == "domain"
     assert question.options == ("remember", "understand", "imagine", "decide", "make", "change", "run")
     assert prepare_domain_v1(prepare_opening_intent("world", state, world_opening_version="v4")) == domain
-    with pytest.raises(ValueError, match="World work opening"):
+    with pytest.raises(ValueError, match="World or Play work opening"):
         prepare_domain_v1(domain)
 
 
@@ -1316,3 +1316,20 @@ def test_domain_requires_a_complete_unambiguous_vote_without_a_majority_threshol
             selected_domain_v1(vote(weights, choice))
     with pytest.raises(ValueError):
         selected_domain_v1(result())
+
+
+def test_domain_preserves_active_session_history_and_rejects_unrelated_surfaces():
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+    from application_state.agent_conversation.native_play_opening import NativePlayOpeningInputV1, prepare_play_opening
+
+    opening = prepare_play_opening(NativePlayOpeningInputV1(
+        question="What happens now?", dialogue=(
+            {"role": "user", "content": "The bell rang."},
+            {"role": "assistant", "content": "Everyone froze."},
+        )))
+    domain = prepare_domain_v1(opening)
+    assert domain.state == opening.state
+    assert domain.state["surface"] == "play"
+    assert domain.state["prior_dialogue"][1]["content"] == "Everyone froze."
+    with pytest.raises(ValueError, match="World or Play work opening"):
+        prepare_domain_v1(opening.model_copy(update={"state": dict(opening.state, surface="unexpected")}))
