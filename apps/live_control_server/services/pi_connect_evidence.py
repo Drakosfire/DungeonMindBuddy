@@ -1,12 +1,11 @@
 """Group references by identity and resolve a complete directed fact before offering a write."""
 
 from dataclasses import dataclass
-from unicodedata import category
 
 from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
 from . import native_graph_explorer as explorer
 from .pi_graph_connect import ask_identity, identity_decision, name_matches, permitted, DirectedFact
-from .pi_connect_reasoning import interpret
+from .pi_connect_reasoning import gm_messages, interpret, predicate_supported
 
 
 def search(envelope, world, principal, query):
@@ -128,40 +127,13 @@ def references(graph, message, *, context="", hits=None):
     return References(groups, labels, required, search_alias, fragments, positions)
 
 
-def separate_setting(message, refs, setting, decision):
-    """Check a separate quoted context and a contiguous witness for the relationship."""
-    phrase = decision.get("context_phrase", "").casefold().strip()
-    text = message.casefold()
-    if not phrase or text.count(phrase) != 1:
-        return False
-    first = text.index(phrase)
-    last = first + len(phrase)
-    spans = refs.positions[setting]
-    if not all(first <= left and right <= last for left, right in spans):
-        return False
-    # An isolated name cannot also serve as its own contextual evidence.
-    if not any(c.isalnum() for i, c in enumerate(phrase, first) if not any(a <= i < b for a, b in spans)):
-        return False
-    # A quoted heading or aside must stand apart from the assertion. This
-    # only verifies the boundary of supplied evidence, never selects a role.
-    def detached(side, edge):
-        adjacent = side.lstrip(" \t")
-        return not adjacent or adjacent[0] in "\r\n" or any(
-            category(c).startswith("P") for c in (edge, adjacent[0]))
-
-    if not (detached(text[:first][::-1], phrase[0]) and detached(text[last:], phrase[-1])):
-        return False
-    predicate = decision["predicate"]
-    participants = [span for alias in (decision["source"], decision["target"]) for span in refs.positions[alias]]
-    start = min(left for left, _ in participants)
-    end = max(right for _, right in participants)
-    for label in (predicate, predicate.removesuffix("_of")):
-        for form in (label, label.replace("_", " ")):
-            for match in name_matches(form, message.casefold()):
-                left, right = min(start, match.start()), max(end, match.end())
-                if last <= left or right <= first:
-                    return True
-    return False
+def setting_aliases(graph, refs):
+    """Only a known location may narrow a question about an ambiguous name."""
+    if len(refs.explicit) != 2 or len(refs.fragments) != 1:
+        return []
+    locations = {node["id"] for node in graph["nodes"] if node.get("kind") == "location"}
+    return [key for key in refs.explicit if len(refs.groups[key]) == 1
+            and refs.groups[key][0].object_id in locations]
 
 
 def directed(command, envelope, refs, decision):
@@ -196,7 +168,7 @@ def directed(command, envelope, refs, decision):
         if (decision["action"] != "resolve" or omitted != {context} or context not in refs.explicit
                 or not used <= refs.positions.keys()
                 or len(options) < 2 or len(fixed) != 1 or len(refs.fragments) != 1
-                or not separate_setting(command.message, refs, context, decision)
+                or context not in setting_aliases(envelope["graph"], refs)
                 or {p.object_id for p in refs.groups[context]} & {p.object_id for p in (*options, *fixed)}):
             return "Which names belong in the relationship? Nothing changed."
         omitted = set()
@@ -226,6 +198,32 @@ def directed(command, envelope, refs, decision):
         revision_id=envelope["graph"]["revision_id"]))
 
 
+def grounded_pair(graph, refs, state, decision):
+    """Check the selected GM wording and the identities it can support."""
+    messages = gm_messages(state)
+    key = decision.get("role_source", "request")
+    if key not in messages or not predicate_supported(decision["predicate"], {"request": messages[key]}):
+        return False
+    if key == "request":
+        return True
+    pair = {frozenset(p.object_id for p in refs.groups[decision[k]]) for k in ("source", "target")}
+    # A correction can refer to earlier names. Never cross a different named group
+    # to find a convenient match. Do not use assistant prose as a witness.
+    seen = set()
+    keys = list(messages)
+    for prior in reversed(keys[:keys.index(key) + 1]):
+        witness = references(graph, messages[prior])
+        if not isinstance(witness, References):
+            return False
+        aliases = witness.competing if len(witness.competing) >= 2 else witness.groups
+        seen.update(frozenset(p.object_id for p in witness.groups[k]) for k in aliases)
+        if not seen <= pair:
+            return False
+        if seen == pair:
+            return True
+    return False
+
+
 async def resolve(action, command, hits=None):
     graph = action.envelope["graph"]
     history = action.previous_user_messages
@@ -244,17 +242,22 @@ async def resolve(action, command, hits=None):
     decisions = {}
     if len(refs.groups) == 2:
         for label in graph["capabilities"]["allowed_predicates"]:
-            if permitted(graph["capabilities"], label) and any(name_matches(label.replace("_", " "), command.message.casefold())):
+            if permitted(graph["capabilities"], label):
                 for source, target in (("a", "b"), ("b", "a")):
                     decisions[f"fact_{len(decisions)}"] = dict(action="connect", source=source, target=target, predicate=label)
     if decisions:
         options = {k: f"{refs.labels[v['source']]} → {v['predicate'].replace('_',' ')} → {refs.labels[v['target']]}"
                    for k, v in decisions.items()}
         options.update(interpret="The requested fact is not listed or needs context.", unknown="Role or direction is unspecified.")
-        choice, counterpart = await identity_decision(action, state, options,
-            "Which entire directed relationship is specified? Keep role modifiers. Preserve unresolved names as groups.",
+        choice, counterpart, role_source = await identity_decision(action, state, options,
+            "Which entire directed relationship has the GM specified? Resolve references from dialogue. "
+            "Honor corrections. Assistant suggestions alone cannot establish a fact. "
+            "Keep modifiers and unresolved groups. Choose interpret for an unlisted relationship, "
+            "never its nearest match. Choose unknown for missing direction or role.",
             counterparts=refs.labels)
         if choice in decisions:
+            if not grounded_pair(graph, refs, state, dict(decisions[choice], role_source=role_source)):
+                return action.declined
             return directed(command, action.envelope, refs, dict(decisions[choice], counterpart=counterpart))
         if choice == "unknown":
             return action.declined
@@ -272,8 +275,8 @@ async def resolve(action, command, hits=None):
             state["mentions"] = [alias for _, alias in sorted(
                 (span, alias) for alias in refs.competing for span in refs.positions[alias]
             )]
-            if len(refs.explicit) == 2 and len(refs.fragments) == 1:
-                state["possible_settings"] = list(refs.explicit)
+            if settings := setting_aliases(graph, refs):
+                state["possible_settings"] = settings
                 actions.append("resolve")
             if len(refs.explicit) > 2:
                 actions.append("named_role")
@@ -287,6 +290,9 @@ async def resolve(action, command, hits=None):
         return action.declined
     if decision["action"] == "search":
         return Search(decision["query"])
+    if decision["action"] in {"connect", "resolve"} and "setting" not in decision and not grounded_pair(
+            graph, refs, state, decision):
+        return action.declined
     return directed(command, action.envelope, refs, decision)
 
 

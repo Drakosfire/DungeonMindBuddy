@@ -84,6 +84,10 @@ class Wire(httpx2.AsyncBaseTransport):
                 assert body["state"]["additional_relationship_from_new_object"] == "smuggler at"
             assert set(body["state"]) == fields
             assert set(labels) == {"graph_create_and_connect", "discuss", "clarify"}
+        elif self.selected == "interpret":
+            assert body["state"]["objects"] == {"a": "Harbor", "b": "Zara"}
+            assert {"interpret", "unknown"} < labels.keys()
+            assert "Harbor → allied with → Zara" in labels.values()
         elif body["state"]["request"] == ADD:
             assert self.opening is None  # Only a standalone legacy request may ask about action here.
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
@@ -95,7 +99,7 @@ class Wire(httpx2.AsyncBaseTransport):
                 selected = next(k for k, text in labels.items() if text == "Elira Vale → allied with → Northern Watch")
             else:
                 selected = "unknown"
-        choices = {"action": selected, "counterpart":"b"}
+        choices = {"action": selected, "counterpart":"b", "role_source":"request"}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
             "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
@@ -240,7 +244,7 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
     before = _read(explorer).json()["graph"]
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
     calls, events = [], []
-    context = dict(trace=None, transport=Wire(), calls=calls, renew=lambda: None, observe=events.append)
+    context = dict(trace=None, transport=Wire("interpret"), calls=calls, renew=lambda: None, observe=events.append)
     request = connect.ConnectRequest(message)
     reply = chat.execute(request, **turn, **context)
     after = _read(explorer).json()["graph"]
@@ -259,7 +263,7 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
         assert edge == dict(source_id=ids["alice"], target_id=ids["tower"],
                             predicate="patron_of", id=reply.receipt.assertion_id)
         assert before["nodes"] == after["nodes"]
-    assert len(interpretations) == 1 and not calls
+    assert len(interpretations) == 1 and len(calls) == context["transport"].calls == 1
 
 
 def test_binding_requires_independent_mentions_and_keeps_long_labels():
@@ -373,7 +377,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     async def decide(action, state, options, instruction, *, counterparts=None):
         offers.append(options)
         if "unknown" in options:
-            return next(k for k, value in options.items() if value == "elira → allied with → Northern Watch"), next(k for k,v in counterparts.items() if v=="Northern Watch")
+            return next(k for k, value in options.items() if value == "elira → allied with → Northern Watch"), next(k for k,v in counterparts.items() if v=="Northern Watch"), "request"
         if scenario == "preview_reverse":
             return "reverse"
         if scenario in {"cancel", "lost_cancel"}:
@@ -2229,31 +2233,54 @@ def test_overlapping_names_in_group_have_one_option_per_record():
     assert sorted(p.name for p in question.pending.alternatives) == ["Elira", "Elira Vale"]
 
 
-def test_contextual_name_can_only_propose_a_question(monkeypatch):
+@pytest.mark.parametrize("message", [
+    "At the Orchard, record that Dara mentors Leon.",
+    "Orchard\nRecord that Dara mentors Leon.",
+    "Record that Dara mentors Leon at the Orchard",
+    "Record that Dara mentors Leon as discussed at the Orchard",
+    "At the Orchard record that relationship between Dara and Leon.",
+])
+def test_contextual_name_can_only_propose_a_question(monkeypatch, message):
     from types import SimpleNamespace
+    from apps.live_control_server.services import pi_connect_reasoning as reasoning
 
-    message = "At the Orchard, record that Dara mentors Leon."
-    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                for name in ("Dara Reed", "Dara Holt", "Leon", "Orchard", "The Inn", "The Queen")], completeness={},
-                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    view = dict(revision_id="rev", nodes=[dict(id=name, kind="location" if name == "Orchard" else "person",
+                presentation=dict(recorded_names=[name])) for name in ("Dara Reed", "Dara Holt", "Leon", "Orchard")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
     envelope = dict(graph=view, native_world_id="world", binding_version=1)
-    command = connect.ConnectRequest(message, turn_id=uuid4())
+    dialogue = (dict(role="user", content="Dara mentors Leon."),
+                dict(role="assistant", content="They practice together."))
+    command = connect.ConnectRequest(message, turn_id=uuid4(), dialogue=dialogue)
     refs = facts.references(view, message)
-    decision = dict(action="resolve", source="a", target="b", setting="c", counterpart="b", predicate="mentors",
-                    context_phrase="At the Orchard")
 
-    async def interpret(action, state):
-        assert set(state["possible_settings"]) == {"b", "c"}
-        assert set(state["competing_aliases"]) == {"a", "b", "c"}
-        return decision
+    async def answer(action, state, *, schema, validate, **kwargs):
+        assert state["dialogue"] == list(dialogue)
+        assert state["possible_settings"] == ["c"]
+        variants = schema["properties"]["decision"]["anyOf"]
+        fields = next(v["properties"] for v in variants if v["properties"]["action"]["enum"] == ["resolve"])
+        assert set(fields) == {"action", "pair", "counterpart", "predicate"}
+        pairs = fields["pair"]["enum"]
+        assert len(pairs) == 2 and all("setting: Orchard, c" in label for label in pairs)
+        # The location may actually be a competing participant.
+        competing = next(v["properties"] for v in variants if v["properties"]["action"]["enum"] == ["identify"])
+        assert any("Orchard" in label for label in competing["pair"]["enum"])
+        selected = next(label for label in pairs if label.endswith("(a,b) (setting: Orchard, c)"))
+        row = dict(action="resolve", pair=selected, counterpart="b", predicate="mentors")
+        for bad in (dict(pair="invented"), dict(context_phrase="At the Orchard")):
+            with pytest.raises(ValueError):
+                validate(dict(decision=row | bad))
+        return validate(dict(decision=row))[0]
 
-    monkeypatch.setattr(facts, "interpret", interpret)
+    monkeypatch.setattr(reasoning, "resolve_arguments", answer)
     result = asyncio.run(facts.resolve(SimpleNamespace(envelope=envelope, previous_user_messages=()), command))
     assert result.pending.fixed.name == "Leon"
     assert {p.name for p in result.pending.alternatives} == {"Dara Reed", "Dara Holt"}
-    for invalid in (dict(setting="b"), dict(action="connect"), dict(source="c", setting="a"),
-                    dict(predicate="absent"), dict(context_phrase="Orchard"), dict(context_phrase=message)):
+    decision = dict(action="resolve", source="a", target="b", setting="c", counterpart="b", predicate="mentors")
+    for invalid in (dict(setting="b"), dict(action="connect"), dict(source="c", setting="a")):
         assert isinstance(facts.directed(command, envelope, refs, decision | invalid), str)
+    view["nodes"][-1]["kind"] = "object"
+    assert not facts.setting_aliases(view, refs)
+    assert isinstance(facts.directed(command, envelope, refs, decision), str)
 
 
 @pytest.mark.parametrize("message", [
@@ -2267,8 +2294,7 @@ def test_spelling_conflict_including_namesakes_cannot_drop_either_spelling(messa
     envelope = dict(graph=view, native_world_id="world", binding_version=1)
     command = connect.ConnectRequest(message, turn_id=uuid4())
     refs = facts.references(view, message)
-    for decision in (dict(source="a", target="c", setting="b", context_phrase="Myra"),
-                     dict(source="a", target="c", setting="b", context_phrase="Connect Myra"),
+    for decision in (dict(source="a", target="c", setting="b"),
                      dict(source="b", target="c")):
         rejected = facts.directed(command, envelope, refs, dict(action="resolve", counterpart="c", predicate="patron_of", **decision))
         assert isinstance(rejected, str)
@@ -2577,7 +2603,7 @@ def test_connect_history_with_two_named_endpoints(monkeypatch, request_text, rol
         choices = schema["properties"]["decision"]["anyOf"]
         pairs = next(item["properties"]["pair"]["enum"] for item in choices if "pair" in item["properties"])
         pair = next(label for label in pairs if label.index("Dara") < label.index("Nia"))
-        return validate(dict(decision=dict(action="connect", pair=pair, counterpart=next(k for k,v in state["objects"].items() if v == "Nia"), predicate=role + "_of")))[0]
+        return validate(dict(decision=dict(action="connect", pair=pair, counterpart=next(k for k,v in state["objects"].items() if v == "Nia"), role_source="gm_1", predicate=role + "_of")))[0]
 
     monkeypatch.setattr(reasoning, "resolve_arguments", answer)
     result = asyncio.run(facts.resolve(action, command))
@@ -2602,3 +2628,108 @@ def test_catalog_fact_direction_must_match_independent_same_call_selection():
     action = SimpleNamespace(envelope=dict(graph=graph), decide=decide, previous_user_messages=())
     output = asyncio.run(facts.resolve(action, connect.ConnectRequest("Connect Ash as mentor of Briar.")))
     assert len(calls) == 1 and "Nothing changed" in output
+
+@pytest.mark.parametrize(("message", "earlier", "expected"), [
+    ("Connect Ash as mentor of Briar.", "", "mentor_of"),
+    ("Briar’s mentor is Ash. Record it.", "", "mentor_of"),
+    ("Link Ash and Briar as discussed.", "Ash is the mentor of Briar.", "mentor_of"),
+    ("Record that relationship between Ash and Briar.", "Ash is Briar's mentor.", "mentor_of"),
+    ("Record that relationship between Ash and Briar.", "Tell me about Ash.", None),
+    ("Link Ash and Briar as discussed.", "Ash is a tormentor of Briar.", None),
+    ("Link Ash and Briar as discussed.", "Elm is the mentor of Oak.", None),
+    ("Link Ash and Briar as discussed.", "Ash is the mentor of Oak.", None),
+])
+def test_catalog_offers_do_not_depend_on_label_wording(monkeypatch, message, earlier, expected):
+    async def unexpected(*args):
+        pytest.fail("Catalog resolution unexpectedly reached the open resolver")
+    monkeypatch.setattr(facts, "interpret", unexpected)
+    from types import SimpleNamespace
+
+    graph = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                 for n in ("Ash", "Briar", "Oak", "Elm")], completeness={},
+                 capabilities=dict(connect=True, allowed_predicates=["mentor_of", "allied_with"],
+                                   allows_custom_predicates=False))
+    dialogue = (dict(role="user", content=earlier),
+                dict(role="assistant", content="Ash could be the mentor of Briar.")) if earlier else ()
+    calls = []
+    async def decide(request):
+        calls.append(request)
+        fact, target, *sources = request.questions
+        if dialogue:
+            assert sources[0].name == "role_source" and set(sources[0].options) == {"gm_1", "request"}
+            assert request.state["dialogue"] == list(dialogue)
+        assert set(fact.option_descriptions.values()) >= {
+            "Ash → mentor of → Briar", "Briar → mentor of → Ash",
+            "Ash → allied with → Briar", "Briar → allied with → Ash",
+        }
+        return {**({"role_source":"gm_1"} if dialogue else {}),
+                "action": next(k for k,v in fact.option_descriptions.items() if v == "Ash → mentor of → Briar"),
+                "counterpart": next(k for k,v in target.option_descriptions.items() if v == "Briar")}
+
+    action = SimpleNamespace(envelope=dict(graph=graph), decide=decide, previous_user_messages=(), declined="clarify")
+    result = asyncio.run(facts.resolve(action, connect.ConnectRequest(message, dialogue=dialogue)))
+    assert len(calls) == 1
+    if expected:
+        assert (result.source.name, result.predicate, result.target.name) == ("Ash", expected, "Briar")
+    else:
+        assert result == "clarify"
+
+
+def test_open_resolver_cannot_borrow_another_pairs_predicate(monkeypatch):
+    from types import SimpleNamespace
+
+    graph = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                 for n in ("Ash", "Briar", "Oak", "Elm")], completeness={},
+                 capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    dialogue = (dict(role="user", content="Elm is the mentor of Oak."),
+                dict(role="assistant", content="Perhaps Ash is the mentor of Briar."))
+    async def interpret(action, state):
+        assert state["dialogue"] == list(dialogue)
+        return dict(action="connect", source="a", target="b", predicate="mentor_of", counterpart="b", role_source="gm_1")
+
+    monkeypatch.setattr(facts, "interpret", interpret)
+    action = SimpleNamespace(envelope=dict(graph=graph), previous_user_messages=(), declined="clarify")
+    command = connect.ConnectRequest("Connect Ash and Briar as discussed.", dialogue=dialogue)
+    assert asyncio.run(facts.resolve(action, command)) == "clarify"
+
+
+@pytest.mark.parametrize("catalog", [True, False])
+@pytest.mark.parametrize(("label", "source", "expected"), [
+    ("patron_of", "gm_2", True),
+    ("mentor_of", "gm_2", False),
+    ("patron_of", "gm_1", False),
+])
+def test_role_correction_uses_selected_gm_turn(monkeypatch, catalog, label, source, expected):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import pi_connect_reasoning as reasoning
+
+    graph = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                 for n in ("Ash", "Briar")], completeness={},
+                 capabilities=dict(connect=True, allowed_predicates=["mentor_of", "patron_of"] if catalog else [],
+                                   allows_custom_predicates=not catalog))
+    dialogue = (dict(role="user", content="Ash is Briar’s mentor."),
+                dict(role="assistant", content="A mentor?"),
+                dict(role="user", content="Correction, patron."))
+    async def decide(request):
+        fact, target, basis = request.questions
+        assert basis.name == "role_source" and set(basis.options) == {"gm_1", "gm_2", "request"}
+        offered = f"Ash → {label.replace('_', ' ')} → Briar"
+        return dict(action=next(k for k,v in fact.option_descriptions.items() if v == offered),
+                    counterpart="b", role_source=source)
+
+    async def answer(action, state, *, schema, validate, **kwargs):
+        fields = next(v["properties"] for v in schema["properties"]["decision"]["anyOf"]
+                      if "pair" in v["properties"])
+        assert set(fields["role_source"]["enum"]) == {"gm_1", "gm_2", "request"}
+        pair = next(k for k in fields["pair"]["enum"] if k.endswith("(a,b)"))
+        return validate(dict(decision=dict(action="connect", pair=pair, predicate=label,
+                                           counterpart="b", role_source=source)))[0]
+
+    monkeypatch.setattr(reasoning, "resolve_arguments", answer)
+    action = SimpleNamespace(envelope=dict(graph=graph), previous_user_messages=(), declined="clarify", decide=decide)
+    command = connect.ConnectRequest("Record that link between Ash and Briar.", dialogue=dialogue)
+    result = asyncio.run(facts.resolve(action, command))
+    if expected:
+        assert result.predicate == "patron_of"
+    else:
+        assert result == "clarify"
