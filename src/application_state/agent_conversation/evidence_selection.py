@@ -200,10 +200,14 @@ def review_choices(work, originals):
         text = section.get("text")
         if section.get("body_ref") == "current_draft":
             text = build["current_draft"].get("markdown")
-        if text and text == originals[section["selection"]]:
+        if text:
             label = section["selection"]
-            choices.update({f"{label}/{key}": part.text for key, part in
-                            EvidenceSelection([(label, text)]).passages.items()})
+            # The Build projection preserves line numbers. Require the same
+            # sentence at that exact line and column in the saved section.
+            saved = EvidenceSelection([(label, originals[label])]).passages
+            for key, part in EvidenceSelection([(label, text)]).passages.items():
+                if key in saved and saved[key].text == part.text:
+                    choices[f"{label}/{key}"] = part.text
     from .model_markdown import retained_quote_locator
     visible = []
     locators = {}

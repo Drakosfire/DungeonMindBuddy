@@ -518,3 +518,14 @@ def test_projected_image_must_not_bind_a_different_literal_line():
     wire = plan_wire(host)
     assert list(wire["related_authored_pages"]["pages"][0]["passages"].values()) == ["[Image]", "[Image]"]
     assert review_menu(review_frame(wire, host)) == {"page0/p1.2":"[Image]"}
+
+
+def test_section_projection_preserves_unmodified_line_even_after_image():
+    from uuid import uuid4
+    from application_state.agent_conversation.evidence_selection import review_frame, review_menu
+    from application_state.agent_conversation.model_markdown import project_model_markdown
+    text = "![](dmb-media:cover)\n\nOrchid.\n[Image]"
+    host = {"artifact_under_edit":{"sections":[{"read_id":str(uuid4()), "text":text}]}}
+    work = {"build_work":{"requested_work":{"requested_work":"review_relationship"},
+                          "saved_sections":[{"selection":"source0","text":project_model_markdown(text)}]}}
+    assert review_menu(review_frame(work, host)) == {"source0/p1.3":"Orchid.", "source0/p1.4":"[Image]"}
