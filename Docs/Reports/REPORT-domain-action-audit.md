@@ -59,6 +59,10 @@ Signed-in Home used a dedicated test World. After [Action activation](https://gi
 
 Keep the edit action fixed. The writer uses the full conversation to identify the accepted correction, target reference and exact patch. An unresolved destination, unclear passage or unsupported operation has a distinct no-write result. The journal still verifies identity and revision. A quoted title in replacement prose cannot redirect the write. Audit row 05 remains open for campaign qualifiers and real cross-page follow-ups.
 
+### Reversal boundary
+
+The selected undo_document action has one remaining argument, the reference to the saved change. A named reference must still match the title in the request and the latest eligible receipt. An unnamed reference follows the verified conversation history. Unresolved references receive a question without reversal. The journal verifies actor, version, dependencies and the original result independently. The baseline row 06 describes the former instruction. Wrong Action choices still count as routing failures even if no effect occurred.
+
 ## Downstream register
 
 Paths below are relative to [services](../../apps/live_control_server/services/) or [agent_conversation](../../src/application_state/agent_conversation/). Numbers refer to the baseline. **Conflict** identifies another intent decision or silent substitution. **Inspect** requires effect or trace proof before changing a rule. **Keep** identifies a necessary boundary. Each row gives the verification needed for closure.
