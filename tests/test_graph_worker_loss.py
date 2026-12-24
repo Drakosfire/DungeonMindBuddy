@@ -56,6 +56,11 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     if draft:
         payload.update(surface={"surface_id": "build", "instance_id": key},
                        working_text=dict(title="Orchard", text="Apple pie", selection="", truncated=False))
+    if operation in ("atomic", "add"):
+        from tests.test_pi_graph_connect import mock_creation_writer, sibling_arguments
+        args = (sibling_arguments(name="Witness", existing=target["name"], predicate="located_in")
+                if operation == "atomic" else dict(name="Corvin Vale", kind="person", requires_other_work=False))
+        mock_creation_writer(monkeypatch, lambda _: args)
     parent, worker = multiprocessing.Pipe()
 
     def ask_owner(command, **kwargs):
