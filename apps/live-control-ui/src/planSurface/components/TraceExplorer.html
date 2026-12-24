@@ -101,6 +101,11 @@ function read(text){
   const decided=snapshot.length?t.observations.find(o=>list(o.materials).includes(snapshot[0]))?.elapsed_ms:undefined
   const name=call.model||'Provider'
   sequence.push({group:'model',name,call,body,output,usage,time,snapshot})
+  for(const step of list(call.application)){
+   if(!obj(step)||typeof step.operation!=='string'||typeof step.outcome!=='string')throw Error()
+   sequence.push({group:'tool',name:'Buddy · '+step.operation,order:call.events.at(-1)?.elapsed_ms??time,
+    item:{outcome:step.outcome,provider_attempt_id:id,ms_since_dispatch_start:step.dispatch_ms}})
+  }
   for(const [key,v] of Object.entries(output?.answers||{})){
    if(obj(v))sequence.push({group:'decision',name:key,answer:v,question:body?.questions?.[key],
     time:decided,order:decided??time})

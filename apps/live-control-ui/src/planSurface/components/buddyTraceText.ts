@@ -113,6 +113,7 @@ export function buddyTraceText(trace: BuddyTurnContextTrace, bundle?: TraceExpor
         '### Call ' + (n + 1) + ' · ' + call.model,
         'Request', utterance(call.request, 'Unavailable'),
         'Response', utterance(call.response, call.omission ?? 'Unavailable'),
+        ...(call.application ?? []).map(step => 'Buddy · ' + step.operation + ' · ' + step.outcome),
       ]),
     ] : []),
     '## Complete captured record',

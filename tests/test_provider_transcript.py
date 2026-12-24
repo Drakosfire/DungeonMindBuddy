@@ -43,11 +43,15 @@ def test_private_observation_never_changes_delivery(monkeypatch, mode):
     with capture.capture_dispatch(adapter):
         emit("prepared", b"{}")
         emit("sending")
+        capture.application_step("different", "other", "Ignored")
+        capture.application_step("id", "test", "Accepted")
         emit("headers", status=401 if mode == "http" else 200,
              encoding="gzip" if compressed else "identity")
         emit("chunk", body)
         emit("interrupted" if mode == "early" else "complete")
     call, = saved
+    step, = call["application"]
+    assert step["operation"] == "test" and step["outcome"] == "Accepted"
     assert events.count("sending") == 1 and call["phase"] == events[-1]
     if mode in ("http", "event", "oversized", "raw"):
         assert "response" not in call and "omission" in call and "private" not in str(call.get("response"))
@@ -64,3 +68,16 @@ def test_private_observation_never_changes_delivery(monkeypatch, mode):
 ])
 def test_unrecognized_success_or_failure_event_is_withheld(text):
     assert not capture._safe_response(text)
+
+
+def test_application_record_failure_does_not_change_control_flow(caplog):
+    def unavailable(*args):
+        raise ValueError("private content")
+
+    token = capture._application.set(unavailable)
+    try:
+        capture.application_step("id", "test", "Accepted")
+        assert "Application step unavailable" in caplog.text
+        assert "private content" not in caplog.text
+    finally:
+        capture._application.reset(token)
