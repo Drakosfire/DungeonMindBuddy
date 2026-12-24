@@ -526,7 +526,7 @@ and benchmark collections. Back and Next move within one attempt. A collection
 adds separate question and build selectors above the trace. Changing either
 returns to the GM message. Stack the selectors on narrow screens.
 
-Lead with the selected domain and probability. Expand alternatives, history
+Lead with the selected domain or action and its probability. Expand alternatives, history
 and technical details on demand. Label routing separately from executed tools.
 Show the proposed and accepted text as checkpoints, preserving the original
 records. Missing provider data stays unavailable.
