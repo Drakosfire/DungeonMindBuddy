@@ -484,6 +484,10 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert len(wires) == 2 and wires[1]["text"]["format"]["name"] == "edit_document"
     assert wires[1]["model"] == model
     assert "latest saved page in this conversation" in wires[1]["instructions"]
+    assert wires[1]["instructions"].startswith("The selected action is edit_document.")
+    assert "Only user_utterance" not in wires[1]["instructions"]
+    fields = wires[1]["text"]["format"]["schema"]["properties"]
+    assert "decline" not in fields["operation"]["enum"] and "decline" not in fields["target"]["enum"]
     assert json.loads(wires[1]["input"][0]["content"])["document"] == dict(title="River", markdown=page.markdown)
     updated = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert updated.markdown == page.markdown.replace("Dawn.", "Sunrise.")
@@ -666,6 +670,21 @@ def test_edit_named_document(chat, mode):
     saved = chat.post("play", "Replace dusk with dawn in Mirathorn.")
     assert bool(saved.get("saved_document")) == (mode == "named"), saved["assistant_text"]
     assert chat.read().markdown == (NEW if mode == "named" else OTHER if mode == "late" else OLD)
+
+
+@pytest.mark.parametrize("target,operation,reply", [
+    ("unresolved", "clarify", "Which saved document"),
+    ("unresolved", "replace", "Which saved document"),
+    ("named", "clarify", "Which passage"),
+    ("named", "unsupported", "I can edit the saved document"),
+])
+def test_missing_edit_arguments_never_apply_patch(chat, target, operation, reply):
+    chat.vote = "edit_document"
+    chat.edit = dict(target=target, title="Mirathorn", operation=operation, original="dusk", replacement="dawn")
+    saved = chat.post("play", "Apply that change to Mirathorn.")
+    assert saved["assistant_text"].startswith(reply)
+    assert not saved.get("saved_document")
+    assert chat.read().markdown == OLD
 
 
 def test_recap_request_cannot_edit_unbound_lore(chat):
@@ -1153,3 +1172,40 @@ def test_failed_creation_does_not_supply_a_campaign(chat, monkeypatch):
     second = chat.post("plan", "Save a recap for Session 32. " + OLD, previous=first)
     assert "background only" in chat.instructions
     assert not second.get("saved_document") and second["user_question"]["mode"] == "choose"
+
+
+@pytest.mark.parametrize("session,campaign", [(32, "C20"), (31, "C20"), (32, "C2")])
+def test_title_only_edit_reply(chat, monkeypatch, session, campaign):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    saved = chat.post("workspace", "Create a recap for Session 32 in C20. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    correction = "Use dawn instead of dusk. Reject noon."
+    prior = chat.discuss(saved, correction)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="unresolved", title="Crossing", operation="clarify", original="", replacement="")
+    request = f"Apply that correction to the Session {session} recap in {campaign}. Is it Crossing or Mirathorn?"
+    asked = chat.post("plan", request, previous=prior)
+    assert asked["assistant_text"] == "Which saved document should I change?"
+    chat.edit = dict(target="named", title="Crossing", operation="replace", original="dusk", replacement="dawn")
+    result = chat.post("workspace", "Crossing", previous=asked)
+    if session != 32 or campaign != "C20":
+        assert "saved_document" not in result and chat.read(doc).markdown == OLD
+        return
+    assert result["saved_document"]["document_id"] == doc
+    assert chat.read(doc).markdown == NEW
+    assert chat.input["completed_exchanges"][-2:] == [
+        dict(earlier_request=correction, earlier_reply=prior["assistant_text"]),
+        dict(earlier_request=request, earlier_reply=asked["assistant_text"])]
+
+
+def test_pending_campaign_cannot_target_unbound_lore(chat, monkeypatch):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "edit_document"
+    asked = chat.post("workspace", "In the recap in C20 replace dusk with dawn.")
+    assert asked["assistant_text"] == "Which saved document should I change?"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    result = chat.post("plan", "Mirathorn", previous=asked)
+    assert "no matching campaign" in result["assistant_text"]
+    assert "saved_document" not in result and chat.read().markdown == OLD
