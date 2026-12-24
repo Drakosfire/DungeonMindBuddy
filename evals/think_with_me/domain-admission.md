@@ -20,3 +20,12 @@ creative turns on the candidate alone. Report these 59 separately. The
 last completed Slice 8 run tied 14/20 with 37/52 recall. It provides
 historical context only. Report Elderwyld separately on restored copies.
 No automatic restart, promotion, deployment or signed-in credit.
+
+The original pair stopped after the first control submission. B01 was
+delivered and reloaded, but the serving workflow reader only recognized
+controller decisions. Its native World vote was present. The execution
+query never ran and the original database clone has been disposed.
+Keep that attempt separate. Rebuild both arms and the unused supplement
+with the same workflow reader as the reporting process. Repeat only as a
+new full comparison. One control prompt is previously exposed. No
+candidate or supplemental prompt was submitted by the stopped run.
