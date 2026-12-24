@@ -83,6 +83,10 @@ All five individual observations were slower. No accuracy gain on this already p
 
 After [#8911 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51635491791), a second signed-in Home thread created a separate page, changed one word from red to blue and requested “Undo that.” Build showed blue before the reversal and red after reload, with the neighboring sentence intact. Copy trace included the complete three-message GM history, the settled undo_document instruction and the previous target with null title. Both links identified the same page. The creation receipt reversed the remaining test page and the test thread was removed. No live campaign was modified.
 
+### Standalone Graph creation
+
+A verified graph_add dispatch supplies the action. The standalone resolver asks for object_kind from the offered types or clarification. A previously bound type limits the menu to that type and clarification. No relationship can be inferred. Name extraction, access checks, duplicate detection, the native transaction and recovery still belong to their existing owners. Legacy calls without a dispatch retain their original question. This addresses only the duplicate election in standalone Graph creation. The current-message parser, compound creation and connection resolution in row 08 still need separate assessment.
+
 ## Downstream register
 
 Paths below are relative to [services](../../apps/live_control_server/services/) or [agent_conversation](../../src/application_state/agent_conversation/). Numbers refer to the baseline. **Conflict** identifies another intent decision or silent substitution. **Inspect** requires effect or trace proof before changing a rule. **Keep** identifies a necessary boundary. Each row gives the verification needed for closure.
