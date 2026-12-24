@@ -1,7 +1,10 @@
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from copy import deepcopy
 
-from evals.right_action_intent.domain_score import DOMAINS, labels, score
+from evals.right_action_intent.domain_score import DOMAINS, HERE, labels, score
 
 
 class DomainScoring(unittest.TestCase):
@@ -51,5 +54,26 @@ class DomainScoring(unittest.TestCase):
             with self.assertRaises(ValueError):
                 score(self.rows, self.key)
         del self.rows[0]["domain"]["probabilities"]["run"]
+        with self.assertRaises(ValueError):
+            score(self.rows, self.key)
+
+    def test_binding_and_duplicate_context(self):
+        with self.assertRaises(ValueError):
+            score([], {})
+        original = json.loads((HERE / "domain-v1.json").read_bytes())
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "key.json"
+            for field in ("fixture", "duplicate", "order"):
+                data = deepcopy(original)
+                if field == "fixture":
+                    data["fixture_sha256"] = "wrong"
+                elif field == "duplicate":
+                    data["rows"][92][1] = "run"
+                else:
+                    data["rows"].reverse()
+                path.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    labels(path)
+        self.rows[0]["domain"]["probabilities"] = dict.fromkeys(DOMAINS, 0)
         with self.assertRaises(ValueError):
             score(self.rows, self.key)

@@ -56,6 +56,8 @@ def validate_vote(vote):
 
 def score(rows, key, *, control=False):
     """Grade previously verified decisions. Missing attempts require explicit failure rows."""
+    if key != labels():
+        raise ValueError("Expected complete registered label key")
     _, actions, _ = load_suite(HERE / "cases.json")
     counts = Counter()
     confusion = Counter()
