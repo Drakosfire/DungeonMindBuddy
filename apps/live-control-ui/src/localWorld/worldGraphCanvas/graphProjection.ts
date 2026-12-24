@@ -207,14 +207,17 @@ export function createGraphFallbackPositions(
   const result = new Map<Id, Point>();
   const buckets = new Map<number, Bubble[]>();
   const cell = 128;
-  const maximumRadius = graphBubbleRadius(Infinity);
+  // Keep a conservative maximum while a bubble is temporarily removed during settling.
+  let maximumOccupiedRadius = 0;
   const bucketStride = Math.floor(MAX_GRAPH_COORDINATE / cell) + 1;
   const key = (x: number, y: number) => x * bucketStride + y;
   function occupy(id: Id, point: Point) {
     result.set(id, point);
     const k = key(Math.floor(point.x / cell), Math.floor(point.y / cell));
     const list = buckets.get(k) ?? [];
-    list.push({ ...point, radius: radius(id), id });
+    const bubbleRadius = radius(id);
+    maximumOccupiedRadius = Math.max(maximumOccupiedRadius, bubbleRadius);
+    list.push({ ...point, radius: bubbleRadius, id });
     buckets.set(k, list);
   }
   // A short phrase needs 40 units plus endpoint padding. Taper the extra
@@ -225,7 +228,7 @@ export function createGraphFallbackPositions(
     if (point.x < 0 || point.y < 0 || point.x > MAX_GRAPH_COORDINATE || point.y > MAX_GRAPH_COORDINATE) return false;
     // Only buckets reachable by the two radii and their separation gap can collide.
     const neighbors = id !== undefined && edgeGap > 4 ? adjacency.get(id) : undefined;
-    const reach = r + maximumRadius + (neighbors ? edgeGap : 4);
+    const reach = r + maximumOccupiedRadius + (neighbors ? edgeGap : 4);
     const minX = Math.floor(Math.max(0, point.x - reach) / cell);
     const maxX = Math.floor(Math.min(MAX_GRAPH_COORDINATE, point.x + reach) / cell);
     const minY = Math.floor(Math.max(0, point.y - reach) / cell);
