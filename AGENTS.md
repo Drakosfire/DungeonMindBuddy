@@ -9,6 +9,13 @@ conflicts with them.
 
 ## Scope and delivery
 
+Prioritize the user's goal and observable results. Get the ordinary workflow
+working end to end and verify it early. Keep infrastructure work proportional
+to the risk. Before expanding it, name the concrete failure it prevents or
+the result it makes possible. Once the required checks pass and that risk
+is covered, return to the goal. Defer speculative hardening that would
+delay delivery. Preserve required safety, access and data integrity checks.
+
 The user's request authorizes scoped work. Before designing or opening a new
 delivery lane, check the existing roadmap, issue, or PR that owns the outcome.
 Honor recorded holds, dependencies and exclusive assignments. Record the
