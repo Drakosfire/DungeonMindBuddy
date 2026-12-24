@@ -747,6 +747,14 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
                     compact_graph_qualifications=authorization.compact_plan_graph_qualifications,
                     deduplicate_recap_prose=authorization.deduplicate_plan_recap_prose,
                 )}
+            if messages[-1] != expected_message and prose_work.get("requested_work") == "review_connected_page":
+                from .evidence_selection import review_frame
+                prose_work = review_frame(prose_work, expected_work)
+                expected_message = {"role": "user", "content": render_plan_evidence(
+                    prose_frame, prose_work,
+                    compact_graph_qualifications=authorization.compact_plan_graph_qualifications,
+                    deduplicate_recap_prose=authorization.deduplicate_plan_recap_prose,
+                )}
             if len(prose) != 1 or messages[-1] != expected_message:
                 raise ValueError('Plan writer prose differs from its exact admitted evidence')
     if (authorization.compact_plan_editor_prose or authorization.compact_plan_graph_qualifications
@@ -822,6 +830,9 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         expected_wire_work = build_wire(expected_wire_work)
     if prefix.policy.action.surface_id == "world" and (indexed(work_frame) or selected_sessions(work_frame)):
         expected_wire_work = page_wire(expected_wire_work, authorization.discussion_saved)
+    from .evidence_selection import review_frame, review_menu
+    if (build_local or authored_local) and review_menu(work_frame) is not None:
+        expected_wire_work = review_frame(expected_wire_work, expected_work)
     if t.canonical_sha256(work_frame) != t.canonical_sha256(expected_wire_work):
         if not build_local or not retained_build_proof:
             raise ValueError('Native writer changed or omitted its exact surface work')

@@ -620,6 +620,8 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
         body = ("\n".join(f"[{key}] {text}" for key, text in page["passages"].items())
                 if "passages" in page else page["markdown"])
         parts.append(f"## Saved reference · [{page['read_id']}] {page['title']}\n{body}")
+    if "review_origins" in work.get("related_authored_pages", {}):
+        parts.append("## review_origins\n" + words(work["related_authored_pages"]["review_origins"]))
     for key in ("current_page_draft", "focused_edit_target", "selected_references"):
         if work.get(key):
             parts.append(f"## {key.replace('_', ' ').capitalize()}\n{words(work[key])}")

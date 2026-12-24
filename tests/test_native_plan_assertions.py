@@ -1031,17 +1031,20 @@ def _ordinary_native_case(
                         offers = re.findall(r'## Saved reference · \[(page\d+)\] ([^\n]+)\n', prose)
                         assert len(offers) == 2
                         bodies = {record['title']: record['body'] for record in records}
-                        for alias, title in offers:
-                            assert f'## Saved reference · [{alias}] {title}\n{bodies[title]}' in prose
+                        for number, (alias, title) in enumerate(offers, 1):
+                            assert f'## Saved reference · [{alias}] {title}\n[p{number}.1] {bodies[title].splitlines()[0]}' in prose
                             quote = bodies[title].split('\n\n', 1)[1].strip()
                             segments.append(dict(kind='related_page_claim', text=quote,
-                                read_id=alias, supporting_quotes=[quote]))
+                                passage_id=f'p{number}.3'))
                     else:
-                        assert f'## Saved reference · [page0] {related_title}\n{related_body}' in prose
+                        assert f'## Saved reference · [page0] {related_title}\n[p1.1] ' in prose
+                        if connected_review:
+                            assert '[p1.3] A fort town stands at the edge of the swamp.' in prose
+                            assert 'page0/p1.3:' in prose
                         assert str(saved.page.work_object_id) not in prose
                         if not connected_review:
                             segments.append(dict(kind='related_page_claim',text=related_answer,
-                                read_id='page0',supporting_quotes=[related_quote]))
+                                passage_id='p1.1' if different_saved_source else 'p1.3'))
             else:
                 rows=frame['native_assertions']['assertions'] if frame['native_assertions'] else []
                 if authored:
@@ -1089,19 +1092,20 @@ def _ordinary_native_case(
                     offered_pages = work_frame['related_authored_pages']['pages']
                     if two_saved_pages:
                         assert len(offered_pages) == 2
-                        assert {page['title']: page['markdown'] for page in offered_pages} == {
-                            record['title']: record['body'] for record in records}
-                        for page in offered_pages:
-                            quote = page['markdown'].split('\n\n', 1)[1].strip()
-                            segments.append(dict(kind='related_page_claim', text=quote,
-                                read_id=page['read_id'], supporting_quotes=[quote]))
+                        assert {page['title'] for page in offered_pages} == {r['title'] for r in records}
+                        for number, page in enumerate(offered_pages, 1):
+                            key = f'p{number}.3'
+                            quote = page['passages'][key]
+                            assert quote in next(r['body'] for r in records if r['title'] == page['title'])
+                            segments.append(dict(kind='related_page_claim', text=quote, passage_id=key))
                     else:
-                        assert offered_pages == [
-                            dict(read_id='page0',title=related_title,markdown=related_body)]
+                        assert offered_pages[0]['read_id'] == 'page0'
+                        assert offered_pages[0]['title'] == related_title
+                        assert offered_pages[0]['passages']['p1.1'] == related_body.splitlines()[0]
                         assert str(saved.page.work_object_id) not in json.dumps(work_frame)
                         if not connected_review:
                             segments.append(dict(kind='related_page_claim',text=related_answer,
-                                read_id='page0',supporting_quotes=[related_quote]))
+                                passage_id='p1.1' if different_saved_source else 'p1.3'))
             if cite_review:
                 import re
                 note = re.search(r"^\[([^\]]+)\] Visit the old quay\.$", prose, re.MULTILINE)
@@ -1111,9 +1115,9 @@ def _ordinary_native_case(
             candidate={'schema':NATIVE_ANSWER_POLICY,'answer_segments':segments,
                 'limitations':limitations,'requested_detail_gaps':[]}
             if connected_review:
-                candidate['answer_segments']=[dict(kind='related_page_claim',text='The saved Edge page describes a fort town by the swamp.',read_id='page0',supporting_quotes=['A fort town stands at the edge of the swamp. 🌿'])] if mixed else []
-                candidate['collaboration']=dict(kind='connected_page',title='The Old Bath House',read_id='page0',
-                    quote='A fort town stands at the edge of the swamp. 🌿',person_label=None,
+                candidate['answer_segments']=[dict(kind='related_page_claim',text='The saved Edge page describes a fort town by the swamp.',passage_id='p1.3')] if mixed else []
+                candidate['collaboration']=dict(kind='connected_page',title='The Old Bath House',passage_id='page0/p1.3',
+                    person_label=None,
                     relationships=[],instructions='Scaffold only. Develop the details later.')
             if connected_mutation=='alias':candidate['collaboration']['read_id']='page1'
             elif connected_mutation=='quote':candidate['collaboration']['quote']='A fabricated source passage.'

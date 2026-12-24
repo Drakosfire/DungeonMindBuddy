@@ -347,6 +347,11 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         from .build_intentional_response import native_review_enabled, native_review_schema
         if native_review_enabled(work_frame):
             review,definitions=native_review_schema(work_frame,local=build_local)
+            from .evidence_selection import review_menu, review_schema
+            menu = review_menu(work_frame)
+            if menu is not None and "anyOf" in review:
+                review = ({"anyOf": [review_schema(review["anyOf"][0], menu), {"type":"null"}]}
+                          if menu else {"type":"null"})
             destination = work_frame.get("build_work", {}).get("lore_page_destination")
             base=schema['$defs']['Base'] if rules.lookups else schema
             if destination is not None:
@@ -485,7 +490,12 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         if rows:
             proposal=ProposedConnectedPage.model_json_schema()
             proposal['properties']['read_id']={'type':'string','enum':_values(rows,'read_id')}
-            review={'anyOf':[proposal,{'type':'null'}]}
+            from .evidence_selection import review_menu, review_schema
+            menu = review_menu(work_frame)
+            if menu is not None:
+                proposal = review_schema(proposal, menu)
+            if menu != {}:
+                review={'anyOf':[proposal,{'type':'null'}]}
         base=schema['$defs']['Base'] if rules.lookups else schema
         base['properties']['collaboration']=review
         base['required'].append('collaboration')
