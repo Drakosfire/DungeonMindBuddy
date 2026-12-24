@@ -1084,6 +1084,7 @@
       "tests/test_agent_play_surface_context.py",
       "tests/test_agent_policy_continuity.py",
       "tests/test_agent_prompt_evidence.py",
+      "tests/test_provider_transcript.py",
       "tests/test_agent_provider_frame_capacity.py",
       "tests/test_agent_readiness.py",
       "tests/test_agent_rules_passage_route.py",

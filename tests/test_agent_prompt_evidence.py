@@ -159,6 +159,22 @@ def test_scoped_authenticated_route_and_no_path_selectors(evidence, monkeypatch)
         asyncio.run(get(path.replace(str(trace.trace_id), str(uuid4())))).status_code
         == 404
     )
+    export = path.split("/prompt/")[0] + "/export"
+    assert asyncio.run(get(export, auth=False)).status_code == 401
+    assert asyncio.run(get(export + "?path=foreign")).status_code == 422
+    assert asyncio.run(get(export.replace(str(trace.trace_id), str(uuid4())))).status_code == 404
+    bundle = asyncio.run(get(export))
+    assert bundle.status_code == 200 and "no-store" in bundle.headers["cache-control"]
+    assert bundle.json()["prompts"] == {str(ref.provider_attempt_id): text}
+    assert bundle.json()["gaps"] and not bundle.json()["calls"]
+    from apps.live_control_server.config import ArtifactDataRootError
+    with monkeypatch.context() as patch:
+        def unavailable():
+            raise ArtifactDataRootError("offline")
+        patch.setattr(owner, "artifact_data_root", unavailable)
+        incomplete = asyncio.run(get(export))
+        assert incomplete.status_code == 200 and not incomplete.json()["prompts"]
+        assert any("prepared request unavailable" in gap for gap in incomplete.json()["gaps"])
     batch_path = path.split(f"/{trace.trace_id}/prompt/")[0] + "/prompts"
     selector = {
         "trace_id": str(trace.trace_id),
@@ -201,3 +217,33 @@ def test_scoped_authenticated_route_and_no_path_selectors(evidence, monkeypatch)
 
     trace.observations = []
     assert asyncio.run(get()).status_code == 404  # Orphan blob is not read authority.
+
+
+def test_export_groups_historical_references_and_reports_missing(monkeypatch):
+    from unittest.mock import Mock
+    from application_state.agent_conversation.context_trace import (
+        TraceContextSnapshot, TraceHistoricalSourceReferenceV1, TraceSourcePassage,
+    )
+    from apps.live_control_server.services import trace_export
+
+    original = TraceHistoricalSourceReferenceV1(world_id="world", conversation_id=uuid4(),
+        turn_id=uuid4(), attempt=1, trace_id=uuid4(), source_read_event_id=uuid4(),
+        source_read_id="read", content_sha256="a"*64)
+    missing = original.model_copy(update={"source_read_id": "missing"})
+    material = SimpleNamespace(historical_source_reads=[original, original, missing])
+    trace = TurnContextTraceV1(trace_id=uuid4(), world_id="world", conversation_id=original.conversation_id,
+        turn_id=uuid4(), attempt=1, execution_start_sequence=0, started_at=datetime.now(UTC), observations=[])
+    trace = trace.model_copy(update={"observations": [TraceContextSnapshot.model_construct(materials=[material])]})
+    monkeypatch.setattr(trace_export, "read_transcript", lambda _: {"calls": []})
+    monkeypatch.setattr(TurnContextTraceV1, "model_dump", lambda *args, **kw: {})
+    passage = Mock(spec=TraceSourcePassage)
+    for key in ("world_id", "source_read_event_id", "source_read_id", "content_sha256"):
+        setattr(passage, key, getattr(original, key))
+    passage.model_dump.return_value = {"text": "original"}
+    service = Mock()
+    service.list_context_trace_attempts.return_value = [SimpleNamespace(
+        **original.model_dump(), observations=[passage])]
+    result = trace_export.export_attempt(trace, service)
+    service.list_context_trace_attempts.assert_called_once_with(world_id="world", turn_id=original.turn_id)
+    assert [x["passage"] for x in result["historical_passages"]] == [{"text": "original"}]
+    assert "missing · historical passage unavailable" in result["gaps"]

@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buddy · Trace explorer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101622;color:#ebeff8;font:15px/1.55 system-ui,sans-serif;color-scheme:dark}
+main{max-width:1450px;margin:auto;padding:clamp(12px,3vw,38px)}
+h1,h2,h3,p{margin:0 0 10px}h1{font-size:26px;letter-spacing:-.6px}h2{font-size:21px}h3{font-size:16px}
+button,select,textarea,input{font:inherit;max-width:100%;color:inherit}
+button,select,textarea{border:1px solid #495c78;border-radius:7px;background:#182437;padding:7px 12px}
+button,select,summary{cursor:pointer}button:hover,button:focus-visible,select:focus-visible{border-color:#76dfce}
+button:disabled{opacity:.5;cursor:default}button[aria-current=true]{background:#193837;border-color:#71d8c5}
+small,.note{color:#aec1dc;font-size:13px}strong,summary{color:#85e6cf}summary{padding:6px 0}
+nav,header,.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+header,nav{justify-content:space-between}nav{margin:13px 0;padding:9px 0;background:#101622;position:sticky;top:0;z-index:1}
+#next{color:#112224;background:#84e4ce;font-weight:600}
+#warning,#error{color:#ffcf8c;white-space:pre-wrap;overflow-wrap:anywhere}
+#flow{display:flex;overflow-x:auto;gap:6px;align-items:stretch;padding:10px 0}
+#flow button{min-width:164px;max-width:210px;flex:1 0 164px;text-align:left;overflow-wrap:anywhere}
+#flow small{display:block}#flow span{align-self:center;color:#839dbc}
+article,#import{padding:clamp(13px,2vw,25px);border:1px solid #35465e;border-radius:12px;background:#192334;margin:12px 0;min-width:0;overflow-wrap:anywhere}
+pre,blockquote{margin:9px 0 15px;border-radius:6px;background:#101925;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto}
+pre{font:13px/1.55 ui-monospace,monospace}blockquote{font:18px/1.6 Georgia,serif;border-left:3px solid #e1b876}
+textarea{display:block;width:100%;margin:10px 0;min-height:125px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,385px),1fr));gap:12px}.grid>div{min-width:0}
+.vote{display:grid;grid-template-columns:minmax(0,5fr) 2fr 55px;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.vote meter{width:100%}.vote span:last-child{text-align:right}
+#info{overflow-wrap:anywhere}
+@media(max-width:620px){nav{position:static}#view{width:100%}#step{flex:1;text-align:center}.row{width:100%}h1{font-size:23px}}
+</style></head><body><main>
+<header><h1>Trace explorer</h1><button id="load">Open file or paste</button></header>
+<div id="import"><h2>Inspect a saved attempt</h2><p>Open Buddy Markdown or JSON. Data stays in this window.</p>
+<input type="file" id="file" accept=".txt,.md,.json"><textarea id="paste" aria-label="Paste a trace" placeholder="Paste the output of Copy trace"></textarea>
+<button id="parse">Inspect trace</button><p id="error" role="alert"></p></div>
+<section id="workspace" hidden>
+<div id="info" class="note"></div><div id="warning"></div>
+<div id="flow" aria-label="Execution flow"></div>
+<nav><select id="view" aria-label="View"></select><div class="row">
+<button id="back">← Back</button><span id="step" aria-live="polite"></span><button id="next">Next →</button></div></nav>
+<div id="display"></div>
+<small>← → navigate steps · Times are relative to the recorded attempt. Missing records cannot be inferred from the reply.</small>
+</section></main>
+<script type="application/json" id="embedded">null</script>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const obj=x=>x!==null && typeof x==='object' && !Array.isArray(x)
+const list=x=>Array.isArray(x)?x:[]
+function element(parent,tag,value,css){
+ const node=document.createElement(tag)
+ if(value!=null)node.textContent=String(value)
+ if(css)node.className=css
+ parent.append(node)
+ return node
+}
+const pretty=value=>typeof value==='string'?value:JSON.stringify(value,null,2)
+const parse=value=>{try{return typeof value==='string'?JSON.parse(value):value}catch{return null}}
+function detail(parent,label,value,open=false){
+ const node=element(parent,'details')
+ node.open=open
+ element(node,'summary',label)
+ element(node,'pre',pretty(value)??'Unavailable')
+}
+const views=['Step through','Full flow','Timeline','Models','History','Decisions','Evidence','Tools & effects','Performance','Raw record']
+for(const name of views)element($('view'),'option',name)
+let bundle,trace,steps,index=0
+function read(text){
+ const json=text.trim()
+ const marker='\n\n    {\n      "schema": "buddy_trace_export_v1"'
+ const saved=json.lastIndexOf(marker)
+ const legacyMarker='Private exception diagnostic files are not included.'
+ const raw=json.startsWith('{')?json:json.slice(saved>=0?saved:json.lastIndexOf(legacyMarker)+legacyMarker.length)
+ const source=JSON.parse(raw)
+ const legacy=source.schema==='dmb_turn_context_trace_v1'
+ const data=legacy?{trace:source,calls:[],prompts:{},gaps:['Legacy trace · exact provider bodies may be unavailable.']}:source
+ const t=data.trace
+ if((!legacy&&data.schema!=='buddy_trace_export_v1')||t?.schema!=='dmb_turn_context_trace_v1'||!Array.isArray(t.observations)||!t.observations.every(obj)||!Array.isArray(data.calls)||!data.calls.every(obj))throw Error()
+ if(legacy&&!t.exchange&&!json.startsWith('{')){
+  const prior=json.slice(0,json.indexOf('\n\n## Execution timeline'))
+  const parts=prior.split('\n\n## User\n\n')[1]?.split('\n\n## Buddy\n\n')
+  if(parts?.length===2)t.exchange={user_text:parts[0].replace(/^    /gm,''),assistant_text:parts[1].replace(/^    /gm,'')}
+ }
+ if(!list(data.gaps).every(g=>typeof g==='string')||!data.calls.every(c=>typeof c.provider_attempt_id==='string'&&typeof c.request==='string'))throw Error()
+ const byId=new Map(data.calls.map(c=>[c.provider_attempt_id,{...c,events:[]}]))
+ if(byId.size!==data.calls.length||[...byId.keys()].some(id=>!id.trim()))throw Error()
+ for(const event of t.observations){
+  const id=event.provider_attempt_id
+  if(!id)continue
+  if(!byId.has(id))byId.set(id,{provider_attempt_id:id,model:event.model,events:[],request:data.prompts?.[id]})
+  byId.get(id).events.push(event)
+ }
+ const sequence=[{name:'GM message',group:'entry',text:t.exchange?.user_text}]
+ for(const call of byId.values()){
+  const id=call.provider_attempt_id
+  const snapshot=t.observations.flatMap(o=>list(o.materials)).filter(m=>m?.item_id?.split(":").includes(id))
+  const output=parse(call.response)||snapshot.map(m=>parse(m.text)).find(x=>x?.answers)
+  const body=parse(call.request)
+  const usage=[...call.events].reverse().find(e=>e.input_tokens!=null)
+  const time=call.events[0]?.elapsed_ms??call.start_ms
+  const decided=snapshot.length?t.observations.find(o=>list(o.materials).includes(snapshot[0]))?.elapsed_ms:undefined
+  const name=call.model||'Provider'
+  sequence.push({group:'model',name,call,body,output,usage,time,snapshot})
+  for(const [key,v] of Object.entries(output?.answers||{})){
+   if(obj(v))sequence.push({group:'decision',name:key,answer:v,question:body?.questions?.[key],
+    time:decided,order:decided??time})
+  }
+ }
+ for(const item of list(t.effective_retrieval_selections)){
+  const controller=byId.get(item.controller_attempt_id)
+  const receipt=controller?.events.find(e=>e.outcome==='response_received')
+  const decision=t.observations.find(o=>list(o.materials).some(m=>m.item_id?.split(':').includes(item.controller_attempt_id)))
+  sequence.push({group:'tool',name:item.operation,order:decision?.elapsed_ms??receipt?.elapsed_ms??controller?.start_ms,item})
+ }
+ for(const event of t.observations){
+  if(['provider_call','prompt_reference'].includes(event.kind))continue
+  if(event.kind==='context_snapshot'&&list(event.materials).every(m=>m?.item_id?.startsWith('unvalidated-native-retrieval-result:')))continue
+  sequence.push({group:/source|context/.test(event.kind)?'evidence':'tool',name:event.kind,item:event,time:event.elapsed_ms})
+ }
+ const first=sequence.shift()
+ sequence.sort((a,b)=>(a.order??a.time??Infinity)-(b.order??b.time??Infinity))
+ sequence.unshift(first)
+ sequence.push({group:'reply',name:'Buddy reply',text:t.exchange?.assistant_text})
+ bundle=data;trace=t;steps=sequence;index=0
+ $('info').textContent=[t.world_id,'Attempt '+t.attempt,t.terminal_status,t.started_at,t.trace_id].join(' · ')
+ $('warning').textContent=list(data.gaps).join('\n')
+ $('workspace').hidden=false;$('import').hidden=true;$('view').selectedIndex=0
+ $('flow').replaceChildren()
+ steps.forEach((s,i)=>{
+  if(i)element($('flow'),'span','→')
+  const button=element($('flow'),'button')
+  element(button,'small',String(i+1).padStart(2,'0')+' · '+s.group)
+  element(button,'div',s.name)
+  if(s.answer)element(button,'strong',s.answer.choice??s.answer.selected)
+  button.onclick=()=>go(i)
+ })
+ render()
+}
+function history(parent,body){
+ const frames=[body?.state,...list(body?.input).map(m=>parse(m?.content))]
+ let count=0
+ for(const f of frames){
+  for(const previous of list(f?.completed_exchanges)){
+   count++
+   element(parent,'strong','GM · '+count);element(parent,'blockquote',previous.earlier_request)
+   element(parent,'strong','Buddy · '+count);element(parent,'blockquote',previous.earlier_reply)
+  }
+  for(const prior of [...list(f?.dialogue_reference),...list(f?.prior_dialogue)]){
+   count++;element(parent,'strong',prior.role);element(parent,'blockquote',prior.content)
+  }
+  if(f?.user_utterance||f?.user_question){element(parent,'strong','Current request');element(parent,'blockquote',f.user_utterance??f.user_question)}
+ }
+ if(!count)element(parent,'p','No structured prior exchanges identified. Check the exact request for other formats.','note')
+}
+function exchanges(body){
+ if(!body)return null
+ const pairs=[]
+ for(const frame of [body.state,...list(body.input).map(m=>parse(m?.content))]){
+  if(!frame)continue
+  if(Array.isArray(frame.completed_exchanges))return frame.completed_exchanges.map(p=>[p.earlier_request,p.earlier_reply])
+  const rows=frame.dialogue_reference??frame.prior_dialogue
+  if(Array.isArray(rows)){
+   for(let i=0;i<rows.length;i+=2){
+    if(rows[i]?.role!=='user'||rows[i+1]?.role!=='assistant')return null
+    pairs.push([rows[i].content,rows[i+1].content])
+   }
+   return pairs
+  }
+ }
+ return null
+}
+function compare(){
+ const calls=steps.filter(s=>s.call)
+ const card=element($('display'),'article')
+ element(card,'h2','History by call')
+ element(card,'p','Compare serialized pairs in order. A difference can be an omission, a reordering or an edit. This view cannot establish what a model attended to.','note')
+ const rows=calls.map(s=>exchanges(s.body))
+ const first=rows.find(Array.isArray)
+ calls.forEach((s,n)=>{
+  const pairs=rows[n]
+  const line=element(card,'div')
+  element(line,'strong',(n+1)+' · '+s.name+' — ')
+  if(!pairs)element(line,'span',s.body?'No recognized history array':'Request unavailable')
+  else{
+   const diff=[]
+   for(let i=0;i<Math.max(first.length,pairs.length);i++)
+    if(JSON.stringify(first[i])!==JSON.stringify(pairs[i]))diff.push(i+1)
+   element(line,'span',pairs.length+' exchanges · '+(first===pairs?'reference':diff.length?'different at '+diff.join(', '):'identical to reference'))
+  }
+ })
+}
+function renderStep(s,mode){
+ const box=element($('display'),'article')
+ element(box,'small',s.group.toUpperCase()+(Number.isFinite(s.time)?' · '+(s.time/1000).toFixed(3)+' s':' · time unavailable'))
+ element(box,'h2',s.name)
+ if(s.group==='entry'||s.group==='reply')element(box,'blockquote',s.text??'No captured message')
+ if(s.item)element(box,'pre',pretty(s.item))
+ if(s.call){
+  const c=s.call,u=s.usage
+  element(box,'p',[c.provider,c.api_mode,c.phase,c.provider_attempt_id].filter(Boolean).join(' · '),'note')
+  const duration=u?.duration_ms??c.elapsed_ms
+  const cost=u?.cost_usd??s.output?.observation?.cost_usd
+  const estimate=u?.provider==='typesafe'&&/^(typesafe-ai[/])?jev-1[.](13|14)[.]0$/.test(c.model)&&Number.isFinite(u?.input_tokens)?u.input_tokens*.042/1000000:null
+  element(box,'p',[(duration==null?'Duration unavailable':Math.round(duration)+' ms'),(u?.input_tokens??'?')+' in',(u?.output_tokens??'?')+' out',cost!=null?'$'+cost:estimate==null?'Cost unavailable':'$'+estimate.toFixed(6)+' list estimate (Oct 2026)'].join(' · '))
+  if(mode==='Performance')return
+  if(mode==='History'||mode==='Step through')history(box,s.body)
+  const grid=element(box,'div',null,'grid')
+  for(const [title,raw] of [['Request',c.request],['Response',c.response]]){
+   const panel=element(grid,'div')
+   element(panel,'h3',title)
+   if(typeof raw==='string'){
+    const parsed=parse(raw)
+    element(panel,'pre',pretty(parsed??raw))
+    if(parsed)detail(panel,'Exact serialized '+title.toLowerCase(),raw)
+   }else element(panel,'p',title==='Response'&&c.omission?c.omission:'Unavailable in this capture','note')
+  }
+  if(s.snapshot.length)detail(box,'Recorded interpretation',s.snapshot)
+  detail(box,'Lifecycle and usage',c.events)
+ }
+ if(s.answer){
+  const a=s.answer,chosen=a.choice??a.selected
+  if(s.question?.question)element(box,'p',s.question.question)
+  element(box,'strong','Selected · '+chosen)
+  if(a.confidence!=null)element(box,'p','Confidence · '+a.confidence)
+  const criteria=s.question?.criteria||{}
+  const keys=new Set([...Object.keys(a.probabilities||{}),...Object.keys(criteria)])
+  for(const name of [...keys].sort((x,y)=>(a.probabilities?.[y]??0)-(a.probabilities?.[x]??0))){
+   const row=element(box,'div',null,'vote'),v=a.probabilities?.[name]
+   element(row,name===chosen?'strong':'span',name)
+   const meter=element(row,'meter');meter.value=Number.isFinite(v)?v:0
+   element(row,'span',Number.isFinite(v)?(v*100).toFixed(1)+'%':'—')
+   if(Object.hasOwn(criteria,name))element(box,'small',pretty(criteria[name]))
+  }
+  detail(box,'Recorded selection',a)
+ }
+}
+function render(){
+ const mode=$('view').value
+ $('display').replaceChildren()
+ $('step').textContent=(index+1)+' / '+steps.length
+ $('back').disabled=index===0;$('next').textContent=index===steps.length-1?'Restart ↺':'Next →'
+ const buttons=[...$('flow').querySelectorAll('button')]
+ buttons.forEach((b,i)=>b.setAttribute('aria-current',String(index===i)))
+ const active=buttons[index]
+ $('flow').scrollLeft=active.offsetLeft-$('flow').offsetLeft-15
+ if(mode==='History')compare()
+ if(mode==='Raw record')element($('display'),'pre',pretty(bundle))
+ else if(mode==='Timeline')for(const e of trace.observations)detail($('display'),(e.elapsed_ms/1000).toFixed(3)+' s · '+e.kind+' · '+(e.outcome??e.stage??''),e)
+ else {
+  const groups={'Models':'model','History':'model','Performance':'model','Decisions':'decision','Tools & effects':'tool','Evidence':'evidence'}
+  for(const s of steps)if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode])renderStep(s,mode)
+  if(mode==='Evidence')detail($('display'),'Resolved historical passages',bundle.historical_passages??[],true)
+  if(mode==='Tools & effects'||mode==='Full flow'){
+   detail($('display'),'Application decisions',trace.decision_actions??[],true)
+   detail($('display'),'Recorded reply',trace.exchange?.assistant_text??'Unavailable',true)
+  }
+  if(!$('display').childElementCount)element($('display'),'p','No recorded items in this view.')
+ }
+}
+function go(n){index=n;$('view').selectedIndex=0;render();window.scrollTo(0,0)}
+$('back').onclick=()=>go(Math.max(0,index-1))
+$('next').onclick=()=>go((index+1)%steps.length)
+$('view').onchange=render
+$('load').onclick=()=>{$('import').hidden=!$('import').hidden;if(!$('import').hidden)$('paste').focus()}
+function inspect(text){
+ try{read(text);$('error').textContent='';$('paste').value=''}
+ catch{$('workspace').hidden=true;steps=null;$('error').textContent='Unable to read this trace. Use Buddy Copy trace Markdown or JSON.';$('import').hidden=false}
+}
+$('parse').onclick=()=>inspect($('paste').value)
+$('file').onchange=async e=>{const file=e.target.files[0];if(file)inspect(await file.text());e.target.value=''}
+document.addEventListener('keydown',e=>{
+ if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey||!steps)return
+ if(e.key==='ArrowRight')$('next').click()
+ if(e.key==='ArrowLeft')$('back').click()
+})
+if($('embedded').textContent!=='null')inspect($('embedded').textContent)
+</script></body></html>
