@@ -28,6 +28,18 @@ Reused both recorded Make decisions, original Elderwyld history and full menus. 
 
 Each variant reported 3,206 input and 426 output tokens total. No billed cost was returned. No writer or executor ran. The question alone separated these inputs. Retain the original menu and check broader Right Action behavior and actual delivery before removing the second election. Two observations per variant do not measure reliability or latency improvement.
 
+### Delivery follow-up · [#8903](https://github.com/Drakosfire/DungeonMindBuddy/pull/8903)
+
+The [remaining 14 applicable Elderwyld follow-ups](https://github.com/Drakosfire/DungeonOverMind/pull/381) preserved all expected choices. Across 16 positions including the two retained #380 decisions, Action improved from 15 to 16 correct. The breakdown is nine discussion, three edit, three Undo and one creation. The independent source vote changed to include on one Undo. Optional research requires discussion and could not activate from that vote.
+
+For those 16 Action requests the median was 194 ms, p95 463 ms, with 23,916 input and 2,958 output tokens and $0.001004472 gateway-reported cost. This excludes Domain, writing and delivery. No matched speed claim. The comparison reused historical conversations, including four explanation variants, with the original Make, Change, Remember, Imagine, Decide or Understand vote. It did not retest Domain.
+
+The two isolated Session 32 replays matched the actual #380 Action request bytes, checked the trace export and reopened saved history. The refresh path offered an optional read. The first probe expected no offer and stopped. With that expectation corrected, a simulated discussion reply left all 51 pages unchanged. The recorded composition response created a populated recap for the requested session on the second copy, preserving all 51 originals. These are mounted checks with retained or controlled responses. They do not measure fresh composition quality.
+
+### Creation writer boundary
+
+After write_document, the writer receives the complete conversation and resolves content, copy, blank or missing material. A missing-material response identifies missing events, selection or subject. Buddy renders the question. The response cannot carry prose, a title or campaign binding. No document command is issued. The trace distinguishes that outcome from accepted document arguments. The old decline route in row 03 describes the baseline. The new schema removes its open-ended chat alternative. Keep live verification of the changed writer separate from the Action-only release and from historical trace replay.
+
 ## Downstream register
 
 Paths below are relative to [services](../../apps/live_control_server/services/) or [agent_conversation](../../src/application_state/agent_conversation/). Numbers refer to the baseline. **Conflict** identifies another intent decision or silent substitution. **Inspect** requires effect or trace proof before changing a rule. **Keep** identifies a necessary boundary. Each row gives the verification needed for closure.

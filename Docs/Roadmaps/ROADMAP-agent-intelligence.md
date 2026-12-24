@@ -4,6 +4,8 @@
 
 Start with the [architectural contract](../Design/DESIGN-domain-action-contract.md) and [downstream audit](../Reports/REPORT-domain-action-audit.md). The two-call opening is live. Downstream migration remains open. The Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. Removing that check first would risk an unintended save.
 
+**Progress.** [#8903](https://github.com/Drakosfire/DungeonMindBuddy/pull/8903) separated the two follow-ups and preserved the remaining 14 Action choices. See the [comparison and replay](../Reports/REPORT-domain-action-audit.md#delivery-follow-up--8903). Next verify the composition-only writer with actual creation, missing material and no-save cases, then migrate editing and Undo.
+
 ## Delivery order
 
 Deliver serially against main. Keep each behavior change independently reviewable with its tests and evidence. Reuse the existing harness and populated Elderwyld copies. Preserve historical traces and measure the serving version before each change.
