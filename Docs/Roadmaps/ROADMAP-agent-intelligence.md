@@ -2,9 +2,9 @@
 
 **Delivery goal · Make Domain → Action authoritative across Buddy.** Jev determines the kind of help and the requested action. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
 
-Start with the [architectural contract](../Design/DESIGN-domain-action-contract.md) and [downstream audit](../Reports/REPORT-domain-action-audit.md). The two-call opening is live. Downstream migration remains open. The Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. Removing that check first would risk an unintended save.
+Start with the [architectural contract](../Design/DESIGN-domain-action-contract.md) and [downstream audit](../Reports/REPORT-domain-action-audit.md). The two-call opening is live. Downstream migration remains open. Before this migration the Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. That case now routes to discussion at Action.
 
-**Progress.** [#8903](https://github.com/Drakosfire/DungeonMindBuddy/pull/8903) separated the two follow-ups and preserved the remaining 14 Action choices. See the [comparison and replay](../Reports/REPORT-domain-action-audit.md#delivery-follow-up--8903). Next verify the composition-only writer with actual creation, missing material and no-save cases, then migrate editing and Undo.
+**Progress.** [#8903](https://github.com/Drakosfire/DungeonMindBuddy/pull/8903) separated the two follow-ups and preserved the remaining 14 Action choices. See the [comparison and replay](../Reports/REPORT-domain-action-audit.md#delivery-follow-up--8903). The [composition writer and production checks](../Reports/REPORT-domain-action-audit.md#composition-and-hosted-verification) establish creation on an isolated Elderwyld copy and missing-material handling in signed-in Buddy. Next migrate editing and Undo. Signed-in populated creation and reopening remain open.
 
 ## Delivery order
 

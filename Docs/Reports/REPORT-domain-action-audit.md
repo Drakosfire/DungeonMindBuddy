@@ -40,6 +40,21 @@ The two isolated Session 32 replays matched the actual #380 Action request bytes
 
 After write_document, the writer receives the complete conversation and resolves content, copy, blank or missing material. A missing-material response identifies missing events, selection or subject. Buddy renders the question. The response cannot carry prose, a title or campaign binding. No document command is issued. The trace distinguishes that outcome from accepted document arguments. The old decline route in row 03 describes the baseline. The new schema removes its open-ended chat alternative. Keep live verification of the changed writer separate from the Action-only release and from historical trace replay.
 
+### Composition and hosted verification
+
+[Creation writer #8905](https://github.com/Drakosfire/DungeonMindBuddy/pull/8905) receives the settled write_document action. It can compose, copy an answer, create a blank page or identify missing notes, subject or selection. The host owns the corresponding question. A missing argument cannot produce a write or a free-form claim of success.
+
+[Registration 382](https://github.com/Drakosfire/DungeonOverMind/pull/382) reused the opening decisions and sent the same Session 32 material to the revised writer once. The new recap was page 52 on the isolated Elderwyld copy. Its session binding was correct, all 51 original revisions were unchanged and the conversation and trace reopened. Both writers lost attribution for who broke the floor. This remains a content defect despite successful creation.
+
+| Writer only | Input tokens | Output tokens | Elapsed | Estimated list cost |
+| --- | ---: | ---: | ---: | ---: |
+| Retained original | 614 | 148 | 1.25 s | $0.0001354 |
+| Revised | 524 | 162 | 3.55 s | $0.0001334 |
+
+One observation each. No end-to-end latency or billed cost comparison.
+
+Signed-in Home used a dedicated test World. After [Action activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51628879354), a correction stayed in discussion with the prior exchange visible in the trace. Both replies reopened without a document receipt. After [writer activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51630688527), a request for a Session 32 recap with notes to follow reached the new writer. Its exact response contained need_notes. Buddy saved “What happened during the session?” Both test threads were removed. These checks leave signed-in populated creation, navigation, editing and Undo open.
+
 ## Downstream register
 
 Paths below are relative to [services](../../apps/live_control_server/services/) or [agent_conversation](../../src/application_state/agent_conversation/). Numbers refer to the baseline. **Conflict** identifies another intent decision or silent substitution. **Inspect** requires effect or trace proof before changing a rule. **Keep** identifies a necessary boundary. Each row gives the verification needed for closure.
