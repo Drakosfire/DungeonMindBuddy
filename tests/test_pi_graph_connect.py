@@ -2526,3 +2526,10 @@ def test_connected_keeps_explicit_names(monkeypatch, new, existing, substitute):
     monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
     result = asyncio.run(connect.resolve_connected(None, connect.replace(command, dispatch=object())))
     assert (result.name, result.existing) == ("Corvin Vale", "Elira Vale")
+
+
+@pytest.mark.parametrize("name", ["O'Neil", "O’Neil"])
+def test_supplied_name_is_not_a_surname_fragment(name):
+    command = connect.selected_connected(f"Connect him to {name}", ())
+    assert connect.supplied_name(command, name)
+    assert not connect.supplied_name(command, "Neil")

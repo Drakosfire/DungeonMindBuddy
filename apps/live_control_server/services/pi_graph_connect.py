@@ -218,7 +218,7 @@ def supplied_name(command, name):
     return (isinstance(name, str) and name.strip() and name == name.strip() and name.isprintable()
             and len(name.encode()) <= explorer.MAX_NAME_BYTES
             and name.casefold() not in {"him", "her", "them", "it", "that", "this", "there"}
-            and any(re.search(r"(?<![\w'-])" + re.escape(name) + r"(?=[’']s\b|(?![\w’'-]))", t) for t in texts))
+            and any(re.search(r"(?<![\w’'-])" + re.escape(name) + r"(?=[’']s\b|(?![\w’'-]))", t) for t in texts))
 
 
 def selected_add(message, dialogue):
