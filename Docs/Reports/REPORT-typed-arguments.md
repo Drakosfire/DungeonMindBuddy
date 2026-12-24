@@ -77,3 +77,24 @@ In the signed-in isolated test World, the follow-up correctly resolved “thirty
 Both used GPT-6 Luna with zero cached input, priced at repository list rates. The starting saved text matched exactly. The slower sample warrants monitoring. This single comparison cannot isolate the timing cause or establish end-to-end routing quality.
 
 [Deployment 51664830978](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51664830978) confirmed live revision 7decd690a0f. In the signed-in isolated test World, Graph conversation changed the body of Dawn Courier from dawn to dusk. Build opened the same saved document with dusk. “Undo that edit” in the same conversation from Build marked the edit undone. Reload showed the original dawn text. Both traces were retained. This verifies ordinary document editing across pages. Recap persistence was exercised separately in the Elderwyld copy.
+
+## Evidence selection and the multi-record refresh
+
+[Case 5](../../evals/plan-authoring-benchmark.md#build-corpus-research-1) exercises a Build conversation on an isolated populated Elderwyld copy. [Registration #393](https://github.com/Drakosfire/DungeonOverMind/pull/393) ran once on [the World change](https://github.com/Drakosfire/DungeonMindBuddy/pull/8948). The later native Build and Adventure writers and review tools were checked separately. No private text or turn identifiers belong in this report.
+
+**Delivery and binding succeeded. The registered verification failed.** The reply saved in 8.712 seconds and matched after reload. All three sessions appeared. The writer selected six passage IDs from 443 choices across five records. Every ID resolved to its own offered text. All six reopened from the saved source before and after reload and matched the excerpt hashes. All 51 original pages remained unchanged. Broad paragraphs outpaced their single supporting sentences. The answer cited only one of the two Session 30 versions, so live cross-version synthesis remains unproven. Offline, the original conflicting passages mapped to distinct owners.
+
+The trace export marked the writer transport interrupted. All four exported request bodies matched the independently retained outbound bytes, the last streamed event was response.completed with completed status and the history row was complete. Do not infer clean transport closure from successful delivery. Preserve the failed no-gaps assertion and the original failed delivery separately.
+
+| Measurement | Original hosted failure | Isolated fresh Send |
+| --- | ---: | ---: |
+| Recorded trace window, seconds | 16.262 | 8.366 |
+| Jev calls | 6 | 3 |
+| Jev input / output tokens | 109626 / 28735 | 18622 / 4719 |
+| Luna input / output tokens | 14735 / 710 | 17072 / 694 |
+| Luna transport, seconds | 4.579 | 5.336 |
+| Estimated total USD | 0.006433 | 0.002836 |
+
+List estimates use traceCostEstimate and planner_pricing with zero cached input. The first two decision requests matched. Retrieval diverged on the third call with 137 candidates instead of 226. The catalog and environment differences preclude a speed or savings claim. Two signed-in isolated production checks saved answers but did not discover the requested page. Neither establishes successful hosted citation reopening.
+
+Fresh World, Build and Adventure citations use offered handles. Connected page and relationship reviews now hydrate their exact origin before existing review validation. Retain older quote-shaped records for historical replay. Literal user corrections, authored rule text and the proposed replacement in an edit have separate contracts from saved-source citations.
