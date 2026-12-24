@@ -23,10 +23,9 @@ Give the exact relationship as a lowercase snake_case predicate. Preserve inflec
 Keep all internal modifiers and trailing prepositions but omit leading articles and correction markers.
 If a role is itself the name of an object, use named_role. Only this form can use the extra
 explicit object as part of the predicate. Never turn a competing participant into a role.
-For resolve choose the complete pair including its setting when offered. A setting is a
-location or heading outside the requested relationship. Quote the entire separate contextual phrase
-verbatim including its modifier, never just a name or part of the instruction. The assertion must include all mentions of
-both participants and the role without the setting. Otherwise identify. Never set aside a conflicting
+For resolve choose the complete pair including its setting when offered. Only use a setting
+if the location is incidental to the requested relationship, such as a scene heading.
+If the location is a possible participant, keep it in the alternatives. Never set aside a conflicting
 spelling or an alternative participant as context.
 For conflicting names in one position choose identify. The mentions list gives the aliases in reading order.
 Compare the participant list with the relationship clause. Keep the participant shared by both clauses
@@ -106,7 +105,7 @@ async def interpret(action, state):
     fields = {
         "connect": dict(**role, pair=choice(pairs)),
         "named_role": dict(source=endpoint, target=endpoint, role_alias=endpoint, **role),
-        "resolve": (dict(pair=choice(contextual), context_phrase=dict(type="string"), **role) if contextual
+        "resolve": (dict(pair=choice(contextual), **role) if contextual
                     else dict(source=endpoint, target=endpoint, **role)),
         "role": dict(person=endpoint, **role),
         "replace_predicate": role,
