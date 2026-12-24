@@ -722,16 +722,24 @@ class GraphAdd(GraphAction):
             object_kind=arguments["kind"], name=self.binding.name)
 
 
-def relationship_problem(caps, label, clarification):
+def relationship_problem(caps, label, clarification, *, additional=False):
     if not caps["connect"]:
         return "This World doesn’t support Graph connections. Nothing changed."
-    if not valid_label(label) or set(label.split("_")) & {
-            "and", "or", "then", "but", "if", "never", "unless", "not"}:
+    excluded = {"and", "or", "then", "but", "if", "never", "unless", "not"}
+    if additional:
+        excluded.update({"without", "instead", "unless", "maybe", "later", "example"})
+
+    def usable(value):
+        return valid_label(value) and excluded.isdisjoint(value.split("_"))
+
+    if not usable(label):
         return clarification
-    if not permitted(caps, label):
-        allowed = ", ".join(f"“{item.replace('_', ' ')}”" for item in caps["allowed_predicates"])
-        return (f"This World doesn’t support “{label.replace('_', ' ')}” in Graph. "
-                f"Available relationships are {allowed}. Nothing changed.")
+    if permitted(caps, label):
+        return None
+    allowed = [f"“{item.replace('_', ' ')}”" for item in caps["allowed_predicates"] if usable(item)]
+    options = ("You can use " + ", ".join(allowed) + "." if allowed else
+               "No supported relationship is available for this request.")
+    return f"This World doesn’t support “{label.replace('_', ' ')}” in Graph. {options} Nothing changed."
 
 
 def bind_connected(command, graph):
@@ -755,9 +763,9 @@ def bind_connected(command, graph):
     if command.link:
         reference, label = command.link
         clarification = "Which additional object and relationship should I use? Nothing changed."
-        if not reference or set(label.split("_")) & {"without", "instead", "unless", "maybe", "later", "example"}:
+        if not reference:
             return clarification
-        if problem := relationship_problem(graph["capabilities"], label, clarification):
+        if problem := relationship_problem(graph["capabilities"], label, clarification, additional=True):
             return problem
         wanted = reference.casefold().removeprefix("the ")
         targets = {}

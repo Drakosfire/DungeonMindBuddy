@@ -2338,5 +2338,14 @@ def test_relationship_feedback_precedes_any_write(explorer, monkeypatch, text, l
     if "support “" in expected:
         assert all(f"“{label.replace('_', ' ')}”" in reply for label in labels)
     else:
-        assert "Available relationships" not in reply
+        assert "You can use" not in reply
     assert _read(explorer).json()["graph"] == before
+
+def test_relationship_feedback_only_lists_usable_choices():
+    caps = dict(connect=True, allows_custom_predicates=False,
+                allowed_predicates=["part_of_and_owned_by", "guard_later", "guard--captain"])
+    primary = connect.relationship_problem(caps, "sibling_of", "ambiguous")
+    assert "You can use “guard later”." in primary
+    assert "part of" not in primary and "guard--captain" not in primary
+    secondary = connect.relationship_problem(caps, "guard_at", "ambiguous", additional=True)
+    assert "No supported relationship" in secondary and "guard later" not in secondary
