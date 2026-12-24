@@ -39,3 +39,18 @@ Paths without a directory are under `apps/live_control_server/services/`.
 An isolated Elderwyld replay used controlled Jev choices and the exact retained standalone response. It added one person, kept 5,436 edges and 51 page snapshots unchanged, reopened the saved result and returned the same receipt on duplicate submission. The replay took 40.354 seconds to the saved turn, including local work and simulated transport. It does not measure live model latency. Publication performance belongs to Optimization.
 
 Keep these results separate from the replacement path. Compare new model calls, tokens, latency, cost availability, result and receipt against these controls. Save the private self-contained trace packages for inspection.
+
+## Governed Graph creation
+
+[Buddy #8931](https://github.com/Drakosfire/DungeonMindBuddy/pull/8931) binds Graph Add and Create and Connect through typed arguments after Action, including plain requests and references to earlier discussion. Both main and serving passed 235 checks each. The result applies to the shared governed entry. Existing-object Connect, older entry points and the other migration items above remain separate.
+
+Each run below used the same eight requests. Six came from Old Mill J02 and J03, one reconstructed the “Add him” follow-up, and one deliberately submitted the compound request to Add to check that it declined to make a partial save. The historical comparison uses the original attempts. Each trial sent eight isolated argument requests to GPT-6 Luna. No Jev routing, retrieval, writes or end-to-end score is inferred. Provider billing was unavailable.
+
+| Registration | Correct | Median argument time | Slowest | Input tokens | Output tokens |
+|---|---:|---:|---:|---:|---:|
+| [Initial fields](https://github.com/Drakosfire/DungeonOverMind/pull/389) | 6/8 | 1.18 s | 1.90 s | 2,165 | 556 |
+| [Described fields](https://github.com/Drakosfire/DungeonOverMind/pull/390) | 8/8 | 1.06 s | 2.31 s | 2,953 | 944 |
+
+The initial response left Corvin Vale’s kind unresolved on the standalone control. The second-link paraphrase produced younger_brother_of where the benchmark expects sibling_of. The revised field descriptions explain kind inference and the canonical predicate. Both cases passed once with the other six retained. Token usage increased. These observations cannot establish a reliable latency or quality improvement.
+
+A separate isolated Elderwyld replay used controlled Jev and the exact retained Luna request and response for “Create Corvin Vale without any connections”. The saved turn took 35.312 seconds with simulated transport. One person was added (2,976 → 2,977 nodes). All 5,436 edges and 51 page snapshots stayed unchanged. Reopening the conversation showed the saved turn, and submitting the same request returned the original receipt. This verifies the standalone write path only. The initial lab setup called the obsolete kind decision and stopped before Send. Removing that setup probe required no new model call.
