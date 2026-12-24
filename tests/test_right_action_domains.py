@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from copy import deepcopy
 
+from evals.right_action_intent.domain_pair import available, first, second
 from evals.right_action_intent.domain_score import DOMAINS, HERE, labels, score
 
 
@@ -77,3 +78,59 @@ class DomainScoring(unittest.TestCase):
         self.rows[0]["domain"]["probabilities"] = dict.fromkeys(DOMAINS, 0)
         with self.assertRaises(ValueError):
             score(self.rows, self.key)
+
+
+class PairedConstruction(unittest.TestCase):
+    def setUp(self):
+        from evals.right_action_intent.run import PROMPT, load_suite
+        _, actions, self.cases = load_suite(HERE / "cases.json")
+        self.packet = dict(model="jev-1.14.0", state=self.cases[0]["input"], questions={
+            "intent": dict(type="choice", instructions=PROMPT, criteria=actions)})
+
+    def test_reachability(self):
+        key = labels()
+        for case in self.cases:
+            self.packet["state"] = case["input"]
+            _, primary, alternatives, action = key[case["id"]]
+            for domain in (primary, *alternatives) if primary else DOMAINS:
+                self.assertIn(action, available(self.packet, domain), case["id"])
+
+    def test_variants(self):
+        self.packet["state"] = self.cases[91]["input"]
+        original = deepcopy(self.packet)
+        self.assertEqual(first(self.packet, "control"), original)
+        variants = [first(self.packet, v) for v in "ABCD"]
+        for packet in variants:
+            self.assertEqual(packet["state"], original["state"])
+            self.assertEqual(list(packet["questions"]), ["domain"])
+            self.assertEqual(tuple(packet["questions"]["domain"]["criteria"]), DOMAINS)
+        self.assertEqual(len({json.dumps(p) for p in variants}), 4)
+        for variant, packet in zip("ABCD", variants):
+            self.assertEqual("start_combat" in json.dumps(packet), variant == "C")
+        self.assertEqual(self.packet, original)
+
+    def test_world_menu_and_order(self):
+        work = self.packet["questions"].pop("intent")
+        work["criteria"] = {k: k for k in ("discuss", "read_source", "write_document")}
+        scope = {"type": "choice", "instructions": "Scope?", "criteria": {"include": "Yes", "exclude": "No"}}
+        self.packet["questions"] = dict(requested_work=work, source_scope=scope)
+        for domain in DOMAINS:
+            weights = {name: int(name == domain) for name in DOMAINS}
+            result = second(self.packet, dict(selected=domain, probabilities=weights))
+            self.assertEqual(result["state"], self.packet["state"])
+            self.assertEqual(result["questions"]["source_scope"], scope)
+            choices = result["questions"]["requested_work"]["criteria"]
+            self.assertEqual(list(choices), ["discuss", "read_source"] +
+                             (["write_document"] if domain in ("make", "change") else []))
+            self.assertIn(domain.title(), result["questions"]["requested_work"]["instructions"])
+        self.assertNotIn("start_combat", json.dumps(first(self.packet, "C")))
+
+    def test_reject_drift(self):
+        tie = {k: 0.5 if k in ("make", "run") else 0 for k in DOMAINS}
+        with self.assertRaises(ValueError):
+            second(self.packet, dict(selected="make", probabilities=tie))
+        with self.assertRaises(ValueError):
+            second(self.packet, dict(selected="make", probabilities={k: int(k == "run") for k in DOMAINS}))
+        self.packet["questions"]["intent"]["criteria"]["new_tool"] = "Unknown"
+        with self.assertRaises(ValueError):
+            first(self.packet, "C")

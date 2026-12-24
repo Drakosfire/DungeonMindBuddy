@@ -623,3 +623,31 @@ of provider requests and evaluate delivery and effects separately.
 
 Run offline checks from the repository root with
 `python3 -m unittest tests.test_right_action_domains`.
+
+### Matched request construction
+
+[domain_pair.py](right_action_intent/domain_pair.py) builds TypeSafe choice
+packets before transport. The unchanged control keeps the original question
+and its menu. The four alternatives first ask “What kind of help is the
+user asking for right now?” with the same seven ordered options.
+
+| Variant | Additional detail after the definition |
+| --- | --- |
+| A | None |
+| B | Immediate kinds of work available under that domain |
+| C | Exact available action names and their original descriptions |
+| D | A contrast with neighboring domains |
+
+Use the actual first result to build the second request. It contains the
+original state, the domain in the work instruction, and the ordered subset
+of offered actions reachable from that domain. Independent auxiliary
+questions stay at Action. Shared discussion and read paths remain reachable
+when offered. Never add a missing action. Reject unregistered menus before
+launch and record any case whose intended action is absent after routing.
+This offline constructor grants no permissions. The live adapter must bind
+the first receipt to its request and the second call before scoring.
+
+Tests enumerate reachability for the primary and alternate development labels
+and all domains for unresolved cases. That is a static coverage check, not
+a model result. Freeze the paths across A–D and report menu exclusions even
+when the predicted domain is wrong.
