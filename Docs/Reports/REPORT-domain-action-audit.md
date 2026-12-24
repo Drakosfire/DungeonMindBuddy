@@ -170,4 +170,19 @@ One signed-in Adventure card in an isolated verification World held two adjacent
 
 Neither answer added the possible reinforcement or created a combat link. The second trace reported 2,552 input and 510 output tokens. The removed Jev check cost approximately $0.000031 at the trace list rate. The trace supplied no Luna price. One pair with different selected spans cannot establish typical latency or total savings.
 
-[Selection](../../tests/test_roster_selection.py) and [mounted preparation](../../tests/application_state/test_conversation_roster_commit.py) still check unresolved composition when sheets exist. Each tree passed 50 selection and 72 mounted and storage checks using simulated decisions. Successful hosted preparation and preservation of manual edits remain separate checks.
+[Selection](../../tests/test_roster_selection.py) and [mounted preparation](../../tests/application_state/test_conversation_roster_commit.py) still check unresolved composition when sheets exist. Each tree passed 50 selection and 72 mounted and storage checks using simulated decisions. The next check covers a saved sheet and one manual edit.
+
+## Combat preparation with a saved sheet
+
+One isolated signed-in Adventure conversation exercised a saved creature sheet and a card with starting attackers plus a possible later reinforcement. The GM changed the starting quantity on the card without supplying it in chat. [Right Action](../../evals/right_action_intent/domain_pair.py) permits Make, Run and Change for Prepare combat. All four turns chose that action and each used three Jev calls and one Luna call. The model selected the correct sheet and quantity each time.
+
+| Release and outcome | Domain | Jev support | Trace duration | Input / output tokens | Jev list estimate |
+| --- | --- | ---: | ---: | ---: | ---: |
+| #8964 created two | Make | 62% | 3.775 s | 3140 / 569 | $0.000119 |
+| #8964 reused two | Run | 58% | 4.154 s | 3359 / 578 | $0.000128 |
+| #8964 declined three | Change | 49% | 3.647 s | 3459 / 654 | $0.000133 |
+| [#8967](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51686916102) updated to three | Change | 100% | 5.800 s | 3643 / 576 | $0.000140 |
+
+The first divergence was composition verification. The verifier received the correct current card, count, exact passage and sheet, then rejected the lineup. [#8966](https://github.com/Drakosfire/DungeonMindBuddy/pull/8966) clarified that leaving out later arrivals is correct. The threshold and authorization stayed unchanged. The same request in the same thread after deployment included the prior refusal in history. The card, offered sheet and proposal at verification matched. This single successful update includes persistence work and does not establish typical latency or classification accuracy. Luna pricing was unavailable in the trace.
+
+The GM saved a tactical note on the first actor before reuse. It survived reuse, the declined update and the successful increase. The Adventure link refreshed from two to three after the answer appeared and reopened the same encounter. A full Combat Tracker reload retained three starting actors and the note. The possible reinforcement was absent. The test did not exercise removing an edited actor, ambiguous identities or cross-surface clarification. These observations are separate from Elderwyld benchmark scores.

@@ -12,7 +12,7 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Document editing.** [Typed qualifiers and Undo](../Reports/REPORT-typed-arguments.md#typed-document-edit) passed the isolated Elderwyld follow-up. The writer was slower on this sample. [Elderwyld citation verification](../Reports/REPORT-typed-arguments.md#evidence-selection-and-the-multi-record-refresh) confirmed exact passage reproduction after reload. Claim coverage and the interrupted transport record remain open.
 
-**Combat preparation.** [The signed-in comparison](../Reports/REPORT-domain-action-audit.md#combat-preparation-with-no-saved-sheets) verified two card passages by ID, no speculative reinforcement and no redundant count question after #8964. With no saved sheets the path now takes three provider calls. Continue PLAN-CARDS with a populated catalog, successful roster creation, the destination link and preservation of manual edits.
+**Combat preparation.** [The signed-in comparison](../Reports/REPORT-domain-action-audit.md#combat-preparation-with-no-saved-sheets) verified two card passages by ID, no speculative reinforcement and no redundant count question after #8964. With no saved sheets the path now takes three provider calls. [Signed-in preparation](../Reports/REPORT-domain-action-audit.md#combat-preparation-with-a-saved-sheet) created, reused and updated the same linked encounter, retaining a manual note after reload. Check ambiguous sheets, conflicting edits and cross-surface follow-up separately.
 
 ## Delivery order
 
