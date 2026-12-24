@@ -291,16 +291,29 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
                         "usage": {"input_tokens": 40, "output_tokens": 10},
                         "answers": {"answer": {"type": "choice", "choice": "new", "confidence": 1,
                             "probabilities": {k: float(k == "new") for k in body["questions"]["answer"]["criteria"]}}}})
-                return await super().handle_async_request(request)
+                body = json.loads(request.content)
+                picks = {"domain": "imagine", "requested_work": "discuss",
+                         "source_use": "conversation_only", "source_scope": "exclude"}
+                return httpx2.Response(200, request=request, json={"model": body["model"],
+                    "usage": {"input_tokens": 40, "output_tokens": 10},
+                    "answers": {key: {"type": "choice", "choice": picks[key], "confidence": 1,
+                        "probabilities": {k: float(k == picks[key]) for k in field["criteria"]}}
+                        for key, field in body["questions"].items()}})
 
         class Discuss(WorldPiRuntime):
             def execute(self, adapter, **kwargs):
                 writer.adapter = adapter
                 return super().execute(adapter, **kwargs)
 
-        writer = WriterWire(None, json.dumps(dict(schema="dmb_surface_evidence_answer_v8",
-            answer_segments=[dict(kind="discussion", text=reply)],
-            limitations=[], requested_detail_gaps=[])))
+        class DiscussionWriter(WriterWire):
+            async def handle_async_request(self, request):
+                schema = json.loads(request.content)["text"]["format"]["schema"]
+                self.text = json.dumps(dict(schema=schema["properties"]["schema"]["const"],
+                    answer_segments=[dict(kind="discussion", text=reply)],
+                    limitations=[], requested_detail_gaps=[]))
+                return await super().handle_async_request(request)
+
+        writer = DiscussionWriter(None, "")
         world_chat.app.state.agent_turn_runtime = Discuss(decision_transport=DiscussionChoices(), writer_transport=writer,
             decision_api_key="synthetic", writer_api_key="synthetic")
         next_id = str(uuid4())
