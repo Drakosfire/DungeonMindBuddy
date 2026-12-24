@@ -2311,3 +2311,32 @@ def test_literal_label_is_independent_of_an_earlier_possessive(label):
     for text in (f"Connect Ash and Briar using {label}. Ash is Briar’s mentor.",
                  f"Ash is Briar’s mentor. Connect Ash and Briar using {label}."):
         assert not facts.supported_role_target(text, facts.references(view, text), "mentor_of", {"a"})
+
+
+@pytest.mark.parametrize("text, labels, expected", [
+    (SIBLING, ["allied_with", "located_in"], "doesn’t support “sibling of”"),
+    (COMPOUND, ["sibling_of"], "doesn’t support “smuggler at”"),
+    (SIBLING, [], "doesn’t support Graph connections"),
+    ("Create a person named Corvin Vale and connect it to Elira Vale.", ["located_in"], "Which relationship"),
+    (COMPOUND.replace("smuggler there", "guard if possible"), ["sibling_of"], "Which additional"),
+])
+def test_relationship_feedback_precedes_any_write(explorer, monkeypatch, text, labels, expected):
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    before = _read(explorer).json()["graph"]
+    original = graph.action_candidates
+
+    def restricted(*args):
+        view = original(*args)
+        view["graph"]["capabilities"].update(connect=bool(labels), allowed_predicates=labels,
+                                             allows_custom_predicates=False)
+        return view
+
+    monkeypatch.setattr(graph, "action_candidates", restricted)
+    reply = chat.execute(command(text), principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+                         renew=lambda: pytest.fail("unexpected dispatch"), trace=None, calls=[], transport=None)
+    assert expected in reply and "Nothing changed." in reply
+    if "support “" in expected:
+        assert all(f"“{label.replace('_', ' ')}”" in reply for label in labels)
+    else:
+        assert "Available relationships" not in reply
+    assert _read(explorer).json()["graph"] == before
