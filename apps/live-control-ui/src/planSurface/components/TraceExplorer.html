@@ -103,7 +103,7 @@ function detail(parent,label,value,open=false){
 }
 const views=['Step through','Full flow','Timeline','Models','History','Decisions','Evidence','Tools & effects','Performance','Raw record']
 for(const name of views)element($('view'),'option',name)
-let bundle,trace,steps,index=0
+let bundle,trace,steps,allSteps,index=0
 function read(text){
  const json=text.trim()
  const marker='\n\n    {\n      "schema": "buddy_trace_export_v1"'
@@ -153,7 +153,9 @@ function read(text){
   const batches=new Map()
   for(const [key,v] of Object.entries(output?.answers||{})){
    if(!obj(v)||routing)continue
-   const vote={name:key,answer:v,question:body?.questions?.[key]}
+   const candidate=/^candidate_(\d+)$/.exec(key)
+   const annotation=candidate?list(body?.state?.candidates)[Number(candidate[1])]:undefined
+   const vote={name:key,answer:v,question:body?.questions?.[key],annotation,ballotId:id}
    const family=voteFamily(key)
    const timing={group:'decision',time:decided,order:decided??time}
    if(!family){sequence.push({...timing,...vote});continue}
@@ -184,7 +186,7 @@ function read(text){
  sequence.sort((a,b)=>(a.order??a.time??Infinity)-(b.order??b.time??Infinity))
  sequence.unshift(first)
  sequence.push(op?{group:'reply',name:source.outcome,text:pretty(source.result)}:{group:'reply',name:'Buddy reply',text:t.exchange?.assistant_text})
- bundle=data;trace=t;steps=sequence;index=0
+ bundle=data;trace=t;allSteps=sequence;steps=groupRetrieval(sequence);index=0
  $('info').textContent=op?[source.world_id??'Private',source.operation,source.outcome].join(' · '):[t.world_id,t.attempt!=null?'Attempt '+t.attempt:null,t.terminal_status,t.started_at,t.trace_id].filter(Boolean).join(' · ')
  $('warning').textContent=list(data.gaps).join('\n')
  $('workspace').hidden=false;$('import').hidden=true;$('view').selectedIndex=0
@@ -197,6 +199,11 @@ function read(text){
   const result=s.output?.answers?.[s.routing]
   const selected=result?.choice??result?.selected
   if(s.routing&&typeof selected==='string')element(button,'strong',label(selected))
+  if(s.members){
+   const batches=s.members.filter(m=>m.votes)
+   if(batches.length)element(button,'strong',batches.length+(batches.length===1?' batch':' batches'))
+   else element(button,'strong',s.members[0].name)
+  }
   if(s.answer)element(button,'strong',s.answer.choice??s.answer.selected)
   button.onclick=()=>go(i)
  })
@@ -254,7 +261,7 @@ function exchanges(body){
  return null
 }
 function compare(){
- const calls=steps.filter(s=>s.call)
+ const calls=allSteps.filter(s=>s.call)
  const card=element($('display'),'article')
  element(card,'h2','History by call')
  element(card,'p','Compare serialized pairs in order. A difference can be an omission, a reordering or an edit. This view cannot establish what a model attended to.','note')
@@ -445,7 +452,7 @@ function explainRoute(box,s){
   if(events.length&&!events.includes('read'))element(box,'p','No read step was recorded in the agent loop.')
   element(box,'p',events.map(x=>({domain:'Classify domain',world:'Choose action',context:'Prepare context',write:'Write reply',place:'Prepare suggestion',complete:'Complete',read:'Read',review:'Review evidence',choose:'Choose sources'})[x]||label(x)).join(' → '))
  }
- const next=steps[steps.indexOf(s)+1]
+ const next=allSteps[allSteps.indexOf(s)+1]
  if(next)element(box,'p','Next recorded step · '+next.name,'note')
  element(box,'small',op+' · Timing refers to the associated decision, not an extra model call.')
  detail(box,'Recorded selection and controller ID',s.item)
@@ -492,10 +499,62 @@ function explainCheckpoint(box,e){
  detail(box,'Raw record',e)
 }
 
-function renderStep(s,mode){
- const box=element($('display'),'article')
+// Group only adjacent retrieval work. Detail views retain the original events.
+function groupRetrieval(sequence){
+ const ids=new Set(sequence.filter(s=>s.votes).map(s=>s.id))
+ const grouped=[]
+ for(const s of sequence){
+  const belongs=s.route||s.votes||ids.has(s.ballotId)||
+    (s.call&&!s.routing&&ids.has(s.call.provider_attempt_id))
+  if(!belongs){grouped.push(s);continue}
+  let panel=grouped.at(-1)
+  if(!panel?.members){
+   panel={group:'retrieval',name:'Retrieval',time:s.time,members:[]}
+   grouped.push(panel)
+  }
+  panel.members.push(s)
+ }
+ return grouped
+}
+function showRetrieval(box,panel){
+ const batches=panel.members.filter(s=>s.votes)
+ if(!batches.length){
+  for(const s of panel.members)if(s.route)explainRoute(box,s)
+  return
+ }
+ element(box,'p','Jev marked these options for inclusion. Actual reads and citations are recorded separately.','note')
+ for(const batch of batches){
+  const chosen=v=>(v.answer.choice??v.answer.selected)==='include'
+  const yes=batch.votes.filter(chosen),rest=batch.votes.filter(v=>!chosen(v))
+  element(box,'h3',batch.name.replace(' marked for inclusion',''))
+  function annotate(parent,v){
+   const row=element(parent,'section',null,'checkpoint')
+   const source=v.annotation
+   const title=typeof source?.label==='string'?source.label:v.name
+   element(row,'strong',title)
+   const probability=v.answer.probabilities?.include
+   if(Number.isFinite(probability))element(row,'small',' · '+(100*probability).toFixed(1)+'% include')
+   if(typeof source?.kind==='string')element(row,'p',source.kind,'prose')
+   else if(v.question?.instructions)element(row,'p',v.question.instructions,'prose')
+   if(!chosen(v))element(row,'small',v.answer.choice??v.answer.selected??'No choice recorded')
+   fold(row,'Vote details · '+v.name,target=>{
+    if(source)field(target,'Source',source)
+    renderVote(target,v)
+   })
+  }
+  for(const v of yes)annotate(box,v)
+  if(rest.length)fold(box,'Other options · '+rest.length,node=>rest.forEach(v=>annotate(node,v)))
+ }
+ fold(box,'Retrieval steps · '+panel.members.length,node=>{
+  for(const s of panel.members)renderStep(s,'Full flow',node)
+ })
+}
+
+function renderStep(s,mode,parent=$('display')){
+ const box=element(parent,'article')
  element(box,'small',s.group.toUpperCase()+(Number.isFinite(s.time)?' · '+(s.time/1000).toFixed(3)+' s':' · time unavailable'))
  element(box,'h2',s.name)
+ if(s.members){showRetrieval(box,s);return}
  if(s.group==='entry'||s.group==='reply')element(box,'blockquote',s.text??'No captured message')
  if(s.route)explainRoute(box,s);else if(s.item)explainCheckpoint(box,s.item)
  if(s.call){
@@ -576,7 +635,7 @@ function renderVote(box,s){
 function timeline(){
  const panel=$('display')
  const dispatch=[]
- const byCall=new Map(steps.filter(s=>s.call).map(s=>[s.call.provider_attempt_id,s]))
+ const byCall=new Map(allSteps.filter(s=>s.call).map(s=>[s.call.provider_attempt_id,s]))
  // Keep capture-relative offsets separate from the turn collector clock.
  for(const call of bundle.calls){
   const step=byCall.get(call.provider_attempt_id)
@@ -616,7 +675,7 @@ function render(){
  else if(mode==='Timeline')timeline()
  else {
   const groups={'Models':'model','History':'model','Performance':'model','Decisions':'decision','Tools & effects':'tool','Evidence':'evidence'}
-  for(const s of steps)if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode]||(s.route&&['Decisions','Tools & effects'].includes(mode))||(mode==='Decisions'&&s.routing))renderStep(s,mode)
+  for(const s of (mode==='Step through'?steps:allSteps))if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode]||(s.route&&['Decisions','Tools & effects'].includes(mode))||(mode==='Decisions'&&s.routing))renderStep(s,mode)
   if(mode==='Evidence')detail($('display'),'Resolved historical passages',bundle.historical_passages??[],true)
   if(mode==='Tools & effects'||mode==='Full flow'){
    detail($('display'),'Application decisions',trace.decision_actions??[],true)
