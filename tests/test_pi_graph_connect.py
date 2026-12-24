@@ -2510,6 +2510,8 @@ def test_supplied_name_is_not_a_surname_fragment(name):
     command = connect.selected_connected(f"Connect him to {name}", ())
     assert connect.supplied_name(command, name)
     assert not connect.supplied_name(command, "Neil")
+    assert not connect.supplied_name(command, "O")
+    assert not connect.supplied_name(command, "him")
 
 def mock_creation_writer(monkeypatch, arguments):
     import httpx
@@ -2540,3 +2542,10 @@ def test_graph_argument_contract():
         connect.ConnectedArguments.model_validate(sibling_arguments(new_object_end="either"))
     with pytest.raises(ValidationError):
         connect.AddArguments.model_validate(dict(name="Alice", kind="person", requires_other_work="false"))
+
+def test_no_creation_with_invalid_second_sibling(explorer):
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    view = _read(explorer).json()["graph"]
+    command = connect.ConnectedRequest("save", "Corvin Vale", "person", "Elira Vale", "source",
+                                       "sibling_of", kinship=True, link=("Old Mill", "sibling_of"))
+    assert "two people" in connect.bind_connected(command, view)
