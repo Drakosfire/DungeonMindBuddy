@@ -52,7 +52,11 @@ _INSTRUCTIONS = (
     "the GM in user_utterance or earlier_request for this material, never from earlier_reply alone. "
     "Prefer current explicit identifiers. For missing or conflicting identifiers use null. "
     "Copy the campaign identifier verbatim. Otherwise use lore for lore or document for general prose "
-    "and null for session and campaign. For decline return empty title and markdown and null identifiers."
+    "and null for session and campaign. For decline, use an empty title, document kind, null identifiers "
+    "and put your actual reply to the GM in markdown. Continue the conversation naturally. For notes "
+    "or corrections, engage with what changed using the supplied context. Do not assume a save request "
+    "or ask what to save. If the GM explicitly asks for a save and essential information is missing, "
+    "ask only for that information. Never claim a change, lookup or verification on decline."
 )
 
 
@@ -102,10 +106,19 @@ def _discussion(turn, observed, context):
     return history
 
 
+def _describe_creation(data):
+    if not isinstance(data, str):
+        return "Document arguments accepted"
+    if data:
+        return "Writer declined. Buddy selected the chat reply without a document command."
+    return "Writer declined without text. Buddy selected a discussion question."
+
+
 def _materialize(raw, state):
     output = Creation.model_validate(raw)
     if output.mode == "decline":
-        return None, {}
+        # A conversational response cannot become a document command.
+        return output.markdown.strip(), {}
     if output.mode == "copy_reply":
         if output.markdown or not state["completed_exchanges"]:
             raise ValueError("Missing unambiguous previous reply")
@@ -153,9 +166,9 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         document_writer=adapter.budget["providerRoles"]["writer"],
         schema=_schema(), name="create_document", effort="low",
         validate=lambda raw: _materialize(raw, context),
-        empty_reason="Writer declined. Buddy selected its built-in save question.")
-    if result is None:
-        return "I left the World unchanged. What would you like saved as a new document?", None
+        describe=_describe_creation)
+    if isinstance(result, str):
+        return result or "What would you like to explore next?", None
     output, body = result
     world = turn.world_id
     owner._authorize(adapter, world)
