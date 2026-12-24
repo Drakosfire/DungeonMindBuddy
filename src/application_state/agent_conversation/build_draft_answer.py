@@ -260,7 +260,7 @@ def validate_packet(packet, turn, auth):
 
 
 def normalize_native_segment(row, *, draft_record, saved_sections, related_pages, source_basis, index,
-                             projected_pages=False):
+                             projected_pages=False, passage=None):
     """Build work output through actual saved/draft owners, without a legacy packet."""
     from .source_writer_output import project_saved_claim
     from .source_quote_binding import validate_selected_quotes, CURRENT_POLICY
@@ -283,10 +283,18 @@ def normalize_native_segment(row, *, draft_record, saved_sections, related_pages
                         and str(read.read_id) == selected), None)
         if focused is not None:
             material[selected], locate = focused.visible_excerpt()[1], focused.locate
+            if passage is not None:
+                span = focused.offered_spans().get((passage.start, passage.end))
+                def locate(quote):
+                    return span if quote == passage.text else None
         elif projected_pages and selected in material:
             from .model_markdown import retained_quote_locator
             material[selected], locate = retained_quote_locator(material[selected])
-            if isinstance(quotes, list):
+            if passage is not None:
+                original_locator = locate
+                def locate(quote):
+                    return original_locator(quote, passage=passage)
+            elif isinstance(quotes, list):
                 from .source_quote_binding import projected_page_quote
                 quotes = [projected_page_quote(material[selected], quote) for quote in quotes]
         validate_selected_quotes([selected], quotes, material, policy=CURRENT_POLICY, multiple=True)

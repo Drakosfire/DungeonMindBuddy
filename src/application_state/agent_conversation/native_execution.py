@@ -379,6 +379,19 @@ class FocusedRecapRead(Strict):
             raise ValueError("Cannot bind focused recap projection")
         return title[:512], text[:8000], len(title) > 512 or len(text) > 8000
 
+    def offered_spans(self):
+        """Exact visible passage IDs mapped back to saved character coordinates."""
+        from .evidence_selection import EvidenceSelection
+        from .model_markdown import retained_quote_locator
+
+        visible, locate = retained_quote_locator(self.markdown, saved_citations=True)
+        result = {}
+        for p in EvidenceSelection([("focus", visible[:8000])]).passages.values():
+            span = locate(p.text, passage=p)
+            if self.markdown[slice(*span)] == p.text:
+                result[p.start, p.end] = span
+        return result
+
     def locate(self, quote):
         """Map only unambiguous admitted prose back to the saved Markdown."""
         from .model_markdown import retained_quote_locator

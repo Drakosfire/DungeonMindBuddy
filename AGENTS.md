@@ -70,6 +70,14 @@ contextual follow-up and a contrasting request through the actual binding.
 Review the [migration audit](Docs/Reports/REPORT-typed-arguments.md) when
 touching a legacy path. Do not extend legacy exceptions.
 
+### Select evidence by reference
+
+For every tool, let the model select evidence by typed local ID. Buddy derives
+the source, exact quotation and location from the authorized revision shown
+to that call. Never require the model to transcribe a quote or pair it with
+a separate source guess. Reject unknown IDs. Keep authored claims distinct
+from literal excerpts and retain historical readers for saved records.
+
 ### Limits and interruptions
 
 Do not impose token or turn caps without demonstrated need. This includes
