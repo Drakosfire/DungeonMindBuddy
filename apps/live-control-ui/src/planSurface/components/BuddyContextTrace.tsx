@@ -1,3 +1,4 @@
+import { TraceExplorer } from "./TraceExplorer"
 import { TraceTabContext } from './ConversationReplyDetails'
 import { BuddyTraceTimeline } from './BuddyTraceTimeline'
 import { nativeRetrievalActivity } from './nativeRetrievalActivity'
@@ -260,7 +261,7 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
   const rows = traceRows(trace.observations)
   const last = trace.observations.at(-1)
   const passages = trace.observations.filter((event): event is BuddyTraceSourcePassage => event.kind === 'source_passage' || event.kind === 'source_passage_reuse')
-  const copy = <CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} />
+  const copy = <><CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} /><TraceExplorer key={trace.trace_id} trace={trace} /></>
   const diagnostics = <details onToggle={event => setPromptOpen(event.currentTarget.open)}>
     <summary>The Prompt</summary>
     {promptOpen && <BuddyPromptInspector trace={trace} />}

@@ -570,3 +570,46 @@ describe('Copy trace exchange', () => {
     expect(buddyTraceText(trace([]))).toContain('Original message unavailable.')
   })
 })
+
+import { explorerPage } from './TraceExplorer'
+it('embeds exported traces as inert data without changing scripts or model text', () => {
+  const saved = trace([])
+  const unsafe = '</script><img src="x" onerror="alert(1)"> $& $1'
+  const bundle: exportApi.TraceExport = {schema: 'buddy_trace_export_v1',
+    trace:{...saved, exchange:{user_text:unsafe,assistant_text:'saved'}},
+    calls:[],prompts:{},historical_passages:[],gaps:['Unavailable']}
+  const doc = new DOMParser().parseFromString(explorerPage(bundle),'text/html')
+  expect(doc.querySelector('img')).toBeNull()
+  expect(JSON.parse(doc.getElementById('embedded')!.textContent!)).toEqual(bundle)
+  expect(doc.querySelectorAll('script')).toHaveLength(2)
+  expect(explorerPage()).not.toContain(unsafe)
+})
+
+it('preserves the open inspector on same-attempt refresh and restores focus on Escape', async () => {
+  const t = trace([])
+  vi.spyOn(exportApi,'loadTraceExport').mockResolvedValue({
+    schema:'buddy_trace_export_v1',trace:t,calls:[],prompts:{},historical_passages:[],gaps:[]})
+  const prototype = HTMLDialogElement.prototype
+  const saved = Object.getOwnPropertyDescriptors(prototype)
+  Object.defineProperty(prototype,'showModal',{configurable:true,value(this:HTMLDialogElement){this.open=true}})
+  Object.defineProperty(prototype,'close',{configurable:true,value(this:HTMLDialogElement){this.open=false}})
+  try {
+    const {rerender}=render(<BuddyContextTrace ownerActive={false} trace={t}/>)
+    fireEvent.click(screen.getByText('Diagnostics',{selector:'summary'}))
+    const button=screen.getByRole('button',{name:'Explore trace'})
+    fireEvent.click(button)
+    const viewer=await screen.findByTitle('Private trace')
+    rerender(<BuddyContextTrace ownerActive={false} trace={{...t,closed_at:null}}/>)
+    expect(screen.getByTitle('Private trace')).toBe(viewer)
+    expect(exportApi.loadTraceExport).toHaveBeenCalledTimes(1)
+    fireEvent(screen.getByRole('dialog'),new Event('cancel',{cancelable:true}))
+    await waitFor(()=>expect(button).toHaveFocus())
+    expect(screen.queryByRole('dialog')).toBeNull()
+  } finally {
+    for(const key of ['showModal','close']){
+      if(saved[key]) Object.defineProperty(prototype,key,saved[key])
+      else Reflect.deleteProperty(prototype,key)
+    }
+    vi.restoreAllMocks()
+  }
+})
