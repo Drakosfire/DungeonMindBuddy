@@ -285,8 +285,13 @@ def retained_quote_locator(markdown, *, saved_citations=False):
             shift += size - (right - left)
         return position - shift
 
-    def locate(quote):
-        span = unique_quote_span(visible, quote)
+    def locate(quote, *, passage=None):
+        if passage is not None:
+            span = (passage.start, passage.end)
+            if quote != passage.text or visible[slice(*span)] != quote:
+                raise ValueError("Selected passage changed")
+        else:
+            span = unique_quote_span(visible, quote)
         if span is None:
             return None
         return boundary(span[0], end=False), boundary(span[1], end=True)
