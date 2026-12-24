@@ -48,7 +48,8 @@ def qualify_loss(*, stage, dsn, world, request, post, recover, check_reads, tmp_
         async def counted(req):
             if name == "decision":
                 questions = json.loads(req.content)["questions"]
-                record("selection" if any(k.startswith("candidate_") for k in questions) else "opening")
+                record("domain" if set(questions) == {"domain"} else
+                       "selection" if any(k.startswith("candidate_") for k in questions) else "opening")
             else:
                 record(name)
             return await dispatch(req)
@@ -131,5 +132,6 @@ def qualify_loss(*, stage, dsn, world, request, post, recover, check_reads, tmp_
         assert turn.revision > status["revision"]
     assert calls.count("query") == calls.count("retrieval") == 1, calls
     assert calls.count("writer") == int(stage != "retrieval")
+    assert calls[:2] == ["domain", "opening"] and calls.count("domain") == 1, calls
     assert calls.count("opening") == 1, calls
     assert calls.count("selection") == int(stage != "retrieval"), calls

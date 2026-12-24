@@ -1078,7 +1078,16 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             body=json.loads(request.content)
             opening=body["state"].get("surface")=="play"
             if opening:
-                assert starts == ["world"] * (1 + len(self.calls))
+                assert starts == ["domain"] * (1 + len(self.calls))
+                if set(body["questions"]) == {"domain"}:
+                    self.domain_request = body
+                    keys = body["questions"]["domain"]["criteria"]
+                    vote = dict(type="choice", choice="remember", confidence=1.,
+                                probabilities={k:float(k=="remember") for k in keys})
+                    return httpx2.Response(200,request=request,json=dict(model="jev-1.14.0",
+                        answers={"domain":vote},usage=dict(input_tokens=31,output_tokens=7)))
+                assert self.domain_request["state"] == body["state"]
+                assert body["questions"]["requested_work"]["instructions"].startswith("Requested help: Remember.")
             if not opening and mode not in {'automatic','rules','graph'}:
                 return await super().handle_async_request(request)
             self.calls.append(request)
@@ -1269,7 +1278,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert refused.value.code == 'native_source_access_denied'
         assert len(decisions.calls) == 2 and not wire.calls
     response=execute_agent_turn(request,**kwargs)
-    assert starts == (["world", "revision_write"] if recover_writer else ["world"])
+    assert starts == (["domain", "revision_write"] if recover_writer else ["domain"])
     if recover_writer:
         assert wire.adapter.turn.attempt == interrupted.attempt
         prefix = interrupted.graph_context_execution.events
@@ -1469,9 +1478,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 assert history_row.play_context.settled_world_graph == response.play_context.settled_world_graph
     if mode=='work':
         followup=request.model_copy(update={'turn_id':str(uuid4()),'message':'Continue from my previous request.'})
-        assert starts == ["world"]  # replay did not start a second agent
+        assert starts == ["domain"]  # replay did not start a second agent
         next_reply=execute_agent_turn(followup,**kwargs)
-        assert starts == ["world", "world"]
+        assert starts == ["domain", "domain"]
         assert next_reply.answer.status=='ok'
         state=json.loads(decisions.calls[-1].content)['state']
         assert state['prior_dialogue']==[dict(role='user',content=request.message),
@@ -1503,6 +1512,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert denied.value.status_code == 403
     if mode == "work":
         assert appended == [
+            'native_retrieval_authorized_v1', 'provider_outcome', 'provider_outcome',
             'native_retrieval_authorized_v1', 'provider_outcome',
             'provider_outcome', 'native_play_intent_selected_v1',
         ] * 2  # The ordinary question and its follow-up use the same opening checkpoint.

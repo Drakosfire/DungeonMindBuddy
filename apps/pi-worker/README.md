@@ -156,3 +156,10 @@ and a lowercase SHA256 commitment to the vote. Pi appends that object to
 the basis before requesting `world` (Action). Only Action may choose
 from the existing menu. The vote never adds tools. An absent version
 keeps the previous protocol. Resume does not request a new domain.
+
+When an earlier question is open, its registered null-work owner may
+resolve the message before the Domain request leaves the host. In that
+case Pi binds `{continuation: owner}` instead of a vote and accepts only
+that owner's null-work answer without revision. A topic change still
+takes the full Domain and Action path. An explicit question control goes
+straight to the existing owner.
