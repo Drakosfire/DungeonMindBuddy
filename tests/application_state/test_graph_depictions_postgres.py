@@ -159,3 +159,61 @@ def test_visual_reading_reclaims_work_and_preserves_original(application_state_d
             "SELECT state, attempts, reading FROM media.visual_reading WHERE asset_id = %s",
             (image,),
         ).fetchall() == [("failed", 2, None)]
+
+
+def test_visual_diagnostics_retries_scoped_to_original_then_deleted(application_state_dsn):
+    from application_state.media_deletion import removal
+    from application_state.visual_evidence import (
+        admit_visual_reading, claim_visual_reading, settle_visual_reading, visual_diagnostics,
+    )
+    owner = "visual:private"
+    original = saved_image(owner)
+    asset = original["asset_id"]
+    with unit_of_work() as conn:
+        admit_visual_reading(conn, asset)
+    first = claim_visual_reading()
+    assert settle_visual_reading(first, None, retryable=True, diagnostic={"first": "failed"})
+    assert not settle_visual_reading(first, None, diagnostic={"late": "duplicate"})
+    with unit_of_work() as conn:
+        conn.execute("UPDATE media.visual_reading SET due_at=now() WHERE asset_id=%s", (asset,))
+    second = claim_visual_reading()
+    assert second.attempt == 2
+    assert settle_visual_reading(second, {"regions":[]}, diagnostic={"second": "read"})
+    assert claim_visual_reading() is None
+    assert visual_diagnostics(asset, "other")["records"] == []
+    assert visual_diagnostics(asset, owner) == {
+        "state":"complete", "attempts":2, "records":[
+            {"attempt":1,"trace":{"first":"failed"}},
+            {"attempt":2,"trace":{"second":"read"}},
+        ],
+    }
+    with removal(asset, owner, original["created_at"], "staged"):
+        pass
+    with unit_of_work() as conn:
+        assert not conn.execute("SELECT 1 FROM media.visual_reading WHERE asset_id=%s", (asset,)).fetchall()
+
+
+def test_visual_settlement_waits_for_concurrent_asset_removal(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from application_state.visual_evidence import admit_visual_reading, claim_visual_reading, settle_visual_reading
+    asset = saved_image("visual:race")["asset_id"]
+    with unit_of_work() as conn:
+        admit_visual_reading(conn, asset)
+    work = claim_visual_reading()
+    with ThreadPoolExecutor(1) as pool:
+        with unit_of_work() as conn:
+            conn.execute("SELECT 1 FROM media.storage WHERE asset_id=%s FOR UPDATE", (asset,))
+            future = pool.submit(settle_visual_reading, work, None, diagnostic={"late": True})
+            for _ in range(100):
+                conn.execute("SELECT pg_stat_clear_snapshot()")
+                if future.done() or conn.execute(
+                    "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid)))"
+                ).fetchone()[0]:
+                    break
+                conn.execute("SELECT pg_sleep(0.01)")
+            else:
+                pytest.fail("settlement never waited on deletion")
+            assert not future.done()
+            for table in ("visual_reading", "map_original", "storage", "asset"):
+                conn.execute(f"DELETE FROM media.{table} WHERE asset_id=%s", (asset,))
+        assert future.result(timeout=5) is False
