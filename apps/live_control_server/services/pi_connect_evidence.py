@@ -1,7 +1,6 @@
 """Group references by identity and resolve a complete directed fact before offering a write."""
 
 from dataclasses import dataclass
-from unicodedata import category
 
 from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
 from . import native_graph_explorer as explorer
@@ -128,40 +127,13 @@ def references(graph, message, *, context="", hits=None):
     return References(groups, labels, required, search_alias, fragments, positions)
 
 
-def separate_setting(message, refs, setting, decision):
-    """Check a separate quoted context and a contiguous witness for the relationship."""
-    phrase = decision.get("context_phrase", "").casefold().strip()
-    text = message.casefold()
-    if not phrase or text.count(phrase) != 1:
-        return False
-    first = text.index(phrase)
-    last = first + len(phrase)
-    spans = refs.positions[setting]
-    if not all(first <= left and right <= last for left, right in spans):
-        return False
-    # An isolated name cannot also serve as its own contextual evidence.
-    if not any(c.isalnum() for i, c in enumerate(phrase, first) if not any(a <= i < b for a, b in spans)):
-        return False
-    # A quoted heading or aside must stand apart from the assertion. This
-    # only verifies the boundary of supplied evidence, never selects a role.
-    def detached(side, edge):
-        adjacent = side.lstrip(" \t")
-        return not adjacent or adjacent[0] in "\r\n" or any(
-            category(c).startswith("P") for c in (edge, adjacent[0]))
-
-    if not (detached(text[:first][::-1], phrase[0]) and detached(text[last:], phrase[-1])):
-        return False
-    predicate = decision["predicate"]
-    participants = [span for alias in (decision["source"], decision["target"]) for span in refs.positions[alias]]
-    start = min(left for left, _ in participants)
-    end = max(right for _, right in participants)
-    for label in (predicate, predicate.removesuffix("_of")):
-        for form in (label, label.replace("_", " ")):
-            for match in name_matches(form, message.casefold()):
-                left, right = min(start, match.start()), max(end, match.end())
-                if last <= left or right <= first:
-                    return True
-    return False
+def setting_aliases(graph, refs):
+    """Only a known location may narrow a question about an ambiguous name."""
+    if len(refs.explicit) != 2 or len(refs.fragments) != 1:
+        return []
+    locations = {node["id"] for node in graph["nodes"] if node.get("kind") == "location"}
+    return [key for key in refs.explicit if len(refs.groups[key]) == 1
+            and refs.groups[key][0].object_id in locations]
 
 
 def directed(command, envelope, refs, decision):
@@ -196,7 +168,7 @@ def directed(command, envelope, refs, decision):
         if (decision["action"] != "resolve" or omitted != {context} or context not in refs.explicit
                 or not used <= refs.positions.keys()
                 or len(options) < 2 or len(fixed) != 1 or len(refs.fragments) != 1
-                or not separate_setting(command.message, refs, context, decision)
+                or context not in setting_aliases(envelope["graph"], refs)
                 or {p.object_id for p in refs.groups[context]} & {p.object_id for p in (*options, *fixed)}):
             return "Which names belong in the relationship? Nothing changed."
         omitted = set()
@@ -272,8 +244,8 @@ async def resolve(action, command, hits=None):
             state["mentions"] = [alias for _, alias in sorted(
                 (span, alias) for alias in refs.competing for span in refs.positions[alias]
             )]
-            if len(refs.explicit) == 2 and len(refs.fragments) == 1:
-                state["possible_settings"] = list(refs.explicit)
+            if settings := setting_aliases(graph, refs):
+                state["possible_settings"] = settings
                 actions.append("resolve")
             if len(refs.explicit) > 2:
                 actions.append("named_role")

@@ -1538,6 +1538,7 @@ class ToolArgumentOwnership(unittest.TestCase):
         # exceptions in REPORT-typed-arguments.md are migrated.
         typed = {"graph_add", "graph_create_and_connect", "write_document", "edit_document"}
         structured = {"undo_document", "prepare_combat", "revise_passage"}
+        # Connect now selects the setting by alias. Literal predicate menu filtering remains.
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
 
