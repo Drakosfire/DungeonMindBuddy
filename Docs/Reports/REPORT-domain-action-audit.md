@@ -63,6 +63,26 @@ Keep the edit action fixed. The writer uses the full conversation to identify th
 
 The selected undo_document action has one remaining argument, the reference to the saved change. A named reference must still match the title in the request and the latest eligible receipt. An unnamed reference follows the verified conversation history. Unresolved references receive a question without reversal. The journal verifies actor, version, dependencies and the original result independently. The baseline row 06 describes the former instruction. Wrong Action choices still count as routing failures even if no effect occurred.
 
+### Session 32 edit and reversal
+
+[Edit #8908](https://github.com/Drakosfire/DungeonMindBuddy/pull/8908) and [Undo #8910](https://github.com/Drakosfire/DungeonMindBuddy/pull/8910) use the existing seven-turn Elderwyld case. Four setup exchanges are scripted. The last three requests save the recap, append exactly one paragraph, then reverse that edit. Compare with [the original run](https://github.com/Drakosfire/DungeonOverMind/pull/378). These are isolated call comparisons, not seven fresh turns.
+
+| Request | Original → revised elapsed | Input tokens | Output tokens | Result |
+| --- | ---: | ---: | ---: | --- |
+| Action for save | 193 → 720 ms | 1469 → 1506 | 192 → 192 | write_document |
+| Action for edit | 214 → 370 ms | 1514 → 1551 | 192 → 192 | edit_document |
+| Edit writer | 748 → 1412 ms | 637 → 699 | 39 → 39 | Exact append to previous document |
+| Action for Undo | 181 → 301 ms | 1298 → 1335 | 140 → 140 | undo_document |
+| Undo writer | 888 → 979 ms | 443 → 474 | 63 → 38 | Previous result, no title override |
+
+[Registration 383](https://github.com/Drakosfire/DungeonOverMind/pull/383) measured the three Action requests and edit writer with the original Domain choices and retained creation and reversal outputs. [Registration 384](https://github.com/Drakosfire/DungeonOverMind/pull/384) changed only the Undo writer instructions and schema against that history. Both verified all seven reopened turns, exact exported model requests and responses, the original session and campaign, the precise append and restoration of the pre-edit text. All 51 original pages retained their revisions. Reversing creation restored the initial page set.
+
+All five individual observations were slower. No accuracy gain on this already passing journey. Estimated Luna list cost for the edit changed from $0.0000832 to $0.0000894 and reversal from $0.0000758 to $0.0000664 using [planner rates](../../src/llm/planner_pricing.py). No billed costs or comparable Jev prices were retained. Replayed calls do not establish end-to-end latency.
+
+**Signed-in verification.** After [#8909 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51633626896), Home created a temporary lore page in a dedicated verification World. A chat-only correction specified dawn and rejected noon. “Apply that correction to the saved document now” reached the settled edit writer with the earlier turns. The creation and edit links had the same page ID. A fresh Build tab showed dawn and the intact neighboring sentence. The edit receipt button restored dusk after reload. The creation button then reversed the temporary page. The test thread was removed. This check does not establish signed-in Elderwyld coverage or conversational Undo.
+
+After [#8911 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51635491791), a second signed-in Home thread created a separate page, changed one word from red to blue and requested “Undo that.” Build showed blue before the reversal and red after reload, with the neighboring sentence intact. Copy trace included the complete three-message GM history, the settled undo_document instruction and the previous target with null title. Both links identified the same page. The creation receipt reversed the remaining test page and the test thread was removed. No live campaign was modified.
+
 ## Downstream register
 
 Paths below are relative to [services](../../apps/live_control_server/services/) or [agent_conversation](../../src/application_state/agent_conversation/). Numbers refer to the baseline. **Conflict** identifies another intent decision or silent substitution. **Inspect** requires effect or trace proof before changing a rule. **Keep** identifies a necessary boundary. Each row gives the verification needed for closure.
