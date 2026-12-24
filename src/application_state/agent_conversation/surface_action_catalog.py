@@ -155,7 +155,7 @@ CONNECT = Capability(
     "Show the proposed relationship or its effect first. Do not save it.",
     "Save this directed fact.",
     connect_objective.PendingIdentity, connect_objective.Continuation, connect_objective.verified_change,
-    ("build", "plan", "index"),
+    ("build", "plan", "index", "workspace"),
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
     proposal_type=connect_objective.ConnectionProposal, trace_links=frozenset({"assertion_id"}),
 )
@@ -221,14 +221,14 @@ ADD = Capability(
     "Save one named person or location as a standalone World Graph object now. "
     "Inventing or describing a character, place or story idea in chat requests no save.",
     None, "Create one standalone Graph object.", None, None, None,
-    ("build", "plan"), trace_links=frozenset({"node_id"}),
+    ("build", "plan", "workspace"), trace_links=frozenset({"node_id"}),
 )
 CREATE_CONNECTED = Capability(
     "graph_create_and_connect",
     "Save a new named object and its directed connection to an existing World Graph object now. "
     "Discussing possible relationships or drafting a story requests no save.",
     None, "Create a new object and connect it to one existing object in one Graph commit.",
-    None, None, None, ("build", "plan"), trace_links=frozenset({"node_id", "assertion_id"}),
+    None, None, None, ("build", "plan", "workspace"), trace_links=frozenset({"node_id", "assertion_id"}),
 )
 from . import document_undo
 
