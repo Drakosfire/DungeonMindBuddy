@@ -97,3 +97,60 @@ response hashes, full supplied state, ordered decisions and complete
 position coverage. No writer, evidence read, application effect or
 delivery was exercised. End-to-end quality, citation integrity and
 signed-in performance remain unproven. No production promotion.
+
+## Follow-up experiments
+
+Retain Change. Hold both new Action variants. These are development
+comparisons against retained calls. No new paired latency or delivery claim.
+Each follow-up covered all 127 positions. Replay verified request and
+response bytes, receipt bindings and distinct new generation IDs. Two
+repeat inputs in each follow-up use the corresponding measured vote.
+
+### Does Edit better separate revisions from operations?
+
+[373](https://github.com/Drakosfire/DungeonOverMind/pull/373) at 1b45d839,
+receipt ecdcd7ef873878c2061781d2. Only the key and three references to
+Change in D became Edit. Score Edit against the frozen Change label.
+Six positions without a primary remain outside primary accuracy. One
+tie counts as a miss. No second decision was requested.
+
+| Measure | Change | Edit |
+| --- | ---: | ---: |
+| Primary across cohorts | 103/121 | 98/121 |
+| Acceptable including alternatives | 110/121 | 107/121 |
+| Primary on v1 | 81/98 | 76/98 |
+| Primary on retained Elderwyld | 14/15 | 14/15 |
+| Revision recall | 28/34 | 26/34 |
+| Make recall | 17/24 | 16/24 |
+| Run recall | 26/27 | 26/27 |
+| Non-revision primary selected as revision | 4 | 6 |
+
+Ten position choices changed. Edit recovered a Make request for a separate
+page. Placing saved artwork above the map and replacing a published session
+both moved from correct revision to Run. The retained critique moved from
+Remember to Edit, both incorrect. These observations cannot isolate
+sampling variation. The 125 new Domain calls used 78,769 input and 8,644
+output tokens, median 173.39 ms, p95 211.63 ms, gateway cost USD 0.003308298.
+
+### Does restoring all offered actions fix the omissions?
+
+Both tests retain the D vote. Both got 15/16 retained actions and 14 joint,
+2/2 exchange and 6/6 explanation actions. Both still chose document creation
+for material supplied after a refresh. These were votes only.
+
+| Action variant | v1 correct | v1 joint | Fresh calls | Median / p95 ms | Input / output tokens | Gateway USD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full menu | 92 | 79 | 122 | 184.64 / 289.95 | 147950 / 42882 | 0.006213900 |
+| Advisory goal and explicit guidance | 88 | 77 | 125 | 208.78 / 299.66 | 157564 / 43297 | 0.006617688 |
+
+[371](https://github.com/Drakosfire/DungeonOverMind/pull/371) at 643cf033,
+receipt 19b25c352b8966fa8e6ef7e8. Three additional unchanged requests
+reused prior D decisions. Four gains and one loss against D. The loss
+turned inspection of an existing roster into building an encounter.
+Against the original control there was one gain and two losses.
+
+[372](https://github.com/Drakosfire/DungeonOverMind/pull/372) at 7312c5d3,
+receipt 6ae3055ba247fb623a216d22. Keeping the full menu, this replaced
+the goal prefix with a tentative interpretation and guidance on inspection,
+discussion and pending requests. It retained the roster error and lost
+five positions against control with no gains. One Action tie counts as a miss.
