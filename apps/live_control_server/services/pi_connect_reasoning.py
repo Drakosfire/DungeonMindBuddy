@@ -10,6 +10,10 @@ If direction and role are clear, supply the fact even for group aliases. The hos
 Read each pair as source → predicate → target. The source is the grammatical subject or
 role holder. Preserve explicit From and To even for passive predicates. For “K is watched by D”,
 choose K → D and watched_by. Match the entire fact to one pair.
+In counterpart give the alias of the object the relationship points to. For a possessive
+role this is the possessor, including when the holder is named first. For identify only,
+use alternatives if the unresolved group is the counterpart. Never use an unrelated
+background possessive to determine the requested fact. If the direction conflicts, return missing_relationship.
 Mention order in a list of participants does not decide direction. The clause stating the relationship does.
 Give the exact relationship as a lowercase snake_case predicate. Preserve inflection. Never paraphrase.
 - Possessive constructions must use role_of. In "Between K and D, D is K’s mentor", D holds the role,
@@ -112,6 +116,8 @@ async def interpret(action, state):
                           **role, missing=choice(["source", "target"]))),
         "missing_relationship": {},
     }
+    for key in ("connect", "resolve", "named_role", "identify"):
+        fields[key]["counterpart"] = choice([*objects, "alternatives"]) if key == "identify" else endpoint
     variants = {key: dict(action=choice([key]), **fields[key]) for key in state["actions"]}
     schema = closed({"decision": {"anyOf": [closed(v) for v in variants.values()]}})
 
