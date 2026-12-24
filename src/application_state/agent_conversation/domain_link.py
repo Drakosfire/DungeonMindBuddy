@@ -1,0 +1,92 @@
+"""Link two Jev requests to one compiled opening without sharing host identifiers."""
+from hashlib import sha256
+import json
+from typing import Literal
+from uuid import UUID
+
+from generationengine.types import DecisionRequest, DecisionResult
+from pydantic import BaseModel, ConfigDict
+
+from .help_domain import prepare_domain_v1, selected_domain_v1
+from .jev_retrieval_contract import (
+    Digest, NativePlayIntentDecisionInputV1, NativeRetrievalDecisionInputV2,
+    prepare_decision, validate_choice_wire,
+)
+from .source_writer_output import strict_json
+
+
+class DomainLinkV1(BaseModel):
+    """Host commitment. Verify against retained evidence before admitting Action."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    version: Literal["domain_v1"] = "domain_v1"
+    provider_attempt_id: UUID
+    decision_request_id: UUID
+    parent_sha256: Digest
+    envelope_sha256: Digest
+    response_sha256: Digest
+    selected: Literal["remember", "understand", "imagine", "decide", "make", "change", "run"]
+
+    def pi_vote(self):
+        data = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        return {"selected": self.selected, "receipt": sha256(data.encode()).hexdigest()}
+
+
+def _opening(parent):
+    if type(parent) is not NativePlayIntentDecisionInputV1 and (
+        type(parent) is not NativeRetrievalDecisionInputV2 or not parent.world_opening_version
+        or parent.dialogue and parent.history_format != "complete_v2"
+    ):
+        raise ValueError("Domain requires a current conversation opening")
+    return prepare_decision(parent)
+
+
+def bind_domain_v1(parent, request: bytes, response: str) -> DomainLinkV1:
+    """Recompute from the original parent, exact provider body and retained GE result."""
+    question = prepare_domain_v1(_opening(parent))
+    validate_choice_wire(question, request, descriptions=True, ordered_state=True)
+    wire = strict_json(request)
+    criteria = wire["questions"]["domain"]["criteria"]
+    if tuple(criteria) != question.questions[0].options:
+        raise ValueError("Domain order changed")
+    result = DecisionResult.model_validate(strict_json(response))
+    return DomainLinkV1(
+        provider_attempt_id=parent.parent_attempt_id, decision_request_id=parent.request_id,
+        parent_sha256=parent.digest, envelope_sha256=sha256(request).hexdigest(),
+        response_sha256=sha256(response.encode()).hexdigest(), selected=selected_domain_v1(result),
+    )
+
+
+def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
+    """Only the two per-call identities may change. Preserve every offered choice."""
+    if parent.parent_attempt_id == link.provider_attempt_id or parent.request_id == link.decision_request_id:
+        raise ValueError("Action requires a distinct provider attempt and decision request")
+    prior = parent.model_copy(update={
+        "parent_attempt_id": link.provider_attempt_id, "request_id": link.decision_request_id,
+    })
+    if prior.digest != link.parent_sha256:
+        raise ValueError("Action differs from the original Domain opening")
+    opening = _opening(parent)
+    questions = tuple(
+        question.model_copy(update={"question": f"Requested help: {link.selected.title()}. {question.question}"})
+        if question.name == "requested_work" else question
+        for question in opening.questions
+    )
+    return opening.model_copy(update={"questions": questions})
+
+
+def verify_action_v1(parent, link: DomainLinkV1, *, domain_request: bytes, domain_response: str,
+                     action_request: bytes) -> None:
+    """Replay from independently retained provider evidence, never a predicted vote."""
+    expected = prepare_action_v1(parent, link)
+    prior = parent.model_copy(update={
+        "parent_attempt_id": link.provider_attempt_id, "request_id": link.decision_request_id,
+    })
+    if bind_domain_v1(prior, domain_request, domain_response) != link:
+        raise ValueError("Action does not follow the retained Domain result")
+    validate_choice_wire(expected, action_request, descriptions=True, ordered_state=True)
+    questions = strict_json(action_request)["questions"]
+    if tuple(questions) != tuple(q.name for q in expected.questions) or any(
+        tuple(questions[q.name]["criteria"]) != q.options for q in expected.questions
+    ):
+        raise ValueError("Action menu order changed")

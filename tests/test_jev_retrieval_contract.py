@@ -1333,3 +1333,84 @@ def test_domain_preserves_active_session_history_and_rejects_unrelated_surfaces(
     assert domain.state["prior_dialogue"][1]["content"] == "Everyone froze."
     with pytest.raises(ValueError, match="World or Play work opening"):
         prepare_domain_v1(opening.model_copy(update={"state": dict(opening.state, surface="unexpected")}))
+
+
+def _domain_pair():
+    from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    parent = NativeRetrievalDecisionInputV2(
+        request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="Should I change it?", candidates=(), source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v4", source_scope="optional_v1", draft_origin="plan", saved_origin="plan",
+        suggestion_origin="plan", result_format="proposal_v1", history_format="complete_v2",
+        dialogue=({"role": "user", "content": "Earlier"}, {"role": "assistant", "content": "A draft"}),
+    )
+    decision = prepare_domain_v1(prepare_decision(parent))
+    q, = decision.questions
+    request = dict(model=decision.model, state=decision.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})
+    answer = ChoiceDecisionAnswer(selected="decide", probabilities={k: float(k == "decide") for k in q.options})
+    response = result(answers={"domain": answer}).model_dump_json()
+    return parent, request, response
+
+
+def test_domain_link_preserves_context_and_scope_without_repeating_host_fields():
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+
+    parent, request, response = _domain_pair()
+    link = bind_domain_v1(parent, json.dumps(request).encode(), response)
+    action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+    original = prepare_decision(parent)
+    guided = prepare_action_v1(action, link)
+    assert guided.state == original.state
+    assert guided.questions[1:] == original.questions[1:]
+    assert guided.questions[0].model_copy(update={"question": original.questions[0].question}) == original.questions[0]
+    assert guided.questions[0].question == "Requested help: Decide. " + original.questions[0].question
+    assert link.pi_vote()["selected"] == "decide"
+    assert link.pi_vote()["receipt"] not in guided.model_dump_json()
+    assert link.pi_vote() != bind_domain_v1(parent, json.dumps(request).encode(), response+" ").pi_vote()
+    for change in (dict(request_id=parent.request_id), dict(parent_attempt_id=parent.parent_attempt_id),
+                   dict(scope_sha256="c"*64), dict(question="Write it"), dict(dialogue=()),
+                   dict(source_scope=None), dict(suggestion_origin=None, result_format=None)):
+        with pytest.raises(ValueError):
+            prepare_action_v1(action.model_copy(update=change), link)
+
+
+def test_domain_link_rejects_modified_request_and_invalid_response():
+    from application_state.agent_conversation.domain_link import bind_domain_v1
+
+    parent, request, response = _domain_pair()
+    with pytest.raises(ValueError):
+        bind_domain_v1(parent, json.dumps(request).encode(), result().model_dump_json())
+    with pytest.raises(ValueError):
+        bind_domain_v1(parent, json.dumps(request | {"state": {}}).encode(), response)
+    q = request["questions"]["domain"]
+    q["criteria"] = dict(reversed(q["criteria"].items()))
+    with pytest.raises(ValueError, match="order"):
+        bind_domain_v1(parent, json.dumps(request).encode(), response)
+
+
+def test_action_replay_binds_both_requests_and_the_actual_domain_vote():
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1, verify_action_v1
+
+    parent, request, response = _domain_pair()
+    raw = json.dumps(request).encode()
+    link = bind_domain_v1(parent, raw, response)
+    action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+    guided = prepare_action_v1(action, link)
+    ballot = dict(model=guided.model, state=guided.state, questions={
+        q.name: dict(type="choice", instructions=q.question, criteria=q.option_descriptions)
+        for q in guided.questions})
+    evidence = dict(domain_request=raw, domain_response=response, action_request=json.dumps(ballot).encode())
+    verify_action_v1(action, link, **evidence)
+    for field in ("domain_request", "domain_response"):
+        with pytest.raises(ValueError, match="retained Domain"):
+            verify_action_v1(action, link, **(evidence | {field: evidence[field] + (b" " if field == "domain_request" else " ")}))
+    with pytest.raises(ValueError, match="retained Domain"):
+        verify_action_v1(action, link.model_copy(update={"selected": "run"}), **evidence)
+    work = ballot["questions"]["requested_work"]
+    work["criteria"] = dict(reversed(work["criteria"].items()))
+    with pytest.raises(ValueError, match="order"):
+        verify_action_v1(action, link, **(evidence | {"action_request": json.dumps(ballot).encode()}))
