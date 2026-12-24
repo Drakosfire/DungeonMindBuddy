@@ -8,7 +8,8 @@ from .build_jev_writer import MODEL
 
 
 async def resolve_arguments(action, state, *, instructions, schema, name, effort, validate,
-                            evidence=None, turn=None, document_writer=None):
+                            evidence=None, turn=None, document_writer=None,
+                            describe=None):
     from generationengine import GenerationClient, TextRequest
     from generationengine.text_dispatch import TextDispatchGate
     from .plan_jev_writer import PlanWriterProvider
@@ -144,7 +145,19 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
         answer = strict_json(raw)
         if evidence is not None:
             return evidence.accept(admitted, raw, answer, call)
-        data, fields = validate(answer)
+        from .provider_transcript import application_step
+        try:
+            data, fields = validate(answer)
+        except Exception:
+            application_step(admitted.attempt_id, name, "Argument validation failed")
+            raise
+        outcome = "No arguments accepted" if data is None else "Arguments accepted"
+        if describe is not None:
+            try:
+                outcome = describe(data)
+            except Exception:
+                outcome = "Interpretation label unavailable"
+        application_step(admitted.attempt_id, name, outcome)
         if action.observe:
             action.observe(
                 dict(

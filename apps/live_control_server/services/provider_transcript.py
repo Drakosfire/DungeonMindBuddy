@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from hashlib import sha256
 import json
 import logging
@@ -128,6 +129,19 @@ def _finish(call):
         call["omission"] = "undecodable_response"
 
 
+_application = ContextVar("transcript_application", default=None)
+
+
+def application_step(attempt_id, operation, outcome):
+    """Attach only host-selected labels to the exact originating transport."""
+    record = _application.get()
+    if record is not None:
+        try:
+            record(str(attempt_id), operation, outcome)
+        except Exception:
+            logging.getLogger(__name__).warning("Application step unavailable")
+
+
 @contextmanager
 def capture_dispatch(adapter):
     calls = {}
@@ -156,10 +170,18 @@ def capture_dispatch(adapter):
                 call["_bytes"].extend(event.body)
                 call["chunks"] += 1
 
+    def record(attempt, operation, outcome):
+        with lock:
+            if attempt in calls:
+                calls[attempt].setdefault("application", []).append(
+                    dict(operation=operation, outcome=outcome, dispatch_ms=(monotonic()-started)*1000))
+
+    token = _application.set(record)
     try:
         with observe_dispatch(observe):
             yield
     finally:
+        _application.reset(token)
         try:
             with lock:
                 trace = getattr(adapter.context_capture, "trace", None)

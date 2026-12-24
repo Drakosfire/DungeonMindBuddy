@@ -9,6 +9,7 @@ export interface CapturedCall {
   request: string
   response?: string
   omission?: string
+  application?: {operation:string; outcome:string; dispatch_ms:number}[]
   phase: string
   start_ms: number
   elapsed_ms: number
