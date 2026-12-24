@@ -121,7 +121,18 @@ def _finish(call):
             if not decoder.eof or decoder.unused_data:
                 raise ValueError()
         text = chunks.decode("utf-8")
-        if _safe_response(text):
+        if call.get("provider") == "fal":
+            # Image results carry bearer URLs. Only expose a positive list
+            # of numeric metadata and a digest of the unmodified result.
+            call["response_sha256"] = sha256(chunks).hexdigest()
+            call["omission"] = "image_result_links_withheld"
+            body = json.loads(text)
+            if isinstance(body, dict) and isinstance(body.get("images"), list):
+                call["image_metadata"] = [
+                    {k: item[k] for k in ("width", "height") if type(item.get(k)) is int}
+                    for item in body["images"] if isinstance(item, dict)
+                ]
+        elif _safe_response(text):
             call["response"] = text
         else:
             call["omission"] = "provider_error_or_unknown_format"

@@ -67,7 +67,7 @@ export function TraceExplorer({trace}: {trace: BuddyTurnContextTrace | Operation
 
 export interface OperationTrace {
   schema: 'buddy_operation_trace_v1'
-  world_id: string
+  world_id: string | null
   operation: string
   outcome: string
   calls: {model: string; phase: string}[]

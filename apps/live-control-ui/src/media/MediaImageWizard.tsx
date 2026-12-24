@@ -1,3 +1,4 @@
+import {OperationDiagnostics, type OperationTrace} from '../planSurface/components/TraceExplorer';
 import {resumeLibrary} from "./useToolboxImages";
 import { importWorldImage } from "./importWorldImage";
 import { useSelectedWorld } from '../selectedWorld/SelectedWorldContext';
@@ -15,7 +16,7 @@ import { getNativeGraphAccessGeneration } from '../api/liveApi';
 type Model = { id: string; label: string; formats: string[]; controls: string[]; description?: string };
 export type GeneratedMediaImage = { data_url: string; media_type: string; asset_id: string; state: string; delivery_url?: string | null };
 export type MediaRecord = { asset_id: string; state: string; mime_type: string; data_url?: string; delivery_url?: string | null; created_at: string; provenance: { origin?: string; prompt?: string; authored_prompt?: string; model?: string; settings?: Record<string, unknown> } };
-export type ImageGenerationResult = { images: GeneratedMediaImage[]; model: string; prompt: string; observation?: { latency_ms?: number; cost_usd?: number | null } };
+export type ImageGenerationResult = { trace?: OperationTrace; images: GeneratedMediaImage[]; model: string; prompt: string; observation?: { latency_ms?: number; cost_usd?: number | null } };
 export type ImageGenerationInput = { prompt: string; model: string; width: number; height: number; options: Record<string, string | number>; purpose?: 'illustration' | 'map'; preparation_id?: string };
 type CatalogModel = { endpoint_id: string; metadata: Record<string, unknown>; executable_model: string | null; selectable: boolean };
 type CatalogPage = { models: CatalogModel[]; next_cursor: string | null; has_more: boolean; fetched_at: string };
@@ -32,7 +33,7 @@ export type ImageGenerationPort = {
 async function request(path: string, input?: ImageGenerationInput | Record<string, never>) {
   const { response } = await authenticatedApiFetch(`/api/live/media/images/${path}`, input ? { method: 'POST', body: JSON.stringify(input) } : undefined);
   const body = await response.json();
-  if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : body.detail?.message ?? 'Image generation is unavailable.');
+  if (!response.ok) throw Object.assign(new Error(typeof body.detail === 'string' ? body.detail : body.detail?.message ?? 'Image generation is unavailable.'),{trace:body.trace});
   return body;
 }
 const livePort: ImageGenerationPort = {
@@ -122,6 +123,8 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const saveBusy = useRef(false);
+  const [diagnostic,inspect]=useState<OperationTrace>();
+  useEffect(()=>inspect(undefined),[worldId]);
   const [completion, setCompletion] = useState<GeneratedMediaImage | null>(null);
   const libraryOpenRef = useRef(initialView === "library");
   const initialLibraryPending = useRef(initialView === "library");
@@ -173,6 +176,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   const submit = async () => {
     if (inFlight.current || !model || !configured || !libraryReady || !prompt.trim()) return;
     if (seed && model.controls.includes('seed') && (!/^\d+$/.test(seed) || Number(seed) > 4294967295)) { setError('Seed must be a whole number from 0 to 4294967295.'); return; }
+    inspect(undefined);
     inFlight.current = true; libraryOpenRef.current = false; setPending(true); setError('');
     const [width, height] = shape.split('x').map(Number);
     const options: Record<string, string | number> = { output_format: format };
@@ -188,6 +192,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         ? await request(`generate?world_id=${encodeURIComponent(worldId)}`, input)
         : await port.generate(input);
       if (!scopeIsCurrent()) return;
+      inspect(generated.trace);
       tourImage?.generated(generated.images.map(image=>image.asset_id),generated.model,tourScope);
       setCompletion(generated.images[0] ?? null);
       if (libraryOpenRef.current) {
@@ -199,7 +204,12 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       // Keep the reader's library selection visible; completion is always reachable in chrome.
       if (!libraryOpenRef.current) setResult(generated);
     }
-    catch (error) { if (scopeIsCurrent()) setError(error instanceof Error ? error.message : 'Image generation did not complete.'); }
+    catch (error) {
+      if (scopeIsCurrent()) {
+        inspect((error as {trace?: OperationTrace})?.trace);
+        setError(error instanceof Error ? error.message : 'Image generation did not complete.');
+      }
+    }
     finally { inFlight.current = false; setPending(false); }
   };
   const openLibrary = async (more = false) => {
@@ -241,6 +251,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         setBackground(typeof options?.background === 'string' ? options.background : 'opaque');
         setSeed(typeof options?.seed === 'number' ? String(options.seed) : '');
       }
+      inspect(undefined);
       setResult({ prompt: record.provenance.prompt ?? prompt, model: savedModel, images: [{ asset_id: record.asset_id, media_type: record.mime_type, data_url: record.data_url ?? '', state: record.state, delivery_url: record.delivery_url }] });
       setLibraryOpen(false);
     } catch (error) { if (sequence === browseSequence.current) setError(error instanceof Error ? error.message : 'This image could not be opened.'); }
@@ -315,6 +326,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       if (!mounted.current) return;
       setLibrary(items => items.filter(item => item.asset_id !== id));
       setUploads(items => items.filter(item => item.asset_id !== id));
+      inspect(undefined);
       setCompletion(item => item?.asset_id === id ? null : item);
       setResult(previous => {
         if (!previous) return null;
@@ -375,6 +387,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
                 if (record.asset_id !== assetId || !['staged', 'ready'].includes(record.state) || !(record.data_url || record.delivery_url))
                   throw new Error('The alternative could not be opened. Your current image is unchanged.');
                 const replacement = {asset_id:record.asset_id, state:record.state, media_type:record.mime_type, data_url:record.data_url ?? '', delivery_url:record.delivery_url};
+                inspect(undefined);
                 setResult({...parent, images:parent.images.map(item => item.asset_id === image.asset_id ? replacement : item), prompt:record.provenance.prompt ?? parent.prompt, model:record.provenance.model ?? parent.model});
                 setCompletion(replacement);
               };
@@ -448,6 +461,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       {library.length > 0 && <button type="button" disabled={libraryBusy || uploading} onClick={() => openLibrary(true)}>More images</button>}
       </section>}
     {!libraryReady && models.length > 0 && <p role="status">The media library needs database setup before generation.</p>}
+    {diagnostic && diagnostic.world_id === (worldId ?? null) && <OperationDiagnostics trace={diagnostic}/>}
     {error && <p role="alert">{error}</p>}
     {models.length > 0 && !configured && <p role="status">Connect the server’s fal credential to generate images.</p>}
     {!libraryOpen && <fieldset disabled={pending || placing || saving !== null} className="media-image-wizard__creation">

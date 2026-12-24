@@ -2,12 +2,12 @@ import { authenticatedApiFetch, getNativeGraphAccessGeneration } from '../api/li
 import { MEDIA_ASSET_ID } from './mediaReferences';
 export type ImageEditMode='image_to_image'|'new';
 export type ImageContext={asset_id:string;content_sha256:string};
-export type ImageCandidate={asset_id:string;parent_asset_id:string;state:string;model:string};
+export type ImageCandidate={trace?:import('../planSurface/components/TraceExplorer').OperationTrace;asset_id:string;parent_asset_id:string;state:string;model:string};
 async function read(path:string, generation:number, init:RequestInit) {
  const {response,requestEpoch}=await authenticatedApiFetch(`/api/live/media/images/${path}`,init);
  const body=await response.json();
  if(requestEpoch!==generation||generation!==getNativeGraphAccessGeneration())throw new Error('Access changed. Reopen the image edit menu.');
- if(!response.ok)throw new Error(typeof body.detail==='string'?body.detail:body.detail?.message??'The image request could not be confirmed. Check your library before trying again.');
+ if(!response.ok)throw Object.assign(new Error(typeof body.detail==='string'?body.detail:body.detail?.message??'The image request could not be confirmed. Check your library before trying again.'),{trace:body.trace});
  return body;
 }
 export async function imageEditContext(assetId:string,generation:number,signal:AbortSignal):Promise<ImageContext> {

@@ -136,7 +136,51 @@ def _image_failure_message(error: GenerationEngineError, unavailable: str) -> st
     return unavailable
 
 
+async def _image_diagnostics(run, recheck, world_id, operation):
+    from fastapi.responses import JSONResponse
+    from apps.live_control_server.services.provider_transcript import capture_calls, operation_trace
+
+    with capture_calls() as calls:
+        try:
+            result = await run()
+        except HTTPException as error:
+            if error.status_code < 500 or not calls:
+                raise
+            failed = error
+            result = None
+    recheck()
+    if result is None:
+        record = operation_trace(world_id, operation, calls, "Failed", failed.detail)
+        return JSONResponse({"detail": failed.detail, "trace": record}, status_code=failed.status_code,
+                            headers={"Cache-Control": "no-store"})
+    retained = [{k: row[k] for k in ("asset_id", "state") if k in row}
+                for row in result.get("images", [result])]
+    record = operation_trace(world_id, operation, calls, "Staged for review",
+                             {"retained": retained, "observation": result.get("observation")})
+    return {**result, "trace": record}
+
+
 @router.post("/generate")
+async def preview_with_trace(
+    body: ImagePreviewRequest, request: Request, response: Response, world_id: str | None = None,
+):
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+
+    def run():
+        return generate_image_preview(body, request, response, world_id)
+
+    def recheck():
+        if getattr(request.state, "guest_build_world", None):
+            from apps.live_control_server.services.guest_build_access import require_guest_build_world
+            require_guest_build_world(request, world_id)
+        elif world_id:
+            require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+        else:
+            enforce_native_graph_gm(request)
+
+    return await _image_diagnostics(run, recheck, world_id, "Image generation")
+
+
 async def generate_image_preview(
     body: ImagePreviewRequest, request: Request, response: Response, world_id: str | None = None,
 ):
@@ -227,6 +271,19 @@ class ContextualImageRequest(BaseModel):
 
 
 @router.post('/{asset_id}/regenerate')
+async def regenerate_with_trace(asset_id: UUID, body: ContextualImageRequest, request: Request, response: Response):
+    owner = _saved_artwork_owner(request, asset_id)
+
+    def recheck():
+        if _saved_artwork_owner(request, asset_id) != owner:
+            raise HTTPException(403, detail="Image access denied.")
+
+    return await _image_diagnostics(
+        lambda: regenerate_image(asset_id, body, request, response), recheck,
+        None, f"Image edit · {asset_id}",
+    )
+
+
 async def regenerate_image(asset_id: UUID, body: ContextualImageRequest, request: Request, response: Response):
     """Retain a new candidate; never mutate the source or its occurrences."""
     from apps.live_control_server.services import hosted_auth

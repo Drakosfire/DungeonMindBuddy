@@ -75,7 +75,7 @@ function read(text){
  const legacy=source.schema==='dmb_turn_context_trace_v1'
  const data=legacy?{trace:source,calls:[],prompts:{},gaps:['Legacy trace · exact provider bodies may be unavailable.']}:source
  const op=source.schema==='buddy_operation_trace_v1'
- if(op&&![source.operation,source.world_id,source.outcome].every(x=>typeof x==='string'))throw Error()
+ if(op&&![source.operation,source.world_id??'',source.outcome].every(x=>typeof x==='string'))throw Error()
  const t=op?{observations:[],world_id:source.world_id}:data.trace
  if((!op&&((!legacy&&data.schema!=='buddy_trace_export_v1')||t?.schema!=='dmb_turn_context_trace_v1'))||!Array.isArray(t.observations)||!t.observations.every(obj)||!Array.isArray(data.calls)||!data.calls.every(obj))throw Error()
  if(legacy&&!t.exchange&&!json.startsWith('{')){
@@ -92,7 +92,7 @@ function read(text){
   if(!byId.has(id))byId.set(id,{provider_attempt_id:id,model:event.model,events:[],request:data.prompts?.[id]})
   byId.get(id).events.push(event)
  }
- const sequence=[op?{name:source.operation,group:'entry',text:source.world_id}:{name:'GM message',group:'entry',text:t.exchange?.user_text}]
+ const sequence=[op?{name:source.operation,group:'entry',text:source.world_id??'Selected asset or local operation'}:{name:'GM message',group:'entry',text:t.exchange?.user_text}]
  for(const call of byId.values()){
   const id=call.provider_attempt_id
   const snapshot=t.observations.flatMap(o=>list(o.materials)).filter(m=>m?.item_id?.split(":").includes(id))
@@ -129,7 +129,7 @@ function read(text){
  sequence.unshift(first)
  sequence.push(op?{group:'reply',name:source.outcome,text:pretty(source.result)}:{group:'reply',name:'Buddy reply',text:t.exchange?.assistant_text})
  bundle=data;trace=t;steps=sequence;index=0
- $('info').textContent=op?[source.world_id,source.operation,source.outcome].join(' · '):[t.world_id,'Attempt '+t.attempt,t.terminal_status,t.started_at,t.trace_id].join(' · ')
+ $('info').textContent=op?[source.world_id??'Private',source.operation,source.outcome].join(' · '):[t.world_id,'Attempt '+t.attempt,t.terminal_status,t.started_at,t.trace_id].join(' · ')
  $('warning').textContent=list(data.gaps).join('\n')
  $('workspace').hidden=false;$('import').hidden=true;$('view').selectedIndex=0
  $('flow').replaceChildren()
@@ -209,6 +209,7 @@ function renderStep(s,mode){
   const cost=u?.cost_usd??s.output?.observation?.cost_usd
   const estimate=u?.provider==='typesafe'&&/^(typesafe-ai[/])?jev-1[.](13|14)[.]0$/.test(c.model)&&Number.isFinite(u?.input_tokens)?u.input_tokens*.042/1000000:null
   element(box,'p',[(duration==null?'Duration unavailable':Math.round(duration)+' ms'),(u?.input_tokens??'?')+' in',(u?.output_tokens??'?')+' out',cost!=null?'$'+cost:estimate==null?'Cost unavailable':'$'+estimate.toFixed(6)+' list estimate (Oct 2026)'].join(' · '))
+  if(c.image_metadata)detail(box,'Image metadata · private links withheld',c.image_metadata,true)
   if(mode==='Performance')return
   if(mode==='History'||mode==='Step through')history(box,s.body)
   const grid=element(box,'div',null,'grid')
