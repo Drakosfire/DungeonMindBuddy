@@ -195,8 +195,10 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch, application_state
         assert client.post(review_path.replace("world-a", "world-b"), json=payload,
                            headers=auth).status_code == 404
         assert calls == []
-        review = client.post(review_path, json=payload, headers=auth)
+        review = client.post(review_path, json=payload | {"trace": True}, headers=auth)
         assert review.status_code == 200, review.text
+        assert review.headers["cache-control"] == "no-store"
+        assert review.json()["trace"]["result"]["region"] == review.json()["region"]
         assert review.json()["text"] == "Armor Class 16"
         assert all(review.json()["region"][key] == value for key, value in locator.items())
         assert calls == [(body, 1)]
@@ -211,12 +213,27 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch, application_state
             )
 
         monkeypatch.setattr(build_pdf_capture_review, "review_capture", failed_review)
+        diagnostic = client.post(review_path, json=payload | {"trace": True}, headers=auth)
+        assert diagnostic.status_code == 503
+        assert diagnostic.json()["trace"]["outcome"] == "Failed"
         failed = client.post(review_path, json=payload, headers=auth)
         assert failed.status_code == 503
         assert failed.headers["content-type"].startswith("application/json")
         assert failed.json() == {
             "detail": "Buddy could not review this capture. Check provider configuration and retry."
         }
+
+        for review_fn in (review_capture, failed_review):
+            with monkeypatch.context() as patch:
+                async def rebind(png, instruction):
+                    patch.setattr(native_world_source_admission, "_source_world_binding",
+                                  lambda *_: SimpleNamespace(native_world_id="other"))
+                    return await review_fn(png, instruction)
+
+                patch.setattr(build_pdf_capture_review, "review_capture", rebind)
+                changed = client.post(review_path, json=payload | {"trace": True}, headers=auth)
+                assert changed.status_code == 409
+                assert changed.json() == {"detail": "The World changed. Open the PDF again."}
 
         import json
         from pathlib import Path

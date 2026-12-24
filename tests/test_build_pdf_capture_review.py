@@ -18,11 +18,15 @@ def test_capture_review_sends_exact_crop_and_instruction(monkeypatch, instructio
         requests.append(json.loads(request.content))
         return httpx.Response(400, json={"error": {"message": "fixture stop"}})
 
-    with pytest.raises(GenerationEngineError):
+    from apps.live_control_server.services.provider_transcript import capture_calls
+    with capture_calls() as calls, pytest.raises(GenerationEngineError):
         asyncio.run(review.review_capture(
             b"fixture", instruction, transport=httpx.MockTransport(handle),
         ))
 
+    call, = calls.values()
+    assert json.loads(call["request"]) == requests[0]
+    assert call["status"] == 400 and "response" not in call
     assert len(requests) == 1
     body = requests[0]
     assert body["input"] == [{

@@ -487,3 +487,4 @@ wrap on narrow screens. Warn that the trace includes uploaded content.
 Players returns the owner a no-store response on explicit trace requests.
 The UI keeps the extraction trace in memory until another scan, file change
 or closing the review. It never includes diagnostics in saved sheet data.
+Build applies the same pattern to Ask Buddy about this capture, scoped to the submitted crop and cleared on a new read.
