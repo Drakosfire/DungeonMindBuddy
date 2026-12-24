@@ -2349,3 +2349,54 @@ def test_relationship_feedback_only_lists_usable_choices():
     assert "part of" not in primary and "guard--captain" not in primary
     secondary = connect.relationship_problem(caps, "guard_at", "ambiguous", additional=True)
     assert "No supported relationship" in secondary and "guard later" not in secondary
+
+
+@pytest.mark.parametrize("name,extra,accepted", [
+    ("Corvin Vale", False, True), (None, False, False), ("Corvin Vale", True, False),
+    ("Invented", False, False), ("Corv", False, False), ("him", False, False),
+])
+def test_selected_add_reference(monkeypatch, name, extra, accepted):
+    from apps.live_control_server.services import action_arguments
+    rows = (dict(role="assistant", content="How about Corvin Vale?"),) + (
+        dict(role="user", content="Keep talking."), dict(role="assistant", content="Of course.")) * 5
+    command = connect.selected_add("Add a person named him", rows)
+    assert not command.name
+    grant = connect.Dispatch(capability=command.tool, turn_id=uuid4(), attempt=1)
+    command = connect.replace(command, dispatch=grant)
+
+    async def resolve(action, state, **kwargs):
+        assert state == dict(request=command.message, dialogue=rows)
+        assert kwargs["name"] == "graph_add_arguments"
+        return kwargs["validate"](dict(name=name, kind="person", requires_other_work=extra))[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+    result = asyncio.run(connect.resolve_add(None, command))
+    assert bool(result) == accepted
+    if accepted:
+        assert result.name == name and result.dispatch is grant
+        action = connect.GraphAdd({}, result, None, None, None, None, [])
+        assert asyncio.run(action.choose(command.message)).arguments == dict(name="requested", kind="person")
+
+
+def test_selected_add_no_partial_compound():
+    command = connect.selected_add(COMPOUND, ())
+    assert not command.name
+    assert asyncio.run(connect.resolve_add(None, connect.replace(command, dispatch=object()))) is None
+
+
+
+def test_selected_add_prior_name_duplicate(explorer, monkeypatch):
+    from apps.live_control_server.services import action_arguments
+    _seed_objects(explorer, person="Corvin Vale", location="Northern Watch")
+    key = uuid4()
+    request = connect.selected_add("Add him", (dict(role="assistant", content="Corvin Vale"),))
+    grant = connect.Dispatch(capability=request.tool, turn_id=key, attempt=1)
+
+    async def resolve(action, state, **kwargs):
+        return kwargs["validate"](dict(name="Corvin Vale", kind="person", requires_other_work=False))[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+    result = chat.execute(connect.replace(request, dispatch=grant), principal=explorer.principal,
+                          world_id="managed", turn_id=str(key), trace=None, transport=None,
+                          calls=[], renew=lambda: None, run_action=lambda _: pytest.fail("duplicate write"))
+    assert "already exists" in result
