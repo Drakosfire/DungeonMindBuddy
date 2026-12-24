@@ -408,7 +408,7 @@ class Run:
                 record,
                 directory,
                 arm="candidate",
-                journey=journey.Journey(record, steps),
+                journey=journey.Journey(record, steps, quote_only=True),
                 experiment={"version":"world_experiment_v1"},
             )
         )

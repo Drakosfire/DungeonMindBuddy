@@ -473,7 +473,7 @@ const labels = {
   prepared_roster: "Prepared combat roster",
 };
 
-async function reopen(page, saved, index, timeout = 5000) {
+async function reopen(page, saved, index, timeout = 5000, quoteOnly = false) {
   const claim = saved.citation_preview.answer_segments[index];
   const { read_id } = claim;
   const path =
@@ -502,7 +502,7 @@ async function reopen(page, saved, index, timeout = 5000) {
     page.waitForResponse(
       (r) =>
         r.request().method() === "GET" &&
-        r.url() === contextual,
+        r.url() === (quoteOnly ? original : contextual),
       { timeout },
     ),
     button.click({ timeout }),
@@ -513,6 +513,11 @@ async function reopen(page, saved, index, timeout = 5000) {
     name: "Opened source passage",
     exact: true,
   });
+  if (quoteOnly) {
+    const quote = panel.getByText(data.quote, { exact: true });
+    await quote.waitFor({ state: "visible", timeout });
+    return { data, visibleQuote: await quote.innerText() };
+  }
   const extra = Object.hasOwn(data, "passage_context");
   const target = extra ? panel.locator("p > mark") : panel.locator(".world-plan-agent-answer").getByText(data.quote, {exact:true});
   await target.waitFor({ state: "visible", timeout });

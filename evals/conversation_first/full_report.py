@@ -212,7 +212,7 @@ def early_recall(root, start, steps, *, writer_sources=False):
 
 
 def journey_report(root, *, writer_sources=False):
-    evidence, rows = journey_replay.replay(root / "lab/supplemental/run")
+    evidence, rows = journey_replay.replay(root / "lab/supplemental/run", legacy=True)
     obs = journey_review.browser(evidence)
     coverage = [
         ("supplemental/" + k, e["capture"]["saved"]["client_turn_id"])

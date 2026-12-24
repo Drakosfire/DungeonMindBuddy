@@ -20,7 +20,8 @@ PAGES = {
 class Journey:
     routes = {path for path, _ in PAGES.values()}
 
-    def __init__(self, record, steps):
+    def __init__(self, record, steps, *, quote_only=False):
+        self.quote_only = quote_only
         self.record = record
         self.steps = {step["id"]: step for step in steps}
         self.initial = self.target(steps[0]["page"], direct=True)
@@ -41,6 +42,7 @@ class Journey:
         if name == "Combat Tracker":
             params.update(encounter=row["other"]["template"]["encounter_id"])
         return dict(
+            **({"quoteOnly": True} if self.quote_only else {}),
             name=name,
             path=path,
             params=params,
