@@ -100,8 +100,10 @@ async function invoke(start: unknown) {
   const revisionOffered = registered && "objective" in start;
   const document = world && "document" in start;
   const resumed = !!start && typeof start === "object" && "resume" in start;
-  fields(start, "phase", "messages", ...(document ? ["document"] : []), ...(bound ? ["session"] : []), ...(resumed ? ["resume"] : []), ...(responsesOffered ? ["responses"] : []),
+  const domainFirst = registered && "domain" in start;
+  fields(start, "phase", "messages", ...(domainFirst ? ["domain"] : []), ...(document ? ["document"] : []), ...(bound ? ["session"] : []), ...(resumed ? ["resume"] : []), ...(responsesOffered ? ["responses"] : []),
     ...(revisionOffered ? ["objective"] : []), ...(actionsOffered ? ["actions"] : []), ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
+  if (domainFirst && start.domain !== "v1") throw Error();
   if (Number(world) + Number(resumed) + Number(named) !== 1
       || start.phase !== (document ? "document" : world ? "world" : resumed ? "resume" : "decide")) throw Error();
   if (!Array.isArray(start.messages) || !start.messages.length || (!resumed && !bound && !document && !(start.messages.length % 2))) throw Error();
@@ -564,7 +566,24 @@ async function invoke(start: unknown) {
       let callId: string | undefined;
       let args = {};
       if (stage === "opening") {
-        const opening = initial(textEntries(context.messages));
+        const opening: unknown[] = initial(textEntries(context.messages));
+        let continuing = false;
+        if (domainFirst) {
+          opening.push("domain_v1");
+          const vote = await ask("domain", digestOf(opening));
+          if (vote && typeof vote === "object" && Object.hasOwn(vote, "continuation")) {
+            fields(vote, "continuation");
+            if (!actions.some(a => a.work === null && a.owner === vote.continuation)) throw Error();
+            continuing = true;
+            opening.push({continuation: vote.continuation});
+          } else {
+            fields(vote, "selected", "receipt");
+            if (typeof vote.selected !== "string" ||
+                !["remember", "understand", "imagine", "decide", "make", "change", "run"].includes(vote.selected) ||
+                typeof vote.receipt !== "string" || !/^[a-f0-9]{64}$/.test(vote.receipt)) throw Error();
+            opening.push({selected: vote.selected, receipt: vote.receipt});
+          }
+        }
         const result = await ask(document ? "document" : "world", digestOf(opening));
         firstOffer = !!result && typeof result === "object" && Object.hasOwn(result, "research");
         fields(result, "work", document ? "selection" : "revision", ...(firstOffer ? ["research"] : []));
@@ -575,6 +594,7 @@ async function invoke(start: unknown) {
         if (document && (typeof result.selection !== "string" || !/^[a-f0-9]{64}$/.test(result.selection))) throw Error();
         if (typeof revision !== "boolean" || (work !== null && (typeof work !== "string" || !menu.includes(work))))
           throw Error();
+        if (domainFirst && (continuing !== (work === null) || (continuing && revision))) throw Error();
         binding = digestOf([...opening, result]);
         const proposal = !revision && proposals.find(p => p.name === work);
         activeAction = actions.find(a => a.work === work);

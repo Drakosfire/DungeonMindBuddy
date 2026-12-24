@@ -7,7 +7,8 @@ type Call = Extract<BuddyTraceObservation, { kind: 'provider_call' }>
 type Failure = Extract<BuddyTraceObservation, { kind: 'failure' }>
 
 const questions: Record<string, string> = {
-  requested_work: 'Identify what kind of work the request needs',
+  domain: 'Domain · What kind of help was requested?',
+  requested_work: 'Action · How should Buddy help?',
   source_need: 'Decide whether to look up sources',
   source_scope: 'Choose which sources to use',
   graph_need: 'Decide whether the World Graph is needed',

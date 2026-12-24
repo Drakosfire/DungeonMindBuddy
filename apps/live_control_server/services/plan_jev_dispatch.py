@@ -170,7 +170,13 @@ def verify_initial_input(view, request, work, parent):
     raw = view["payloadJson"].encode()
     if len(raw) != view["payloadUtf8Bytes"] or sha256(raw).hexdigest() != view["payloadSha256"]:
         raise ValueError("Plan Jev wire bytes changed before claim")
-    (validate_requested_work_wire if isinstance(parent, PlanRequestedWorkInputV1) else validate_wire_body)(parent, raw)
+    if set(json.loads(raw).get("questions", {})) == {"domain"}:
+        from application_state.agent_conversation.domain_link import _opening
+        from application_state.agent_conversation.help_domain import prepare_domain_v1
+        from application_state.agent_conversation.jev_retrieval_contract import validate_choice_wire
+        validate_choice_wire(prepare_domain_v1(_opening(parent)), raw, descriptions=True, ordered_state=True)
+    else:
+        (validate_requested_work_wire if isinstance(parent, PlanRequestedWorkInputV1) else validate_wire_body)(parent, raw)
 
 
 def _pending_ballot_identity(turn):
@@ -404,7 +410,12 @@ class PlanJevDispatch:
         # else, including the immutable session projection, must already be fixed.
         if not self.session_opening:
             return None
-        payload = self.parent.model_dump_json(by_alias=True, exclude={"parent_attempt_id", "scope_sha256"})
+        # Pi started with Domain's decision ID. Action has a separate call ID
+        # while the original session and its content must still match.
+        parent = self.parent
+        if self.domain_evidence:
+            parent = parent.model_copy(update={"request_id": self.domain_step.decision_request_id})
+        payload = parent.model_dump_json(by_alias=True, exclude={"parent_attempt_id", "scope_sha256"})
         return sha256(payload.encode()).hexdigest()
 
     def world_menu(self):
@@ -428,6 +439,32 @@ class PlanJevDispatch:
         from .conversation_opening import registered_actions
         actions = registered_actions(self.adapter, menu)
         return menu, reads, proposals, actions, responses
+
+    domain_step = None
+    domain_evidence = None
+
+    def domain_ballot(self):
+        """Fork the compiled opening before either provider attempt starts."""
+        from copy import copy
+        from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+        if self.prepared is not None or self.domain_step is not None or self._world_request is None:
+            raise ValueError("Domain requires an unconsumed opening")
+        ballot = copy(self)
+        ballot._sdk_preparation = ExitStack()
+        ballot.domain_step = "domain_v1"
+        ballot._world_request = prepare_domain_v1(self._world_request)
+        return ballot
+
+    def follow_domain(self, ballot):
+        from application_state.agent_conversation.domain_link import prepare_action_v1
+
+        link = ballot.domain_vote
+        self.parent = ballot.parent.model_copy(update={"request_id": uuid4(), "parent_attempt_id": uuid4()})
+        self._world_request = prepare_action_v1(self.parent, link)
+        self.domain_step = link
+        self.domain_evidence = ballot.domain_evidence
+        return link.pi_vote()
 
     def world_observation(self):
         """Expose the exact model-safe ballot, never its authority or private handles."""
@@ -551,7 +588,13 @@ class PlanJevDispatch:
             author_scope = type(self.parent) is NativePlanAuthorScopeParentV1
             semantic = author_scope or isinstance(self.parent, PlanRequestedWorkInputV1)
             with measure("controller_wire_validation"):
-                if semantic:
+                if self.domain_step is not None:
+                    from application_state.agent_conversation.jev_retrieval_contract import (
+                        validate_prepared_identity, validate_choice_wire,
+                    )
+                    validate_prepared_identity(prepared)
+                    validate_choice_wire(self._world_request, prepared.body, descriptions=True, ordered_state=True)
+                elif semantic:
                     validate_prepared_requested_work(self.parent,prepared)
                 else:
                     validate_prepared_decision(self.parent,prepared,controller_accounting=self._native_accounting())
@@ -585,6 +628,9 @@ class PlanJevDispatch:
                     a.failure = AgentTurnServiceError(str(exc), code="provider_envelope_over_budget",
                         status_code=413, provider_dispatched=False)
                     return False
+            elif self.domain_evidence:
+                if a.fence is None:
+                    raise ValueError("Action lost the Domain claim")
             elif not author_scope:
                 try:
                     self._claim_view(view)
@@ -635,6 +681,8 @@ class PlanJevDispatch:
                 auth_type, auth_kind = NativePlanAuthorScopeAuthorizedV1, 'native_plan_author_scope_authorized_v1'
             scope_binding = getattr(self.parent, 'author_scope_binding', None)
             opening_fields = {'author_scope_event_id': scope_binding.observation_event_id} if scope_binding else {}
+            if self.domain_step is not None:
+                opening_fields["domain_step"] = self.domain_step
             if play_opening:
                 opening_fields["play_intent_opening"] = True
             if author_scope and self.parent.intent_opening is not None:
@@ -670,7 +718,7 @@ class PlanJevDispatch:
                     a.context_capture.authorize_plan_intent(view, auth, self.proof))
             else:
                 a.turn = _require_fresh_execution_append(a.fence.append(
-                    "authorize_plan_jev_provider", "authorization", auth, producer_proof=self.proof))
+                    "authorize_plan_jev_provider", "authorization", auth, producer_proof=self.proof | (self.domain_evidence or {})))
             a.last_provider_attempt_id = auth.provider_attempt_id
             if not combined:
                 a._capture_prepared_prompt(view, auth)
@@ -680,7 +728,8 @@ class PlanJevDispatch:
                 capture_draft_context(a)
             self.prepared, self.authorization = prepared, auth
             from .world_observation import provider
-            provider("opening" if self._world_request is not None else "ballot", self, prepared)
+            provider("domain" if self.domain_step == "domain_v1" else
+                     "opening" if self._world_request is not None else "ballot", self, prepared)
             return True
 
     def record(self, event):
@@ -744,6 +793,12 @@ class PlanJevDispatch:
                         "item_id": f"{capture_name}:{self.authorization.provider_attempt_id}",
                         "state": "model_context", "role": "assistant", "text": raw}]})
             from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
+            if self.domain_step == "domain_v1":
+                from application_state.agent_conversation.domain_link import bind_domain_v1
+
+                self.domain_vote = bind_domain_v1(self.parent, self.prepared.body, raw)
+                self.domain_evidence = dict(domain_request_json=self.prepared.body.decode(), domain_response_json=raw)
+                return self.domain_vote
             if type(self.authorization) is NativePlanAuthorScopeAuthorizedV1:
                 return self._acknowledge_author_scope(result, raw)
             preparation.enter_context(measure("controller_selection_preparation"))

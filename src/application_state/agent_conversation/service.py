@@ -3042,13 +3042,21 @@ class AgentConversationService:
             if isinstance(event, PlanJevProviderAuthorizedV1):
                 from .plan_jev_decision import verify_input
                 try:
-                    parent=verify_input(turn, event, plan_jev_input_proof)
+                    from .domain_link import DomainLinkV1
+                    if type(event) is NativeRetrievalAuthorizedV1 and isinstance(event.domain_step, DomainLinkV1):
+                        from .native_retrieval import verify_input as verify_native
+                        captured = conn.execute("SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s",
+                            (turn.turn_id, turn.attempt)).fetchone()
+                        parent = verify_native(turn, event, plan_jev_input_proof, domain_trace=captured[0] if captured else None)
+                    else:
+                        parent = verify_input(turn, event, plan_jev_input_proof)
                     if getattr(parent, "revision_objective", None) is not None:
                         from .revision_objective import verify_focus_locked
                         verify_focus_locked(conn, turn, parent.revision_objective)
                     if (type(execution) is SurfaceNativeExecutionV1
                             and type(execution.policy.action) is NativePlayActionV1
-                            and not any(type(prior) is NativeRetrievalAuthorizedV1 for prior in execution.events)):
+                            and not any(type(prior) is NativeRetrievalAuthorizedV1 and prior.domain_step != "domain_v1"
+                                        for prior in execution.events)):
                         from .native_play_work import proof_from_host,validate_owner_locked
                         _frame,_sessions,proof=proof_from_host(turn.graph_context_receipt.work_context,
                             turn.provenance,parent.play_work,turn.idempotency_key)

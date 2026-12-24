@@ -417,3 +417,52 @@ Extend [existing turn ownership](../../src/application_state/agent_conversation/
 Default to Jev for semantic choices. Use deterministic code for known continuations, validation and readback. Test selective escalation on unresolved J01 cases before adopting it in production. Preserve existing specialist calls with defined purposes. Never let an escalation substitute a target or expand authority.
 
 At the first compositional milestone compare Jev-first, a general reasoning control and selective escalation in the isolated benchmark harness. Hold tools, fixtures, provider budgets, retrieval, permissions and scoring constant. Count all calls and costs. Compare complete outcomes, wrong destinations, avoidable questions, first useful response and p95 time. Keep alternate strategies out of production dispatch. If comparative evidence is incomplete, report it and retain the Jev-first default without claiming superiority.
+
+## World Domain v1 contract
+
+The first question for the proposed two-decision opening asks what help the
+user wants. The second selects Action. Domain v1 uses the seven neighboring
+distinctions tested in [Right Action](../../evals/right-action-intent.md)
+variant D. The question receives the compiled World or active Play conversation without
+the offered action list. New operations therefore need no Domain prompt
+change. Retain the original answer including all seven weights. Require
+a unique top choice without a majority threshold.
+
+This pure contract does not schedule calls or change existing receipts.
+Activation belongs inside Pi after admission. A domain grants no read,
+write or effect authority. The Action step must retain its own authorized
+menu, scope checks and revision binding. Evaluation of a Domain vote
+alone gives no evidence of delivered work.
+
+### Domain to Action replay
+
+The host retains the original Domain provider attempt, decision request,
+parent, envelope and typed response. The worker receives the selected
+label and a hash of this commitment. Reconstruct the Domain parent from
+the Action parent by restoring only the original two call identities.
+Any other change, including a new menu, conversation or scope, fails
+verification. Verify the retained input and response independently against
+their original authorization and trace before accepting the link.
+
+Action receives the selected label in the work question. All previously
+offered choices, their order, independent questions and the compiled
+conversation remain intact. Only the host sees receipt and attempt IDs.
+
+### Persisted Domain evidence
+
+The initial native authorization uses `domain_step="domain_v1"`. The
+next authorization carries the Domain link only after the original
+provider response is recorded. Admission verifies the original response
+in the current attempt's protected trace and reconstructs both requests.
+Domain cannot supply a retrieval selection or authorize an effect. The
+linked Action still needs its own verified selection. Absent fields
+preserve previous authorization records.
+
+### Ordinary conversation dispatch
+
+For a fresh World or active Play opening the Pi worker asks for Domain,
+then Action on the same lease. The host uses the same decision client
+and records separate attempts. The first question contains only the
+seven help choices and the original compiled conversation. The second
+receives the primary label and its own authorized choices. A pending
+answer bound to an existing operation follows its established owner.

@@ -1277,3 +1277,227 @@ def test_authoring_criteria_change_only_existing_options():
     for change in (dict(capabilities=()), dict(history_format="completed_pairs")):
         with pytest.raises(ValidationError):
             c.NativeRetrievalDecisionInputV2(**(args | change), authoring_intent="destination_v1")
+
+
+def test_domain_reuses_full_world_context_independent_of_action_menu():
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+    from application_state.agent_conversation.surface_action_catalog import prepare_opening_intent
+
+    state = dict(surface="world", user_utterance="Why did she do that?",
+                 completed_exchanges=[dict(earlier_request=str(i), earlier_reply="Earlier") for i in range(12)])
+    opening = prepare_opening_intent("world", state, world_opening_version="v4", source_scope="optional_v1")
+    before = opening.model_dump()
+    domain = prepare_domain_v1(opening)
+    assert opening.model_dump() == before
+    assert domain.state == state
+    assert domain.state["completed_exchanges"] is not opening.state["completed_exchanges"]
+    question, = domain.questions
+    assert question.name == "domain"
+    assert question.options == ("remember", "understand", "imagine", "decide", "make", "change", "run")
+    assert prepare_domain_v1(prepare_opening_intent("world", state, world_opening_version="v4")) == domain
+    with pytest.raises(ValueError, match="World or Play work opening"):
+        prepare_domain_v1(domain)
+
+
+def test_domain_requires_a_complete_unambiguous_vote_without_a_majority_threshold():
+    from application_state.agent_conversation.help_domain import selected_domain_v1
+
+    def vote(weights, selected="understand"):
+        return result(answers={"domain": ChoiceDecisionAnswer(selected=selected, probabilities=weights)})
+
+    weights = dict(remember=.25, understand=.3, imagine=.1, decide=.15, make=.1, change=.1, run=0)
+    assert selected_domain_v1(vote(weights)) == "understand"
+    for bad in (None, dict(weights, other=0), dict(weights, remember=.3), dict(weights, run=-.1),
+                {k: v for k, v in weights.items() if k != "run"}):
+        with pytest.raises(ValueError):
+            selected_domain_v1(vote(bad))
+    for choice in ("read_source", "remember"):
+        with pytest.raises(ValueError):
+            selected_domain_v1(vote(weights, choice))
+    with pytest.raises(ValueError):
+        selected_domain_v1(result())
+
+
+def test_domain_preserves_active_session_history_and_rejects_unrelated_surfaces():
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+    from application_state.agent_conversation.native_play_opening import NativePlayOpeningInputV1, prepare_play_opening
+
+    opening = prepare_play_opening(NativePlayOpeningInputV1(
+        question="What happens now?", dialogue=(
+            {"role": "user", "content": "The bell rang."},
+            {"role": "assistant", "content": "Everyone froze."},
+        )))
+    domain = prepare_domain_v1(opening)
+    assert domain.state == opening.state
+    assert domain.state["surface"] == "play"
+    assert domain.state["prior_dialogue"][1]["content"] == "Everyone froze."
+    with pytest.raises(ValueError, match="World or Play work opening"):
+        prepare_domain_v1(opening.model_copy(update={"state": dict(opening.state, surface="unexpected")}))
+
+
+def _domain_pair(*, revision_surface=None):
+    from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    parent = NativeRetrievalDecisionInputV2(
+        request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="Should I change it?", candidates=(), source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v4", source_scope="optional_v1", draft_origin="plan", saved_origin="plan",
+        suggestion_origin="plan", result_format="proposal_v1", history_format="complete_v2",
+        dialogue=({"role": "user", "content": "Earlier"}, {"role": "assistant", "content": "A draft"}),
+    )
+    if revision_surface:
+        from application_state.agent_conversation.offer_lineage import AccountCitation, HistoricalOffer
+        from application_state.agent_conversation.revision_objective import RevisionObjective
+        from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
+
+        objective = RevisionObjective(
+            world_id="managed", conversation_id=uuid4(), offer_turn_id=uuid4(), offer_sequence=3,
+            correction="Change it to dusk.", proposal=HistoricalOffer(
+                kind="revision_offer", text="Revise the crossing to dusk?", author_quote="dusk",
+                basis_quote="crossing", account_support="multiple cited source revisions"),
+            citations=tuple(AccountCitation(uuid4(), 1, 0, name, "rev") for name in ("first", "second")))
+        if revision_surface == "play":
+            parent = NativePlayIntentDecisionInputV1(
+                request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="b"*64,
+                question=parent.question, dialogue=parent.dialogue, candidates=(),
+                source_authority_status="unavailable", source_revision=None, graph_revision=None,
+                allowed_operations=parent.allowed_operations, revision_objective=objective,
+                play_work=dict(schema="dmb_native_play_work_v1", submission_id=str(uuid4()),
+                               source_frame={"sources": []}, session_evidence=[],
+                               dialogue=[row.model_dump() for row in parent.dialogue]))
+        else:
+            parent = NativeRetrievalDecisionInputV2.model_validate(
+                parent.model_dump(by_alias=True) | dict(revision_objective=objective, source_scope=None))
+    decision = prepare_domain_v1(prepare_decision(parent))
+    q, = decision.questions
+    request = dict(model=decision.model, state=decision.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})
+    answer = ChoiceDecisionAnswer(selected="decide", probabilities={k: float(k == "decide") for k in q.options})
+    response = result(answers={"domain": answer}).model_dump_json()
+    return parent, request, response
+
+
+def test_domain_link_preserves_context_and_scope_without_repeating_host_fields():
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+
+    parent, request, response = _domain_pair()
+    link = bind_domain_v1(parent, json.dumps(request).encode(), response)
+    action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+    original = prepare_decision(parent)
+    guided = prepare_action_v1(action, link)
+    assert guided.state == original.state
+    assert guided.questions[1:] == original.questions[1:]
+    assert guided.questions[0].model_copy(update={"question": original.questions[0].question}) == original.questions[0]
+    assert guided.questions[0].question == "Requested help: Decide. " + original.questions[0].question
+    assert link.pi_vote()["selected"] == "decide"
+    assert link.pi_vote()["receipt"] not in guided.model_dump_json()
+    assert link.pi_vote() != bind_domain_v1(parent, json.dumps(request).encode(), response+" ").pi_vote()
+    for change in (dict(request_id=parent.request_id), dict(parent_attempt_id=parent.parent_attempt_id),
+                   dict(scope_sha256="c"*64), dict(question="Write it"), dict(dialogue=()),
+                   dict(source_scope=None), dict(suggestion_origin=None, result_format=None)):
+        with pytest.raises(ValueError):
+            prepare_action_v1(action.model_copy(update=change), link)
+
+
+def test_domain_link_rejects_modified_request_and_invalid_response():
+    from application_state.agent_conversation.domain_link import bind_domain_v1
+
+    parent, request, response = _domain_pair()
+    with pytest.raises(ValueError):
+        bind_domain_v1(parent, json.dumps(request).encode(), result().model_dump_json())
+    with pytest.raises(ValueError):
+        bind_domain_v1(parent, json.dumps(request | {"state": {}}).encode(), response)
+    q = request["questions"]["domain"]
+    q["criteria"] = dict(reversed(q["criteria"].items()))
+    with pytest.raises(ValueError, match="order"):
+        bind_domain_v1(parent, json.dumps(request).encode(), response)
+
+
+@pytest.mark.parametrize("revision_surface", [None, "world", "play"])
+def test_action_replay_binds_both_requests_and_the_actual_domain_vote(revision_surface):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1, verify_action_v1
+
+    parent, request, response = _domain_pair(revision_surface=revision_surface)
+    raw = json.dumps(request).encode()
+    link = bind_domain_v1(parent, raw, response)
+    action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+    guided = prepare_action_v1(action, link)
+    ballot = dict(model=guided.model, state=guided.state, questions={
+        q.name: dict(type="choice", instructions=q.question, criteria=q.option_descriptions)
+        for q in guided.questions})
+    evidence = dict(domain_request=raw, domain_response=response, action_request=json.dumps(ballot).encode())
+    verify_action_v1(action, link, **evidence)
+    if revision_surface:
+        assert guided.state["pending_revision"] == request["state"]["pending_revision"]
+        changed = parent.revision_objective.model_copy(update={"offer_turn_id": uuid4()})
+        with pytest.raises(ValueError, match="original Domain"):
+            verify_action_v1(action.model_copy(update={"revision_objective": changed}), link, **evidence)
+    for field in ("domain_request", "domain_response"):
+        with pytest.raises(ValueError, match="retained Domain"):
+            verify_action_v1(action, link, **(evidence | {field: evidence[field] + (b" " if field == "domain_request" else " ")}))
+    with pytest.raises(ValueError, match="retained Domain"):
+        verify_action_v1(action, link.model_copy(update={"selected": "run"}), **evidence)
+    work = ballot["questions"]["requested_work"]
+    work["criteria"] = dict(reversed(work["criteria"].items()))
+    with pytest.raises(ValueError, match="order"):
+        verify_action_v1(action, link, **(evidence | {"action_request": json.dumps(ballot).encode()}))
+
+
+def _domain_history():
+    from application_state.agent_conversation.domain_link import bind_domain_v1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+    from application_state.agent_conversation.types import ProviderOutcomeEventV1
+
+    parent, request, response = _domain_pair()
+    link = bind_domain_v1(parent, json.dumps(request).encode(), response)
+    auth = NativeRetrievalAuthorizedV1(
+        event_id=uuid4(), sequence=0, provider_attempt_id=parent.parent_attempt_id,
+        decision_request_id=parent.request_id, parent_request_sha256=parent.digest,
+        envelope_sha256=link.envelope_sha256, serializer_version="typesafe-sdk-json-v1",
+        provider=PROVIDER, model=MODEL, api_mode="decision", tool_schema_sha256="0"*64,
+        input_accounting_kind="conservative_upper_bound", input_estimator="test",
+        input_tokens=12, output_token_reserve=3, included_assertion_ids=[], included_relationship_ids=[],
+        included_evidence_ref_ids=[], included_graph_event_ids=[], included_source_read_event_ids=[],
+        domain_step="domain_v1")
+    def outcome(n, key):
+        return ProviderOutcomeEventV1(kind="provider_outcome", event_id=uuid4(), sequence=n,
+                                      provider_attempt_id=auth.provider_attempt_id, outcome=key)
+    action = auth.model_copy(update=dict(event_id=uuid4(), sequence=3, provider_attempt_id=uuid4(),
+                            decision_request_id=uuid4(), domain_step=link))
+    return auth, outcome(1, "sdk_entered"), outcome(2, "response_received"), action
+
+
+def test_domain_history_only_permits_a_linked_action_after_an_acknowledged_vote():
+    from application_state.agent_conversation.domain_history import check_domain_history
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+    events = _domain_history()
+    for i in range(len(events)+1):
+        check_domain_history(events[:i], "world")
+    auth, sent, received, action = events
+    historical = auth.model_copy(update={"domain_step": None})
+    check_domain_history([historical], "world")
+    assert "domain_step" not in historical.model_dump()
+    assert NativeRetrievalAuthorizedV1.model_validate_json(action.model_dump_json()) == action
+    check_domain_history([e.model_copy(update={"play_intent_opening": True})
+                          if type(e) is NativeRetrievalAuthorizedV1 else e for e in events], "play")
+    for terminal in ("outcome_unknown", "known_not_sent"):
+        lost = received.model_copy(update={"outcome": terminal})
+        check_domain_history([auth, sent, lost], "world")
+        with pytest.raises(ValueError):
+            check_domain_history([auth, sent, lost, action], "world")
+    for surface in ("build", "plan", "play"):
+        with pytest.raises(ValueError):
+            check_domain_history(events, surface)
+    for invalid in ([action], [historical, auth], [auth, sent, action], [auth, received, action],
+                    [auth, sent, received, historical], [auth, sent, received, auth], [*events, action],
+                    [auth, sent.model_copy(update={"provider_attempt_id": uuid4()})],
+                    [auth, sent, received.model_copy(update={"response_sha256": "d"*64}), action]):
+        with pytest.raises(ValueError):
+            check_domain_history(invalid, "world")
+    for key in ("provider_attempt_id", "decision_request_id", "envelope_sha256", "parent_sha256"):
+        link = action.domain_step.model_copy(update={key: uuid4() if key.endswith("_id") else "e"*64})
+        with pytest.raises(ValueError):
+            check_domain_history([auth, sent, received, action.model_copy(update={"domain_step": link})], "world")

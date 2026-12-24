@@ -95,6 +95,11 @@ def play_source_state(receipt, execution):
     if attempts and (type(attempts[0]) is not NativeRetrievalAuthorizedV1
                      or bool(attempts[0].play_intent_opening) == world):
         raise ValueError("Pending discussion source requires an intent-only first attempt")
+    if attempts and attempts[0].domain_step == "domain_v1":
+        # The vote is accounted as a provider call but cannot select a source.
+        from .domain_history import check_domain_history
+        check_domain_history(events, "world" if world else "play")
+        attempts = attempts[1:]
     from .first_read import witness
     native = witness(execution)
     if started:
