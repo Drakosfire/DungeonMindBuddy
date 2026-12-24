@@ -494,7 +494,8 @@ def test_adventure_selection_keeps_duplicate_offsets_and_rejects_off_page_id():
 
 def test_relationship_only_offers_saved_text_and_rejects_model_owned_fields():
     from application_state.agent_conversation.evidence_selection import bind_review, review_frame, review_menu
-    host = {"artifact_under_edit":{"sections":[{"read_id":str(__import__("uuid").uuid4()), "text":"Orchid. Echo. Echo."}]}}
+    from uuid import uuid4
+    host = {"artifact_under_edit":{"sections":[{"read_id":str(uuid4()), "text":"Orchid. Echo. Echo."}]}}
     work = {"build_work":{"requested_work":{"requested_work":"review_relationship"},
                           "saved_sections":[{"selection":"source0","text":"Orchid. Echo. Echo."}],
                           "current_draft":{"markdown":"Uncommitted."},
@@ -508,3 +509,12 @@ def test_relationship_only_offers_saved_text_and_rejects_model_owned_fields():
             bind_review(row | bad, offered)
     legacy = dict(kind="relationship", read_id="source0", quote="Orchid.")
     assert bind_review(legacy, work) == legacy
+
+
+def test_projected_image_must_not_bind_a_different_literal_line():
+    from application_state.agent_conversation.evidence_selection import plan_wire, review_frame, review_menu
+    page = {"read_id":"page0","markdown":"![](dmb-media:cover)\n[Image]"}
+    host = {"requested_work":"review_connected_page","related_authored_pages":{"pages":[page]}}
+    wire = plan_wire(host)
+    assert list(wire["related_authored_pages"]["pages"][0]["passages"].values()) == ["[Image]", "[Image]"]
+    assert review_menu(review_frame(wire, host)) == {"page0/p1.2":"[Image]"}

@@ -180,7 +180,7 @@ def plan_wire(work):
     return page_wire(work | {"related_authored_pages": related | {"pages": pages}})
 
 
-def review_choices(work):
+def review_choices(work, originals):
     """Only visible, unambiguous saved origins can back a legacy review object."""
     build = work.get("build_work")
     if build is not None:
@@ -200,20 +200,28 @@ def review_choices(work):
         text = section.get("text")
         if section.get("body_ref") == "current_draft":
             text = build["current_draft"].get("markdown")
-        if text:
+        if text and text == originals[section["selection"]]:
             label = section["selection"]
             choices.update({f"{label}/{key}": part.text for key, part in
                             EvidenceSelection([(label, text)]).passages.items()})
+    from .model_markdown import retained_quote_locator
+    visible = []
+    locators = {}
     for page in pages:
         label = page["selection"] if build is not None else page["read_id"]
-        choices.update({f"{label}/{key}": text for key, text in page["passages"].items()})
+        text, locators[label] = retained_quote_locator(originals[label])
+        visible.append((label, text))
+    for key, part in EvidenceSelection(visible).passages.items():
+        start, end = locators[part.source](part.text, passage=part)
+        if originals[part.source][start:end] == part.text:
+            choices[f"{part.source}/{key}"] = part.text
     return choices
 
 
 def review_frame(work, host):
     """Bind the actual offer to an exact saved occurrence, before generation."""
-    choices = review_choices(work)
-    if choices is None:
+    task = work.get("build_work", {}).get("requested_work", {}).get("requested_work") if "build_work" in work else work.get("requested_work")
+    if task not in ("review_connected_page", "review_relationship"):
         return work
     from .build_draft_context import resolve_body_aliases
     from .native_build_work_view import selection_aliases
@@ -226,6 +234,9 @@ def review_frame(work, host):
                           for r in resolve_body_aliases(host)["artifact_under_edit"]["sections"]})
     else:
         originals = {f"page{i}": r["markdown"] for i, r in enumerate(rows)}
+    choices = review_choices(work, originals)
+    if choices is None:
+        return work
     menu = {}
     for key, text in choices.items():
         body = originals[key.split("/")[0]]
