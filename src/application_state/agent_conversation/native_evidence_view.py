@@ -617,7 +617,9 @@ def render_plan_evidence(frame, work, *, compact_graph_qualifications=False, ded
         parts.append("## Prior dialogue")
         parts.extend(words(turn) for turn in work["dialogue_reference"])
     for page in work.get("related_authored_pages", {}).get("pages", ()):
-        parts.append(f"## Saved reference · [{page['read_id']}] {page['title']}\n{page['markdown']}")
+        body = ("\n".join(f"[{key}] {text}" for key, text in page["passages"].items())
+                if "passages" in page else page["markdown"])
+        parts.append(f"## Saved reference · [{page['read_id']}] {page['title']}\n{body}")
     for key in ("current_page_draft", "focused_edit_target", "selected_references"):
         if work.get(key):
             parts.append(f"## {key.replace('_', ' ').capitalize()}\n{words(work[key])}")

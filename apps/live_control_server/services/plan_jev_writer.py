@@ -453,6 +453,11 @@ RELATED_PAGE_RESPONSE = (
 
 
 def _page_response_guidance(provider_work):
+    from application_state.agent_conversation.evidence_selection import indexed_build
+    if indexed_build(provider_work):
+        return ("Cite saved sections by section_read_ids, reviewed PDF excerpts by source and "
+                "separately read pages by passage_id in related_page_claim. Buddy supplies exact "
+                "quotations. Keep draft-only details separate from saved facts.")
     if provider_work.get("build_work", {}).get("related_pages"):
         return (
             "For facts supported by build_work.related_pages, use related_page_claim even if "
@@ -654,8 +659,13 @@ class PlanJevWriter:
                     format_version = 7
                 self.provider_work=build_work_view(
                     self.work_frame, turn.graph_context_execution, include_variant=variant_format, variant_edits=variant_format,
-                    variant_passage_review=format_version in {9, 10, 11}, bind_lore_page=True,
+                    variant_passage_review=format_version in {9, 10, 11}, bind_lore_page=True, selected_passages=True,
                 )
+            from application_state.agent_conversation.evidence_selection import build_wire, plan_wire
+            if receipt.work_context.surface_id == "build":
+                self.provider_work = build_wire(self.provider_work)
+            elif receipt.work_context.surface_id == "plan":
+                self.provider_work = plan_wire(self.provider_work)
             with measure("writer_output_schema"):
                 self.output_format=native_output_format(self.frame,rule_frame,
                     self.work_frame | self.provider_work,
@@ -851,7 +861,7 @@ class PlanJevWriter:
                 if getattr(current_resolution(adapter._broker_execution()), "selection_format", None) == "scene":
                     instructions += "\nStart with a single level-two Markdown heading for the Scene title, then a nonempty body. Use no other headings. The host adds the playable identity."
             if self.shared and self.provider_work.get('related_authored_pages', {}).get('pages'):
-                instructions += '\n' + RELATED_PAGE_RESPONSE + '\n'
+                instructions += '\n' + _page_response_guidance(self.provider_work) + '\n'
             from application_state.agent_conversation.plan_jev_decision import connected_page_review_enabled
             if self.shared and connected_page_review_enabled(adapter._broker_execution()):
                 instructions += ('\nPrepare the requested new location page as a connected_page collaboration, '

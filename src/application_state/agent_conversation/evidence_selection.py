@@ -119,3 +119,56 @@ def bind_session(row, work):
             if passage["selection_id"] == row["selection_id"]:
                 return row | {"supporting_quote": passage["text"]}
     raise ValueError("Unknown session passage")
+
+
+def build_wire(work):
+    """Reuse the reader's section and PDF aliases. Subdivide full pages only."""
+    build = work["build_work"]
+    if not (build.get("saved_sections") or build.get("related_pages") or any(
+            sheet.get("reviewed_pdf_excerpts") for sheet in build.get("saved_statblocks", ()))):
+        return work
+    build = build | {"citation_format": PAGE_FORMAT}
+    if pages := build.get("related_pages"):
+        choices = EvidenceSelection((p["selection"], p["markdown"]) for p in pages).by_source()
+        build["related_pages"] = [
+            {k: v for k, v in page.items() if k != "markdown"} |
+            {"passages": choices.get(page["selection"], {})} for page in pages]
+    return {"build_work": build}
+
+
+def indexed_build(work):
+    return work.get("build_work", {}).get("citation_format") == PAGE_FORMAT
+
+
+def bind_native_page(row, host, wire):
+    """Use the same visible projection and aliases as the verified producer."""
+    from .model_markdown import project_retained_source_markdown
+    from .native_build_work_view import selection_aliases
+
+    build = indexed_build(wire)
+    aliases = selection_aliases(host) if build else {}
+    pages = [dict(read_id=aliases[p["read_id"]] if build else f"page{i}",
+                  markdown=project_retained_source_markdown(p["markdown"]))
+             for i, p in enumerate(host["related_authored_pages"]["pages"])]
+    return bind_page(row, {"related_authored_pages": {"pages": pages}})
+
+
+def bind_pdf(row, host):
+    from .native_build_work_view import statblock_pdf_excerpts
+
+    if set(row) != {"kind", "source"}:
+        raise ValueError("PDF claims select an offered excerpt only")
+    for _, excerpt in statblock_pdf_excerpts(host):
+        if excerpt["source"] == row["source"]:
+            return row | {"quote": excerpt["text"]}
+    raise ValueError("Unknown PDF selection")
+
+
+def plan_wire(work):
+    from .model_markdown import project_retained_source_markdown
+    related = work.get("related_authored_pages")
+    if not related or not related.get("pages"):
+        return work
+    pages = [p | {"markdown": project_retained_source_markdown(p["markdown"])}
+             for p in related["pages"]]
+    return page_wire(work | {"related_authored_pages": related | {"pages": pages}})
