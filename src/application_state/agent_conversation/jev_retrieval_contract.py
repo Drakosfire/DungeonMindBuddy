@@ -139,7 +139,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
         default=(), exclude_if=lambda values: not values)
     presentation: OpeningPresentation | None = Field(default=None, exclude_if=lambda value: value is None)
     # Stored separately from the menu version so registrations never determine how history is read.
-    authoring_intent: Literal["destination_v1", "destination_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    authoring_intent: Literal["destination_v1", "request_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -153,7 +153,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     @model_validator(mode="after")
     def world_opening(self):
         if self.authoring_intent:
-            required = "write_document" if self.authoring_intent == "destination_v2" else "edit_document"
+            required = "write_document" if self.authoring_intent == "request_v1" else "edit_document"
             if self.history_format != "complete_v2" or required not in self.capabilities:
                 raise ValueError("Document criteria require a follow-up with the matching capability")
         if self.presentation is not None and (

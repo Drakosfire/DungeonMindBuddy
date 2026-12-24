@@ -499,16 +499,6 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
                 "The author explicitly requests a preview of a proposed source correction before saving. "
                 "Deferring a change or discussing it does not request a preview."
             )
-    if authoring_intent == "destination_v2" and DOCUMENT.key in menu:
-        menu["discuss"] += (
-            " Sharing material after discussion or a lookup stays in chat unless the user asks to save it."
-        )
-        menu[DOCUMENT.key] = (
-            "The user asks to save a new standalone document or recap now, or supplies the missing "
-            "material for their still-open request to create one. Look for the user's instruction, "
-            "not the format of the material or an assistant suggestion. Exclude examples, previews, "
-            "edits, Graph objects and completed, cancelled, deferred or superseded requests."
-        )
     if surface == "world" and state.get("attached_references"):
         menu["read_source"] += (
             " Use this for questions or creative work that depend on the attached references."
@@ -526,6 +516,14 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Past requests give no permission to repeat an action. Continue creative ideas in discussion. "
             "Use records for actual events. Choose editing or editable drafts only when requested now."
         )
+        if authoring_intent == "request_v1" and DOCUMENT.key in menu:
+            question = (
+                "Choose the user's requested action, not the kind of content they supplied. "
+                "The help category does not request a save. If the user is providing information without an instruction, "
+                "choose discuss unless it fulfills an outstanding request from the user. Check earlier_request for "
+                "what they asked Buddy to do. A completed request or an assistant suggestion does not count. "
+                "Follow new instructions, corrections and cancellations. Use records for factual lookups."
+            )
     questions = [ChoiceDecisionQuestion(
         name="requested_work", options=tuple(menu), option_descriptions=menu, question=question,
     )]

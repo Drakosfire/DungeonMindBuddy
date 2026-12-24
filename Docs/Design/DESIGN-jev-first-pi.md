@@ -495,9 +495,9 @@ answer bound to an existing operation follows its established owner.
 
 ### Document follow-ups
 
-Fresh World follow-ups offering document creation record `destination_v2`
-in the opening parent. Only the Action descriptions for discussion and
-creation change compared with the same menu under `destination_v1`.
+Fresh World follow-ups offering document creation record `request_v1`
+in the opening parent. Only the Action instructions change compared
+with the same menu under `destination_v1`.
 Supplying missing material can complete the GM's open creation request.
 Supplying it after a lookup alone gives no instruction to save. Preserve
 the original conversation for both votes. Replay uses the stored version

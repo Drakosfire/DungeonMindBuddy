@@ -677,8 +677,8 @@ def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
 
 
 @pytest.mark.parametrize("menu,followup,expected", [
-    (("write_document", "edit_document"), True, "destination_v2"),
-    (("write_document",), True, "destination_v2"),
+    (("write_document", "edit_document"), True, "request_v1"),
+    (("write_document",), True, "request_v1"),
     (("edit_document",), True, "destination_v1"),
     (("write_document", "edit_document"), False, None),
     ((), True, None),
