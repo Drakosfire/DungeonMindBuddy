@@ -11,6 +11,7 @@ from .action_change import DocumentReversal as Receipt, VerifiedChange
 from .document_receipt import Change
 
 KEY = "undo_document"
+ASK_TARGET = "Which document change did you mean? I can undo the latest saved change on one page."
 
 
 @dataclass(frozen=True)

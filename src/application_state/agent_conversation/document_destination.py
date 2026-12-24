@@ -73,10 +73,17 @@ def _recent_save(conn, turn, observed, *, undo):
         if status != "completed":
             break
         if claimed == "undo_document":
-            from .document_undo import read_receipts
+            from .document_undo import ASK_TARGET, read_receipts
 
-            if not conn.execute("""SELECT 1 FROM agent.objective_transition
-                    WHERE turn_id=%s AND capability=%s AND outcome='committed'""", (key, claimed)).fetchone():
+            transition = conn.execute("""SELECT outcome, previous_question IS NULL
+                FROM agent.objective_transition WHERE turn_id=%s AND capability=%s""",
+                (key, claimed)).fetchone()
+            if undo and reply == ASK_TARGET and transition == ("rejected", True):
+                # Only the host's unresolved-target question can leave this
+                # receipt open. Competing page names still invalidate it.
+                discussion.append((user, reply))
+                continue
+            if not transition or transition[0] != "committed":
                 break
             receipt = read_receipts(conn, turn.world_id, turn.conversation_id, {key: reply})[key]
             pending.append(receipt.original)
