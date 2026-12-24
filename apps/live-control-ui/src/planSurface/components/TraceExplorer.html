@@ -27,6 +27,18 @@ textarea{display:block;width:100%;margin:10px 0;min-height:125px}
 .vote{display:grid;grid-template-columns:minmax(0,5fr) 2fr 55px;gap:8px;align-items:center;margin:6px 0;font-size:14px}
 .vote meter{width:100%}.vote span:last-child{text-align:right}
 #info{overflow-wrap:anywhere}
+.ballot{background:#111b2b;border:1px solid #364861;border-radius:10px;padding:clamp(12px,2vw,20px);margin:12px 0}
+.ballot>small,.field>small{display:block;text-transform:uppercase;font-size:11px;letter-spacing:.1em;margin-bottom:4px}
+.ballot h3{font-size:19px}
+.prose{white-space:pre-wrap;max-width:82ch;overflow-wrap:anywhere}
+.field{margin:10px 0;padding:10px 14px;background:#111b2b;border-radius:6px}
+.option{border-top:1px solid #35465e;padding:12px 0}
+.chosen{border:1px solid #38756e;background:#142e34;border-radius:7px;padding:12px;margin:12px 0}
+.option-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:5px;font-variant-numeric:tabular-nums}
+.option-title meter{margin-left:auto;width:min(110px,26%);accent-color:#85e6cf}
+.option-title span{font-size:14px}
+details>details{padding-left:min(2vw,16px);border-left:1px solid #35465e}
+summary:focus-visible{outline:2px solid #85e6cf;outline-offset:2px}
 @media(max-width:620px){nav{position:static}#view{width:100%}#step{flex:1;text-align:center}.row{width:100%}h1{font-size:23px}}
 </style></head><body><main>
 <header><h1>Trace explorer</h1><button id="load">Open file or paste</button></header>
@@ -112,7 +124,7 @@ function read(text){
   for(const [key,v] of Object.entries(output?.answers||{})){
    if(!obj(v))continue
    const vote={name:key,answer:v,question:body?.questions?.[key]}
-   const family=/^(candidate|anchor|passage|section|ancestor|locator_passage)_[0-9]+$/.exec(key)?.[1]
+   const family=voteFamily(key)
    const timing={group:'decision',time:decided,order:decided??time}
    if(!family){sequence.push({...timing,...vote});continue}
    if(!batches.has(family)){
@@ -228,6 +240,118 @@ function compare(){
   }
  })
 }
+function voteFamily(key){return /^(candidate|anchor|passage|section|ancestor|locator_passage)_[0-9]+$/.exec(key)?.[1]}
+function label(key){
+ return key.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())
+}
+function fold(parent,title,draw){
+ const node=element(parent,'details')
+ element(node,'summary',title)
+ node.addEventListener('toggle',()=>{
+  if(node.open&&node.childElementCount===1)draw(node)
+ })
+}
+function field(parent,key,value){
+ const parsed=typeof value==='string'&&/^[\s]*[\[{]/.test(value)?parse(value):null
+ const data=parsed??value
+ if(data&&typeof data==='object'){
+  const entries=Object.entries(data)
+  fold(parent,label(key)+' · '+entries.length,box=>{
+   for(const [k,v] of entries)field(box,Array.isArray(data)?(Number(k)+1)+' · '+(v?.role??v?.name??v?.type??'Item'):k,v)
+  })
+ }else{
+  const line=element(parent,'div',null,'field')
+  element(line,'small',label(key))
+  element(line,'div',data===null?'null':data===''?'Empty string':String(data),'prose')
+ }
+}
+function questionPanel(parent,key,question,answer){
+ const box=element(parent,'section',null,'ballot')
+ element(box,'small',question?.type??'Question')
+ element(box,'h3',label(key))
+ if(question?.question)element(box,'p',pretty(question.question))
+ if(question?.instructions)element(box,'p',pretty(question.instructions),'prose')
+ const choice=answer?.choice??answer?.selected
+ const scores=answer?.probabilities??{},criteria=question?.criteria??{}
+ const selected=choice==null?[]:[choice].flat().map(String)
+ const options=new Set([...Object.keys(criteria),...Object.keys(scores)])
+ function option(target,name,chosen){
+  const row=element(target,'div',null,chosen?'option chosen':'option')
+  const heading=element(row,'div',null,'option-title')
+  element(heading,chosen?'strong':'b',(chosen?'✓ ':'')+label(name))
+  const score=scores[name]
+  if(Number.isFinite(score)&&score>=0&&score<=1){
+   const meter=element(heading,'meter')
+   meter.setAttribute('aria-label',name+' probability')
+   meter.value=score
+   element(heading,'span',(score*100).toFixed(1)+'%')
+  }
+  if(Object.hasOwn(criteria,name))element(row,'div',pretty(criteria[name]),'prose')
+ }
+ if(!selected.length)element(box,'p','No selection recorded','note')
+ for(const name of selected)option(box,name,true)
+ if(answer?.confidence!=null)element(box,'small','Confidence · '+pretty(answer.confidence))
+ const others=[...options].filter(k=>!selected.includes(k)).sort((a,b)=>(scores[b]??0)-(scores[a]??0))
+ if(others.length)fold(box,selected.length?'Other choices · '+others.length:'Available choices · '+others.length,
+  node=>others.forEach(k=>option(node,k,false)))
+ fold(box,'Question and result fields',node=>{
+  if(question!=null)detail(node,key,question,true)
+  if(answer!=null)detail(node,'Recorded answer',answer,true)
+ })
+}
+function inspectModel(box,s){
+ const {call,body,output}=s
+ const questions=body?.questions,answers=output?.answers
+ if(obj(questions)||obj(answers)){
+  if(body?.state?.user_utterance)element(box,'blockquote',body.state.user_utterance)
+  if(body?.state?.surface)element(box,'p','Surface · '+body.state.surface,'note')
+  if(!parse(call.response)?.answers&&answers)element(box,'p','Selections from the recorded interpretation.','note')
+  const batches=new Map()
+  for(const key of new Set([...Object.keys(questions??{}),...Object.keys(answers??{})])){
+   const family=voteFamily(key)
+   if(!family){questionPanel(box,key,questions?.[key],answers?.[key]);continue}
+   if(!batches.has(family))batches.set(family,[])
+   batches.get(family).push(key)
+  }
+  for(const [family,keys] of batches){
+   const included=keys.filter(k=>(answers?.[k]?.choice??answers?.[k]?.selected)==='include').length
+   fold(box,label(family)+' votes · '+included+' marked for inclusion · '+keys.length+' total',node=>{
+    for(const k of keys)fold(node,k+' · '+(answers?.[k]?.choice??answers?.[k]?.selected??'No selection recorded'),
+     row=>questionPanel(row,k,questions?.[k],answers?.[k]))
+   })
+  }
+ }else{
+  const frames=Array.isArray(body?.input)?body.input:list(body?.messages)
+  if(body?.instructions)field(box,'instructions',body.instructions)
+  if(typeof body?.input==='string')field(box,'input',body.input)
+  if(frames.length)element(box,'h3','Messages · '+frames.length)
+  frames.forEach((frame,i)=>field(box,(i+1)+' · '+(frame?.role??frame?.type??'Message'),frame?.content??frame))
+  if(body?.tools?.length)field(box,'tools',body.tools)
+  const completed=typeof call.response==='string'&&!output?call.response.split(/\r?\n/).filter(l=>l.startsWith('data:'))
+    .map(l=>parse(l.slice(5))).find(e=>e?.type==='response.completed')?.response:null
+  const result=completed??output
+  if(result!=null){
+   element(box,'h3','Model response')
+   for(const item of list(result.output)){
+    if(item?.type==='message')for(const part of list(item.content)){
+     const segments=parse(part?.text)?.answer_segments
+     if(Array.isArray(segments)&&segments.length&&segments.every(seg=>typeof seg?.text==='string')){
+      for(const seg of segments)element(box,'p',seg.text,'prose')
+      field(box,'answer_segments',segments)
+     }else field(box,part?.type??'Content',part?.text??part)
+    }
+    else field(box,item?.type??'Output',item)
+   }
+   field(box,'response fields',result)
+  }else if(call.response)element(box,'p','No structured final response identified. Inspect the original response below.','note')
+ }
+ if(body)field(box,'request fields',body)
+ if(!call.request)element(box,'p','Request unavailable in this capture','note')
+ if(!call.response)element(box,'p',call.omission||'Response unavailable in this capture','note')
+ for(const [name,raw] of [['request',call.request],['response',call.response]]){
+  if(typeof raw==='string')detail(box,'Exact serialized '+name,raw)
+ }
+}
 function renderStep(s,mode){
  const box=element($('display'),'article')
  element(box,'small',s.group.toUpperCase()+(Number.isFinite(s.time)?' · '+(s.time/1000).toFixed(3)+' s':' · time unavailable'))
@@ -243,19 +367,12 @@ function renderStep(s,mode){
   element(box,'p',[(duration==null?'Duration unavailable':Math.round(duration)+' ms'),(u?.input_tokens??'?')+' in',(u?.output_tokens??'?')+' out',cost!=null?'$'+cost:estimate==null?'Cost unavailable':'$'+estimate.toFixed(6)+' list estimate (Oct 2026)'].join(' · '))
   if(c.image_metadata)detail(box,'Image metadata · private links withheld',c.image_metadata,true)
   if(mode==='Performance')return
-  if(mode==='History'||mode==='Step through')history(box,s.body,s.call)
-  if(mode==='History')return
-  const payload=mode==='Models'?box:element(box,'details')
-  if(payload!==box)element(payload,'summary','Inspect request and response')
-  const grid=element(payload,'div',null,'grid')
-  for(const [title,raw] of [['Request',c.request],['Response',c.response]]){
-   const panel=element(grid,'div')
-   element(panel,'h3',title)
-   if(typeof raw==='string'){
-    const parsed=parse(raw)
-    element(panel,'pre',pretty(parsed??raw))
-    if(parsed)detail(panel,'Exact serialized '+title.toLowerCase(),raw)
-   }else element(panel,'p',title==='Response'&&c.omission?c.omission:'Unavailable in this capture','note')
+  if(mode==='History'){history(box,s.body,s.call);return}
+  if(mode==='Full flow')fold(box,'Inspect request and response',node=>inspectModel(node,s))
+  else{
+   if(exchanges(s.body)?.length||(s.body&&directDialogue(c,s.body)?.pairs.length))
+    fold(box,'Conversation supplied to this call',node=>history(node,s.body,c))
+   inspectModel(box,s)
   }
   if(s.snapshot.length)detail(box,'Recorded interpretation',s.snapshot)
   detail(box,'Lifecycle and usage',c.events)
