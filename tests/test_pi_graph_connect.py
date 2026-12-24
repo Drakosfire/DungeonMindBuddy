@@ -2383,7 +2383,11 @@ def test_selected_add_reference(monkeypatch, name, extra, accepted):
     from apps.live_control_server.services import action_arguments
     rows = (dict(role="assistant", content="How about Corvin Vale?"),) + (
         dict(role="user", content="Keep talking."), dict(role="assistant", content="Of course.")) * 5
-    command = connect.selected_add("Add a person named him", rows)
+    command = connect.selected_add("Add a person", rows)
+    assert command.object_kind == "person"
+    assert connect.selected_add("Add a person named him", rows) == command.__class__(
+        "Add a person named him", "", "person", dialogue=rows)
+    assert connect.standalone("Add a person") is None
     assert not command.name
     grant = connect.Dispatch(capability=command.tool, turn_id=uuid4(), attempt=1)
     command = connect.replace(command, dispatch=grant)

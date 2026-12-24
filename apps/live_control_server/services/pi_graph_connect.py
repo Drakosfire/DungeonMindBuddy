@@ -176,7 +176,7 @@ def connected_offer(message):
     return ConnectedRequest(message, exact(name), kind, exact(existing), direction, label, kinship, link)
 
 
-def standalone(message):
+def standalone(message, *, retain_kind=False):
     """Offer one exact name. Never extract a partial Add from a compound instruction."""
     text = message.strip().removesuffix(".").strip()
     if text.casefold().startswith("please "):
@@ -203,14 +203,16 @@ def standalone(message):
                 "if", "instead", "never", "not", "unless", "only", "example", "don't",
                 "page", "document", "plan", "in", "on", "as", "for", "named", "called", "please",
             }):
-        return None
+        if not retain_kind:
+            return None
+        rest = ""
     kind = prefix[1].casefold() if prefix else None
     return AddRequest(message, rest, {"person": "person", "npc": "person", "location": "location"}.get(kind))
 
 
 def selected_add(message, dialogue):
     """Only used after the World opening selected Add. Defer extraction until after recovery."""
-    direct = standalone(message)
+    direct = standalone(message, retain_kind=True)
     if direct and direct.name.casefold() not in {"him", "her", "them", "it", "that", "this", "there"}:
         return replace(direct, dialogue=dialogue)
     return AddRequest(message, "", direct.object_kind if direct else None, dialogue=dialogue)
