@@ -1025,6 +1025,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     (COMPOUND, "graph_create_and_connect", "hidden"),
     (COMPOUND, "graph_create_and_connect", "linked"),
     (COMPOUND, "clarify", "clarify"),
+    ("Add him", "add_person", "committed"),
     (ADD, "add_person", "committed"),
     (ADD, "add_location", "rejected"),
     (ADD, "clarify", "clarify"),
@@ -1077,7 +1078,7 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         return event
 
     monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
-    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE) else "graph_add" if message == ADD else None
+    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE) else "graph_add" if message in (ADD, "Add him") else None
     chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening=opening)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
@@ -1090,6 +1091,27 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         "message": message,
     }
     payload["client_thread_id"] = str(uuid4())
+    resolved = []
+    if message == "Add him":
+        from apps.live_control_server.services import action_arguments
+        wire.selected = "clarify"
+        prior = chat.client.post(TURN_URL, json=dict(payload, message=ADD, turn_id=str(uuid4())),
+                                 headers={"Prefer": "return=saved-turn"})
+        assert prior.status_code == 200, prior.text[:500]
+        first = prior.json()["saved_turn"]
+        payload["conversation_baseline"] = dict(observed_reply_id=first["turn_id"],
+            expected_pointer_revision=chat.service.get_world_pointer(chat.world).revision,
+            expected_active_conversation_id=first["conversation_id"])
+        events.clear()
+        wire.selected, wire.calls = choice, 0
+
+        async def resolve(action, state, **kwargs):
+            assert state["dialogue"][0]["content"] == ADD
+            assert state["dialogue"][1]["content"] == first["assistant_text"]
+            resolved.append(state["request"])
+            return kwargs["validate"](dict(name="Corvin Vale", kind="person", requires_other_work=False))[0]
+
+        monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
     for _ in range(2):
         response = chat.client.post(TURN_URL, json=payload, headers={"Prefer": "return=saved-turn"})
         assert response.status_code == 200, response.text[:500]
@@ -1138,7 +1160,9 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
             assert stages == (["selected", "invoked", "rejected"] if expected == "rejected" else [expected])
             continue
-        if message == ADD:
+        if message == "Add him":
+            assert resolved == [message]
+        if message in (ADD, "Add him"):
             after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
             node, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
             assert node["kind"] == "person" and len(after["nodes"]) == 3 and not after["edges"]
@@ -2349,3 +2373,59 @@ def test_relationship_feedback_only_lists_usable_choices():
     assert "part of" not in primary and "guard--captain" not in primary
     secondary = connect.relationship_problem(caps, "guard_at", "ambiguous", additional=True)
     assert "No supported relationship" in secondary and "guard later" not in secondary
+
+
+@pytest.mark.parametrize("name,extra,accepted", [
+    ("Corvin Vale", False, True), (None, False, False), ("Corvin Vale", True, False),
+    ("Invented", False, False), ("Corv", False, False), ("him", False, False),
+])
+def test_selected_add_reference(monkeypatch, name, extra, accepted):
+    from apps.live_control_server.services import action_arguments
+    rows = (dict(role="assistant", content="How about Corvin Vale?"),) + (
+        dict(role="user", content="Keep talking."), dict(role="assistant", content="Of course.")) * 5
+    command = connect.selected_add("Add a person", rows)
+    assert command.object_kind == "person"
+    assert connect.selected_add("Add a person named him", rows) == command.__class__(
+        "Add a person named him", "", "person", dialogue=rows)
+    assert connect.standalone("Add a person") is None
+    assert not command.name
+    grant = connect.Dispatch(capability=command.tool, turn_id=uuid4(), attempt=1)
+    command = connect.replace(command, dispatch=grant)
+
+    async def resolve(action, state, **kwargs):
+        assert state == dict(request=command.message, dialogue=rows)
+        assert kwargs["name"] == "graph_add_arguments"
+        assert kwargs["validate"](dict(name=name, kind="location", requires_other_work=extra))[0] is None
+        return kwargs["validate"](dict(name=name, kind="person", requires_other_work=extra))[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+    result = asyncio.run(connect.resolve_add(None, command))
+    assert bool(result) == accepted
+    if accepted:
+        assert result.name == name and result.dispatch is grant
+        action = connect.GraphAdd({}, result, None, None, None, None, [])
+        assert asyncio.run(action.choose(command.message)).arguments == dict(name="requested", kind="person")
+
+
+def test_selected_add_no_partial_compound():
+    command = connect.selected_add(COMPOUND, ())
+    assert not command.name
+    assert asyncio.run(connect.resolve_add(None, connect.replace(command, dispatch=object()))) is None
+
+
+
+def test_selected_add_prior_name_duplicate(explorer, monkeypatch):
+    from apps.live_control_server.services import action_arguments
+    _seed_objects(explorer, person="Corvin Vale", location="Northern Watch")
+    key = uuid4()
+    request = connect.selected_add("Add him", (dict(role="assistant", content="Corvin Vale"),))
+    grant = connect.Dispatch(capability=request.tool, turn_id=key, attempt=1)
+
+    async def resolve(action, state, **kwargs):
+        return kwargs["validate"](dict(name="Corvin Vale", kind="person", requires_other_work=False))[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+    result = chat.execute(connect.replace(request, dispatch=grant), principal=explorer.principal,
+                          world_id="managed", turn_id=str(key), trace=None, transport=None,
+                          calls=[], renew=lambda: None, run_action=lambda _: pytest.fail("duplicate write"))
+    assert "already exists" in result
