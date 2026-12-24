@@ -290,7 +290,9 @@ def send_discussion(client, request, *, request_id, provider, model, mode):
                         elapsed_ms=(monotonic()-before)*1000, phase="interrupted")
             if response is not None:
                 call.update(status=response.status_code, phase="complete")
-                if response.is_success:
+                if len(response.content) > MAX_PROMPT_BYTES:
+                    call["omission"] = "private_evidence_size"
+                elif response.is_success:
                     call.update(encoding="identity", _bytes=response.content)
                     _finish(call)
                 else:

@@ -83,7 +83,7 @@ def test_application_record_failure_does_not_change_control_flow(caplog):
         capture._application.reset(token)
 
 
-def test_direct_discussion_capture_exact_bytes_and_failure_privacy():
+def test_direct_discussion_capture_exact_bytes_and_failure_privacy(monkeypatch):
     import httpx
     from time import monotonic
     from apps.live_control_server.services.provider_transcript import direct_scope, send_discussion
@@ -100,3 +100,8 @@ def test_direct_discussion_capture_exact_bytes_and_failure_privacy():
     assert calls["ok"]["request"] == '{ "input":[] }'
     assert "secret" not in str(calls) and "private" not in str(calls)
     assert "response" not in calls["denied"] and calls["denied"]["status"] == 401
+    monkeypatch.setattr("apps.live_control_server.services.provider_transcript.MAX_PROMPT_BYTES", 20)
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=response))) as client, direct_scope(calls, monotonic()):
+        result = send_discussion(client, request, request_id="large", provider="openai", model="fixture", mode="responses")
+    assert result.content == response
+    assert calls["large"]["omission"] == "private_evidence_size" and "response" not in calls["large"]
