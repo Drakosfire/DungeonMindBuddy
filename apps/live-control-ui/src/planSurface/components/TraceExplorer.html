@@ -584,8 +584,7 @@ function renderStep(s,mode,parent=$('display')){
   function lookup(){
    if(!s.finish)return
    const vote=s.output?.answers?.source_scope
-   const excluded=(vote?.choice??vote?.selected)==='exclude'
-   const summary=excluded?'Source lookup · Not requested':'Source lookup · No further search requested at this step'
+   const summary='No additional World search requested'
    fold(box,summary,node=>{
     explainRoute(node,{item:s.finish,parentAction:s})
     if(vote)questionPanel(node,'source_scope',s.body?.questions?.source_scope,vote)

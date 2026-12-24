@@ -98,6 +98,10 @@ try {
  await page.locator('#flow').getByText('Writer’s proposed answer').click()
  assert.doesNotMatch(await display.innerText(),/what Buddy accepted/)
  assert.equal(await page.locator('#collection').isVisible(),false)
+ const saved=call('requested_work',['read_saved_work','discuss'])
+ response.answers.requested_work=JSON.parse(saved.response).answers.requested_work
+ request.questions.requested_work=JSON.parse(saved.request).questions.requested_work
+ calls[1].request=JSON.stringify(request)
  response.answers.source_scope={choice:'exclude',probabilities:{include:0,exclude:1}}
  calls[1].response=JSON.stringify(response)
  const finish={controller_attempt_id:'requested_work',operation:'finish_retrieval',selected_count:0}
@@ -113,7 +117,8 @@ try {
   assert.equal(await page.locator('#flow').getByText('Retrieval',{exact:true}).count(),folded?0:1)
   await page.locator('#flow').getByText(/Action ·/).click()
   if(folded){
-   await display.getByText('Source lookup · Not requested').click()
+   assert.match(await display.innerText(),/Read saved work/)
+   await display.getByText('No additional World search requested').click()
    await display.getByText(/finish_retrieval · Timing/).waitFor({timeout:2000})
   }
  }
