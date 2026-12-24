@@ -166,7 +166,15 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     history = _discussion(turn, adapter.request._admission.observed_reply_id, context)
     if history is None:
         return "This conversation changed. Check the latest reply before saving.", None
-    result = await resolve_arguments(action, context, instructions=_INSTRUCTIONS,
+    instructions = _INSTRUCTIONS
+    background = len(context["completed_exchanges"]) - len(history)
+    if background:
+        # Retain the full dialogue for composition, including previous replies.
+        instructions += (
+            f" The first {background} completed_exchanges are background only. They may supply "
+            "content, but no creation request from them remains open. Do not repeat a prior action."
+        )
+    result = await resolve_arguments(action, context, instructions=instructions,
         document_writer=adapter.budget["providerRoles"]["writer"],
         schema=_schema(), name="create_document", effort="low",
         validate=lambda raw: _materialize(raw, context),

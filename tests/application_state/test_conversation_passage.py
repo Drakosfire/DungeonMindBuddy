@@ -84,6 +84,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         action.renew()
         calls.append(("writer",))
         scenario.input = state
+        scenario.instructions = kwargs.get("instructions")
         if kwargs.get("name") == "undo_document":
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
@@ -1092,3 +1093,19 @@ def test_same_notes_after_creation_or_recall(chat, monkeypatch, pending):
     else:
         assert not saved.get("saved_document")
         assert saved["assistant_text"] == "Who witnessed the crossing?"
+
+
+
+def test_prior_save_is_background_for_creation(chat):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    first = chat.post("workspace", "Create a lore document called Crossing. " + OLD)
+    assert first.get("saved_document")
+    later = chat.discuss(first, "What about the crossing?")
+    chat.creation.update(mode="decline", markdown="Who witnessed the crossing?")
+    last = chat.post("plan", NEW, previous=later)
+    assert "first 1 completed_exchanges are background only" in chat.instructions
+    assert [pair["earlier_request"] for pair in chat.input["completed_exchanges"]] == [
+        first["user_text"], later["user_text"]]
+    assert not last.get("saved_document")
+    assert len(pages.list_pages(world_id=WORLD)) == 3
