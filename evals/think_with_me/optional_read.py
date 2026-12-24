@@ -31,7 +31,12 @@ def offered(answers):
     )
 
 
+def action_rows(rows):
+    return rows[1:] if rows and rows[0]["event"] == "domain" else rows
+
+
 def first_call(rows):
+    rows = action_rows(rows)
     if len(rows) > 3 and rows[2]["event"] == "write" and rows[3]["event"] == "read":
         return json.loads(rows[3]["wire"])["result"]
     return None
@@ -40,7 +45,7 @@ def first_call(rows):
 def verify(record, observations, opening, writers, interrupted):
     from application_state.agent_conversation.first_read import FirstRead, tools
 
-    rows = record["events"]
+    rows = action_rows(record["events"])
     initial = record["openings"][0]["provider"]
     votes = [
         json.loads(m["text"])["answers"]

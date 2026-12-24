@@ -109,7 +109,10 @@ def review_moves(pi):
 
 
 def audit_loop(path, events):
+    from .domain_capture import check_ledger
+
     identity = load(path, "pi-verified")
+    check_ledger(identity, events)
     (trace,) = load(path, "context-trace")["body"]["attempts"]
     pi = load(path, "pi-capture")
     first = identity.get("optional_read",{}).get("first_read")

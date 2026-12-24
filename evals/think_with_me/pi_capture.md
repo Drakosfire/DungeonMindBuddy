@@ -67,3 +67,26 @@ observation, move, missing detail and next ballot in order. A failed
 request can attest only an interrupted prefix. Keep this evidence private.
 The release summary separates review IDs and writer IDs. Never infer actual
 source use from a vote or charge a review as a second writer.
+
+### Domain-first serving comparison
+
+The control is the deployed 7dad6cd9908 release. The paired candidate
+75936e3f0a1 includes only the reviewed routing and trace changes. The
+offline Right Action comparison (#8880) found more correct primary
+classifications with explicit boundaries, but one fewer correct Action
+with the full menu than the historical control. That evidence cannot
+establish whether the delivered conversation improves.
+
+For the candidate scheduler, retain Domain separately before the Action
+opening. Verify both original provider identities, ordered request bytes,
+complete menu, state, response commitment and Pi binding before applying
+the existing Action, review and delivery checks. A missing prefix cannot
+earn credit. The retained trace and accounting include both calls.
+Use the original scoring and report paired wins, losses, effects, timing
+and cost. Use the existing Elderwyld authoring cases independently.
+
+Stop the candidate run if either decision is missing. Keep the original
+partial capture without a verified pair, score or retry. A later interrupted
+writer remains a failed delivery under the existing rules. For completed
+turns compare the two provider IDs, envelope and parent hashes, request IDs
+and link with the persisted execution ledger before accepting the pair.

@@ -10,7 +10,7 @@ SCHEDULER = "ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5"
 
 def order(events, capture, references):
     expected = {}
-    for kind in ("opening", "ballot", "writer", "review"):
+    for kind in ("domain", "opening", "ballot", "writer", "review"):
         for item in capture.get(kind + "s", []):
             key = item["provider"]
             if not key or key in expected or key not in references:
@@ -20,7 +20,7 @@ def order(events, capture, references):
     observed = [
         (row["data"]["provider_attempt_id"], row["kind"])
         for row in events
-        if row["kind"] in ("opening", "ballot", "review", "writer")
+        if row["kind"] in ("domain", "opening", "ballot", "review", "writer")
     ]
     if observed != [(key, expected[key]) for key in references if key in expected]:
         raise ValueError("World provider order changed")
@@ -42,7 +42,7 @@ def check(events, client, attempt, summary, references):
         or events[-1]["data"]["unacknowledged"] is not None
     ):
         raise ValueError("Incomplete World execution")
-    ids = {"writer": [], "review": [], "opening": []}
+    ids = {"domain": [], "writer": [], "review": [], "opening": []}
     seen = set()
     for row in events:
         kind = row["kind"]
@@ -62,16 +62,18 @@ def check(events, client, attempt, summary, references):
         seen.add(key)
         if kind in ids:
             ids[kind].append(key)
+    domain = summary.get("domain_provider_attempt_id")
     opening = summary.get("opening_provider_attempt_id")
     if (
-        ids["opening"] != ([opening] if opening else [])
+        ids["domain"] != ([domain] if domain else [])
+        or ids["opening"] != ([opening] if opening else [])
         or ids["writer"] != summary["writer_provider_attempt_ids"]
         or ids["review"] != summary["review_provider_attempt_ids"]
     ):
         raise ValueError("Provider sequence differs from Pi capture")
 
 
-def audit(run, count):
+def audit(run, count, *, scheduler=SCHEDULER):
     from .observation import replay
 
     result = {}
@@ -87,7 +89,7 @@ def audit(run, count):
             tips,
             world=world,
             profile=PROFILE,
-            scheduler=SCHEDULER,
+            scheduler=scheduler,
         ).items():
             client = events[0]["client"]
             path = clients.pop(client)

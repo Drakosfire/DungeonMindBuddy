@@ -573,3 +573,21 @@ def test_legacy_review_wire():
     instructions, schema = pc._legacy_review()
     assert sha256(instructions.encode()).hexdigest() == "1865b1d9953a06166a13d25ea2030fd97bc13643de703a891c8c68f460533b96"
     assert schema["properties"]["move"]["enum"] == ["read_source", "clarify", "finish"]
+
+
+def test_domain_without_action_choice_is_a_partial_capture():
+    messages = [dict(role="user", content="What next?")]
+    start = dict(phase="world", messages=messages, menu=["discuss"], reads=[], domain="v1")
+    basis = [messages, start["menu"], [], "domain_v1"]
+    vote = dict(selected="imagine", receipt="a" * 64)
+    rows = [dict(event="domain", pid=7, sequence=1, wire=json.dumps(start),
+                 messages=messages, menu=start["menu"], reads=[], digest=pc._digest(basis))]
+    for index, (event, result, digest) in enumerate([
+        ("world", vote, pc._digest([*basis, vote])), ("failed", "failed", None)
+    ], 1):
+        rows.append(dict(event=event, pid=7, sequence=index+1, result=result, digest=digest,
+                         wire=json.dumps(dict(sequence=index, result=result))))
+    record = dict(events=rows, scheduler=pc.domain_capture.SCHEDULER,
+                  starts=[dict(pid=7, phase="world", sequence=1)])
+    with pytest.raises(ValueError, match="missing Action"):
+        pc._loop_events(record, "What next?", None, True, 2)

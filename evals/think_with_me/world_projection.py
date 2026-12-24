@@ -75,7 +75,10 @@ def project(
         and e["controller_attempt_id"] == vote["provider_attempt_id"]
     ]
     if pi_summary is not None:
+        from .domain_capture import check_ledger
         from .pi_pair import check_choice
+
+        check_ledger(pi_summary, execution["events"])
 
         check_choice(pi_summary, vote, selected, single_loop=single_loop)
         if "optional_read" in pi_summary:
@@ -353,6 +356,10 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
             if pi:
                 from . import c3_capture, pi_pair, veto_projection
 
+                from . import domain_capture
+                if (pi_options or {}).get("expected_scheduler") == domain_capture.SCHEDULER:
+                    # pi_pair.replay independently checks the prefix and its Action binding.
+                    prompts = prompts[1:]
                 # Only a single-loop suggestion menu adds the second question.
                 vote = veto_projection.attach(
                     arm if single_loop else "control",

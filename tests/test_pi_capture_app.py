@@ -191,6 +191,48 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     finally:
         pi._shutdown()
     summary = pc.verify(path, *args, **options)
+    assert summary["events"][:2] == ["domain", "world"]
+    assert summary["domain_provider_attempt_id"] != summary["opening_provider_attempt_id"]
+    assert summary["domain"] == "imagine"
+    assert len(summary["domain_probabilities"]) == 7
+    assert summary["domain_probabilities"]["imagine"] == 1
+    if evidence == "direct":
+        from copy import deepcopy
+        data = json.loads((path / "pi-capture.json").read_bytes())
+        from evals.think_with_me.domain_capture import check_ledger
+        import psycopg
+        with psycopg.connect(application_state_dsn) as conn:
+            (execution,) = conn.execute(
+                "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) "
+                "FROM agent.turn WHERE turn_id=%s", (args[1]["turn_id"],)
+            ).fetchone()
+        events = execution["events"]
+        check_ledger(summary, events)
+        with pytest.raises(ValueError):
+            check_ledger(summary, [e for e in events if e.get("domain_step") != "domain_v1"])
+        changed = deepcopy(events)
+        next(e for e in changed if e.get("domain_step") == "domain_v1")["envelope_sha256"] = "0" * 64
+        with pytest.raises(ValueError):
+            check_ledger(summary, changed)
+        for label in ("digest", "identity", "link", "votes", "missing_action"):
+            altered = deepcopy(data)
+            if label == "missing_action":
+                altered["openings"].clear()
+                altered["events"] = altered["events"][:1]
+            elif label == "link":
+                owner = altered["openings"][0]
+                owner["link"] = json.dumps(dict(json.loads(owner["link"]), selected="run"))
+            elif label == "votes":
+                altered["domains"] *= 2
+            elif label == "identity":
+                altered["domains"][0]["provider"] = altered["openings"][0]["provider"]
+            else:
+                altered["domains"][0]["digest"] = "0" * 64
+            copy = path.parent / label
+            copy.mkdir()
+            (copy / "pi-capture.json").write_text(json.dumps(altered))
+            with pytest.raises(ValueError):
+                pc.verify(copy, *args, **options)
     if not interrupted:
         capture = path / "pi-capture.json"
         record = json.loads(capture.read_bytes())
@@ -241,7 +283,7 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     if interrupted:
         assert not summary["writer_provider_attempt_ids"]
         return
-    events = summary["events"]
+    events = summary["events"][1:]
     assert events[-3:] == ["context", "write", "complete"]
     if placement:
         assert ("place" in events) == (evidence == "propose")
