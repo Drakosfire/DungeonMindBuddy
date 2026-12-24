@@ -1,0 +1,50 @@
+"""Versioned first Jev decision for an admitted World opening. No execution authority."""
+from math import isfinite
+
+from generationengine.types import ChoiceDecisionQuestion, DecisionRequest, DecisionResult
+
+from .jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
+
+
+def _domains_v1():
+    return {
+        "remember": "Help me Remember. Recover existing information, facts, events or material. "
+                    "Report what is recorded. Explaining why it matters belongs to Understand.",
+        "understand": "Help me Understand. Explain meaning, relationships, causes or implications. "
+                      "Explain how or why. A recommendation belongs to Decide.",
+        "imagine": "Help me Imagine. Explore possibilities, generate ideas or develop concepts. "
+                   "Open possibilities. Choosing among them belongs to Decide and drafting a deliverable to Make.",
+        "decide": "Help me Decide. Evaluate alternatives, critique or recommend a course of action. "
+                  "Narrow possibilities or elicit a preference. Generating possibilities alone belongs to Imagine.",
+        "make": "Help me Make. Produce a new artifact or piece of content. "
+                "Deliver new content. Exploring the concept belongs to Imagine and revising existing content to Change.",
+        "change": "Help me Change. Modify something that already exists. "
+                  "Revise existing content. Operating the game or interface belongs to Run.",
+        "run": "Help me Run. Perform an operation or advance an activity. "
+               "Operate the game or interface. Editing authored content belongs to Change.",
+    }
+
+
+def prepare_domain_v1(opening: DecisionRequest) -> DecisionRequest:
+    """Reuse the compiled conversation exactly. Do not reveal the downstream menu."""
+    if (opening.provider != PROVIDER or opening.model != MODEL or opening.max_transport_retries != 0
+            or opening.state.get("surface") not in ("world", "play")
+            or not any(q.name == "requested_work" for q in opening.questions)):
+        raise ValueError("Expected a World or Play work opening")
+    domains = _domains_v1()
+    question = ChoiceDecisionQuestion(
+        name="domain", question="What kind of help is the user asking for right now?",
+        options=tuple(domains), option_descriptions=domains,
+    )
+    return opening.model_copy(deep=True, update={"questions": (question,)})
+
+
+def selected_domain_v1(result: DecisionResult) -> str:
+    """Read the primary vote. The full original result remains the trace and replay input."""
+    primary = validated_choice_answers(result, {"domain"})["domain"]
+    weights = result.answers["domain"].probabilities
+    if (not weights or weights.keys() != _domains_v1().keys() or primary not in weights
+            or any(not isfinite(p) or not 0 <= p <= 1 for p in weights.values())
+            or not weights[primary] or any(p >= weights[primary] for k, p in weights.items() if k != primary)):
+        raise ValueError("Expected a unique primary and all seven domain weights")
+    return primary

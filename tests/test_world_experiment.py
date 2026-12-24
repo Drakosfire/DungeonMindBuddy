@@ -91,6 +91,25 @@ def test_specialist_writer_refuses_inactive_voice_before_dispatch(app, specialis
         writer._initialize_dispatch(adapter)
 
 
+def test_observer_rejects_wrong_domain_digest_even_with_valid_chain(app):
+    from hashlib import sha256
+    from apps.live_control_server.services import world_observation as obs
+
+    received = []
+
+    def retain(wire):
+        received.append(wire)
+        return sha256(wire).hexdigest()
+
+    key = install(app, world_id="a", manifest=DEFAULT, observe=retain)
+    token = obs.begin(turn(app), "client")
+    obs.current().emit("domain", body="{}", sha256="0" * 64)
+    obs.end(token, True)
+    with pytest.raises(ValueError, match="Changed provider request"):
+        obs.verify(received, client="client", world="a", profile_sha256=key,
+                   final_sha256=sha256(received[-1]).hexdigest())
+
+
 def test_observe_once_and_reject_drift(app):
     import json
     from hashlib import sha256

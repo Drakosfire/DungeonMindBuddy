@@ -109,7 +109,7 @@ def verify(wires, *, client, world, profile_sha256, final_sha256):
                 or (row["kind"] == "begin") != (index == 1)
                 or (rows and rows[-1]["kind"] == "end")):
             raise ValueError("Observation identity or order changed")
-        if row["kind"] in {"opening", "ballot", "writer", "review"}:
+        if row["kind"] in {"domain", "opening", "ballot", "writer", "review"}:
             data = row["data"]
             if sha256(data["body"].encode()).hexdigest() != data["sha256"]:
                 raise ValueError("Changed provider request")

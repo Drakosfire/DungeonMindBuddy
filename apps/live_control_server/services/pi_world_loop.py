@@ -272,15 +272,24 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
     if session:
         options["session"] = opening.session_basis
         basis.append(options["session"])
+    paired = not (rounds.pending_answer and adapter.request.conversation_baseline.question_answer)
+    if paired:
+        options["domain"] = "v1"
+        basis.append("domain_v1")
     start = _encode(options)
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
     measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
     with _lease() as worker:
         with measure("pi_world_start"):
-            worker.exchange(start, "world", sha256(_encode(basis)).hexdigest())
+            worker.exchange(start, "domain" if paired else "world", sha256(_encode(basis)).hexdigest())
         try:
-            await rounds.decide()
+            if paired:
+                vote = await rounds.decide_domain()
+                basis.append(vote)
+                worker.reply(vote, "world", sha256(_encode(basis)).hexdigest())
+            if not paired or "continuation" not in vote:
+                await rounds.decide()
             event = opening.selection_event
             if session and (opening.session_basis != options["session"]
                             or (opening.authorization is not None and (

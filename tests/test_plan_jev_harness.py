@@ -1263,8 +1263,22 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if second_review:
         review_move = "read_source"
     class SelectEvidence(Finish):
+        provider_requests = []
+
         async def handle_async_request(self, req):
+            self.provider_requests.append(req)
             body = json.loads(req.content)
+            if set(body.get("questions", {})) == {"domain"}:
+                names = body["questions"]["domain"]["criteria"]
+                assert len(names) == 7
+                self.domain_state = body["state"]
+                choice = dict(type="choice", choice="imagine", confidence=1.,
+                              probabilities={key: float(key == "imagine") for key in names})
+                return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
+                    usage={"input_tokens":30,"output_tokens":6}, answers={"domain":choice}))
+            if "requested_work" in body.get("questions", {}) and hasattr(self, "domain_state"):
+                assert body["state"] == self.domain_state
+                assert body["questions"]["requested_work"]["instructions"].startswith("Requested help: Imagine.")
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
@@ -4101,7 +4115,10 @@ def test_local_observer_parity(application_state_dsn, monkeypatch, tmp_path, req
         rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
         assert len(rows) == len(decisions.calls) == len(wire.calls) == 1
         assert rows[0].assistant_text
-        return decisions.calls[0].content, wire.calls[0].content, rows[0].assistant_text
+        domain, action = decisions.provider_requests
+        assert action is decisions.calls[0]
+        assert set(json.loads(domain.content)["questions"]) == {"domain"}
+        return domain.content, action.content, wire.calls[0].content, rows[0].assistant_text
 
     def send(profile):
         with monkeypatch.context() as patch:
@@ -4114,4 +4131,9 @@ def test_local_observer_parity(application_state_dsn, monkeypatch, tmp_path, req
     observed = send(({"version":"world_experiment_v1"}, [], retain))
     assert ordinary == observed
     rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
-    assert [r["data"]["body"].encode() for r in rows if r["kind"] in ("opening", "writer")] == list(ordinary[:2])
+    providers = [r for r in rows if r["kind"] in ("domain", "opening", "writer")]
+    assert [r["kind"] for r in providers] == ["domain", "opening", "writer"]
+    assert len({r["data"]["provider_attempt_id"] for r in providers}) == 3
+    for event, body in zip(providers, ordinary[:3], strict=True):
+        assert event["data"]["body"].encode() == body
+        assert event["data"]["sha256"] == sha256(body).hexdigest()
