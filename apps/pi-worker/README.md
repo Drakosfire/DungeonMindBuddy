@@ -145,3 +145,14 @@ the invocation. A later answer starts a new Send.
 The terminal receipt carries only the owner and outcome. A failed
 acknowledgment after durable completion cannot trigger another invocation,
 provider dispatch or effect. Recovery checks the original operation.
+
+### Domain before World Action
+
+A registered World opening can specify `domain: "v1"`. Inside the same
+invocation Pi first emits `domain` bound to the existing opening basis
+with `"domain_v1"` appended. The host verifies the complete Jev response
+and supplies `{selected, receipt}`, in that order, with the primary domain
+and a lowercase SHA256 commitment to the vote. Pi appends that object to
+the basis before requesting `world` (Action). Only Action may choose
+from the existing menu. The vote never adds tools. An absent version
+keeps the previous protocol. Resume does not request a new domain.

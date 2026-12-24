@@ -604,3 +604,24 @@ test("Optional World research originates at the writer and shares the remaining 
     answer(3,request)],1).at(-1).event,"write");
   assert.equal(exchange([world,answer(1,open)],1).at(-1).event,"world");
 });
+
+test("Domain precedes World Action and binds the selected vote without adding authority", () => {
+  const reads = ["read_source"];
+  const opening = {...world, reads, domain:"v1"};
+  const vote = {selected:"change", receipt:"b".repeat(64)};
+  const action = {work:"read_source", revision:false};
+  const frames = exchange([opening, answer(1,vote), answer(2,action), answer(3,"cancel")]);
+  assert.deepEqual(frames.map(f=>f.event), ["domain","world","read","cancelled"]);
+  assert.equal(frames[0].digest, bound(reads, "domain_v1"));
+  assert.equal(frames[1].digest, bound(reads, "domain_v1", vote));
+  assert.equal(frames[2].digest, bound(reads, "domain_v1", vote, action));
+  for (const bad of [action, {...vote, work:"discuss"}, {...vote, selected:"read_source"},
+    {...vote, receipt:""}, {...vote, receipt:123}]) {
+    assert.deepEqual(exchange([opening, answer(1,bad)],1).map(f=>f.event),["domain"]);
+  }
+  assert.deepEqual(exchange([opening,answer(1,"failed")]).map(f=>f.event),["domain","failed"]);
+  assert.deepEqual(exchange([{...opening, domain:"v2"}],1),[]);
+  assert.deepEqual(exchange([{...resume,domain:"v1"}],1),[]);
+  assert.deepEqual(exchange([opening, answer(1,vote),answer(2,{...action,work:"write_document"})],1)
+    .map(f=>f.event),["domain","world"]);
+});
