@@ -1456,3 +1456,40 @@ def test_overlapping_recap_quotes_reopen_only_the_selected_read_and_revision():
             owner.validate_claims(completion, execution)
         with pytest.raises(ValueError, match="exact read"):
             open_page(service, "world", turn.turn_id, original.read_id, segment_index=0)
+
+
+def test_sentence_initial_in_projected_world_quote_preserves_saved_bytes():
+    from application_state.agent_conversation import build_related_pages as owner
+    from application_state.agent_conversation.build_draft_answer import normalize_native_segment
+
+    prefix = "Préface. Just then, "
+    original = "the guard leaps over the wall."
+    body = prefix + original + " Next. Next. the bell rings. the bell rings."
+    read = RelatedPageRead(
+        event_id=uuid4(), sequence=0, read_id=uuid4(), selection_event_id=uuid4(),
+        page=owner.PageReference(
+            world_id="world", document_id=uuid4(), registry_revision=1, title="Recap",
+            visibility="internal", content_sha256=sha256(body.encode()).hexdigest(),
+        ),
+        markdown=body,
+    )
+
+    def resolve(quote, projected=True):
+        row = dict(kind="related_page_claim", text="The guard jumps.", read_id=str(read.read_id),
+                   supporting_quotes=["Préface.", quote])
+        result, _ = normalize_native_segment(
+            row, draft_record=None, saved_sections=(), related_pages=[read],
+            source_basis=None, index=0, projected_pages=projected)
+        assert row["supporting_quotes"][1] == quote
+        return result
+
+    claim = resolve(original.capitalize())
+    assert claim == resolve(original)
+    assert claim.passages[1].start_byte == len(prefix.encode())
+    assert claim.passages[1].content_sha256 == sha256(original.encode()).hexdigest()
+    for invalid in ["The bell rings.", "The guard flies over the wall.", "The Guard leaps",
+                    "He guard leaps", "Guard", "The guard lea"]:
+        with pytest.raises(ValueError, match="absent from its selected source"):
+            resolve(invalid)
+    with pytest.raises(ValueError, match="absent from its selected source"):
+        resolve(original.capitalize(), projected=False)
