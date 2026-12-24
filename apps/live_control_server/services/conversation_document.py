@@ -146,14 +146,6 @@ def _series_ids(text, campaigns):
             for token in re.findall(r"(?<![\w.-])" + re.escape(prefix) + r"[0-9]+(?![\w-]|\.[\w.-])", text, re.I)}
 
 
-def _campaign_labels(text, campaigns):
-    """Detect explicit identifiers including unavailable siblings of numbered campaigns."""
-    labels = re.findall(
-        r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""", text)
-    labels.extend(_series_ids(text, campaigns))
-    return {value.rstrip(".") for value in labels}
-
-
 def _discussion(turn, observed, context):
     """Match only already admitted GM words to the contiguous, observed discussion."""
     pairs = context["completed_exchanges"]
