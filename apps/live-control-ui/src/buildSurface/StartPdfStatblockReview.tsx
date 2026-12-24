@@ -92,12 +92,13 @@ export function StartPdfStatblockReview({
         throw new Error(describeFailure(result?.detail));
       }
       if (prepare && mounted.current && window.location.href === startUrl) {
-        if (matches) passReviewTrace(record,epoch);
         const location = new URL(startUrl);
         location.searchParams.set("world", worldId);
         location.searchParams.set("pdfReview", id);
         window.history.pushState(window.history.state, "", location);
-        window.dispatchEvent(new PopStateEvent("popstate"));
+        const event = new PopStateEvent("popstate");
+        if (matches) passReviewTrace(record,epoch,event);
+        window.dispatchEvent(event);
       }
       setSaved(true);
     } catch (failure) {

@@ -68,6 +68,9 @@ def _attempt(raw, provider):
     try:
         yield record
         record["phase"] = "complete"
+    except subprocess.CalledProcessError as error:
+        record["exit_code"] = error.returncode
+        raise
     finally:
         record["elapsed_ms"] = (monotonic()-start)*1000
 

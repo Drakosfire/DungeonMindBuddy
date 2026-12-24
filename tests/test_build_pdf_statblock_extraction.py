@@ -628,3 +628,17 @@ def test_private_ocr_wire_and_token_boundary(monkeypatch, reject):
         assert call["status"] == 403 and "response" not in call
     else:
         assert call["response"] == '{"text": "exact OCR"}'
+
+
+def test_ocr_nonzero_exit_preserves_code_without_stderr():
+    from apps.live_control_server.services import build_pdf_ocr as ocr
+    import subprocess
+
+    calls = {}
+    with pytest.raises(subprocess.CalledProcessError), ocr.observe_ocr(calls):
+        with ocr._attempt(b"png", "Local OCR"):
+            raise subprocess.CalledProcessError(7, "private-path", stderr=b"private-stderr")
+    call, = calls.values()
+    assert call["exit_code"] == 7
+    assert call["phase"] == "interrupted"
+    assert "private" not in json.dumps(call)
