@@ -84,3 +84,9 @@ the existing Action, review and delivery checks. A missing prefix cannot
 earn credit. The retained trace and accounting include both calls.
 Use the original scoring and report paired wins, losses, effects, timing
 and cost. Use the existing Elderwyld authoring cases independently.
+
+Stop the candidate run if either decision is missing. Keep the original
+partial capture without a verified pair, score or retry. A later interrupted
+writer remains a failed delivery under the existing rules. For completed
+turns compare the two provider IDs, envelope and parent hashes, request IDs
+and link with the persisted execution ledger before accepting the pair.

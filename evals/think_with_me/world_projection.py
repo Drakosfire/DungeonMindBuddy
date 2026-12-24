@@ -75,7 +75,10 @@ def project(
         and e["controller_attempt_id"] == vote["provider_attempt_id"]
     ]
     if pi_summary is not None:
+        from .domain_capture import check_ledger
         from .pi_pair import check_choice
+
+        check_ledger(pi_summary, execution["events"])
 
         check_choice(pi_summary, vote, selected, single_loop=single_loop)
         if "optional_read" in pi_summary:

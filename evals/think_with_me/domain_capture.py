@@ -42,5 +42,26 @@ def check_prefix(directory, record, prompts, observations, identity):
             and str(link.provider_attempt_id) == domain["provider"])
     verify_action_v1(parent, link, domain_request=wires[0], domain_response=response, action_request=wires[1])
     require(record["events"][1]["result"] == link.pi_vote())
-    return dict(domain_provider_attempt_id=domain["provider"], domain=link.selected,
+    return dict(action_parent=parent.digest, action_envelope=action["digest"],
+                action_request_id=str(parent.request_id), domain_link=link.model_dump(mode="json"),
+                domain_provider_attempt_id=domain["provider"], domain=link.selected,
                 domain_probabilities=json.loads(response)["answers"]["domain"]["probabilities"])
+
+
+def check_ledger(summary, events):
+    """Compare both authorizations read from SQL with the verified request sequence."""
+    if summary.get("scheduler") != SCHEDULER:
+        return
+    first, second = [e for e in events if e.get("domain_step") is not None]
+    link = summary["domain_link"]
+    require(first["kind"] == second["kind"] == "native_retrieval_authorized_v1"
+            and first["domain_step"] == "domain_v1" and second["domain_step"] == link
+            and first["sequence"] < second["sequence"]
+            and first["provider_attempt_id"] == link["provider_attempt_id"]
+            and first["decision_request_id"] == link["decision_request_id"]
+            and first["parent_request_sha256"] == link["parent_sha256"]
+            and first["envelope_sha256"] == link["envelope_sha256"]
+            and second["provider_attempt_id"] == summary["opening_provider_attempt_id"]
+            and second["decision_request_id"] == summary["action_request_id"]
+            and second["parent_request_sha256"] == summary["action_parent"]
+            and second["envelope_sha256"] == summary["action_envelope"])

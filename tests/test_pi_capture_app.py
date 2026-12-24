@@ -199,9 +199,27 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     if evidence == "direct":
         from copy import deepcopy
         data = json.loads((path / "pi-capture.json").read_bytes())
-        for label in ("digest", "identity", "link", "votes"):
+        from evals.think_with_me.domain_capture import check_ledger
+        import psycopg
+        with psycopg.connect(application_state_dsn) as conn:
+            (execution,) = conn.execute(
+                "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) "
+                "FROM agent.turn WHERE turn_id=%s", (args[1]["turn_id"],)
+            ).fetchone()
+        events = execution["events"]
+        check_ledger(summary, events)
+        with pytest.raises(ValueError):
+            check_ledger(summary, [e for e in events if e.get("domain_step") != "domain_v1"])
+        changed = deepcopy(events)
+        next(e for e in changed if e.get("domain_step") == "domain_v1")["envelope_sha256"] = "0" * 64
+        with pytest.raises(ValueError):
+            check_ledger(summary, changed)
+        for label in ("digest", "identity", "link", "votes", "missing_action"):
             altered = deepcopy(data)
-            if label == "link":
+            if label == "missing_action":
+                altered["openings"].clear()
+                altered["events"] = altered["events"][:1]
+            elif label == "link":
                 owner = altered["openings"][0]
                 owner["link"] = json.dumps(dict(json.loads(owner["link"]), selected="run"))
             elif label == "votes":
