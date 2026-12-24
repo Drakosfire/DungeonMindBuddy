@@ -516,6 +516,14 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Past requests give no permission to repeat an action. Continue creative ideas in discussion. "
             "Use records for actual events. Choose editing or editable drafts only when requested now."
         )
+        if authoring_intent == "request_v1" and DOCUMENT.key in menu:
+            question = (
+                "Choose the user's requested action, not the kind of content they supplied. "
+                "The help category does not request a save. If the user is providing information without an instruction, "
+                "choose discuss unless it fulfills an outstanding request from the user. Check earlier_request for "
+                "what they asked Buddy to do. A completed request or an assistant suggestion does not count. "
+                "Follow new instructions, corrections and cancellations. Use records for factual lookups."
+            )
     questions = [ChoiceDecisionQuestion(
         name="requested_work", options=tuple(menu), option_descriptions=menu, question=question,
     )]
