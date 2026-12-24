@@ -177,8 +177,9 @@ def test_incomplete_stream_does_not_retain_unverified_data(bad):
     assert "response" not in call and "private" not in str(call)
 
 
-def test_clean_eof_without_sse_separator_is_not_a_dispatched_event():
-    prefix = b'data: {"type":"response.output_text.delta","delta":"first"}\n\n'
+@pytest.mark.parametrize("leading", [b"", b"\n", b"\r\n"])
+def test_clean_eof_without_sse_separator_is_not_a_dispatched_event(leading):
+    prefix = leading + b'data: {"type":"response.output_text.delta","delta":"first"}\n\n'
     tail = b'data: {"type":"response.output_text.delta","delta":"last"}\n'
     call = dict(_bytes=prefix + tail, provider="openai", encoding="identity", status=200, phase="complete")
     capture._finish(call)
