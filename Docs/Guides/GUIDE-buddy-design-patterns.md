@@ -463,3 +463,18 @@ Use the navbar Toolbox on every signed-in surface. Show the current rulebook and
 Keep up to twelve recent exchanges per account, World and published edition in this tab. Clear chat removes that thread. Closing mid-request retains the question for deliberate resubmission. Send at most three supported exchanges for context. A new edition begins a separate discussion. The local operator pilot reader remains available without hosted books.
 
 **Saved Rules** follows the selected edition. Only a cited ruling offers ☆ Save rule. Keep its question, answer and passage snapshots on this browser, scoped to the admitted account, World and edition. Reopening requires the current catalog. Clearing chat leaves saved references intact. Remove saved rule affects only the selected reference. The standalone app's saved collection is separate.
+
+### Inspecting private model calls
+
+Keep Copy trace in the existing attempt diagnostics on every conversation
+surface. Resolve the selected attempt only on explicit demand. The copy
+includes private prompts, history, provider outputs and source passages.
+Never log the clipboard payload. Preserve the legacy single-attempt JSON
+reader and list missing evidence in new exports.
+
+Place Explore trace beside Copy trace. Both controls wrap in narrow docks.
+Open a focused full-window dialog without changing the active conversation
+or editor. Default to the first step with the full sequence accessible.
+Allow paste and local files inside the dialog without executing imported
+markup or loading referenced resources. Escape or Close restores focus to
+the trigger. Stack the inspector below the flow on narrow screens.
