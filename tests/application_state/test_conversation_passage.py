@@ -84,6 +84,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         action.renew()
         calls.append(("writer",))
         scenario.input = state
+        scenario.instructions = kwargs.get("instructions")
         if kwargs.get("name") == "undo_document":
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
@@ -1065,3 +1066,75 @@ def test_successive_document_undo_stops_after_creation(chat):
     assert len(pages.list_pages(world_id=WORLD)) == 2
     refused = chat.post("workspace", "Undo one more.", previous=latest)
     assert not refused.get("document_reversal") and chat.read().markdown == NEW
+
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_same_notes_after_creation_or_recall(chat, monkeypatch, pending):
+    """Control the two model outcomes and verify the inputs and actual page effects."""
+    _bind_campaigns(monkeypatch)
+    first = ("Create a recap for Session 32 in C20. I will supply the notes next."
+             if pending else "Refresh me on the previous sessions.")
+    chat.discussion_reply = "What happened in the session?" if pending else "The party rested."
+    prior = chat.discuss(None, first)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32,
+                         campaign="C20", markdown=OLD) if pending else dict(
+        mode="decline", title="", kind="document", session=None, campaign=None,
+        markdown="Who witnessed the crossing?")
+    saved = chat.post("plan", OLD, previous=prior)
+    assert chat.input == dict(user_utterance=OLD, completed_exchanges=[
+        dict(earlier_request=first, earlier_reply=prior["assistant_text"])])
+    assert len(pages.list_pages(world_id=WORLD)) == 2 + int(pending)
+    if pending:
+        page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+        assert page.metadata.recap_session == 32 and page.metadata.recap_campaign_id == "C20"
+        assert page.markdown == OLD
+    else:
+        assert not saved.get("saved_document")
+        assert saved["assistant_text"] == "Who witnessed the crossing?"
+
+
+
+def test_prior_save_is_background_for_creation(chat):
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="lore", session=None, campaign=None, markdown=OLD)
+    first = chat.post("workspace", "Create a lore document called Crossing. " + OLD)
+    assert first.get("saved_document")
+    later = chat.discuss(first, "What about the crossing?")
+    chat.creation.update(mode="decline", markdown="Who witnessed the crossing?")
+    last = chat.post("plan", NEW, previous=later)
+    assert "first 1 completed_exchanges are background only" in chat.instructions
+    assert [pair["earlier_request"] for pair in chat.input["completed_exchanges"]] == [
+        first["user_text"], later["user_text"]]
+    assert not last.get("saved_document")
+    assert len(pages.list_pages(world_id=WORLD)) == 3
+
+
+
+def test_answer_to_declined_create_retains_requested_campaign(chat, monkeypatch):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="decline", title="", kind="document", session=None, campaign=None,
+                         markdown="What happened during that session?")
+    initial = chat.post("workspace", "Create a recap for Session 32 in C20. I will supply the notes next.")
+    assert not initial.get("saved_document")
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    saved = chat.post("plan", OLD, previous=initial)
+    assert "background only" not in chat.instructions
+    page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
+    assert page.metadata.recap_campaign_id == "C20" and page.metadata.recap_session == 32
+    assert page.markdown == OLD
+
+
+
+def test_failed_creation_does_not_supply_a_campaign(chat, monkeypatch):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="invalid", title="", kind="document", session=None, campaign=None, markdown="")
+    first = chat.post("workspace", "Create a recap for Session 32 in C20.")
+    assert not first.get("saved_document")
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    second = chat.post("plan", "Save a recap for Session 32. " + OLD, previous=first)
+    assert "background only" in chat.instructions
+    assert not second.get("saved_document") and second["user_question"]["mode"] == "choose"
