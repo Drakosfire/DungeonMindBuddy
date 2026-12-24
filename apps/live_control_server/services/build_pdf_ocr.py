@@ -1,4 +1,9 @@
 """Submit a validated Build crop to the configured GenerationEngine worker."""
+from contextlib import contextmanager
+from contextvars import ContextVar
+from time import monotonic
+from uuid import uuid4
+
 import base64
 import binascii
 import io
@@ -34,6 +39,55 @@ def read_crop(body: PdfCropRequest) -> dict[str, str]:
     return read_crop_png(raw)
 
 
+_diagnostics = ContextVar("ocr_diagnostics", default=None)
+
+
+@contextmanager
+def observe_ocr(calls):
+    token = _diagnostics.set((calls, monotonic()))
+    try:
+        yield
+    finally:
+        _diagnostics.reset(token)
+
+
+@contextmanager
+def _attempt(raw, provider):
+    scope = _diagnostics.get()
+    if scope is None:
+        yield {}
+        return
+    calls, origin = scope
+    start = monotonic()
+    key = str(uuid4())
+    record = dict(provider_attempt_id=key, provider=provider, model="OCR",
+                  api_mode="image/png", start_ms=(start-origin)*1000,
+                  request=base64.b64encode(raw).decode("ascii"), request_encoding="base64",
+                  phase="interrupted")
+    calls[key] = record
+    try:
+        yield record
+        record["phase"] = "complete"
+    except subprocess.CalledProcessError as error:
+        record["exit_code"] = error.returncode
+        raise
+    finally:
+        record["elapsed_ms"] = (monotonic()-start)*1000
+
+
+def _text(output, record):
+    payload = json.loads(output)
+    text = payload["text"]
+    if set(payload) == {"text"} and isinstance(text, str):
+        try:
+            record["response"] = output.decode("utf-8")
+        except UnicodeError:
+            record["omission"] = "non_utf8_ocr_response"
+    else:
+        record["omission"] = "unrecognized_ocr_response"
+    return text
+
+
 def read_remote_text(raw: bytes, url: str, token: str) -> str:
     endpoint = httpx.URL(url)
     if (
@@ -50,10 +104,11 @@ def read_remote_text(raw: bytes, url: str, token: str) -> str:
         "Content-Type": "image/png",
         "Accept-Encoding": "identity",
     }
-    with httpx.stream(
+    with _attempt(raw, "Remote OCR") as record, httpx.stream(
         "POST", endpoint, content=raw, headers=headers,
         timeout=httpx.Timeout(135, connect=5), trust_env=False, follow_redirects=False,
     ) as response:
+        record["status"] = response.status_code
         response.raise_for_status()
         if response.headers.get("Content-Encoding", "identity") != "identity":
             raise ValueError("Unexpected OCR response encoding")
@@ -62,7 +117,7 @@ def read_remote_text(raw: bytes, url: str, token: str) -> str:
             if len(output) + len(chunk) > 1_000_000:
                 raise ValueError("OCR response too large")
             output.extend(chunk)
-    return json.loads(output)["text"]
+        return _text(output, record)
 
 
 def read_crop_png(raw: bytes, *, allow_empty: bool = False) -> dict[str, str]:
@@ -96,11 +151,13 @@ def read_crop_png(raw: bytes, *, allow_empty: bool = False) -> dict[str, str]:
             with TemporaryDirectory(prefix="buddy-ocr-") as scratch:
                 path = Path(scratch) / "capture.png"
                 path.write_bytes(raw)
-                result = subprocess.run(
-                    [python, script, "--checkpoint", checkpoint, "--image", str(path)],
-                    capture_output=True, check=True, timeout=120,
-                )
-            text = json.loads(result.stdout)["text"]
+                with _attempt(raw, "Local OCR") as record:
+                    result = subprocess.run(
+                        [python, script, "--checkpoint", checkpoint, "--image", str(path)],
+                        capture_output=True, check=True, timeout=120,
+                    )
+                    record["exit_code"] = result.returncode
+                    text = _text(result.stdout, record)
         if not isinstance(text, str) or (not allow_empty and not text.strip()):
             raise ValueError("Empty OCR transcription")
         return {"text": text}

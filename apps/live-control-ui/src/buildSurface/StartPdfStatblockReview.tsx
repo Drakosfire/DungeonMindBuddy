@@ -1,3 +1,6 @@
+import {useOperationTrace,OperationDiagnostics} from "../planSurface/components/TraceExplorer";
+import {getNativeGraphAccessGeneration} from "../api/liveTransport";
+import {passReviewTrace} from "./pdfReviewDiagnostics";
 import { useEffect, useRef, useState } from "react";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { pdfRegionKey, type PdfLocator } from "../api/retainedPdfRegions";
@@ -24,6 +27,7 @@ export function StartPdfStatblockReview({
     return () => { mounted.current = false; };
   }, []);
   const [id] = useState(() => crypto.randomUUID());
+  const [trace, inspect] = useOperationTrace(worldId);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -62,6 +66,8 @@ export function StartPdfStatblockReview({
 
   async function start(prepare = prepareRegions, wholePdf = false) {
     if ((!regions.length && !prepare) || pending) return;
+    inspect(undefined);
+    const epoch = getNativeGraphAccessGeneration();
     const startUrl = window.location.href;
     setPending(true);
     setError("");
@@ -70,13 +76,18 @@ export function StartPdfStatblockReview({
       const source = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources/statblock-reviews/${id}/from-regions`;
       const { response } = await authenticatedApiFetch(source, {
         method: "POST",
-        body: JSON.stringify({ regions: selected, instruction, ...(wholePdf ? { whole_pdf: true } : {}), ...(edition ? { edition } : {}) }),
+        body: JSON.stringify({ regions: selected, instruction, trace: true, ...(wholePdf ? { whole_pdf: true } : {}), ...(edition ? { edition } : {}) }),
       });
+      const result = await response.json().catch(() => null);
+      if (!mounted.current || epoch !== getNativeGraphAccessGeneration()) return;
+      const record = result?.trace;
+      const matches = record?.schema === "buddy_operation_trace_v1" && record.world_id === worldId
+        && record.operation === "Statblock extraction · "+id;
+      if (matches) inspect(record);
       if (response.status === 409) {
         setConflict(true);
         return;
       }
-      const result = await response.json().catch(() => null);
       if (!response.ok) {
         throw new Error(describeFailure(result?.detail));
       }
@@ -85,7 +96,9 @@ export function StartPdfStatblockReview({
         location.searchParams.set("world", worldId);
         location.searchParams.set("pdfReview", id);
         window.history.pushState(window.history.state, "", location);
-        window.dispatchEvent(new PopStateEvent("popstate"));
+        const event = new PopStateEvent("popstate");
+        if (matches) passReviewTrace(record,epoch,event);
+        window.dispatchEvent(event);
       }
       setSaved(true);
     } catch (failure) {
@@ -117,6 +130,7 @@ export function StartPdfStatblockReview({
           }} />
       </li>)}
     </ul>}
+    {trace?.world_id===worldId && <OperationDiagnostics trace={trace}/>}
     {saved || conflict ? <>
       <a target="_blank" rel="noopener" href={`/build?${new URLSearchParams({ world: worldId, pdfReview: id }).toString()}`}>
         {conflict ? "Open existing statblock review" : "Open statblock review"}

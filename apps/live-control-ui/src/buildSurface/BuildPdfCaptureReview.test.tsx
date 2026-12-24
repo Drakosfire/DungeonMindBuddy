@@ -54,7 +54,7 @@ it("previews a statblock found by local OCR against the submitted source region"
   expect(screen.getByText("39 (6d8+12)")).toBeInTheDocument();
   expect(vi.mocked(authenticatedApiFetch)).toHaveBeenCalledWith(
     "/api/live/agent/worlds/elderwyld/build-pdf-sources/ocr",
-    {method: "POST", body: JSON.stringify(region)},
+    {method: "POST", body: JSON.stringify({...region, trace: true})},
   );
 });
 

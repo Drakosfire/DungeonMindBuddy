@@ -494,3 +494,9 @@ operation only. A guest can inspect only their own generation response.
 Queue receipts, image delivery links and provider error bodies are excluded.
 The raw record gives the terminal response digest and numeric dimensions
 when available. Each SDK resubmission is separate from queue polling.
+
+PDF OCR diagnostics include the exact PNG input encoded in base64 and the
+returned transcription. Statblock review lists each OCR call before the
+structured model request. Only an immediate same-tab transition carries the
+private trace to the review. Saved reviews and URLs contain no trace.
+Reopening an existing review does not repeat extraction or reconstruct calls.
