@@ -7,13 +7,14 @@ import json
 import logging
 import os
 import stat
+import zlib
 from threading import Lock
 from time import monotonic
 from uuid import uuid5
 
 from generationengine.dispatch_observation import observe_dispatch
 
-from .agent_prompt_evidence import _directory
+from .agent_prompt_evidence import MAX_PROMPT_BYTES, _directory
 from .conversation_erasure import register_private_evidence
 
 
@@ -65,28 +66,50 @@ def read_transcript(trace):
     return data
 
 
+def _safe_response(text):
+    def check(payload):
+        return (isinstance(payload, dict) and not payload.get("error")
+                and payload.get("type") not in ("error", "response.failed")
+                and payload.get("status") != "failed"
+                and (not payload.get("response") or check(payload["response"])))
+
+    if text.lstrip().startswith("{"):
+        return check(json.loads(text))
+    seen = False
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if not line or line.startswith("event: response."):
+            continue
+        if not line.startswith("data:"):
+            return False
+        data = line[5:].strip()
+        if data != "[DONE]" and not check(json.loads(data)):
+            return False
+        seen = True
+    return seen
+
+
 def _finish(call):
     chunks = call.pop("_bytes")
     encoding = call["encoding"]
-    if call["phase"] == "headers" or call["phase"] == "chunk":
+    if call["phase"] in ("headers", "chunk"):
         call["phase"] = "interrupted"
-    if call["status"] is None:
-        return
-    # Never expose error bodies which may echo the authorization credential.
-    if not 200 <= call["status"] < 300:
-        call["omission"] = "provider_error_body"
+    if call["status"] is None or "omission" in call:
         return
     try:
         if encoding != "identity":
-            import httpx
-            if encoding == "unknown":
+            bits = {"gzip": 31, "deflate": 15}[encoding]
+            decoder = zlib.decompressobj(bits)
+            chunks = decoder.decompress(chunks, MAX_PROMPT_BYTES + 1)
+            if len(chunks) > MAX_PROMPT_BYTES:
+                call["omission"] = "private_evidence_size"
+                return
+            if not decoder.eof or decoder.unused_data:
                 raise ValueError()
-            response = httpx.Response(200, headers={"Content-Encoding": encoding},
-                                      stream=httpx.ByteStream(bytes(chunks)))
-            if encoding not in httpx._decoders.SUPPORTED_DECODERS:
-                raise ValueError()
-            chunks = response.read()
-        call["response"] = chunks.decode("utf-8")
+        text = chunks.decode("utf-8")
+        if _safe_response(text):
+            call["response"] = text
+        else:
+            call["omission"] = "provider_error_or_unknown_format"
     except Exception:
         call["omission"] = "undecodable_response"
 
@@ -104,14 +127,20 @@ def capture_dispatch(adapter):
                     provider_attempt_id=event.attempt_id, provider=event.provider, model=event.model,
                     api_mode=event.api_mode, request=event.body.decode("utf-8"), status=None,
                     encoding="identity", _bytes=bytearray(), start_ms=(monotonic()-started)*1000,
-                    chunks=[])
+                    chunks=0)
             call = calls[event.attempt_id]
             call.update(phase=event.phase, elapsed_ms=event.elapsed_seconds*1000)
             if event.phase == "headers":
                 call.update(status=event.status, encoding=event.encoding)
-            if event.phase == "chunk":
+                if not 200 <= event.status < 300:
+                    call["omission"] = "provider_error_body"
+            if event.phase == "chunk" and "omission" not in call:
+                if len(call["_bytes"]) + len(event.body) > MAX_PROMPT_BYTES:
+                    call["omission"] = "private_evidence_size"
+                    call["_bytes"].clear()
+                    return
                 call["_bytes"].extend(event.body)
-                call["chunks"].append([call["elapsed_ms"], len(event.body)])
+                call["chunks"] += 1
 
     try:
         with observe_dispatch(observe):
