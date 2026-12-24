@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { TraceVisible } from './BuddyTurnInspection';
 import './BuddyEvidence.css';
 import { type BrowserHistoryStep, type BrowserReplyPhase, BrowserReplyTiming, type BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
@@ -143,9 +144,25 @@ export function TraceFold({ children }: { children: ReactNode }) {
   </>;
 }
 
+function TraceWindow({children, close}: {children: ReactNode; close: () => void}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current!;
+    if (node.showModal) node.showModal();
+    else node.open = true;
+    return () => node.close?.();
+  }, []);
+  return createPortal(<dialog ref={ref} className="reply-inspector" aria-label="Reply trace"
+    onCancel={event => {event.preventDefault(); close();}}
+    onKeyDown={event => {if (event.key === 'Escape') event.stopPropagation();}}>
+    <button type="button" className="reply-inspector-close" aria-label="Close trace" onClick={close}>×</button>
+    {children}
+  </dialog>, document.body);
+}
+
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
-export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, sending = false, onTabChange, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
-  id: string; open: boolean; sending?: boolean; onOpenChange: (open: boolean, tab: TraceTab) => void; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; onTabChange?: (tab: TraceTab) => void; children: ReactNode;
+export function ConversationReplyDetails({ id, modal = false, open, onOpenChange, loaded, load, sending = false, onTabChange, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
+  id: string; modal?: boolean; open: boolean; sending?: boolean; onOpenChange: (open: boolean, tab: TraceTab) => void; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; onTabChange?: (tab: TraceTab) => void; children: ReactNode;
 } & ({ loaded: true; load?: never } | {
   loaded: boolean; load: (signal: AbortSignal, disclose: boolean) => Promise<void>;
 })) {
@@ -201,7 +218,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     setTab(next);
     onTabChange?.(next);
   }
-  const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['timeline', 'Summary'], ['prompt', 'Prompt'], ['diagnostics', 'Developer']];
+  const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['diagnostics', 'Inspector']];
   const tabId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -227,18 +244,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
 
   // Saved World replies need only the native disclosure. Legacy details load separately.
   const Fold = load ? TraceFold : Fragment;
-  return <>
-    {!open && !loaded && (showSources || reviewLabel) && <button type="button" disabled={busy} onClick={() => inspect(!reviewLabel)}>{reviewLabel??'Show citations'}</button>}
-    {!open && busy && <p role="status">Loading reply sources…</p>}
-    {!open && error && <p role="alert">{error}</p>}
-    <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
-      const next = event.currentTarget.open;
-      if (next && selection === null) setTab(tab);
-      onOpenChange(next, tab);
-      if (next && !loaded && !busy && !error) inspect();
-    }}>
-    <summary>Trace</summary>
-    {(load || open) && <Fold>
+  const content = <Fold>
     <div className="trace-navigation">
     <div ref={strip} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
@@ -268,6 +274,20 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     {open && error && <div>
       <p role="alert">{error}</p><button type="button" onClick={() => inspect()}>Retry details</button>
     </div>}
-    </Fold>}
+    </Fold>;
+  return <>
+    {!open && !loaded && (showSources || reviewLabel) && <button type="button" disabled={busy} onClick={() => inspect(!reviewLabel)}>{reviewLabel??'Show citations'}</button>}
+    {!open && busy && <p role="status">Loading reply sources…</p>}
+    {!open && error && <p role="alert">{error}</p>}
+    <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
+      const next = event.currentTarget.open;
+      if (next && selection === null) setTab(tab);
+      onOpenChange(next, tab);
+      if (next && !loaded && !busy && !error) inspect();
+    }}>
+    <summary>Trace</summary>
+    {(load || open) && (modal
+      ? <TraceWindow close={() => onOpenChange(false, tab)}>{content}</TraceWindow>
+      : content)}
   </details></>;
 }

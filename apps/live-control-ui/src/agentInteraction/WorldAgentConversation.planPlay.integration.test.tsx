@@ -2951,7 +2951,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if (!historyFirst) expect(mark("saved-reply-render").startTime).toBeGreaterThan(mark("terminal-received").startTime);
     const article = screen.getByText(savedAnswer).closest("article")!;
     fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
-    fireEvent.click(within(article).getByRole("tab", {name:"Developer"}));
+    fireEvent.click(within(article).getByRole("tab", {name:"Inspector"}));
     const work = await within(article).findByRole("table", {name:"Browser Send preparation"});
     expect(work).toHaveTextContent("Save recovery request");
     expect(work).not.toHaveTextContent("Unobserved");
@@ -3227,7 +3227,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(screen.queryByRole("region", timingRegion)).not.toBeInTheDocument();
     const article = screen.getByText("Correlated saved timing answer").closest("article")!;
     fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
-    fireEvent.click(within(article).getByRole("tab", {name:"Developer"}));
+    fireEvent.click(within(article).getByRole("tab", {name:"Inspector"}));
     const diagnostics = await within(article).findByRole("region", timingRegion);
     expect(diagnostics).toHaveTextContent("Saved reply rendered");
     expect(diagnostics).toHaveTextContent(`${(mark("saved-reply-render").startTime - mark("send").startTime).toFixed(1)} ms`);
@@ -3418,7 +3418,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       return saved!;
     });
     fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));
-    fireEvent.click(within(article).getByRole("tab", {name:"Developer"}));
+    fireEvent.click(within(article).getByRole("tab", {name:"Inspector"}));
     await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
       expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true})));
     await waitFor(() => expect(screen.queryByText("Loading reply details…")).not.toBeInTheDocument());
@@ -3714,7 +3714,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const debug = trace.closest('details')!;
     expect(debug).not.toHaveAttribute('open');
     fireEvent.click(trace);
-    fireEvent.click(await screen.findByRole('tab', {name: 'Developer'}));
+    fireEvent.click(await screen.findByRole('tab', {name: 'Inspector'}));
     const failureText = await screen.findByText(surface === 'build'
       ? 'This reply stopped before it finished. Your saved source was not changed.'
       : surface === 'play' ? 'This reply stopped before it finished. No Run change was applied.'

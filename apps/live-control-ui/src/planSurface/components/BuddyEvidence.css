@@ -55,7 +55,7 @@
 .trace-navigation .buddy-context-trace__tabs button { padding:8px; }
 .trace-action-slot { margin-inline-start:auto; }
 .trace-actions { display:flex; align-items:center; gap:4px; justify-content:flex-end; }
-.trace-actions button { position:relative; display:grid; place-items:center; width:34px; height:34px; padding:0; background:transparent; border:1px solid transparent; color:inherit; }
+.trace-actions button { position:relative; display:grid; place-items:center; min-width:34px; height:34px; padding:0 5px; background:transparent; border:1px solid transparent; color:inherit; }
 .trace-actions button:is(:focus-visible,:hover) { border-color:currentColor; }
 .trace-actions button span, .trace-copy [role=status]:not(:empty) {
   position:absolute; z-index:3; inset-inline-end:0; top:100%; width:max-content; max-width:min(230px,65vw);
