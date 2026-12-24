@@ -3135,16 +3135,37 @@ def post_review_build_pdf_region(world_id: str, body: dict, request: Request):
     region_body = body.get("region")
     if not isinstance(instruction, str) or not isinstance(region_body, dict):
         raise HTTPException(status_code=422, detail={"code": "invalid_pdf_review_request"})
-    pdf, region = _authorized_build_pdf_region(world_id, region_body, request)
+    from fastapi.responses import JSONResponse
+    from apps.live_control_server.services.provider_transcript import capture_calls, operation_trace
+
+    pdf, region, _, binding = _read_build_pdf(world_id, region_body, request, hosted_read=False)
+    _recheck_pdf_binding(world_id, binding)
     png = _render_build_pdf_region(pdf, region)
+    captured = {}
+
+    async def run():
+        with capture_calls() as calls:
+            try:
+                return await review_capture(png, instruction)
+            finally:
+                captured.update(calls)
+
+    error = "Buddy could not review this capture. Check provider configuration and retry."
     try:
-        text = run_awaitable_sync(lambda: review_capture(png, instruction))
-    except (GenerationEngineError, ProviderError, ValueError) as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Buddy could not review this capture. Check provider configuration and retry.",
-        ) from exc
-    return {"text": text, "region": region.model_dump(mode="json")}
+        text = run_awaitable_sync(run)
+    except (GenerationEngineError, ProviderError, ValueError):
+        text = None
+    enforce_native_graph_gm(request)
+    _recheck_pdf_binding(world_id, binding)
+    locator = region.model_dump(mode="json")
+    payload = {"text": text, "region": locator} if text is not None else {"detail": error}
+    if body.get("trace") is True:
+        payload["trace"] = operation_trace(
+            world_id, "PDF crop review", captured,
+            "Review" if text is not None else "Failed", {"region": locator, "text": text},
+        )
+    return JSONResponse(payload, status_code=200 if text is not None else 503,
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.post("/worlds/{world_id}/build-pdf-sources/statblock:validate")

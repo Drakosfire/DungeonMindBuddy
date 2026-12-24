@@ -195,8 +195,10 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch, application_state
         assert client.post(review_path.replace("world-a", "world-b"), json=payload,
                            headers=auth).status_code == 404
         assert calls == []
-        review = client.post(review_path, json=payload, headers=auth)
+        review = client.post(review_path, json=payload | {"trace": True}, headers=auth)
         assert review.status_code == 200, review.text
+        assert review.headers["cache-control"] == "no-store"
+        assert review.json()["trace"]["result"]["region"] == review.json()["region"]
         assert review.json()["text"] == "Armor Class 16"
         assert all(review.json()["region"][key] == value for key, value in locator.items())
         assert calls == [(body, 1)]
@@ -211,6 +213,9 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch, application_state
             )
 
         monkeypatch.setattr(build_pdf_capture_review, "review_capture", failed_review)
+        diagnostic = client.post(review_path, json=payload | {"trace": True}, headers=auth)
+        assert diagnostic.status_code == 503
+        assert diagnostic.json()["trace"]["outcome"] == "Failed"
         failed = client.post(review_path, json=payload, headers=auth)
         assert failed.status_code == 503
         assert failed.headers["content-type"].startswith("application/json")

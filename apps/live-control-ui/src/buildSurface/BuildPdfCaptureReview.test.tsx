@@ -15,6 +15,8 @@ it.each([true, false])("renders only a reply for the submitted crop (%s)", async
   vi.mocked(authenticatedApiFetch).mockResolvedValueOnce({
     response: Response.json({
       text: "Armor Class 16",
+      trace: {schema:"buddy_operation_trace_v1",world_id:"elderwyld",calls:[],gaps:[],
+        result:{region:{...region,page:matches?5:6},text:"Armor Class 16"}},
       region: {...region, page: matches ? 5 : 6},
     }),
   } as Awaited<ReturnType<typeof authenticatedApiFetch>>);
@@ -25,13 +27,15 @@ it.each([true, false])("renders only a reply for the submitted crop (%s)", async
   fireEvent.click(screen.getByRole("button", {name: "Ask Buddy about this capture"}));
   expect(authenticatedApiFetch).toHaveBeenCalledWith(
     "/api/live/agent/worlds/elderwyld/build-pdf-sources/review",
-    {method: "POST", body: JSON.stringify({region, instruction: "Extract only AC."})},
+    {method: "POST", body: JSON.stringify({region, instruction: "Extract only AC.", trace: true})},
   );
   if (matches) {
     const result = await screen.findByLabelText("Buddy’s review · Page 5") as HTMLTextAreaElement;
     expect(result.value).toBe("Armor Class 16");
+    expect(screen.getByText("Explore trace")).toBeTruthy();
   } else {
     expect((await screen.findByRole("alert")).textContent).toMatch(/did not match/);
+    expect(screen.queryByText("Explore trace")).toBeNull();
     expect(screen.queryByLabelText("Buddy’s review · Page 5")).toBeNull();
   }
 });
