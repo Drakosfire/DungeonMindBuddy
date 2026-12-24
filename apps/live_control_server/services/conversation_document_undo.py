@@ -1,4 +1,4 @@
-"""Resolve only an explicit request to reverse the most recent saved document operation."""
+"""Resolve the target of the selected Undo and verify the saved operation."""
 from typing import Literal
 
 from application_state.agent_conversation import document_undo
@@ -15,7 +15,7 @@ _UNAVAILABLE = "I couldn’t verify a matching recent document change to undo. I
 
 
 class Selection(Closed):
-    target: Literal["previous", "named", "decline"]
+    target: Literal["previous", "named", "unresolved"]
     title: str | None
 
 
@@ -29,14 +29,19 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     schema = Selection.model_json_schema()
     schema["properties"]["title"] = {"type": ["string", "null"]}
     selection = await create.resolve_arguments(action, create._context(dialogue, turn.user_text),
-        instructions="Only accept an explicit instruction now to undo the latest remaining document save or edit. "
-                     "After Undo, another Undo steps back one more change on that same page. "
-                     "For a named document always return named with its exact title from the current request, "
-                     "even if unknown. For an unnamed last result such as undo that return previous with null title. "
-                     "Decline examples, questions, previews, negations, ambiguity, non-document operations, "
-                     "partial changes or skipping an outstanding edit, multiple operations and chat-only corrections.",
+        instructions="The selected action is undo_document. Resolve the reference to one complete saved "
+                     "document change from user_utterance and completed_exchanges. "
+                     "For a document named in the request use named and copy its title exactly, even if "
+                     "unknown. Never substitute the latest save for a different named target. "
+                     "For an unnamed last result such as undo that use previous with null title. "
+                     "Another Undo after a reversal refers to the previous change on that same page. "
+                     "If no single reversible target is identified, return unresolved with null title. "
+                     "Examples, quoted material and hypothetical changes do not identify a target. "
+                     "Partial, multiple, non-document or skipped changes cannot bind to one latest receipt.",
         document_writer=adapter.budget["providerRoles"]["writer"], schema=schema,
         name="undo_document", effort="low", validate=lambda raw: (Selection.model_validate(raw), {}))
+    if selection.target == "unresolved":
+        return "Which document change did you mean? I can undo the latest saved change on one page.", None
     with checked_unit_of_work() as conn:
         saved = resolve_undo(conn, turn, actor_key(adapter.native_principal.subject), observed,
                              target=selection.target, title=selection.title)

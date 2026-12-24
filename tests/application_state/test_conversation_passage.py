@@ -494,6 +494,9 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     chat.vote = "undo_document"
     undone = chat.post("play", "Undo that.", previous=changed)
     assert len(wires) == 3 and wires[-1]["text"]["format"]["name"] == "undo_document"
+    assert wires[-1]["instructions"].startswith("The selected action is undo_document.")
+    assert wires[-1]["text"]["format"]["schema"]["properties"]["target"]["enum"] == [
+        "previous", "named", "unresolved"]
     check_attempt()
     if mismatch == "undo_document":
         assert "document_reversal" not in undone
@@ -900,7 +903,7 @@ def test_chat_undo_target(chat, mode, monkeypatch):
                 resolve_undo(conn, turn, actor, observed, target=target, title=title)
 
 
-@pytest.mark.parametrize("mode", ["direct", "discussion", "unknown", "decline", "creation", "continue"])
+@pytest.mark.parametrize("mode", ["direct", "discussion", "unknown", "decline", "unresolved", "creation", "continue"])
 def test_chat_undo_execution(chat, mode):
     if mode == "creation":
         chat.vote = "write_document"
@@ -917,11 +920,16 @@ def test_chat_undo_execution(chat, mode):
         chat.reversal = dict(target="named", title="Bog")
     if mode == "decline":
         chat.reversal = dict(target="decline", title=None)
-    result = chat.post("play", {"unknown": "Undo Bog.", "decline": "Can I undo that?"}.get(mode, "Undo that."),
+    if mode == "unresolved":
+        chat.reversal = dict(target="unresolved", title=None)
+    result = chat.post("play", {"unresolved": "Undo the first half of that edit.", "unknown": "Undo Bog.", "decline": "Can I undo that?"}.get(mode, "Undo that."),
                        previous=latest)
     assert chat.post(repeat=True)["turn_id"] == result["turn_id"]
     original = library.read_active_messages(WORLD)["messages"][0]["saved_document"]["change"]
-    if mode in ("unknown", "decline"):
+    if mode == "unresolved":
+        assert result["assistant_text"].startswith("Which document change")
+        assert not result.get("document_reversal")
+    if mode in ("unknown", "decline", "unresolved"):
         assert not original.get("undo") and chat.read().markdown == NEW
         return
     assert original.get("undo"), result["assistant_text"]
