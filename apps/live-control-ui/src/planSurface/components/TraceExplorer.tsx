@@ -13,6 +13,7 @@ export function explorerPage(data?: TraceExport) {
 }
 
 function Panel({trace, close}: {trace: BuddyTurnContextTrace; close: () => void}) {
+  const selected = useRef(trace).current
   const dialog = useRef<HTMLDialogElement>(null)
   const [page, setPage] = useState<string>()
   const [error, setError] = useState(false)
@@ -23,13 +24,13 @@ function Panel({trace, close}: {trace: BuddyTurnContextTrace; close: () => void}
   }, [])
   useEffect(() => {
     const controller = new AbortController()
-    loadTraceExport(trace, controller.signal).then(data => {
+    loadTraceExport(selected, controller.signal).then(data => {
       if (!controller.signal.aborted) setPage(explorerPage(data))
     }).catch(() => {
       if (!controller.signal.aborted) setError(true)
     })
     return () => controller.abort()
-  }, [trace])
+  }, [selected])
   function download() {
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([shell], {type:'text/html'}))

@@ -199,7 +199,6 @@ function CopyTrace({ trace }: { trace: BuddyTurnContextTrace }) {
   }
   return <div><button type="button" onClick={() => void copy()} disabled={status === 'copying'}
     title="Copy private model requests, responses, history and evidence for this attempt">{status === 'copying' ? 'Copying…' : 'Copy trace'}</button>
-    <TraceExplorer trace={trace} />
     <span role="status">{status === "copied" ? 'Trace copied.' : status === 'failed' ? 'Couldn’t copy the trace. Try again or allow clipboard access.' : ''}</span></div>
 }
 
@@ -262,7 +261,7 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
   const rows = traceRows(trace.observations)
   const last = trace.observations.at(-1)
   const passages = trace.observations.filter((event): event is BuddyTraceSourcePassage => event.kind === 'source_passage' || event.kind === 'source_passage_reuse')
-  const copy = <CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} />
+  const copy = <><CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} /><TraceExplorer key={trace.trace_id} trace={trace} /></>
   const diagnostics = <details onToggle={event => setPromptOpen(event.currentTarget.open)}>
     <summary>The Prompt</summary>
     {promptOpen && <BuddyPromptInspector trace={trace} />}
