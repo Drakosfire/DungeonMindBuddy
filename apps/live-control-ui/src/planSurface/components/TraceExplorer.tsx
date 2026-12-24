@@ -1,3 +1,4 @@
+import {getNativeGraphAccessGeneration, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT} from '../../api/liveTransport'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import shell from './TraceExplorer.html?raw'
@@ -67,7 +68,7 @@ export function TraceExplorer({trace}: {trace: BuddyTurnContextTrace | Operation
 
 export interface OperationTrace {
   schema: 'buddy_operation_trace_v1'
-  world_id: string
+  world_id: string | null
   operation: string
   outcome: string
   calls: {model: string; phase: string}[]
@@ -94,4 +95,18 @@ export function OperationDiagnostics({trace}: {trace: OperationTrace}) {
     <button type="button" onClick={copy}>Copy trace</button>{' '}
     <TraceExplorer trace={trace}/> <span role="status">{status}</span>
   </details>
+}
+
+export function useOperationTrace(scope?: string | null) {
+  const [record, set] = useState<OperationTrace>()
+  const epoch = getNativeGraphAccessGeneration()
+  useEffect(() => {
+    const clear = () => set(undefined)
+    clear()
+    window.addEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, clear)
+    return () => window.removeEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, clear)
+  }, [scope])
+  return [record, (next?: OperationTrace) => {
+    if (epoch === getNativeGraphAccessGeneration()) set(next)
+  }] as const
 }

@@ -488,3 +488,9 @@ Players returns the owner a no-store response on explicit trace requests.
 The UI keeps the extraction trace in memory until another scan, file change
 or closing the review. It never includes diagnostics in saved sheet data.
 Build applies the same pattern to Ask Buddy about this capture, scoped to the submitted crop and cleared on a new read.
+
+Image generation and editing return transient diagnostics for the authorized
+operation only. A guest can inspect only their own generation response.
+Queue receipts, image delivery links and provider error bodies are excluded.
+The raw record gives the terminal response digest and numeric dimensions
+when available. Each SDK resubmission is separate from queue polling.

@@ -1,4 +1,4 @@
-import {OperationDiagnostics, type OperationTrace} from "../planSurface/components/TraceExplorer";
+import {OperationDiagnostics, useOperationTrace} from "../planSurface/components/TraceExplorer";
 import "./BuildPdfPreview.css";
 import { createPortal } from "react-dom";
 import { PdfAdventureEventReview } from "./PdfAdventureEventReview";
@@ -39,7 +39,7 @@ function pagePoint(event: PointerEvent<HTMLCanvasElement>): PagePoint {
 }
 
 export function CropOcr({ worldId, region, hasPdfText }: { worldId: string; region: PdfLocator; hasPdfText: boolean }) {
-  const [trace, inspect] = useState<OperationTrace>();
+  const [trace, inspect] = useOperationTrace(worldId);
   const [instruction, setInstruction] = useState("");
   const [review, setReview] = useState(false);
   const [pending, setPending] = useState(false);

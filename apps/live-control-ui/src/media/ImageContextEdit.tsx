@@ -1,3 +1,4 @@
+import {OperationDiagnostics, type OperationTrace} from '../planSurface/components/TraceExplorer';
 import {useTourNavigationGuard} from '../guidedTour/Navigation';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ContextualAgentMenu} from '../contextualActions/ContextualAgentMenu';
@@ -10,6 +11,7 @@ export function ImageContextEdit({assetId,editable,captureApply,previewOnly=fals
  const [open,setOpen]=useState(false);const [mode,setMode]=useState<ImageEditMode>('image_to_image');
  const [instructions,setInstructions]=useState('');const [context,setContext]=useState<ImageContext|null>(null);
  const [busy,setBusy]=useState(false);const [applying,setApplying]=useState(false);const [error,setError]=useState('');const [storageWarning,setStorageWarning]=useState('');
+ const [diagnostic,inspect]=useState<OperationTrace>();
  const [candidate,setCandidate]=useState<ImageCandidate|null>(null);
  const pending=useRef<AbortController|null>(null);const active=useRef(true);const apply=useRef<((id:string)=>void|Promise<void>)|null>(null);
  const hydrated=useRef(false);const candidateGeneration=useRef<number|null>(null);const tour=useTourImage();
@@ -17,7 +19,7 @@ export function ImageContextEdit({assetId,editable,captureApply,previewOnly=fals
  // Reset asset authority before the committed Edit control can be used.
  useLayoutEffect(()=>{
   active.current=true;
-  const reset=()=>{hydrated.current=false;pending.current?.abort();pending.current=null;setBusy(false);setApplying(false);setOpen(false);setContext(null);setCandidate(null);setInstructions('');setMode('image_to_image');setError('');apply.current=null;};
+  const reset=()=>{hydrated.current=false;pending.current?.abort();pending.current=null;setBusy(false);setApplying(false);setOpen(false);setContext(null);setCandidate(null);inspect(undefined);setInstructions('');setMode('image_to_image');setError('');apply.current=null;};
   reset();window.addEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT,reset);
   return()=>{active.current=false;pending.current?.abort();window.removeEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT,reset);};
  },[assetId]);
@@ -47,13 +49,16 @@ export function ImageContextEdit({assetId,editable,captureApply,previewOnly=fals
   let captured:(id:string)=>void|Promise<void>;
   try{captured=captureApply();}catch(reason){setError(reason instanceof Error?reason.message:'The page changed.');return;}
   const scope=tour?.captureScope()??null;
-  pending.current=abort;setBusy(true);setError('');setCandidate(null);apply.current=null;
+  pending.current=abort;setBusy(true);setError('');setCandidate(null);inspect(undefined);apply.current=null;
   try{
    const result=await regenerateImage(context,mode,instructions,generation,abort.signal);
    if(!active.current||abort.signal.aborted||generation!==getNativeGraphAccessGeneration())return;
-   apply.current=captured;candidateGeneration.current=generation;setCandidate(result);
+   apply.current=captured;candidateGeneration.current=generation;setCandidate(result);inspect(result.trace);
    tour?.generated([result.asset_id],result.model,scope);
-  }catch(reason){if(active.current&&!abort.signal.aborted)setError(reason instanceof Error?reason.message:'Generation could not be confirmed. Check your library before trying again.');}
+  }catch(reason){if(active.current&&!abort.signal.aborted){
+    inspect((reason as {trace?: OperationTrace})?.trace);
+    setError(reason instanceof Error?reason.message:'Generation could not be confirmed. Check your library before trying again.');
+   }}
   finally{if(pending.current===abort){pending.current=null;if(active.current)setBusy(false);}}
  }
  async function useCandidate(){
@@ -79,6 +84,7 @@ export function ImageContextEdit({assetId,editable,captureApply,previewOnly=fals
   <p>{mode==='image_to_image'?'Uses this image and your instructions · FLUX 2 Pro.':'Uses your instructions to create a fresh image · GPT Image 2.5 Flare.'} Generation uses the configured fal account.</p>
   {storageWarning&&<p role="status">{storageWarning}</p>}
   {error&&<p role="alert">{error}</p>}
+  {diagnostic && diagnostic.operation === "Image edit · "+assetId && <OperationDiagnostics trace={diagnostic}/>}
   {candidate&&<><SavedMediaImage assetId={candidate.asset_id} alt="Generated alternative"/><p>Retained privately. Your current image is unchanged.</p><button type="button" disabled={applying} onClick={()=>void useCandidate()}>{applying?'Checking image…':'Use this version'}</button></>}
  </ContextualAgentMenu>;
 }
