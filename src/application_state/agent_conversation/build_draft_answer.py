@@ -312,7 +312,11 @@ def native_variants(frame, prose, *, local=False):
     variants=[_object({'kind':_literal('discussion'),'text':prose})]
     from .native_build_work_view import statblock_pdf_excerpts
     pdf_sources = [excerpt['source'] for _, excerpt in statblock_pdf_excerpts(frame)] if local else []
-    if pdf_sources:
+    from .evidence_selection import indexed_build
+    selected = local and indexed_build(frame)
+    if pdf_sources and selected:
+        variants.append(_object({"kind": _literal("statblock_pdf_claim"), "source": _enum(pdf_sources)}))
+    elif pdf_sources:
         variants.append(_object({'kind':_literal('statblock_pdf_claim'),
             'source':_enum(pdf_sources),'quote':prose}))
     lane=frame.get('working_draft_context')
@@ -321,12 +325,20 @@ def native_variants(frame, prose, *, local=False):
         variants.append(_object({'kind':_literal('draft_reference_claim'),'text':prose,
             'draft_record_id':_enum([record_id])}))
     rows=frame['artifact_under_edit']['sections']
-    if rows:
+    if rows and selected:
+        variants.append(_object({"kind": _literal("saved_source_claim"), "text": prose,
+            "section_read_ids": _array(_enum(select(row["read_id"]) for row in rows), nonempty=True)}))
+    elif rows:
         variants.append(_object({'kind':_literal('saved_source_claim'),'text':prose,
             'section_read_ids':_array(_enum(select(row['read_id']) for row in rows),nonempty=True),
             'supporting_quotes':_array(prose,nonempty=True)}))
     related=frame.get('related_authored_pages',{}).get('pages',[])
-    if related:
+    if related and selected:
+        ids = [k for page in frame["build_work"]["related_pages"] for k in page["passages"]]
+        if ids:
+            variants.append(_object({"kind": _literal("related_page_claim"), "text": prose,
+                                     "passage_id": _enum(ids)}))
+    elif related:
         variants.append(_object({'kind':_literal('related_page_claim'),'text':prose,
             'read_id':_enum(select(row['read_id']) for row in related),
             'supporting_quotes':_array(prose,nonempty=True)}))

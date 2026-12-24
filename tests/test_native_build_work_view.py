@@ -76,7 +76,7 @@ def test_build_authorization_cannot_be_relabelled_as_a_plan_writer():
         execution(context.context_receipt_sha256, root.policy, [event])
 
 
-def _committed_related_case():
+def _committed_related_case(*, selected=False):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2
     from application_state.agent_conversation.native_writer import model_work_frame
@@ -87,11 +87,15 @@ def _committed_related_case():
     context, record, work = case()
     host = model_work_frame(context, record, **work)
     def project(value):
-        view = semantic_frame(value, record)
+        from application_state.agent_conversation.evidence_selection import build_wire
+        view = semantic_frame(value, record, selected_passages=selected)
+        if selected:
+            view = build_wire(view)
         value.clear()
         value.update(view)
     stored, old, proof, _ = produce(context, record, work, mutate=project,
-        candidate=answer([{'kind': 'discussion', 'text': 'No related claim selected.'}]))
+        candidate=answer([dict(kind="related_page_claim", text="The lamp awaits repair.", passage_id="p1.3")]
+                         if selected else [{'kind': 'discussion', 'text': 'No related claim selected.'}]))
     auth = NativeBuildWriterAuthorizedV2.model_validate_json(json.dumps(
         old.model_dump(mode='json', by_alias=True) | {
             'kind': 'native_build_writer_authorized_v2',
@@ -446,3 +450,43 @@ def test_variant_passage_witness_selects_exact_position_even_if_text_repeats(han
     else:
         result = normalize_statblock_variant(candidate, work, **flags)
         assert result.definition.model_dump()["rule_elements"][-1] == added
+
+
+def test_build_passage_selects_its_owner_and_replays_from_authorization():
+    from application_state.agent_conversation.native_completion import normalize_output, verify_completion
+    from application_state.agent_conversation.native_writer import verify_input_records
+    from application_state.agent_conversation.build_draft_answer import native_variants
+    context, stored, auth, proof, work = _committed_related_case(selected=True)
+    evidence = verify_input_records(context, stored, auth, proof["prepared_request_json"], **work)
+    schema = native_variants(evidence.output_work_frame, {"type": "string"}, local=True)
+    assert "supporting_quotes" not in json.dumps(schema)
+    assert "p1.3" in json.dumps(schema)
+    result = normalize_output(context, stored, auth, **proof)
+    claim, = result.answer_segments
+    assert claim.page == evidence.related_pages[0].page
+    span, = claim.passages
+    assert evidence.related_pages[0].markdown.encode()[span.start_byte:span.end_byte] == b"A copper lamp awaits repair."
+    assert verify_completion(result, context, stored, auth, **proof) == result
+
+
+def test_pdf_excerpt_has_no_free_text_argument():
+    from application_state.agent_conversation.evidence_selection import bind_pdf
+    frame = dict(saved_statblocks=[dict(pdf_support=dict(support=[dict(text="Exact crop.")]))])
+    row = dict(kind="statblock_pdf_claim", source="pdf0:0")
+    assert bind_pdf(row, frame)["quote"] == "Exact crop."
+    for bad in ({"source": "pdf0:1"}, {"quote": "Replacement"}):
+        with pytest.raises(ValueError):
+            bind_pdf(row | bad, frame)
+
+
+def test_adventure_selection_keeps_duplicate_offsets_and_rejects_off_page_id():
+    from application_state.agent_conversation.evidence_selection import bind_native_page, plan_wire
+    host = dict(related_authored_pages=dict(pages=[dict(markdown="First. First.", read_id="page0")]))
+    wire = plan_wire(host)
+    page, = wire["related_authored_pages"]["pages"]
+    assert list(page["passages"].values()) == ["First.", "First."]
+    selected = dict(kind="related_page_claim", text="First", passage_id=list(page["passages"])[1])
+    claim, span = bind_native_page(selected, host, wire)
+    assert claim["read_id"] == "page0" and span.start == 7
+    with pytest.raises(ValueError):
+        bind_native_page(selected | {"passage_id": "p2.1"}, host, wire)
