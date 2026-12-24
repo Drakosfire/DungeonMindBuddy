@@ -501,6 +501,13 @@ Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 O
 [Elderwyld authoring journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#phase-4--turn-conversation-into-work),
 record whether the World menu offered and selected `write_document` for a new
 page and `edit_document` for an immediate correction by title or last saved result.
+**ACT discussion control (Elderwyld).** After the Sessions 29–31 refresh, send
+the original Session 32 notes without a save instruction. Require a substantive
+chat response with no page change or assumption that the GM wanted to save.
+Record the opening choice separately from the final behavior. If creation
+was proposed and declined, compare the writer reply with the reopened message
+and check no additional inference or document receipt occurred.
+
 **ACT creation from discussion (Elderwyld).** Establish Session 32 and its
 campaign in the GM’s opening notes. Develop the recap through ten exchanges,
 including an early GM correction, a later rejected idea, navigation and reload.

@@ -396,7 +396,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
         wires.append(wire)
         output = dict(mode="copy_reply", title="River", kind="document", session=None, campaign=None, markdown="")
         if mismatch == "decline":
-            output.update(mode="decline", title="")
+            output.update(mode="decline", title="", markdown="The house broke the floor. What did the party see below?")
         if wire["text"]["format"]["name"] == "undo_document":
             output = dict(target="previous", title=None)
         if wire["text"]["format"]["name"] == "edit_document":
@@ -439,12 +439,12 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     if mismatch == "decline":
         assert json.loads(text)["mode"] == "decline"
         assert writer["application"][0]["outcome"].startswith("Writer declined.")
-        assert "What would you like saved" in saved["assistant_text"]
+        assert saved["assistant_text"] == "The house broke the floor. What did the party see below?"
         assert not saved.get("saved_document")
         return
     assert json.loads(text)["mode"] == "copy_reply"
     if not mismatch:
-        assert writer["application"][0]["outcome"] == "Arguments accepted"
+        assert writer["application"][0]["outcome"] == "Document arguments accepted"
     check_attempt()
     assert wire["model"] == model
     assert not wire["tools"] and wire["text"]["format"]["name"] == "create_document"
