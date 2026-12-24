@@ -100,7 +100,8 @@ def second(packet, vote):
     weights = vote["probabilities"]
     if (set(weights) != set(DEFINITIONS) or selected not in weights
             or any(type(p) not in (int, float) or not isfinite(p) or not 0 <= p <= 1 for p in weights.values())
-            or not weights[selected] or weights[selected] != max(weights.values())):
+            or not weights[selected] or weights[selected] != max(weights.values())
+            or sum(p == weights[selected] for p in weights.values()) != 1):
         raise ValueError("Invalid domain vote")
     name, _ = _menu(packet)
     result = deepcopy(packet)

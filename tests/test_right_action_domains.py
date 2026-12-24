@@ -126,6 +126,9 @@ class PairedConstruction(unittest.TestCase):
         self.assertNotIn("start_combat", json.dumps(first(self.packet, "C")))
 
     def test_reject_drift(self):
+        tie = {k: 0.5 if k in ("make", "run") else 0 for k in DOMAINS}
+        with self.assertRaises(ValueError):
+            second(self.packet, dict(selected="make", probabilities=tie))
         with self.assertRaises(ValueError):
             second(self.packet, dict(selected="make", probabilities={k: int(k == "run") for k in DOMAINS}))
         self.packet["questions"]["intent"]["criteria"]["new_tool"] = "Unknown"
