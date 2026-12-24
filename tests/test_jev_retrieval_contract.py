@@ -1335,7 +1335,7 @@ def test_domain_preserves_active_session_history_and_rejects_unrelated_surfaces(
         prepare_domain_v1(opening.model_copy(update={"state": dict(opening.state, surface="unexpected")}))
 
 
-def _domain_pair():
+def _domain_pair(*, revision_surface=None):
     from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
     from application_state.agent_conversation.help_domain import prepare_domain_v1
 
@@ -1347,6 +1347,29 @@ def _domain_pair():
         suggestion_origin="plan", result_format="proposal_v1", history_format="complete_v2",
         dialogue=({"role": "user", "content": "Earlier"}, {"role": "assistant", "content": "A draft"}),
     )
+    if revision_surface:
+        from application_state.agent_conversation.offer_lineage import AccountCitation, HistoricalOffer
+        from application_state.agent_conversation.revision_objective import RevisionObjective
+        from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
+
+        objective = RevisionObjective(
+            world_id="managed", conversation_id=uuid4(), offer_turn_id=uuid4(), offer_sequence=3,
+            correction="Change it to dusk.", proposal=HistoricalOffer(
+                kind="revision_offer", text="Revise the crossing to dusk?", author_quote="dusk",
+                basis_quote="crossing", account_support="multiple cited source revisions"),
+            citations=tuple(AccountCitation(uuid4(), 1, 0, name, "rev") for name in ("first", "second")))
+        if revision_surface == "play":
+            parent = NativePlayIntentDecisionInputV1(
+                request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="b"*64,
+                question=parent.question, dialogue=parent.dialogue, candidates=(),
+                source_authority_status="unavailable", source_revision=None, graph_revision=None,
+                allowed_operations=parent.allowed_operations, revision_objective=objective,
+                play_work=dict(schema="dmb_native_play_work_v1", submission_id=str(uuid4()),
+                               source_frame={"sources": []}, session_evidence=[],
+                               dialogue=[row.model_dump() for row in parent.dialogue]))
+        else:
+            parent = NativeRetrievalDecisionInputV2.model_validate(
+                parent.model_dump(by_alias=True) | dict(revision_objective=objective, source_scope=None))
     decision = prepare_domain_v1(prepare_decision(parent))
     q, = decision.questions
     request = dict(model=decision.model, state=decision.state, questions={
@@ -1392,10 +1415,11 @@ def test_domain_link_rejects_modified_request_and_invalid_response():
         bind_domain_v1(parent, json.dumps(request).encode(), response)
 
 
-def test_action_replay_binds_both_requests_and_the_actual_domain_vote():
+@pytest.mark.parametrize("revision_surface", [None, "world", "play"])
+def test_action_replay_binds_both_requests_and_the_actual_domain_vote(revision_surface):
     from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1, verify_action_v1
 
-    parent, request, response = _domain_pair()
+    parent, request, response = _domain_pair(revision_surface=revision_surface)
     raw = json.dumps(request).encode()
     link = bind_domain_v1(parent, raw, response)
     action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
@@ -1405,6 +1429,11 @@ def test_action_replay_binds_both_requests_and_the_actual_domain_vote():
         for q in guided.questions})
     evidence = dict(domain_request=raw, domain_response=response, action_request=json.dumps(ballot).encode())
     verify_action_v1(action, link, **evidence)
+    if revision_surface:
+        assert guided.state["pending_revision"] == request["state"]["pending_revision"]
+        changed = parent.revision_objective.model_copy(update={"offer_turn_id": uuid4()})
+        with pytest.raises(ValueError, match="original Domain"):
+            verify_action_v1(action.model_copy(update={"revision_objective": changed}), link, **evidence)
     for field in ("domain_request", "domain_response"):
         with pytest.raises(ValueError, match="retained Domain"):
             verify_action_v1(action, link, **(evidence | {field: evidence[field] + (b" " if field == "domain_request" else " ")}))
