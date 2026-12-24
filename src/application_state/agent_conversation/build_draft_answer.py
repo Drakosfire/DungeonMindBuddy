@@ -281,6 +281,9 @@ def normalize_native_segment(row, *, draft_record, saved_sections, related_pages
         if projected_pages and selected in material:
             from .model_markdown import retained_quote_locator
             material[selected], locate = retained_quote_locator(material[selected])
+            if isinstance(quotes, list):
+                from .source_quote_binding import projected_page_quote
+                quotes = [projected_page_quote(material[selected], quote) for quote in quotes]
         validate_selected_quotes([selected], quotes, material, policy=CURRENT_POLICY, multiple=True)
         return project_claim(segment, related_pages, passage_quotes=quotes, locate=locate), None
     if kind=='saved_source_claim':
