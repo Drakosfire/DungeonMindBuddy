@@ -1443,3 +1443,61 @@ def test_action_replay_binds_both_requests_and_the_actual_domain_vote(revision_s
     work["criteria"] = dict(reversed(work["criteria"].items()))
     with pytest.raises(ValueError, match="order"):
         verify_action_v1(action, link, **(evidence | {"action_request": json.dumps(ballot).encode()}))
+
+
+def _domain_history():
+    from application_state.agent_conversation.domain_link import bind_domain_v1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+    from application_state.agent_conversation.types import ProviderOutcomeEventV1
+
+    parent, request, response = _domain_pair()
+    link = bind_domain_v1(parent, json.dumps(request).encode(), response)
+    auth = NativeRetrievalAuthorizedV1(
+        event_id=uuid4(), sequence=0, provider_attempt_id=parent.parent_attempt_id,
+        decision_request_id=parent.request_id, parent_request_sha256=parent.digest,
+        envelope_sha256=link.envelope_sha256, serializer_version="typesafe-sdk-json-v1",
+        provider=PROVIDER, model=MODEL, api_mode="decision", tool_schema_sha256="0"*64,
+        input_accounting_kind="conservative_upper_bound", input_estimator="test",
+        input_tokens=12, output_token_reserve=3, included_assertion_ids=[], included_relationship_ids=[],
+        included_evidence_ref_ids=[], included_graph_event_ids=[], included_source_read_event_ids=[],
+        domain_step="domain_v1")
+    def outcome(n, key):
+        return ProviderOutcomeEventV1(kind="provider_outcome", event_id=uuid4(), sequence=n,
+                                      provider_attempt_id=auth.provider_attempt_id, outcome=key)
+    action = auth.model_copy(update=dict(event_id=uuid4(), sequence=3, provider_attempt_id=uuid4(),
+                            decision_request_id=uuid4(), domain_step=link))
+    return auth, outcome(1, "sdk_entered"), outcome(2, "response_received"), action
+
+
+def test_domain_history_only_permits_a_linked_action_after_an_acknowledged_vote():
+    from application_state.agent_conversation.domain_history import check_domain_history
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+    events = _domain_history()
+    for i in range(len(events)+1):
+        check_domain_history(events[:i], "world")
+    auth, sent, received, action = events
+    historical = auth.model_copy(update={"domain_step": None})
+    check_domain_history([historical], "world")
+    assert "domain_step" not in historical.model_dump()
+    assert NativeRetrievalAuthorizedV1.model_validate_json(action.model_dump_json()) == action
+    check_domain_history([e.model_copy(update={"play_intent_opening": True})
+                          if type(e) is NativeRetrievalAuthorizedV1 else e for e in events], "play")
+    for terminal in ("outcome_unknown", "known_not_sent"):
+        lost = received.model_copy(update={"outcome": terminal})
+        check_domain_history([auth, sent, lost], "world")
+        with pytest.raises(ValueError):
+            check_domain_history([auth, sent, lost, action], "world")
+    for surface in ("build", "plan", "play"):
+        with pytest.raises(ValueError):
+            check_domain_history(events, surface)
+    for invalid in ([action], [historical, auth], [auth, sent, action], [auth, received, action],
+                    [auth, sent, received, historical], [auth, sent, received, auth], [*events, action],
+                    [auth, sent.model_copy(update={"provider_attempt_id": uuid4()})],
+                    [auth, sent, received.model_copy(update={"response_sha256": "d"*64}), action]):
+        with pytest.raises(ValueError):
+            check_domain_history(invalid, "world")
+    for key in ("provider_attempt_id", "decision_request_id", "envelope_sha256", "parent_sha256"):
+        link = action.domain_step.model_copy(update={key: uuid4() if key.endswith("_id") else "e"*64})
+        with pytest.raises(ValueError):
+            check_domain_history([auth, sent, received, action.model_copy(update={"domain_step": link})], "world")

@@ -17,6 +17,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from . import types as t
 from .revision_objective import RevisionResponse, decide_response
 from .revision_destination import Destination
+from .domain_link import DomainLinkV1
 from .jev_retrieval_contract import WorldEvidenceReview, parse_native_retrieval_input
 
 
@@ -33,6 +34,7 @@ class NativeRetrievalAuthorizedV1(t.PlanJevProviderAuthorizedV1):
 
     kind: Literal["native_retrieval_authorized_v1"] = "native_retrieval_authorized_v1"
     build_context: NativeBuildDecisionContextV1 | None = None
+    domain_step: Literal["domain_v1"] | DomainLinkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     play_intent_opening: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -350,12 +352,33 @@ def controller_accounting(execution):
     return None
 
 
-def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False):
+def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False, domain_trace=None):
     """Prove the exact wire before committing a new retrieval authorization."""
     from .jev_retrieval_contract import NativeBuildRetrievalDecisionInputV3, validate_wire_body
 
     receipt, execution, pins = _ballot_binding(turn, reuse_locked_pending_turn=reuse_locked_pending_turn)
+    linked = isinstance(auth.domain_step, DomainLinkV1)
+    original = proof
+    if linked:
+        if (not isinstance(proof, dict) or set(proof) != {
+                "parent_request_json", "request_json", "domain_request_json", "domain_response_json"}
+                or not all(isinstance(v, str) for v in proof.values())):
+            raise ValueError("Action needs original Domain evidence")
+        proof = {k: proof[k] for k in ("parent_request_json", "request_json")}
     parent = _matching_input(turn, receipt, execution, auth, proof, pins)
+    if auth.domain_step is not None:
+        from .domain_history import check_domain_history, verify_domain_capture
+        from .domain_link import _opening
+        from .help_domain import prepare_domain_v1
+        from .jev_retrieval_contract import validate_choice_wire
+
+        check_domain_history((*execution.events, auth), execution.policy.action.surface_id)
+        if linked:
+            verify_domain_capture(turn, domain_trace, parent, auth.domain_step, original)
+        else:
+            validate_choice_wire(prepare_domain_v1(_opening(parent)), proof["request_json"].encode(),
+                                 descriptions=True, ordered_state=True)
+        return parent
     raw = proof["request_json"]
     accounting = controller_accounting(execution)
     if accounting is None:
@@ -401,6 +424,11 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         from .world_statblock_selection import require_offer as require_sheet_offer
         require_offer(execution.events[:auth.sequence], parent)
         require_sheet_offer(execution.events[:auth.sequence], parent)
+    preceding = execution.events[:auth.sequence]
+    if isinstance(auth.domain_step, DomainLinkV1):
+        from .domain_history import check_domain_history
+        check_domain_history((*preceding, auth), execution.policy.action.surface_id)
+        preceding = tuple(e for e in preceding if getattr(e, "domain_step", None) != "domain_v1")
     if saved_origin := getattr(parent, "saved_origin", None):
         action = execution.policy.action
         if (action.surface_id != "world" or saved_origin != turn.provenance.surface_id
@@ -412,7 +440,7 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         or type(receipt.native_query) is not NativePlayWorldPendingV1
         or (draft_origin and (draft_origin != turn.provenance.surface_id
                               or execution.policy.action.intent.working_text is not None))
-        or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[:auth.sequence])
+        or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in preceding)
     ):
         raise ValueError("Only the initial World decision may use the conversation opening or request the original draft")
     objective = getattr(parent, "revision_objective", None)
@@ -422,11 +450,11 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         surface = execution.policy.action.surface_id
         if (surface not in {"world", "play"} or type(receipt.native_query) is not NativePlayWorldPendingV1
                 or surface == "play" and type(parent) is not NativePlayIntentDecisionInputV1
-                or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[:auth.sequence])):
+                or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in preceding)):
             raise ValueError("Only the initial World or Run decision can respond to a revision")
     if (execution.policy.action.surface_id == "world" and type(receipt.native_query) is NativePlayWorldPendingV1
             and not any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
-                        for event in execution.events[:auth.sequence])):
+                        for event in preceding)):
         if (parent.candidates or parent.examined_candidates
                 or parent.allowed_operations != ("discover_more", "finish_retrieval")):
             raise ValueError("Pending World discussion requires a source decision before discovery")
@@ -436,7 +464,7 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         from .build_related_pages import plan_handle
         from .build_source_free import shared_build_page_catalog
 
-        offers = {plan_handle(page) for page in shared_build_page_catalog(execution.events[:auth.sequence]) or ()}
+        offers = {plan_handle(page) for page in shared_build_page_catalog(preceding) or ()}
         if any(candidate.handle not in offers for candidate in (*parent.candidates, *parent.examined_candidates)):
             raise ValueError("An App-only ballot can offer only its captured saved pages")
     from .jev_retrieval_contract import NativePlanBatchDecisionInputV3, NativePlayIntentDecisionInputV1
@@ -449,7 +477,7 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     if bool(auth.play_intent_opening) != play_opening:
         raise ValueError("Play intent authorization differs from its exact producer")
     if play_opening and any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
-                            for event in execution.events[:auth.sequence]):
+                            for event in preceding):
         raise ValueError("Play intent ballot requires the first conversational request")
     if type(parent) is NativePlanBatchDecisionInputV3:
         from .first_read import witness
@@ -457,7 +485,7 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         from .plan_jev_rules_lookup import RULES_HANDLE
         if first and any(c.handle == RULES_HANDLE for c in parent.candidates):
             raise ValueError("Post-writer research cannot reopen Rules")
-        if parent.continued_review != native_follow_up(execution.events[:auth.sequence]):
+        if parent.continued_review != native_follow_up(preceding):
             raise ValueError("Navigation lost its acknowledged follow-up")
         if parent.first_gap != (first.detail if first else None):
             raise ValueError("Research question changed before selection")
@@ -557,6 +585,7 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     auth = providers[-1] if providers else None
     if (
         type(auth) is not NativeRetrievalAuthorizedV1
+        or auth.domain_step == "domain_v1"
         or auth.provider_attempt_id != event.controller_attempt_id
     ):
         raise ValueError("Native selection lacks its current native controller")
@@ -707,6 +736,8 @@ def validate_decision_phases(execution):
 
     policy = execution.policy
     native_action = _action(execution)
+    from .domain_history import check_domain_history
+    check_domain_history(execution.events, getattr(native_action, "surface_id", None))
     if native_action is not None:
         from .native_execution import NativeWriterAuthorizedV1
     active = native_action is not None or isinstance(policy, t.PlanJevRetrievalPolicyV1)
@@ -829,6 +860,9 @@ def validate_decision_phases(execution):
             pending_sources.remove(pending)
             continue
         if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
+            if type(event) is NativeRetrievalAuthorizedV1 and event.domain_step == "domain_v1":
+                request_ids.add(event.decision_request_id)
+                continue
             if type(event) is NativePlanGraphNeedAuthorizedV1 and (
                     not native_plan or intent is not None or writer is not None
                     or any(type(prior) is NativePlanGraphNeedAuthorizedV1
@@ -885,7 +919,8 @@ def validate_decision_phases(execution):
                 if play_opening and (native_action is None or native_action.surface_id != "play" or auth is not None):
                     raise ValueError("Play intent authorization requires the first Play decision")
                 world_opening = (native_action is not None and native_action.surface_id == "world"
-                                 and type(event) is NativeRetrievalAuthorizedV1 and event.sequence == 0)
+                                 and type(event) is NativeRetrievalAuthorizedV1
+                                 and (event.sequence == 0 or isinstance(event.domain_step, DomainLinkV1)))
                 if ((pending_author_nodes or pending_author_sources) and not play_opening and not world_opening
                         and not isinstance(event, t.PlanRequestedWorkAuthorizedV1)):
                     raise ValueError('Native retrieval requires settled author-requested reads')
