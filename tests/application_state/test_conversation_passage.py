@@ -1125,3 +1125,16 @@ def test_answer_to_declined_create_retains_requested_campaign(chat, monkeypatch)
     page = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert page.metadata.recap_campaign_id == "C20" and page.metadata.recap_session == 32
     assert page.markdown == OLD
+
+
+
+def test_failed_creation_does_not_supply_a_campaign(chat, monkeypatch):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="invalid", title="", kind="document", session=None, campaign=None, markdown="")
+    first = chat.post("workspace", "Create a recap for Session 32 in C20.")
+    assert not first.get("saved_document")
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32, campaign="C20", markdown=OLD)
+    second = chat.post("plan", "Save a recap for Session 32. " + OLD, previous=first)
+    assert "background only" in chat.instructions
+    assert not second.get("saved_document") and second["user_question"]["mode"] == "choose"
