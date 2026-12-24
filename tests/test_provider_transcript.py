@@ -53,3 +53,12 @@ def test_private_observation_never_changes_delivery(monkeypatch, mode):
         assert "response" not in call and "omission" in call and "private" not in str(call.get("response"))
     else:
         assert call["response"] == text
+
+
+@pytest.mark.parametrize("text", [
+    '{"message":"credential echoed"}',
+    'event: response.failed\ndata: {"type":"response.output_text.delta","delta":"private"}\n\n',
+    'data: {"message":"private"}\n\n',
+])
+def test_unrecognized_success_or_failure_event_is_withheld(text):
+    assert not capture._safe_response(text)

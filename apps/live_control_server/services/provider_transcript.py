@@ -74,16 +74,24 @@ def _safe_response(text):
                 and (not payload.get("response") or check(payload["response"])))
 
     if text.lstrip().startswith("{"):
-        return check(json.loads(text))
+        body = json.loads(text)
+        return check(body) and (
+            isinstance(body.get("answers"), dict)
+            or (body.get("object") == "response" and isinstance(body.get("output"), list))
+        )
     seen = False
     for line in text.replace("\r\n", "\n").split("\n"):
+        if line.startswith("event:") and line[6:].strip() in ("response.failed", "error"):
+            return False
         if not line or line.startswith("event: response."):
             continue
         if not line.startswith("data:"):
             return False
         data = line[5:].strip()
-        if data != "[DONE]" and not check(json.loads(data)):
-            return False
+        if data != "[DONE]":
+            frame = json.loads(data)
+            if not check(frame) or not str(frame.get("type")).startswith("response."):
+                return False
         seen = True
     return seen
 
