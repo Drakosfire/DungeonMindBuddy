@@ -1259,6 +1259,7 @@ def test_resolve_chat_undo_question(chat, title):
 
 @pytest.mark.parametrize("correction,literal,expected", [
     ("Create the recap for Session 33 in C99.", "32", "campaign"),
+    ("Create the recap for Session 33.", "33", "campaign"),
     ("Use C99 instead.", "32", "campaign"),
     ("Change to C2.", "32", "campaign"),
     ("Save the result.", "courier", "session"),
@@ -1268,7 +1269,7 @@ def test_recap_rejects_stale_or_false_evidence(chat, monkeypatch, correction, li
     _bind_campaigns(monkeypatch)
     prior = chat.discuss(None, "Session 32 in C20. The courier reached the crossing at dusk. Compare thirty-one.")
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32,
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=33 if literal == "33" else 32,
                          session_literal=literal, background_campaigns=[], campaign="C20", markdown=OLD)
     result = chat.post("build", correction, previous=prior)
     assert not result.get("saved_document")

@@ -124,6 +124,11 @@ def _session_supported(output, requests):
 def _campaign_supported(output, requests, campaigns):
     if output.campaign not in campaigns or output.campaign in output.background_campaigns:
         return False
+    current, *prior = requests
+    # An inherited campaign needs evidence for this same session in the
+    # admitted discussion. A newly supplied session alone cannot rebind it.
+    if not _mentioned(current, output.campaign) and not _session_supported(output, prior):
+        return False
     for request in requests:
         # Check complete catalog identifiers, including unavailable IDs in a
         # numbered series. These are literal conflicts, never inferred targets.
