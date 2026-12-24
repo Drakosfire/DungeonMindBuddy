@@ -135,8 +135,8 @@ def _campaign_supported(output, requests, campaigns):
         campaign_seen |= _mentioned(request, output.campaign)
         # Walk back to the latest literal through compatible campaign
         # evidence only. A subsequent GM clarification may supply the ID.
-        if _mentioned(request, output.session_literal):
-            return campaign_seen
+        if campaign_seen and _mentioned(request, output.session_literal):
+            return True
     return False
 
 

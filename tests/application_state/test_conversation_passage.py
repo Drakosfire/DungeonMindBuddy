@@ -968,7 +968,7 @@ def _bind_campaigns(monkeypatch, *, unavailable=False):
     monkeypatch.setattr(context, "resolve_verified_recap_campaign", lambda **kw: binding)
 
 
-@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown", "comparison", "words", "corrected", "later_campaign"])
+@pytest.mark.parametrize("case", ["recap", "lore", "multiple", "missing", "campaign", "override", "stale", "unknown", "bare_unknown", "prior_unknown", "comparison", "words", "corrected", "later_campaign", "reaffirm"])
 def test_develop_then_create(chat, monkeypatch, case):
     _bind_campaigns(monkeypatch)
     topics = ["Session 32 for C20. The courier reached the crossing at dusk.",
@@ -1017,6 +1017,8 @@ def test_develop_then_create(chat, monkeypatch, case):
         chat.creation.update(campaign=None)
     if case in ("unknown", "bare_unknown", "prior_unknown"):
         chat.creation.update(campaign="C99")
+    if case == "reaffirm":
+        message += " for Session 32"
     if case == "bare_unknown":
         message += " for C99"
     if case == "unknown":
