@@ -296,7 +296,9 @@ class PlanJevDispatch:
                     and (turn is None or not turn.graph_context_execution.events)):
                 if fields["dialogue"]:
                     fields["history_format"] = "complete_v2"
-                    if "edit_document" in fields["capabilities"]:
+                    if "write_document" in fields["capabilities"]:
+                        fields["authoring_intent"] = "request_v1"
+                    elif "edit_document" in fields["capabilities"]:
                         fields["authoring_intent"] = "destination_v1"
                 fields["reference_kinds"] = getattr(adapter.submitted_intent, "reference_kinds", ())
                 # Only an authorized GM with the conversation draft routes can reopen drafts.

@@ -1279,6 +1279,32 @@ def test_authoring_criteria_change_only_existing_options():
             c.NativeRetrievalDecisionInputV2(**(args | change), authoring_intent="destination_v1")
 
 
+def test_creation_followup_changes_only_action_instructions():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="Here are the notes.", dialogue=[
+            {"role": "user", "content": "Create a recap when I send the notes."},
+            {"role": "assistant", "content": "What happened?"}],
+        candidates=(), source_authority_status="unavailable", source_revision=None, graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"), world_opening_version="v4",
+        history_format="complete_v2", capabilities=("write_document", "edit_document"), source_scope="optional_v1")
+    prior = c.NativeRetrievalDecisionInputV2(**args, authoring_intent="destination_v1")
+    current = c.NativeRetrievalDecisionInputV2(**args, authoring_intent="request_v1")
+    assert prior.digest != current.digest
+    left, right = map(prepare_decision, (prior, current))
+    assert prepare_domain_v1(left) == prepare_domain_v1(right)
+    assert left.state == right.state and left.questions[1:] == right.questions[1:]
+    a, b = left.questions[0], right.questions[0]
+    assert a.options == b.options and a.option_descriptions == b.option_descriptions
+    assert "outstanding request" in b.question
+    assert "outstanding request" not in a.question
+    for change in (dict(capabilities=("edit_document",)), dict(history_format="completed_pairs")):
+        with pytest.raises(ValidationError):
+            c.NativeRetrievalDecisionInputV2(**(args | change), authoring_intent="request_v1")
+
+
 def test_domain_reuses_full_world_context_independent_of_action_menu():
     from application_state.agent_conversation.help_domain import prepare_domain_v1
     from application_state.agent_conversation.surface_action_catalog import prepare_opening_intent
