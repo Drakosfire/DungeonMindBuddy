@@ -481,3 +481,12 @@ in the current attempt's protected trace and reconstructs both requests.
 Domain cannot supply a retrieval selection or authorize an effect. The
 linked Action still needs its own verified selection. Absent fields
 preserve previous authorization records.
+
+### Ordinary conversation dispatch
+
+For a fresh World or active Play opening the Pi worker asks for Domain,
+then Action on the same lease. The host uses the same decision client
+and records separate attempts. The first question contains only the
+seven help choices and the original compiled conversation. The second
+receives the primary label and its own authorized choices. A pending
+answer bound to an existing operation follows its established owner.

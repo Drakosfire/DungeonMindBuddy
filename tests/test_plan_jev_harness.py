@@ -1374,6 +1374,17 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
+            if set(body.get("questions", {})) == {"domain"}:
+                names = body["questions"]["domain"]["criteria"]
+                assert len(names) == 7
+                self.domain_state = body["state"]
+                choice = dict(type="choice", choice="imagine", confidence=1.,
+                              probabilities={key: float(key == "imagine") for key in names})
+                return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
+                    usage={"input_tokens":30,"output_tokens":6}, answers={"domain":choice}))
+            if "requested_work" in body.get("questions", {}) and hasattr(self, "domain_state"):
+                assert body["state"] == self.domain_state
+                assert body["questions"]["requested_work"]["instructions"].startswith("Requested help: Imagine.")
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]

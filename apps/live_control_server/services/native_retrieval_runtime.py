@@ -262,6 +262,16 @@ class RetrievalRounds:
         self.client = decision_client(authorize=authorize, record=record, select_context=select_context, opening=opening,
             transport=transport, api_key=api_key, trace=trace)
 
+    async def decide_domain(self):
+        opening = self.current
+        ballot = opening.domain_ballot()
+        self.current = ballot
+        try:
+            await self._dispatch(ballot, self.client)
+        finally:
+            self.current = opening
+        return opening.follow_domain(ballot)
+
     async def decide(self):
         await self._dispatch(self.current, self.client)
 
