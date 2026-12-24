@@ -149,7 +149,7 @@
   right: calc(16px + min(var(--conversation-dock-float-right), max(0px, 100% - 32px - var(--conversation-dock-column-width))));
   bottom: calc(16px + min(var(--conversation-dock-float-bottom), max(0px, 100% - 32px - var(--conversation-dock-height))));
 }
-.conversation-dock.has-reader[data-placement="float"].is-narrow.is-expanded:not(.is-fullscreen) > .conversation-dock__conversation { right: 16px; }
+
 .conversation-dock .conversation-dock__header .conversation-dock__move {
   cursor: grab;
   touch-action: none;
@@ -189,3 +189,22 @@
 
 .conversation-dock__placement { display: flex; gap: .25rem; }
 .conversation-dock__placement button[aria-pressed="true"] { border-color: var(--ui-accent-action); }
+
+.conversation-dock.has-reader[data-placement="float"].is-narrow.is-expanded:not(.is-fullscreen) > .conversation-dock__conversation {
+  inline-size: var(--conversation-dock-user-width, calc(100% - 32px));
+  right: calc(16px + min(var(--conversation-dock-float-right), max(0px, 100% - 32px - var(--conversation-dock-user-width, 100%))));
+}
+.conversation-dock .conversation-dock__edge {
+  position: absolute; z-index: 3; padding: 0; border: 0; background: transparent;
+  touch-action: none; cursor: ew-resize; inset-block: 12px; inline-size: 14px;
+}
+.conversation-dock__edge[data-edge="left"] { left: -8px; }
+.conversation-dock__edge[data-edge="right"] { right: -8px; }
+.conversation-dock .conversation-dock__edge[data-edge="bottom"] {
+  inset: auto 12px -8px; inline-size: auto; block-size: 14px; cursor: ns-resize;
+}
+.conversation-dock__edge:is(:hover,:focus-visible)::after {
+  content: ""; display: block; margin: auto; background: var(--conversation-dock-muted);
+  inline-size: 3px; block-size: 36px; border-radius: 2px;
+}
+.conversation-dock__edge[data-edge="bottom"]::after { inline-size: 36px; block-size: 3px; }

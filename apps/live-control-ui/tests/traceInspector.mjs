@@ -49,5 +49,25 @@ try{
   await card.getByText('Exact serialized response',{exact:true}).click()
   assert.equal(await card.locator('pre:visible').textContent(),text)
  }
+ const proposal={kind:'context_snapshot',snapshot_kind:'provider_response',elapsed_ms:2,
+  materials:[{item_id:'unvalidated-provider-answer:w:hash',text:'proposed'}]}
+ const failures=['plan_writer_completion_rejected','build_jev_delivery_failure'].map((code,i)=>({kind:'failure',code,phase:'delivery',elapsed_ms:3+i}))
+ for(const id of ['w','other']){
+  await page.reload()
+  await page.setContent(readFileSync('src/planSurface/components/TraceExplorer.html','utf8'))
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls:[
+   {...calls[1],provider_attempt_id:id,application:[],start_ms:1}],
+   trace:{schema:'dmb_turn_context_trace_v1',observations:[proposal,...failures]},gaps:[]}))
+  await page.locator('#parse').click()
+  const flow=page.locator('#flow button')
+  assert.equal(await flow.count(),id==='w'?4:5)
+  assert.doesNotMatch(await page.locator('#flow').innerText(),/tool/i)
+  await flow.nth(1).click()
+  assert.equal(await display.getByText(/Writer’s proposed answer · before validation/).count(),id==='w'?1:0)
+  await flow.filter({hasText:'failure'}).click()
+  await display.getByText(/Delivery failure ·/).click()
+  await display.getByText("build_jev_delivery_failure",{exact:true}).first().waitFor({timeout:2000})
+  assert.match(await display.innerText(),/build_jev_delivery_failure/)
+ }
  assert.deepEqual(errors,[])
 }finally{await browser.close()}

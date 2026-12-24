@@ -186,13 +186,13 @@ function read(text){
  for(const event of t.observations){
   if(['provider_call','prompt_reference'].includes(event.kind))continue
   if(event.kind==='context_snapshot'&&list(event.materials).every(m=>m?.item_id?.startsWith('unvalidated-native-retrieval-result:')))continue
-  sequence.push({group:/source|context/.test(event.kind)?'evidence':'tool',name:checkTitle(event),item:event,time:event.elapsed_ms})
+  sequence.push({group:event.kind==='failure'?'failure':/source|context/.test(event.kind)?'evidence':'tool',name:checkTitle(event),item:event,time:event.elapsed_ms})
  }
  const first=sequence.shift()
  sequence.sort((a,b)=>(a.order??a.time??Infinity)-(b.order??b.time??Infinity))
  sequence.unshift(first)
  sequence.push(op?{group:'reply',name:source.outcome,text:pretty(source.result)}:{group:'reply',name:'Buddy reply',text:t.exchange?.assistant_text})
- bundle=data;trace=t;allSteps=sequence;steps=groupRetrieval(sequence);index=0
+ bundle=data;trace=t;allSteps=sequence;steps=groupRetrieval(foldCheckpoints(sequence));index=0
  $('info').textContent=op?[source.world_id??'Private',source.operation,source.outcome].join(' · '):[t.world_id,t.attempt!=null?'Attempt '+t.attempt:null,t.terminal_status,t.started_at,t.trace_id].filter(Boolean).join(' · ')
  $('warning').textContent=list(data.gaps).join('\n')
  $('workspace').hidden=false;$('import').hidden=true;$('view').selectedIndex=0
@@ -486,6 +486,7 @@ function checkTitle(e){
 function explainCheckpoint(box,e){
  if(e.kind==='failure'){
   element(box,'p',e.code==='controller_finished_with_gaps'?'The search ended with missing information. Check the next steps to see whether Buddy still gave an answer.':'Buddy recorded a problem during '+label(e.phase||'processing')+'.')
+  if(e.code==='plan_writer_completion_rejected')element(box,'p','Buddy failed while finalizing the reply. A provider response alone does not confirm a saved answer.')
   for(const k of ['phase','code','cause_type','exception_type'])if(e[k])field(box,k,e[k])
  }else if(e.kind==='context_snapshot'){
   const proposed=e.snapshot_kind==='provider_response',accepted=e.snapshot_kind==='validated_answer'
@@ -518,6 +519,21 @@ function explainCheckpoint(box,e){
  detail(box,'Raw record',e)
 }
 
+// Only the walkthrough folds checkpoints. Evidence and Full flow keep each record.
+function foldCheckpoints(sequence){
+ const steps=[]
+ for(const step of sequence){
+  const prior=steps.at(-1),event=step.item
+  if(prior?.call&&event?.kind==='context_snapshot'&&event.snapshot_kind==='provider_response'
+    &&list(event.materials).length&&event.materials.every(m=>m?.item_id?.startsWith('unvalidated-provider-answer:'+prior.call.provider_attempt_id+':'))){
+   steps[steps.length-1]={...prior,proposal:event}
+  }else if(prior?.group==='failure'&&prior.item.code==='plan_writer_completion_rejected'
+    &&!prior.delivery&&step.group==='failure'&&event.phase===prior.item.phase&&event.code?.endsWith('_jev_delivery_failure')){
+   steps[steps.length-1]={...prior,delivery:event}
+  }else steps.push(step)
+ }
+ return steps
+}
 // Group only adjacent retrieval work. Detail views retain the original events.
 function groupRetrieval(sequence){
  const ids=new Set(sequence.filter(s=>s.votes).map(s=>s.id))
@@ -579,6 +595,8 @@ function renderStep(s,mode,parent=$('display')){
  if(s.members){showRetrieval(box,s);return}
  if(s.group==='entry'||s.group==='reply')element(box,'blockquote',s.text??'No captured message')
  if(s.route)explainRoute(box,s);else if(s.item)explainCheckpoint(box,s.item)
+ if(s.delivery)fold(box,'Delivery failure · '+(s.delivery.elapsed_ms/1000).toFixed(3)+' s',node=>explainCheckpoint(node,s.delivery))
+ if(s.proposal)fold(box,'Writer’s proposed answer · before validation',node=>explainCheckpoint(node,s.proposal))
  if(s.call){
   const c=s.call,u=s.usage
   function lookup(){
