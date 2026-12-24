@@ -27,6 +27,10 @@ from apps.live_control_server.services.plan_playable_body_target import (
 )
 
 
+class EditedActorRemovalConflict(ApplicationStateConflictError):
+    """The requested count cannot keep all manually edited actors."""
+
+
 class _Frozen(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
