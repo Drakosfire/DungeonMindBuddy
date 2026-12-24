@@ -1,4 +1,4 @@
-import { TraceExplorer } from "./TraceExplorer"
+import { TraceExplorer, TracePanel } from "./TraceExplorer"
 import { createPortal } from "react-dom"
 import { TraceActionsContext, TraceTabContext } from './ConversationReplyDetails'
 import { BuddyTraceTimeline } from './BuddyTraceTimeline'
@@ -271,7 +271,7 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
   const rows = traceRows(trace.observations)
   const last = trace.observations.at(-1)
   const passages = trace.observations.filter((event): event is BuddyTraceSourcePassage => event.kind === 'source_passage' || event.kind === 'source_passage_reuse')
-  const copy = <div className="trace-actions" role="group" aria-label="Trace actions"><CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} /><TraceExplorer key={trace.trace_id} trace={trace} /></div>
+  const copy = <div className="trace-actions" role="group" aria-label="Trace actions"><CopyTrace key={`${trace.trace_id}:${trace.attempt}:${trace.observations.length}:${trace.closed_at}`} trace={trace} />{(!replyDetails || tab === null) && <TraceExplorer key={trace.trace_id} trace={trace} />}</div>
   const diagnostics = <details onToggle={event => setPromptOpen(event.currentTarget.open)}>
     <summary>The Prompt</summary>
     {promptOpen && <BuddyPromptInspector trace={trace} />}
@@ -297,7 +297,11 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
     {replyDetails && (tab === null || tab === 'evidence') && <ReplyTraceOverview trace={trace} passages={passages} ownerActive={ownerActive} />}
     {replyDetails && (tab === null ? <details><summary>Execution timeline</summary>{timeline}</details> : tab === 'timeline' && timeline)}
     {replyDetails && tab === 'prompt' && <BuddyPromptInspector trace={trace} />}
-    {replyDetails && (tab === null ? <details><summary>Diagnostics</summary>{diagnosticActivity}</details> : tab === 'diagnostics' && diagnosticActivity)}
+    {replyDetails && (tab === null ? <details><summary>Diagnostics</summary>{diagnosticActivity}</details> : tab === 'diagnostics' && <>
+      {(trace.closed_at || !ownerActive) && <TracePanel key={JSON.stringify([trace.trace_id,trace.attempt,trace.closed_at,trace.observations.length])} trace={trace} />}
+      {diagnostics}
+      {diagnosticActivity}
+    </>)}
     {!replyDetails && <>
       <details open><summary>Execution timeline</summary>{timeline}</details>
       {diagnostics}

@@ -13,13 +13,14 @@ export function explorerPage(data?: TraceExport | OperationTrace) {
   return shell.replace('id="embedded">null</script>', () => 'id="embedded">' + safe + '</script>')
 }
 
-function Panel({trace, close}: {trace: BuddyTurnContextTrace | OperationTrace; close: () => void}) {
+export function TracePanel({trace, close}: {trace: BuddyTurnContextTrace | OperationTrace; close?: () => void}) {
   const selected = useRef(trace).current
   const dialog = useRef<HTMLDialogElement>(null)
   const [page, setPage] = useState<string>()
   const [error, setError] = useState(false)
   useEffect(() => {
     const node = dialog.current!
+    if (!node) return
     node.showModal()
     return () => node.close()
   }, [])
@@ -41,15 +42,21 @@ function Panel({trace, close}: {trace: BuddyTurnContextTrace | OperationTrace; c
     const url = link.href
     setTimeout(() => URL.revokeObjectURL(url), 30000)
   }
+  const view = <>
+    {error && <p role="alert">Saved trace unavailable. You can open a local copy.</p>}
+    {page || error ? <iframe title="Private trace" sandbox="allow-scripts" srcDoc={page ?? shell} /> :
+      <p role="status">Loading saved evidence…</p>}
+  </>
+  if (!close) return <div className="trace-embedded">{view}
+    <button type="button" onClick={download}>Download empty viewer</button>
+  </div>
   return createPortal(<dialog ref={dialog} className="trace-explorer" aria-label="Trace explorer"
     onCancel={e => { e.preventDefault(); close() }}>
     <header>
       <button type="button" onClick={download}>Download empty viewer</button>
       <button type="button" aria-label="Close trace explorer" onClick={close}>×</button>
     </header>
-    {error && <p role="alert">Saved trace unavailable. You can open a local copy.</p>}
-    {page || error ? <iframe title="Private trace" sandbox="allow-scripts" srcDoc={page ?? shell} /> :
-      <p role="status">Loading saved evidence…</p>}
+    {view}
   </dialog>,document.body)
 }
 
@@ -58,10 +65,8 @@ export function TraceExplorer({trace}: {trace: BuddyTurnContextTrace | Operation
   const trigger = useRef<HTMLButtonElement>(null)
   return <>
     <button ref={trigger} type="button" onClick={() => setOpen(true)}>
-      {!("operation" in trace) && <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
-        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6" />
-      </svg>}<span>Explore trace</span></button>
-    {open && <Panel key={'operation' in trace ? trace.operation : trace.trace_id} trace={trace} close={() => {
+      Explore trace</button>
+    {open && <TracePanel key={'operation' in trace ? trace.operation : trace.trace_id} trace={trace} close={() => {
       setOpen(false)
       requestAnimationFrame(() => trigger.current?.focus())
     }} />}

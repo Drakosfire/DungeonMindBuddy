@@ -908,14 +908,15 @@ it.each(placements)("opens the shared trace only for the saved turn after naviga
   const turn=String(saved[0].turn_id);
   read.mockResolvedValueOnce({schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",turn_id:turn,attempts:[]});
   fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("tab",{name:"Evidence"}));
   await screen.findByText("No retrieval trail was captured for this reply.");
   expect(read).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledWith("world",turn,expect.any(AbortSignal));
   const evidence=screen.getByRole("tab",{name:"Evidence"});
   fireEvent.keyDown(evidence,{key:"ArrowRight"});
-  expect(screen.getByRole("tab",{name:"Summary"})).toHaveFocus();
+  expect(screen.getByRole("tab",{name:"Inspector"})).toHaveFocus();
   expect(read).toHaveBeenCalledTimes(1);
-  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("button",{name:"Close trace"}));
   await waitFor(()=>expect(trigger.closest("details")).not.toHaveAttribute("open"));
   expect(requests).toHaveLength(1);
 });
@@ -931,8 +932,10 @@ it("shares the evidence read with the trace toolbar across tabs", async () => {
   render(<WorldReplyTrace {...binding} lifecycle="completed"/>);
   expect(read).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Trace"));
-  expect(await screen.findByRole("button",{name:"Explore trace"})).toBeVisible();
-  for (const name of ["Summary","Developer","Evidence"]) {
+  expect(await screen.findByTitle("Private trace")).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Explore trace"})).toBeNull();
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  for (const name of ["Evidence","Inspector"]) {
     fireEvent.click(screen.getByRole("tab",{name}));
     expect(screen.getByRole("button",{name:"Copy trace"})).toBeVisible();
   }
@@ -947,12 +950,12 @@ it.each([false,true])("resolves the shared trace default on first open and retai
   const trigger=screen.getByText("Trace");
   if(early){
     fireEvent.click(trigger);
-    await screen.findByRole("tab",{name:"Summary",selected:true});
-    fireEvent.click(screen.getByRole("tab",{name:"Developer"}));
+    await screen.findByRole("tab",{name:"Inspector",selected:true});
+    fireEvent.click(screen.getByRole("tab",{name:"Evidence"}));
   }
   view.rerender(<WorldReplyTrace {...binding} lifecycle="completed"/>);
   if(!early) fireEvent.click(trigger);
-  expect(await screen.findByRole("tab",{name:early?"Developer":"Evidence",selected:true})).toBeVisible();
+  expect(await screen.findByRole("tab",{name:early?"Evidence":"Inspector",selected:true})).toBeVisible();
 });
 
 it("cancels the shared trace read when the GM closes it",async()=>{

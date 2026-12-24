@@ -16,7 +16,7 @@ interface Props {
 export function WorldReplyTrace({lifecycle, ...binding}: Props) {
   const [open, setOpen] = useState(false);
   return <ConversationReplyDetails id={useId()} open={open} onOpenChange={setOpen}
-    loaded initialTab={lifecycle === "completed" ? "evidence" : "timeline"}>
+    loaded modal initialTab="diagnostics">
     {open && <BuddyTurnInspection {...binding} lifecycle={lifecycle}>
       <BuddyContextTraceLoader {...binding} enabled replyDetails omitEvidence/>
       <BuddyInlineRetrieval {...binding} evidence/>
