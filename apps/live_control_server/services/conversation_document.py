@@ -39,6 +39,7 @@ class Creation(BaseModel):
     kind: Literal["recap", "lore", "document"]
     session: int | None
     session_literal: str | None
+    background_campaigns: list[str]
     campaign: str | None
     markdown: str
 
@@ -69,6 +70,9 @@ _INSTRUCTIONS = (
     "campaign from an unrelated session. If destinations compete without a resolution use null. "
     "Return session as a positive integer and session_literal as the exact number alone copied "
     "from the GM (for example 32 or thirty-two). When absent return null for both. "
+    "In background_campaigns copy only distinct campaign IDs that are background, "
+    "superseded, or unrelated to the selected destination. "
+    "Use [] if none or for non-recaps. Never discard an unresolved correction as background. "
     "Copy the campaign identifier verbatim. Otherwise use lore for lore or document for general prose "
     "and null for session and campaign. If essential material is missing, select need_notes for play events "
     "the GM still needs to supply, need_selection when multiple passages could be meant, or "
@@ -89,26 +93,60 @@ def _mentioned(text, identifier):
     return re.search(r"(?<![\w.-])" + re.escape(identifier) + r"(?![\w-]|\.[\w.-])", text) is not None
 
 
+def _cardinal(value):
+    """Render a positive metadata integer for literal comparison. Never interpret GM prose."""
+    if value < 20:
+        return ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                "fourteen fifteen sixteen seventeen eighteen nineteen").split()[value]
+    if value < 100:
+        tens, unit = divmod(value, 10)
+        word = "twenty thirty forty fifty sixty seventy eighty ninety".split()[tens - 2]
+        return word + (" " + _cardinal(unit) if unit else "")
+    for scale, label in ((10**9, "billion"), (10**6, "million"), (1000, "thousand"), (100, "hundred")):
+        if value >= scale:
+            count, rest = divmod(value, scale)
+            return _cardinal(count) + " " + label + (" " + _cardinal(rest) if rest else "")
+
+
 def _session_supported(output, requests):
-    """Check the selected literal against GM evidence. The resolver owns its meaning."""
+    """Compare the selected integer with the exact GM literal. Other numbers are content."""
     value, literal = output.session, output.session_literal
     if value is None or not 1 <= value <= 2147483647 or not literal or literal != literal.strip():
         return False
     if literal.isdecimal():
         if literal.lstrip("0") != str(value):
             return False
-    elif not any(c.isalpha() for c in literal) or any(c.isnumeric() for c in literal):
+    elif literal.casefold().replace("-", " ").replace(" and ", " ") != _cardinal(value):
         return False
     return any(_mentioned(request, literal) for request in requests)
+
+
+def _campaign_supported(output, requests, campaigns):
+    if output.campaign not in campaigns or output.campaign in output.background_campaigns:
+        return False
+    for request in requests:
+        # Check complete catalog identifiers, including unavailable IDs in a
+        # numbered series. These are literal conflicts, never inferred targets.
+        tokens = _series_ids(request, campaigns)
+        tokens.update(key for key in campaigns if _mentioned(request, key))
+        if tokens.difference(output.background_campaigns, {output.campaign}):
+            return False
+        if _mentioned(request, output.campaign):
+            return True
+    return False
+
+
+def _series_ids(text, campaigns):
+    prefixes = {key.rstrip("0123456789") for key in campaigns if key[-1:].isdigit()}
+    return {token for prefix in prefixes if prefix
+            for token in re.findall(r"(?<![\w.-])" + re.escape(prefix) + r"[0-9]+(?![\w-]|\.[\w.-])", text, re.I)}
 
 
 def _campaign_labels(text, campaigns):
     """Detect explicit identifiers including unavailable siblings of numbered campaigns."""
     labels = re.findall(
         r"""(?i)\bcampaign(?:\s+id)?(?:\s*[:=#]\s*|\s+)["'“`]?([a-z0-9][a-z0-9._-]*)""", text)
-    prefixes = {re.sub(r"\d+$", "", key) for key in campaigns if re.fullmatch(r"[\w.-]*[A-Za-z._-]\d+", key)}
-    for prefix in prefixes:
-        labels.extend(re.findall(r"(?<![\w.-])" + re.escape(prefix) + r"\d+(?![\w-]|\.[\w.-])", text, re.I))
+    labels.extend(_series_ids(text, campaigns))
     return {value.rstrip(".") for value in labels}
 
 
@@ -149,7 +187,7 @@ def _describe_creation(data):
 
 def _materialize(raw, state):
     output = Creation.model_validate(raw)
-    if output.kind != "recap" and output.session_literal is not None:
+    if output.kind != "recap" and (output.session_literal is not None or output.background_campaigns):
         raise ValueError("Session evidence allowed only for a recap")
     if output.mode in _QUESTIONS:
         if (output.markdown or output.title or output.kind != "document"
@@ -233,9 +271,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         token, campaigns = list_recap_campaigns(world)
         if not campaigns:
             return _NO_CAMPAIGN, None
-        needs_campaign = output.campaign not in campaigns or not any(
-            _mentioned(request, output.campaign) for request in requests
-        )
+        needs_campaign = not _campaign_supported(output, requests, campaigns)
         options = campaigns if needs_campaign else [output.campaign]
     targets = []
     with pages.page_read_snapshot() as conn:
