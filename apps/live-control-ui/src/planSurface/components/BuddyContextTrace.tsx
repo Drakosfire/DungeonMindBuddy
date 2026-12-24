@@ -199,7 +199,7 @@ function CopyTrace({ trace }: { trace: BuddyTurnContextTrace }) {
   }
   return <div><button type="button" onClick={() => void copy()} disabled={status === 'copying'}
     title="Copy private model requests, responses, history and evidence for this attempt">{status === 'copying' ? 'Copying…' : 'Copy trace'}</button>
-    <span role="status">{status === "copied" ? 'Trace copied.' : status === 'failed' ? 'Couldn’t copy the trace. Try again or allow clipboard access.' : ''}</span></div>
+    <span role="status">{status === 'copied' ? 'Trace copied.' : status === 'failed' ? 'Couldn’t copy the trace. Try again or allow clipboard access.' : ''}</span></div>
 }
 
 function ReplyTraceOverview({ trace, passages, ownerActive }: {
