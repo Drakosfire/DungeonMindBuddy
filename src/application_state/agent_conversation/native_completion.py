@@ -584,11 +584,18 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         elif row.get("kind") == "session_record_claim":
             if session_claim is None:
                 session_claim = claim_projector(execution)
+            from .evidence_selection import bind_session, selected_sessions
+            if selected_sessions(evidence.output_work_frame):
+                row = bind_session(row, evidence.work_frame)
             segments.append(session_claim(row))
         elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world"
                 or authorization.plan_dialogue or adventure_revision_discussion(execution)):
             segments.append(DraftDiscussionV1.model_validate(row))
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
+            from .evidence_selection import bind_page, indexed
+            passage = None
+            if row.get("kind") == "related_page_claim" and indexed(evidence.output_work_frame):
+                row, passage = bind_page(row, evidence.work_frame)
             if execution.policy.action.surface_id != 'build':
                 from .build_related_pages import discussion_page_read_enabled
                 if (row.get('kind') != 'related_page_claim' or not discussion_page_read_enabled(execution)):
@@ -600,7 +607,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 from .native_build_work_view import resolve_selectors
                 row=resolve_selectors(row,evidence.work_frame)
             segment,citation=normalize_native_segment(row,draft_record=evidence.draft_record,
-                projected_pages=execution.policy.action.surface_id == 'world',
+                passage=passage, projected_pages=execution.policy.action.surface_id == 'world',
                 saved_sections=evidence.saved_sections,related_pages=evidence.related_pages,source_basis=getattr(receipt.work_context,'source_basis',None),index=len(segments))
             segments.append(segment)
             if citation is not None:

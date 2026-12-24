@@ -804,6 +804,9 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         else play_work_view(expected_work) if play_local
         else prose_work if prose_work is not None
         else plan_work_view(expected_work,prefix) if authored_local else expected_work)
+    from .evidence_selection import indexed, page_wire, selected_sessions
+    if prefix.policy.action.surface_id == "world" and (indexed(work_frame) or selected_sessions(work_frame)):
+        expected_wire_work = page_wire(expected_wire_work, authorization.discussion_saved)
     if t.canonical_sha256(work_frame) != t.canonical_sha256(expected_wire_work):
         if not build_local or not retained_build_proof:
             raise ValueError('Native writer changed or omitted its exact surface work')
