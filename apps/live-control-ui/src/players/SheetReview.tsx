@@ -1,4 +1,4 @@
-import {OperationDiagnostics,type OperationTrace} from "../planSurface/components/TraceExplorer";
+import {OperationDiagnostics,useOperationTrace} from "../planSurface/components/TraceExplorer";
 import {useEffect,useRef,useState} from "react";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -53,7 +53,7 @@ export function SheetReview({mode,world,catalog,prior,close,done}:{
   mode:Mode;world:string;catalog:Catalog;prior?:Snapshot;close:()=>void;done:(s:Snapshot,notice?:string)=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null), pending=useRef<Blob|null>(null);
-  const [trace,inspect]=useState<OperationTrace>();
+  const [trace,inspect]=useOperationTrace(world);
   const [file,setFile]=useState<File>(), [pdf,setPdf]=useState<PDFDocumentProxy>();
   const [draft,setDraft]=useState<Sheet>(), [busy,work]=useState(""), [error,fail]=useState("");
   const [levelFree,chooseProfile]=useState(mode==="correct"&&prior?.sheet.level===null);

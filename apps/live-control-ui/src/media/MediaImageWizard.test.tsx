@@ -564,3 +564,27 @@ it('resumes a collapsed generator in the library without losing its prompt', asy
   fireEvent.click(screen.getByRole('tab', {name: 'Generation'}));
   expect(screen.getByDisplayValue('Keep this draft')).toBeVisible();
 });
+
+it('drops an open private trace on same-World access change', async () => {
+  const {NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT} = await import('../api/liveTransport')
+  const api = createPort()
+  selectedWorld.worldId = 'demo'
+  vi.mocked(api.generate).mockResolvedValueOnce({
+    images: [], model: 'flux-2-pro', prompt: 'Edge',
+    trace: {schema:'buddy_operation_trace_v1', world_id:'demo', operation:'Image generation',
+      outcome:'Staged', calls:[], gaps:[]},
+  })
+  const original = HTMLDialogElement.prototype
+  const show = vi.spyOn(original, 'showModal').mockImplementation(() => {})
+  const close = original.close; original.close = vi.fn()
+  try {
+    await settings(api)
+    fireEvent.click(screen.getByRole('button', {name:'Generate image'}))
+    fireEvent.click(await screen.findByText('Diagnostics'))
+    fireEvent.click(screen.getByText('Explore trace'))
+    expect(await screen.findByTitle('Private trace')).toBeInTheDocument()
+    act(() => { window.dispatchEvent(new Event(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT)) })
+    expect(screen.queryByTitle('Private trace')).toBeNull()
+    expect(screen.queryByText('Diagnostics')).toBeNull()
+  } finally { show.mockRestore(); original.close = close }
+})

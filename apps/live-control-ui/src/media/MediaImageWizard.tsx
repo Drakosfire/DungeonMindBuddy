@@ -1,4 +1,4 @@
-import {OperationDiagnostics, type OperationTrace} from '../planSurface/components/TraceExplorer';
+import {OperationDiagnostics, useOperationTrace, type OperationTrace} from '../planSurface/components/TraceExplorer';
 import {resumeLibrary} from "./useToolboxImages";
 import { importWorldImage } from "./importWorldImage";
 import { useSelectedWorld } from '../selectedWorld/SelectedWorldContext';
@@ -123,8 +123,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const saveBusy = useRef(false);
-  const [diagnostic,inspect]=useState<OperationTrace>();
-  useEffect(()=>inspect(undefined),[worldId]);
+  const [diagnostic,inspect]=useOperationTrace(worldId);
   const [completion, setCompletion] = useState<GeneratedMediaImage | null>(null);
   const libraryOpenRef = useRef(initialView === "library");
   const initialLibraryPending = useRef(initialView === "library");
@@ -202,7 +201,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         }).catch(() => { /* Completion still opens the acknowledged asset. */ });
       }
       // Keep the reader's library selection visible; completion is always reachable in chrome.
-      if (!libraryOpenRef.current) setResult(generated);
+      if (!libraryOpenRef.current) setResult({...generated, trace:undefined});
     }
     catch (error) {
       if (scopeIsCurrent()) {
