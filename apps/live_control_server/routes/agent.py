@@ -2771,6 +2771,12 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
             service = service.for_continuation(TurnContinuation(
                 body.continuation.conversation_id, body.continuation.turn_id, body.continuation.revision, body.turn_id,
             ))
+        def turn_runtime():
+            factory = getattr(request.app.state, "agent_turn_runtime_factory", None)
+            if factory is not None:
+                return factory(body)
+            return getattr(request.app.state, "agent_turn_runtime", None)
+
         result = execute_agent_turn(
             body,
             root=repo_root(),
@@ -2786,9 +2792,7 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
             native_graph_query_resolver=lambda turn, owner, work, receipt, source_context, **options: _plan_context_resolver(
                 turn, owner, work, receipt, trace=trace, native_query_mode=True,
                 native_source_context=source_context, native_principal=principal, **options),
-            runtime_factory=lambda: getattr(
-                request.app.state, "agent_turn_runtime", None
-            ),
+            runtime_factory=turn_runtime,
             conversation_service=service,
             idle_jev=getattr(getattr(request.app, "state", None), "idle_jev", None),
             build_runtime_factory=getattr(getattr(request.app, "state", None), "build_jev_runtime_factory", None),

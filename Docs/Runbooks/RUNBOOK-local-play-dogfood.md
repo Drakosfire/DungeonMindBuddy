@@ -115,9 +115,15 @@ current frontend and
 serves it with the real Buddy API on a single OS-assigned port. It uses the
 same checkout's disposable App database, private temporary storage and a
 fresh local-operator environment. For direct API writes, use the printed
-scheme, host and port as the `Origin` header. This workflow covers the Plan
-editor.
-Model-assisted and external-service workflows require their own configuration.
+scheme, host and port as the `Origin` header.
+
+From **At the Quay**, open **Conversation** and ask for one complication
+at the quay. The fixture runs Buddy's normal World conversation and Pi worker
+using deterministic provider responses. It saves a reply about a second
+lantern so you can reload and reopen the conversation. Send
+`Fixture: simulate an incomplete provider reply.` to exercise interrupted
+delivery. The fixture supports World discussion. Workflows that use external
+services require their own configuration.
 
 From a second terminal in the same checkout:
 

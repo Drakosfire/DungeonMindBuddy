@@ -128,7 +128,7 @@ def serve() -> None:
                 }
                 private_write(RECEIPT, json.dumps(receipt))
                 for name in ("config", "tmp", "cache", "home", "artifacts", "sessions", "graph"):
-                    (work / name).mkdir()
+                    (work / name).mkdir(mode=0o700)
                 environment = {
                     "PATH": os.environ.get("PATH", os.defpath),
                     "HOME": str(work / "home"),
@@ -212,11 +212,17 @@ def run_server(dist: Path, work: Path, receipt: dict) -> None:
     import uvicorn
 
     from apps.live_control_server.main import create_app
+    from apps.live_control_server.services.agent_graph_auth import (
+        AUTH_ENVIRONMENT_ENV, AUTH_MODE_ENV, LOCAL_OPERATOR_TOKEN_ENV,
+    )
+    from apps.live_control_server.services.agent_graph_local_session import HOST_ENV, ORIGIN_ENV, STORE_ENV
+    from scripts.dev_fixture_replay import turn_runtime
 
     if not fixture_plan_available():
         raise ValueError("Start and seed a disposable App database with the active fixture Plan")
     token = receipt["token"]
     application = create_app(local_frontend=dist)
+    application.state.agent_turn_runtime_factory = turn_runtime
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
 
     def ready(request):
@@ -231,7 +237,17 @@ def run_server(dist: Path, work: Path, receipt: dict) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-        install_fixture_write_boundary(application, f"http://127.0.0.1:{port}")
+        host = f"127.0.0.1:{port}"
+        origin = f"http://{host}"
+        os.environ.update({
+            AUTH_MODE_ENV: "local_operator",
+            AUTH_ENVIRONMENT_ENV: "local",
+            LOCAL_OPERATOR_TOKEN_ENV: secrets.token_urlsafe(32),
+            HOST_ENV: host,
+            ORIGIN_ENV: origin,
+            STORE_ENV: str(work / "sessions" / "graph-session.json"),
+        })
+        install_fixture_write_boundary(application, origin)
         receipt.update(
             port=port, index_sha256=hashlib.sha256((dist / "index.html").read_bytes()).hexdigest(),
         )

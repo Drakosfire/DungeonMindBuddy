@@ -6,6 +6,7 @@
       "apps/live-control-ui/src/combat/AttackCast.test.tsx",
       "tests/test_dev_app_database.py",
       "tests/test_dev_fixture_web.py",
+      "tests/test_dev_fixture_replay.py",
       "tests/test_dev_offline_fixture.py",
       "tests/test_combat_actor_snapshot.py",
       "tests/test_combat_interactions.py",
