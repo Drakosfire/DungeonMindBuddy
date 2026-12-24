@@ -408,6 +408,9 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   const players = playersPath.exec(base);
   if (players) {
+    if (players[1] === "/extract" && method === "POST" && path === base + "?trace=true") {
+      return init?.body instanceof Blob && new Headers(init.headers).get("Content-Type") === "application/pdf";
+    }
     if (method === "POST" && path === base) {
       return players[1] === "/extract" ? init?.body instanceof Blob
         : !players[1] && (init?.body instanceof Blob

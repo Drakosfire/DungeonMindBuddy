@@ -5,14 +5,14 @@ import { loadTraceExport, type TraceExport } from './traceExport'
 import type { BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import './TraceExplorer.css'
 
-export function explorerPage(data?: TraceExport) {
+export function explorerPage(data?: TraceExport | OperationTrace) {
   if (!data) return shell
   // Replace via a function so literal dollar sequences in model output survive.
   const safe = JSON.stringify(data).replaceAll('<', '\\u003c')
   return shell.replace('id="embedded">null</script>', () => 'id="embedded">' + safe + '</script>')
 }
 
-function Panel({trace, close}: {trace: BuddyTurnContextTrace; close: () => void}) {
+function Panel({trace, close}: {trace: BuddyTurnContextTrace | OperationTrace; close: () => void}) {
   const selected = useRef(trace).current
   const dialog = useRef<HTMLDialogElement>(null)
   const [page, setPage] = useState<string>()
@@ -23,6 +23,7 @@ function Panel({trace, close}: {trace: BuddyTurnContextTrace; close: () => void}
     return () => node.close()
   }, [])
   useEffect(() => {
+    if ("operation" in selected) { setPage(explorerPage(selected)); return }
     const controller = new AbortController()
     loadTraceExport(selected, controller.signal).then(data => {
       if (!controller.signal.aborted) setPage(explorerPage(data))
@@ -51,15 +52,46 @@ function Panel({trace, close}: {trace: BuddyTurnContextTrace; close: () => void}
   </dialog>,document.body)
 }
 
-export function TraceExplorer({trace}: {trace: BuddyTurnContextTrace}) {
+export function TraceExplorer({trace}: {trace: BuddyTurnContextTrace | OperationTrace}) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   return <>
     <button ref={trigger} type="button" onClick={() => setOpen(true)}>Explore trace</button>
-    {open && <Panel key={trace.trace_id} trace={trace} close={() => {
+    {open && <Panel key={'operation' in trace ? trace.operation : trace.trace_id} trace={trace} close={() => {
       setOpen(false)
       requestAnimationFrame(() => trigger.current?.focus())
     }} />}
   </>
 }
 
+
+export interface OperationTrace {
+  schema: 'buddy_operation_trace_v1'
+  world_id: string
+  operation: string
+  outcome: string
+  calls: {model: string; phase: string}[]
+  gaps: string[]
+}
+
+export function operationMarkdown(trace: OperationTrace) {
+  const lines = trace.calls.map(c => c.model + ' · ' + c.phase)
+  return ['# Buddy · ' + trace.operation, trace.outcome, ...lines, ...trace.gaps,
+    'Private · includes uploaded content', JSON.stringify(trace, null, 2).replace(/^/gm,'    ')].join('\n\n')
+}
+
+export function OperationDiagnostics({trace}: {trace: OperationTrace}) {
+  const [status, setStatus] = useState('')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(operationMarkdown(trace))
+      setStatus('Copied')
+    } catch { setStatus('Clipboard unavailable') }
+  }
+  return <details>
+    <summary>Diagnostics</summary>
+    <p>Private trace includes uploaded content and model responses.</p>
+    <button type="button" onClick={copy}>Copy trace</button>{' '}
+    <TraceExplorer trace={trace}/> <span role="status">{status}</span>
+  </details>
+}

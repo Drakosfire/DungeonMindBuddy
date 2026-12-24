@@ -10,13 +10,16 @@ export interface Catalog {
 }
 export class InvalidSheet extends Error {}
 export class PreviewUnavailable extends Error {}
-async function api(world:string, suffix:string, init?:RequestInit) {
+import type {OperationTrace} from "../planSurface/components/TraceExplorer";
+async function api(world:string, suffix:string, init?:RequestInit, inspect?:(trace:OperationTrace)=>void) {
   const {response}=await authenticatedApiFetch("/api/live/worlds/"+encodeURIComponent(world)+"/players"+suffix,init);
   if (!response.ok) {
     if(suffix==="/reading/preview"&&response.status>=500)throw new PreviewUnavailable("Unable to preview this sheet. Try again.");
     if(response.status===413)throw new InvalidSheet("The upload exceeds the hosted size limit. Choose a smaller PDF.");
     if(response.status===504&&suffix===""&&init?.method==="POST")throw Error("The server timed out. The save may still complete. Check the roster before starting a new save.");
-    const detail = (await response.json().catch(()=>null))?.detail;
+    const body = await response.json().catch(()=>null);
+    if(body?.trace?.world_id===world && body.trace.schema==="buddy_operation_trace_v1")inspect?.(body.trace);
+    const detail = body?.detail;
     if (response.status===422) throw new InvalidSheet(typeof detail==="string"?detail:"Check your PDF and fields.");
     throw Error(typeof detail==="string"?detail:response.status===403?"Only the World owner can access Players.":"Unable to verify this request. Try again.");
   }
@@ -32,8 +35,12 @@ export async function original(world:string,s:Snapshot) {
   const response=await api(world,"/source?"+new URLSearchParams({pc_id:s.pc_id,revision:String(s.revision)}));
   return new File([await response.blob()],"sheet.pdf",{type:"application/pdf"});
 }
-export async function luna(world:string,file:File):Promise<Sheet> {
-  return (await api(world,"/extract",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file})).json();
+export async function luna(world:string,file:File,inspect:(trace:OperationTrace)=>void):Promise<Sheet> {
+  const body=await (await api(world,"/extract?trace=true",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file},inspect)).json();
+  if(!("trace" in body))return body;
+  if(body.trace?.schema!=="buddy_operation_trace_v1"||body.trace.world_id!==world||!body.draft)throw new InvalidSheet("Unexpected extraction result.");
+  inspect(body.trace);
+  return body.draft;
 }
 export function sheetUpload(metadata:object,file:File) {
   return new Blob([JSON.stringify(metadata),"\n",file],{type:"application/vnd.dungeonmind.player-sheet"});
