@@ -1,3 +1,5 @@
+import {useOperationTrace,OperationDiagnostics} from "../planSurface/components/TraceExplorer";
+import {claimReviewTrace} from "./pdfReviewDiagnostics";
 import {changeBonus, displayedBonus} from "../statblocks/homebrew";
 import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -26,6 +28,11 @@ type Review = {
 export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { worldId: string; reviewId: string; toolbarHost?: HTMLElement | null }) {
   const auth = useHostedAuthStatus();
   const sourcePath = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources`;
+  const [trace,inspect] = useOperationTrace(worldId);
+  useEffect(() => {
+    const claimed = claimReviewTrace(worldId,reviewId);
+    if (claimed) inspect(claimed);
+  }, [worldId,reviewId]);
   const reviewPath = `${sourcePath}/statblock-reviews/${encodeURIComponent(reviewId)}`;
   const [review, setReview] = useState<Review>();
   const [editor, setEditor] = useState<StatblockEditorState<EditableStatblockOutput>>();
@@ -552,6 +559,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   return (
     <section className="pdf-statblock-review" aria-label="PDF statblock review">
       {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}
+      {review && trace?.world_id === worldId && trace.operation === "Statblock extraction · "+reviewId && <OperationDiagnostics trace={trace}/>}
       {error && <p role="alert">{error}</p>}
       {!review && !error && <p role="status">Opening review…</p>}
       <BuildSourceWorkspace sourceHidden={sourceHidden} source={<>

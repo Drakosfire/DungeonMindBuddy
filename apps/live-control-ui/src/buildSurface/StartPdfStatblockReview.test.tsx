@@ -27,7 +27,7 @@ it("creates a review from multiple selected source regions and guidance", async 
   expect(fetch).toHaveBeenCalledWith(
     `/api/live/agent/worlds/elderwyld/build-pdf-sources/statblock-reviews/${id}/from-regions`,
     { method: "POST", body: JSON.stringify({
-      regions: [first, second], instruction: "Preserve the printed action names.",
+      regions: [first, second], instruction: "Preserve the printed action names.", trace: true,
     }) },
   );
 });
@@ -132,7 +132,7 @@ it("prepares the current crop and routes directly to the saved editor", async ()
   );
   expect(prepareRegions).toHaveBeenCalledOnce();
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/from-regions"), {
-    method: "POST", body: JSON.stringify({ regions: [first], instruction: "" }),
+    method: "POST", body: JSON.stringify({ regions: [first], instruction: "", trace: true }),
   });
 });
 
@@ -161,7 +161,7 @@ it("extracts both full pages without a crop and opens the editor", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Extract whole PDF" }));
   await screen.findByRole("link", { name: "Open statblock review" });
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/from-regions"), {
-    method: "POST", body: JSON.stringify({ regions: pages, instruction: "", whole_pdf: true }),
+    method: "POST", body: JSON.stringify({ regions: pages, instruction: "", trace: true, whole_pdf: true }),
   });
   expect(new URL(window.location.href).searchParams.get("pdfReview")).toBeTruthy();
 });
@@ -218,3 +218,17 @@ it("warns about a possible save when the account changes during upload or receip
     await expect(uploadPdfSource("world", pdf, admission)).rejects.toThrow("World library before retrying");
   }
 });
+
+it("passes the trace only to its original World and review and clears it on access change", async () => {
+  const {claimReviewTrace,passReviewTrace} = await import("./pdfReviewDiagnostics")
+  const {getNativeGraphAccessGeneration,NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT} = await import("../api/liveTransport")
+  const record = {schema:"buddy_operation_trace_v1" as const,world_id:"demo",operation:"Statblock extraction · one",calls:[],gaps:[],outcome:"Result"}
+  passReviewTrace(record,getNativeGraphAccessGeneration())
+  expect(claimReviewTrace("other","one")).toBeUndefined()
+  expect(claimReviewTrace("demo","two")).toBeUndefined()
+  expect(claimReviewTrace("demo","one")).toBe(record)
+  expect(claimReviewTrace("demo","one")).toBeUndefined()
+  passReviewTrace(record,getNativeGraphAccessGeneration())
+  window.dispatchEvent(new Event(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT))
+  expect(claimReviewTrace("demo","one")).toBeUndefined()
+})

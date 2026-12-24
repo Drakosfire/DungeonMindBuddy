@@ -154,11 +154,11 @@ def application_step(attempt_id, operation, outcome):
 
 
 @contextmanager
-def capture_calls():
+def capture_calls(*, started=None):
     """Scope transport evidence to one request, independent of conversation storage."""
     calls = {}
     lock = Lock()
-    started = monotonic()
+    started = monotonic() if started is None else started
 
     def observe(event):
         with lock:
