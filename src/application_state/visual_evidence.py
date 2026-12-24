@@ -88,7 +88,7 @@ def settle_visual_reading(work: VisualReadingWork, reading: dict | None, *, retr
     with unit_of_work() as conn:
         # Lock in deletion order before writing a child referencing this asset.
         if diagnostic is not None and not conn.execute(
-            "SELECT 1 FROM media.asset WHERE asset_id=%s AND owner_id=%s AND content_sha256=%s FOR KEY SHARE",
+            "SELECT 1 FROM media.asset a JOIN media.storage s USING(asset_id) WHERE a.asset_id=%s AND a.owner_id=%s AND a.content_sha256=%s FOR UPDATE OF s",
             (work.asset_id, work.owner, work.content_sha256),
         ).fetchone():
             return False

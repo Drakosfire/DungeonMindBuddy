@@ -191,3 +191,29 @@ def test_visual_diagnostics_retries_scoped_to_original_then_deleted(application_
         pass
     with unit_of_work() as conn:
         assert not conn.execute("SELECT 1 FROM media.visual_reading WHERE asset_id=%s", (asset,)).fetchall()
+
+
+def test_visual_settlement_waits_for_concurrent_asset_removal(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from application_state.visual_evidence import admit_visual_reading, claim_visual_reading, settle_visual_reading
+    asset = saved_image("visual:race")["asset_id"]
+    with unit_of_work() as conn:
+        admit_visual_reading(conn, asset)
+    work = claim_visual_reading()
+    with ThreadPoolExecutor(1) as pool:
+        with unit_of_work() as conn:
+            conn.execute("SELECT 1 FROM media.storage WHERE asset_id=%s FOR UPDATE", (asset,))
+            future = pool.submit(settle_visual_reading, work, None, diagnostic={"late": True})
+            for _ in range(100):
+                conn.execute("SELECT pg_stat_clear_snapshot()")
+                if future.done() or conn.execute(
+                    "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid)))"
+                ).fetchone()[0]:
+                    break
+                conn.execute("SELECT pg_sleep(0.01)")
+            else:
+                pytest.fail("settlement never waited on deletion")
+            assert not future.done()
+            for table in ("visual_reading", "map_original", "storage", "asset"):
+                conn.execute(f"DELETE FROM media.{table} WHERE asset_id=%s", (asset,))
+        assert future.result(timeout=5) is False

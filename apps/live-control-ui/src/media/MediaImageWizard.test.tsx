@@ -42,6 +42,7 @@ it('keeps unsupported catalog, public save and image editing out of guest Studio
   fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
   await screen.findByRole('link', { name: 'Download image' });
   expect(screen.queryByRole('button', { name: 'Save image' })).not.toBeInTheDocument();
+  expect(screen.queryByText("Visual reading trace")).not.toBeInTheDocument();
   expect(api.catalog).not.toHaveBeenCalled();
   guest.mockRestore();
 });
