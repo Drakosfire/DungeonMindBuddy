@@ -108,9 +108,23 @@ function read(text){
    sequence.push({group:'tool',name:'Buddy · '+step.operation,order:call.events.at(-1)?.elapsed_ms??time,
     item:{outcome:step.outcome,provider_attempt_id:id,ms_since_dispatch_start:step.dispatch_ms}})
   }
+  const batches=new Map()
   for(const [key,v] of Object.entries(output?.answers||{})){
-   if(obj(v))sequence.push({group:'decision',name:key,answer:v,question:body?.questions?.[key],
-    time:decided,order:decided??time})
+   if(!obj(v))continue
+   const vote={name:key,answer:v,question:body?.questions?.[key]}
+   const family=/^(candidate|anchor|passage|section|ancestor|locator_passage)_[0-9]+$/.exec(key)?.[1]
+   const timing={group:'decision',time:decided,order:decided??time}
+   if(!family){sequence.push({...timing,...vote});continue}
+   if(!batches.has(family)){
+    const batch={...timing,name:family==='candidate'?'Source candidates':family.replaceAll('_',' ')+'s',votes:[],id}
+    sequence.push(batch)
+    batches.set(family,batch)
+   }
+   batches.get(family).votes.push(vote)
+  }
+  for(const batch of batches.values()){
+   const included=batch.votes.filter(v=>(v.answer.choice??v.answer.selected)==='include').length
+   batch.name+=' · '+included+' of '+batch.votes.length+' marked for inclusion'
   }
  }
  for(const item of list(t.effective_retrieval_selections)){
@@ -231,7 +245,9 @@ function renderStep(s,mode){
   if(mode==='Performance')return
   if(mode==='History'||mode==='Step through')history(box,s.body,s.call)
   if(mode==='History')return
-  const grid=element(box,'div',null,'grid')
+  const payload=mode==='Models'?box:element(box,'details')
+  if(payload!==box)element(payload,'summary','Inspect request and response')
+  const grid=element(payload,'div',null,'grid')
   for(const [title,raw] of [['Request',c.request],['Response',c.response]]){
    const panel=element(grid,'div')
    element(panel,'h3',title)
@@ -244,7 +260,19 @@ function renderStep(s,mode){
   if(s.snapshot.length)detail(box,'Recorded interpretation',s.snapshot)
   detail(box,'Lifecycle and usage',c.events)
  }
- if(s.answer){
+ if(s.votes){
+  element(box,'small','Provider attempt · '+s.id)
+  for(const vote of s.votes){
+   const row=element(box,'details')
+   const choice=vote.answer.choice??vote.answer.selected
+   element(row,'summary',vote.name+' · '+(choice??'No recorded choice'))
+   if(vote.question)detail(row,'Question and criteria',vote.question)
+   renderVote(row,vote)
+  }
+ }
+ if(s.answer)renderVote(box,s)
+}
+function renderVote(box,s){
   const a=s.answer,chosen=a.choice??a.selected
   if(s.question?.question)element(box,'p',s.question.question)
   element(box,'strong','Selected · '+chosen)
@@ -259,7 +287,6 @@ function renderStep(s,mode){
    if(Object.hasOwn(criteria,name))element(box,'small',pretty(criteria[name]))
   }
   detail(box,'Recorded selection',a)
- }
 }
 function timeline(){
  const panel=$('display')
