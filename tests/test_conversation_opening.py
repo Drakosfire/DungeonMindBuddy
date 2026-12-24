@@ -193,7 +193,7 @@ def _adapter(surface, access):
     return SimpleNamespace(native_principal=principal, request=request)
 
 
-@pytest.mark.parametrize("surface,origin", [("build", "build"), ("plan", "plan"), ("index", "world")])
+@pytest.mark.parametrize("surface,origin", [("build", "build"), ("plan", "plan"), ("index", "world"), ("workspace", "world")])
 @pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "discussion_retry", "withheld", "unadmitted"])
 def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, origin, access):
     from dataclasses import replace
@@ -700,3 +700,12 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
     dispatch = PlanJevDispatch(adapter, (), dialogue=history if followup else (),
                                allowed_operations=("discover_more", "finish_retrieval"))
     assert dispatch.parent.authoring_intent == expected
+
+@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "unadmitted"])
+def test_workspace_graph_creation_requires_authorized_world(access):
+    from application_state.agent_conversation.surface_action_catalog import opening_action_menu
+
+    adapter = _adapter("workspace", access)
+    menu = opening_action_menu("world", capabilities=opening.available(adapter))
+    labels = {"graph_add", "graph_create_and_connect", "graph_connect", "preview_graph_connect"}
+    assert labels.intersection(menu) == (labels if access == "owner" else set())

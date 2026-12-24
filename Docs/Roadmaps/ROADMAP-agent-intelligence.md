@@ -6,6 +6,8 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Progress.** [#8903](https://github.com/Drakosfire/DungeonMindBuddy/pull/8903) separated the two follow-ups and preserved the remaining 14 Action choices. See the [comparison and replay](../Reports/REPORT-domain-action-audit.md#delivery-follow-up--8903). The [composition writer and production checks](../Reports/REPORT-domain-action-audit.md#composition-and-hosted-verification) establish creation on an isolated Elderwyld copy and missing-material handling in signed-in Buddy. [Edit and Undo evidence](../Reports/REPORT-domain-action-audit.md#session-32-edit-and-reversal) covers the isolated Elderwyld journey and signed-in Home to Build readback. Both the receipt button and conversational Undo restored the original text in separate signed-in checks. Keep passage targeting, other origins, long follow-ups and protected layouts open.
 
+**Graph.** [Standalone and combined creation](../Reports/REPORT-domain-action-audit.md#graph-delivery-evidence) now resolve arguments after Action. A signed-in Graph request exposed a missing workspace menu. Verify the same request there after restoring the offer. Track predicate support and history-based binding separately. Optimization owns publication latency.
+
 ## Delivery order
 
 Deliver serially against main. Keep each behavior change independently reviewable with its tests and evidence. Reuse the existing harness and populated Elderwyld copies. Preserve historical traces and measure the serving version before each change.
