@@ -457,3 +457,17 @@ Activation belongs inside Pi after admission. A domain grants no read,
 write or effect authority. The Action step must retain its own authorized
 menu, scope checks and revision binding. Evaluation of a Domain vote
 alone gives no evidence of delivered work.
+
+### Domain to Action replay
+
+The host retains the original Domain provider attempt, decision request,
+parent, envelope and typed response. The worker receives the selected
+label and a hash of this commitment. Reconstruct the Domain parent from
+the Action parent by restoring only the original two call identities.
+Any other change, including a new menu, conversation or scope, fails
+verification. Verify the retained input and response independently against
+their original authorization and trace before accepting the link.
+
+Action receives the selected label in the work question. All previously
+offered choices, their order, independent questions and the compiled
+conversation remain intact. Only the host sees receipt and attempt IDs.
