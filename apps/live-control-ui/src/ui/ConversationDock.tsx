@@ -79,7 +79,9 @@ export function ConversationDock({
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const dockToggle = useRef<HTMLButtonElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const drag = useRef<{ y: number; height: number; pointerId: number } | null>(null);
+  const [floatWidth, setFloatWidth] = useState<number>();
+  const drag = useRef<{ x: number; y: number; height: number; pointerId: number;
+    bounds: ReturnType<typeof floatBounds> } | null>(null);
   const [floatOffset, setFloatOffset] = useState({right: 0, bottom: 0});
   const moving = useRef<{pointerId: number; x: number; y: number; right: number; bottom: number} | null>(null);
   const [localExpanded, setExpanded] = useState(initialExpanded);
@@ -163,6 +165,17 @@ export function ConversationDock({
   }
 
   function resizeFromKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
+    const edge = event.currentTarget.dataset.edge;
+    const bounds = canMoveFloat && floatBounds();
+    if (bounds && edge) {
+      const delta = edge === "bottom"
+        ? {ArrowUp: -24, ArrowDown: 24} : {ArrowLeft: -24, ArrowRight: 24};
+      const amount = delta[event.key as keyof typeof delta];
+      if (amount === undefined) return;
+      event.preventDefault();
+      resizeEdge(bounds, edge, amount);
+      return;
+    }
     const requested = event.key === "ArrowUp" ? height + 24
       : event.key === "ArrowDown" ? height - 24
       : event.key === "Home" ? floor
@@ -170,12 +183,12 @@ export function ConversationDock({
     if (requested === null) return;
     event.preventDefault();
     changeExpanded(true);
-    setRequestedHeight(Math.max(floor, Math.min(ceiling, requested)));
+    setRequestedHeight(Math.max(floor, Math.min(bounds ? Math.min(ceiling, bounds.height + bounds.maxBottom - bounds.bottom) : ceiling, requested)));
   }
 
   function startResize(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0 || event.isPrimary === false || drag.current) return;
-    drag.current = { y: event.clientY, height, pointerId: event.pointerId };
+    drag.current = { x: event.clientX, y: event.clientY, bounds: canMoveFloat ? floatBounds() : null, height, pointerId: event.pointerId };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     changeExpanded(true);
     setResizing(true);
@@ -183,6 +196,12 @@ export function ConversationDock({
 
   function moveResize(event: PointerEvent<HTMLButtonElement>) {
     if (!drag.current || drag.current.pointerId !== event.pointerId) return;
+    if (drag.current.bounds) {
+      const edge = event.currentTarget.dataset.edge ?? "top";
+      resizeEdge(drag.current.bounds, edge, edge === "left" || edge === "right"
+        ? event.clientX - drag.current.x : event.clientY - drag.current.y);
+      return;
+    }
     setRequestedHeight(Math.max(floor, Math.min(ceiling, drag.current.height + drag.current.y - event.clientY)));
   }
 
@@ -198,11 +217,27 @@ export function ConversationDock({
     const dock = conversationRegion.current?.getBoundingClientRect();
     if (!workspace || !dock) return null;
     return {
+      width: dock.width, height: dock.height,
       right: Math.max(0, workspace.right - dock.right - 16),
       bottom: Math.max(0, workspace.bottom - dock.bottom - 16),
       maxRight: Math.max(0, workspace.width - dock.width - 32),
       maxBottom: Math.max(0, workspace.height - dock.height - 32),
     };
+  }
+
+  function resizeEdge(b: NonNullable<ReturnType<typeof floatBounds>>, edge: string, delta: number) {
+    // Keep the opposite edge fixed, even when dragged past the workspace.
+    if (edge === "left" || edge === "right") {
+      const space = edge === "left" ? b.maxRight - b.right : b.right;
+      const width = Math.min(b.width + space, Math.max(288, b.width + (edge === "left" ? -delta : delta)));
+      setFloatWidth(width);
+      setFloatOffset({right: edge === "right" ? b.right + b.width - width : b.right, bottom: b.bottom});
+    } else {
+      const space = edge === "top" ? b.maxBottom - b.bottom : b.bottom;
+      const next = Math.min(ceiling, b.height + space, Math.max(floor, b.height + (edge === "top" ? -delta : delta)));
+      setRequestedHeight(next);
+      setFloatOffset({right: b.right, bottom: edge === "bottom" ? b.bottom + b.height - next : b.bottom});
+    }
   }
 
   function moveFloat(right: number, bottom: number) {
@@ -273,6 +308,8 @@ export function ConversationDock({
 
   const variables = {
     ...style,
+    ...(canMoveFloat && floatWidth !== undefined && {"--conversation-dock-column-width": floatWidth+"px",
+      "--conversation-dock-user-width": floatWidth+"px"}),
     "--conversation-dock-height": `${height}px`,
     "--conversation-dock-float-right": `${floatOffset.right}px`,
     "--conversation-dock-float-bottom": `${floatOffset.bottom}px`,
@@ -288,6 +325,12 @@ export function ConversationDock({
           onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={finishResize} onPointerCancel={finishResize} onLostPointerCapture={finishResize}>
           <span aria-hidden="true" />
         </button>
+        {canMoveFloat && (["left", "right", "bottom"] as const).map(edge =>
+          <button key={edge} type="button" className="conversation-dock__edge" data-edge={edge}
+            aria-label={`Resize conversation from ${edge}`} title={`Drag or use arrow keys to resize from ${edge}`}
+            onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={finishResize}
+            onPointerCancel={finishResize} onLostPointerCapture={finishResize} onKeyDown={resizeFromKeyboard} />
+        )}
         <header className="conversation-dock__header">
           {canMoveFloat &&
             <button type="button" className="conversation-dock__move" aria-label="Move conversation"

@@ -436,3 +436,38 @@ it("moves Float within the workspace by pointer or keyboard without replacing th
   expect(screen.getByLabelText("Draft")).toBe(draft);
   expect(draft).toHaveValue("Keep this");
 });
+
+it("resizes every floating edge after moving without shifting the opposite edge", () => {
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  const view = render(<ConversationDock reader="Page" initialExpanded fullscreenEnabled initialHeight={480}
+    messages="Reply" composer={<textarea aria-label="Draft" defaultValue="Keep this" />} />);
+  const dock = view.container.firstElementChild as HTMLElement;
+  const panel = dock.querySelector<HTMLElement>(".conversation-dock__conversation")!;
+  const px = (key:string) => parseFloat(dock.style.getPropertyValue("--conversation-dock-"+key));
+  vi.spyOn(dock,"getBoundingClientRect").mockReturnValue(new DOMRect(0,0,1000,800));
+  vi.spyOn(panel,"getBoundingClientRect").mockImplementation(() => {
+    const width = px("column-width") || 400, height = px("height");
+    return new DOMRect(984-px("float-right")-width,784-px("float-bottom")-height,width,height);
+  });
+  fireEvent.click(screen.getByTitle("Conversation options"));
+  fireEvent.click(screen.getByRole("button",{name:"Float",exact:true}));
+  const drag = (handle:HTMLElement, x:number,y:number) => {
+    fireEvent.pointerDown(handle,{button:0,clientX:0,clientY:0});
+    fireEvent.pointerMove(handle,{clientX:x,clientY:y});
+    fireEvent.pointerUp(handle);
+  };
+  const handle = (edge:string) => screen.getByLabelText("Resize conversation from "+edge);
+  drag(screen.getByLabelText("Move conversation"),-100,-100);
+  drag(handle("left"),-50,0);
+  expect(panel.getBoundingClientRect()).toMatchObject({width:450,right:884});
+  drag(handle("right"),200,0);
+  expect(panel.getBoundingClientRect()).toMatchObject({left:434,right:984});
+  drag(handle("bottom"),0,50);
+  expect(panel.getBoundingClientRect()).toMatchObject({top:204,bottom:734});
+  drag(screen.getByRole("separator"),0,-400);
+  expect(panel.getBoundingClientRect()).toMatchObject({top:16,bottom:734});
+  fireEvent.keyDown(handle("right"),{key:"ArrowLeft"});
+  expect(panel.getBoundingClientRect()).toMatchObject({left:434,right:960});
+  expect(screen.getByLabelText("Draft")).toHaveValue("Keep this");
+  vi.unstubAllGlobals();
+});
