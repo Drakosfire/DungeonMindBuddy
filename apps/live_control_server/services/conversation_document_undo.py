@@ -41,7 +41,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         document_writer=adapter.budget["providerRoles"]["writer"], schema=schema,
         name="undo_document", effort="low", validate=lambda raw: (Selection.model_validate(raw), {}))
     if selection.target == "unresolved":
-        return "Which document change did you mean? I can undo the latest saved change on one page.", None
+        return document_undo.ASK_TARGET, None
     with checked_unit_of_work() as conn:
         saved = resolve_undo(conn, turn, actor_key(adapter.native_principal.subject), observed,
                              target=selection.target, title=selection.title)

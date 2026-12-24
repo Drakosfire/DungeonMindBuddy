@@ -922,8 +922,9 @@ def test_chat_undo_execution(chat, mode):
         chat.reversal = dict(target="decline", title=None)
     if mode == "unresolved":
         chat.reversal = dict(target="unresolved", title=None)
-    result = chat.post("play", {"unresolved": "Undo the first half of that edit.", "unknown": "Undo Bog.", "decline": "Can I undo that?"}.get(mode, "Undo that."),
-                       previous=latest)
+    prompt = {"unresolved": "Undo the first half of that edit.", "unknown": "Undo Bog.",
+              "decline": "Can I undo that?"}.get(mode, "Undo that.")
+    result = chat.post("play", prompt, previous=latest)
     assert chat.post(repeat=True)["turn_id"] == result["turn_id"]
     original = library.read_active_messages(WORLD)["messages"][0]["saved_document"]["change"]
     if mode == "unresolved":
@@ -1217,3 +1218,22 @@ def test_pending_campaign_cannot_target_unbound_lore(chat, monkeypatch):
     result = chat.post("plan", "Mirathorn", previous=asked)
     assert "no matching campaign" in result["assistant_text"]
     assert "saved_document" not in result and chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("title", ["Mirathorn", "Bog"])
+def test_resolve_chat_undo_question(chat, title):
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    original = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="unresolved", title=None)
+    asked = chat.post("play", "Undo part of that.", previous=original)
+    assert asked["assistant_text"].startswith("Which document change")
+    assert chat.read().markdown == NEW
+    chat.reversal = dict(target="named", title=title)
+    result = chat.post("workspace", f"Undo the entire last change to {title}.", previous=asked)
+    if title == "Bog":
+        assert not result.get("document_reversal") and chat.read().markdown == NEW
+    else:
+        assert result["document_reversal"]["original"] == original["turn_id"]
+        assert chat.read().markdown == OLD
