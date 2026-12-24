@@ -490,3 +490,42 @@ def test_adventure_selection_keeps_duplicate_offsets_and_rejects_off_page_id():
     assert claim["read_id"] == "page0" and span.start == 7
     with pytest.raises(ValueError):
         bind_native_page(selected | {"passage_id": "p2.1"}, host, wire)
+
+
+def test_relationship_only_offers_saved_text_and_rejects_model_owned_fields():
+    from application_state.agent_conversation.evidence_selection import bind_review, review_frame, review_menu
+    from uuid import uuid4
+    host = {"artifact_under_edit":{"sections":[{"read_id":str(uuid4()), "text":"Orchid. Echo. Echo."}]}}
+    work = {"build_work":{"requested_work":{"requested_work":"review_relationship"},
+                          "saved_sections":[{"selection":"source0","text":"Orchid. Echo. Echo."}],
+                          "current_draft":{"markdown":"Uncommitted."},
+                          "related_pages":[{"selection":"source1","passages":{"p1.1":"Other."}}]}}
+    offered = review_frame(work, host)
+    assert review_menu(offered) == {"source0/p1.1":"Orchid."}
+    row = dict(kind="relationship", passage_id="source0/p1.1")
+    assert bind_review(row, offered) == dict(kind="relationship", read_id="source0", quote="Orchid.")
+    for bad in ({"quote":"Edited."}, {"read_id":"source1"}, {"passage_id":"source1/p1.1"}):
+        with pytest.raises(ValueError):
+            bind_review(row | bad, offered)
+    legacy = dict(kind="relationship", read_id="source0", quote="Orchid.")
+    assert bind_review(legacy, work) == legacy
+
+
+def test_projected_image_must_not_bind_a_different_literal_line():
+    from application_state.agent_conversation.evidence_selection import plan_wire, review_frame, review_menu
+    page = {"read_id":"page0","markdown":"![](dmb-media:cover)\n[Image]"}
+    host = {"requested_work":"review_connected_page","related_authored_pages":{"pages":[page]}}
+    wire = plan_wire(host)
+    assert list(wire["related_authored_pages"]["pages"][0]["passages"].values()) == ["[Image]", "[Image]"]
+    assert review_menu(review_frame(wire, host)) == {"page0/p1.2":"[Image]"}
+
+
+def test_section_projection_preserves_unmodified_line_even_after_image():
+    from uuid import uuid4
+    from application_state.agent_conversation.evidence_selection import review_frame, review_menu
+    from application_state.agent_conversation.model_markdown import project_model_markdown
+    text = "![](dmb-media:cover)\n\nOrchid.\n[Image]"
+    host = {"artifact_under_edit":{"sections":[{"read_id":str(uuid4()), "text":text}]}}
+    work = {"build_work":{"requested_work":{"requested_work":"review_relationship"},
+                          "saved_sections":[{"selection":"source0","text":project_model_markdown(text)}]}}
+    assert review_menu(review_frame(work, host)) == {"source0/p1.3":"Orchid.", "source0/p1.4":"[Image]"}
