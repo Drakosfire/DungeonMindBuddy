@@ -71,6 +71,23 @@ def unique_quote_span(text, quote):
     return match.span()
 
 
+def projected_page_quote(text, quote):
+    """Restore a sentence initial only for a unique whole phrase on this page."""
+    if not isinstance(quote, str) or not quote or not "A" <= quote[0] <= "Z":
+        return quote
+    if len(_fold_layout(quote).split()) < 2 or _fold_layout(quote) in _fold_layout(text):
+        return quote
+    span = unique_quote_span(text, quote[0].lower() + quote[1:])
+    if span is None:
+        return quote
+    start, end = span
+    if start and (text[start - 1].isalnum() or text[start - 1] == "_"):
+        return quote
+    if end < len(text) and (text[end].isalnum() or text[end] == "_"):
+        return quote
+    return text[start:end]
+
+
 def sources(packet):
     from .build_draft_context import resolve_body_aliases
 
