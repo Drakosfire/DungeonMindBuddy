@@ -7,7 +7,7 @@ from application_state.agent_conversation.document_destination import campaign, 
 from application_state.agent_conversation.document_patch import Patch
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
 from application_state.agent_conversation.conversation_objective import actor_key
-from application_state.content from application_state.agent_conversation.revision_destination import named_originalpository
+from application_state.content import repository
 from application_state.errors import ApplicationStateConflictError
 from application_state.unit_of_work import checked_unit_of_work
 
