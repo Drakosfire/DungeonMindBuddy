@@ -232,9 +232,12 @@ def name_matches(name, text):
     return re.finditer(f"(?<!{boundary})" + re.escape(name) + f"(?!{boundary})", text)
 
 
+def valid_label(predicate):
+    return len(predicate) <= 64 and bool(re.fullmatch(r"[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*", predicate))
+
+
 def permitted(caps, predicate):
-    return (caps["connect"] and len(predicate) <= 64
-            and bool(re.fullmatch(r"[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*", predicate))
+    return (caps["connect"] and valid_label(predicate)
             and (predicate in caps["allowed_predicates"] or caps["allows_custom_predicates"]))
 
 
@@ -719,17 +722,33 @@ class GraphAdd(GraphAction):
             object_kind=arguments["kind"], name=self.binding.name)
 
 
-def atomic_label(caps, label):
-    # Preserve the pre-existing compound creation boundary independently of Connect.
-    return permitted(caps, label) and not set(label.split("_")) & {
-        "and", "or", "then", "but", "if", "never", "unless", "not"}
+def relationship_problem(caps, label, clarification, *, additional=False):
+    if not caps["connect"]:
+        return "This World doesn’t support Graph connections. Nothing changed."
+    excluded = {"and", "or", "then", "but", "if", "never", "unless", "not"}
+    if additional:
+        excluded.update({"without", "instead", "unless", "maybe", "later", "example"})
+
+    def usable(value):
+        return valid_label(value) and excluded.isdisjoint(value.split("_"))
+
+    if not usable(label):
+        return clarification
+    if permitted(caps, label):
+        return None
+    allowed = [f"“{item.replace('_', ' ')}”" for item in caps["allowed_predicates"] if usable(item)]
+    options = ("You can use " + ", ".join(allowed) + "." if allowed else
+               "No supported relationship is available for this request.")
+    return f"This World doesn’t support “{label.replace('_', ' ')}” in Graph. {options} Nothing changed."
 
 
 def bind_connected(command, graph):
     if not command.name or not command.existing or len(command.name.encode()) > explorer.MAX_NAME_BYTES:
         return "What should I name the new object, and which existing object should I connect?"
-    if not atomic_label(graph["capabilities"], command.predicate):
-        return "Which relationship should I use? Nothing changed."
+    problem = relationship_problem(graph["capabilities"], command.predicate,
+                                   "Which relationship should I use? Nothing changed.")
+    if problem:
+        return problem
     checked = bind_add(command, graph)
     if isinstance(checked, str):
         return checked
@@ -743,9 +762,11 @@ def bind_connected(command, graph):
         return f"Which existing object do you mean by “{command.existing}”? Please give its full name."
     if command.link:
         reference, label = command.link
-        if (not reference or not atomic_label(graph["capabilities"], label)
-                or set(label.split("_")) & {"without", "instead", "unless", "maybe", "later", "example"}):
-            return "Which additional object and relationship should I use? Nothing changed."
+        clarification = "Which additional object and relationship should I use? Nothing changed."
+        if not reference:
+            return clarification
+        if problem := relationship_problem(graph["capabilities"], label, clarification, additional=True):
+            return problem
         wanted = reference.casefold().removeprefix("the ")
         targets = {}
         for node in graph["nodes"]:

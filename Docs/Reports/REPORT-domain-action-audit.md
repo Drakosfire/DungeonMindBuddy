@@ -105,6 +105,10 @@ A verified graph_add dispatch supplies the action. The standalone resolver asks 
 
 [Serving #8921](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51647849089) passed 187 Graph and worker-loss checks on both trees. In a dedicated signed-in test World the Graph screen offered Make → Write document (60%) for the Elira request. Graph Add was absent from the menu. Undo reversed the unexpected page. From a saved Build page the same wording yielded Make → Graph Add → person and a durable node. The sibling follow-up reached Create and Connect. This World allowed only two relationship labels and the binding failed before a resolver call. The generic clarification misidentified the issue as missing information. Reopening Graph showed Elira alone and no edges. This verifies standalone creation and safe refusal. The signed-in follow-up below uses a supported relationship.
 
+### Unsupported connections
+
+When a settled Create and Connect request supplies a valid relationship outside the World’s allowed labels, explain the unsupported label and show the available ones. A missing or ambiguous relationship still needs clarification. A World without connection support gets a separate explanation. Validate both connections before creating anything. Never substitute another relationship. The original signed-in refusal remains recorded above.
+
 ### Graph screen admission
 
 Graph sends through the shared workspace surface. The catalog previously excluded that surface from the three graph operations, even for a signed-in GM allowed to use the native controls. Offer them there under the existing owner, World, retry and operation checks. This also covers other workspace origins. Play retains its existing menu. A valid operation still requires a unique binding and a permitted predicate. The current-message extraction, relationship refusal explanation and other item 08 conflicts remain open.
