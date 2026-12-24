@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from application_state.agent_conversation.connect_objective import Participant, PendingIdentity
 from . import native_graph_explorer as explorer
 from .pi_graph_connect import ask_identity, identity_decision, name_matches, permitted, DirectedFact
-from .pi_connect_reasoning import interpret, predicate_supported
+from .pi_connect_reasoning import gm_messages, interpret, predicate_supported
 
 
 def search(envelope, world, principal, query):
@@ -199,21 +199,27 @@ def directed(command, envelope, refs, decision):
 
 
 def grounded_pair(graph, refs, state, decision):
-    """A historical role must have a GM witness for this pair of Graph identities."""
-    predicate = decision["predicate"]
-    if predicate_supported(predicate, {"request": state["request"]}):
+    """Check the selected GM wording and the identities it can support."""
+    messages = gm_messages(state)
+    key = decision.get("role_source", "request")
+    if key not in messages or not predicate_supported(decision["predicate"], {"request": messages[key]}):
+        return False
+    if key == "request":
         return True
-    pair = {frozenset(p.object_id for p in refs.groups[decision[key]]) for key in ("source", "target")}
-    history = list(state.get("previous_user_messages", ()))
-    history.extend(row["content"] for row in state.get("dialogue", ()) if row["role"] == "user")
-    for turn in history:
-        if not predicate_supported(predicate, {"request": turn}):
-            continue
-        witness = references(graph, turn)
+    pair = {frozenset(p.object_id for p in refs.groups[decision[k]]) for k in ("source", "target")}
+    # A correction can refer to earlier names. Never cross a different named group
+    # to find a convenient match. Do not use assistant prose as a witness.
+    seen = set()
+    keys = list(messages)
+    for prior in reversed(keys[:keys.index(key) + 1]):
+        witness = references(graph, messages[prior])
         if not isinstance(witness, References):
-            continue
+            return False
         aliases = witness.competing if len(witness.competing) >= 2 else witness.groups
-        if pair == {frozenset(p.object_id for p in witness.groups[key]) for key in aliases}:
+        seen.update(frozenset(p.object_id for p in witness.groups[k]) for k in aliases)
+        if not seen <= pair:
+            return False
+        if seen == pair:
             return True
     return False
 
@@ -243,14 +249,14 @@ async def resolve(action, command, hits=None):
         options = {k: f"{refs.labels[v['source']]} → {v['predicate'].replace('_',' ')} → {refs.labels[v['target']]}"
                    for k, v in decisions.items()}
         options.update(interpret="The requested fact is not listed or needs context.", unknown="Role or direction is unspecified.")
-        choice, counterpart = await identity_decision(action, state, options,
+        choice, counterpart, role_source = await identity_decision(action, state, options,
             "Which entire directed relationship has the GM specified? Resolve references from dialogue. "
             "Honor corrections. Assistant suggestions alone cannot establish a fact. "
             "Keep modifiers and unresolved groups. Choose interpret for an unlisted relationship, "
             "never its nearest match. Choose unknown for missing direction or role.",
             counterparts=refs.labels)
         if choice in decisions:
-            if not grounded_pair(graph, refs, state, decisions[choice]):
+            if not grounded_pair(graph, refs, state, dict(decisions[choice], role_source=role_source)):
                 return action.declined
             return directed(command, action.envelope, refs, dict(decisions[choice], counterpart=counterpart))
         if choice == "unknown":

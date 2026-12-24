@@ -99,7 +99,7 @@ class Wire(httpx2.AsyncBaseTransport):
                 selected = next(k for k, text in labels.items() if text == "Elira Vale → allied with → Northern Watch")
             else:
                 selected = "unknown"
-        choices = {"action": selected, "counterpart":"b"}
+        choices = {"action": selected, "counterpart":"b", "role_source":"request"}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
             "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
@@ -377,7 +377,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     async def decide(action, state, options, instruction, *, counterparts=None):
         offers.append(options)
         if "unknown" in options:
-            return next(k for k, value in options.items() if value == "elira → allied with → Northern Watch"), next(k for k,v in counterparts.items() if v=="Northern Watch")
+            return next(k for k, value in options.items() if value == "elira → allied with → Northern Watch"), next(k for k,v in counterparts.items() if v=="Northern Watch"), "request"
         if scenario == "preview_reverse":
             return "reverse"
         if scenario in {"cancel", "lost_cancel"}:
@@ -2603,7 +2603,7 @@ def test_connect_history_with_two_named_endpoints(monkeypatch, request_text, rol
         choices = schema["properties"]["decision"]["anyOf"]
         pairs = next(item["properties"]["pair"]["enum"] for item in choices if "pair" in item["properties"])
         pair = next(label for label in pairs if label.index("Dara") < label.index("Nia"))
-        return validate(dict(decision=dict(action="connect", pair=pair, counterpart=next(k for k,v in state["objects"].items() if v == "Nia"), predicate=role + "_of")))[0]
+        return validate(dict(decision=dict(action="connect", pair=pair, counterpart=next(k for k,v in state["objects"].items() if v == "Nia"), role_source="gm_1", predicate=role + "_of")))[0]
 
     monkeypatch.setattr(reasoning, "resolve_arguments", answer)
     result = asyncio.run(facts.resolve(action, command))
@@ -2654,14 +2654,16 @@ def test_catalog_offers_do_not_depend_on_label_wording(monkeypatch, message, ear
     calls = []
     async def decide(request):
         calls.append(request)
-        fact, target = request.questions
+        fact, target, *sources = request.questions
         if dialogue:
+            assert sources[0].name == "role_source" and set(sources[0].options) == {"gm_1", "request"}
             assert request.state["dialogue"] == list(dialogue)
         assert set(fact.option_descriptions.values()) >= {
             "Ash → mentor of → Briar", "Briar → mentor of → Ash",
             "Ash → allied with → Briar", "Briar → allied with → Ash",
         }
-        return {"action": next(k for k,v in fact.option_descriptions.items() if v == "Ash → mentor of → Briar"),
+        return {**({"role_source":"gm_1"} if dialogue else {}),
+                "action": next(k for k,v in fact.option_descriptions.items() if v == "Ash → mentor of → Briar"),
                 "counterpart": next(k for k,v in target.option_descriptions.items() if v == "Briar")}
 
     action = SimpleNamespace(envelope=dict(graph=graph), decide=decide, previous_user_messages=(), declined="clarify")
@@ -2683,9 +2685,51 @@ def test_open_resolver_cannot_borrow_another_pairs_predicate(monkeypatch):
                 dict(role="assistant", content="Perhaps Ash is the mentor of Briar."))
     async def interpret(action, state):
         assert state["dialogue"] == list(dialogue)
-        return dict(action="connect", source="a", target="b", predicate="mentor_of", counterpart="b")
+        return dict(action="connect", source="a", target="b", predicate="mentor_of", counterpart="b", role_source="gm_1")
 
     monkeypatch.setattr(facts, "interpret", interpret)
     action = SimpleNamespace(envelope=dict(graph=graph), previous_user_messages=(), declined="clarify")
     command = connect.ConnectRequest("Connect Ash and Briar as discussed.", dialogue=dialogue)
     assert asyncio.run(facts.resolve(action, command)) == "clarify"
+
+
+@pytest.mark.parametrize("catalog", [True, False])
+@pytest.mark.parametrize(("label", "source", "expected"), [
+    ("patron_of", "gm_2", True),
+    ("mentor_of", "gm_2", False),
+    ("patron_of", "gm_1", False),
+])
+def test_role_correction_uses_selected_gm_turn(monkeypatch, catalog, label, source, expected):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import pi_connect_reasoning as reasoning
+
+    graph = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                 for n in ("Ash", "Briar")], completeness={},
+                 capabilities=dict(connect=True, allowed_predicates=["mentor_of", "patron_of"] if catalog else [],
+                                   allows_custom_predicates=not catalog))
+    dialogue = (dict(role="user", content="Ash is Briar’s mentor."),
+                dict(role="assistant", content="A mentor?"),
+                dict(role="user", content="Correction, patron."))
+    async def decide(request):
+        fact, target, basis = request.questions
+        assert basis.name == "role_source" and set(basis.options) == {"gm_1", "gm_2", "request"}
+        offered = f"Ash → {label.replace('_', ' ')} → Briar"
+        return dict(action=next(k for k,v in fact.option_descriptions.items() if v == offered),
+                    counterpart="b", role_source=source)
+
+    async def answer(action, state, *, schema, validate, **kwargs):
+        fields = next(v["properties"] for v in schema["properties"]["decision"]["anyOf"]
+                      if "pair" in v["properties"])
+        assert set(fields["role_source"]["enum"]) == {"gm_1", "gm_2", "request"}
+        pair = next(k for k in fields["pair"]["enum"] if k.endswith("(a,b)"))
+        return validate(dict(decision=dict(action="connect", pair=pair, predicate=label,
+                                           counterpart="b", role_source=source)))[0]
+
+    monkeypatch.setattr(reasoning, "resolve_arguments", answer)
+    action = SimpleNamespace(envelope=dict(graph=graph), previous_user_messages=(), declined="clarify", decide=decide)
+    command = connect.ConnectRequest("Record that link between Ash and Briar.", dialogue=dialogue)
+    result = asyncio.run(facts.resolve(action, command))
+    if expected:
+        assert result.predicate == "patron_of"
+    else:
+        assert result == "clarify"
