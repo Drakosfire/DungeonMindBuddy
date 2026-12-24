@@ -439,7 +439,7 @@ it("moves Float within the workspace by pointer or keyboard without replacing th
 
 it("resizes every floating edge after moving without shifting the opposite edge", () => {
   vi.stubGlobal("PointerEvent", MouseEvent);
-  const view = render(<ConversationDock reader="Page" initialExpanded fullscreenEnabled initialHeight={480}
+  const view = render(<ConversationDock reader="Page" initialExpanded fullscreenEnabled minimumReaderHeight={0} initialHeight={480}
     messages="Reply" composer={<textarea aria-label="Draft" defaultValue="Keep this" />} />);
   const dock = view.container.firstElementChild as HTMLElement;
   const panel = dock.querySelector<HTMLElement>(".conversation-dock__conversation")!;
@@ -458,6 +458,8 @@ it("resizes every floating edge after moving without shifting the opposite edge"
   };
   const handle = (edge:string) => screen.getByLabelText("Resize conversation from "+edge);
   drag(screen.getByLabelText("Move conversation"),-100,-100);
+  fireEvent(window, new Event("resize"));
+  expect(screen.getByRole("separator")).toHaveAttribute("aria-valuemax", "668");
   drag(handle("left"),-50,0);
   expect(panel.getBoundingClientRect()).toMatchObject({width:450,right:884});
   drag(handle("right"),200,0);

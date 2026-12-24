@@ -164,6 +164,9 @@ export function ConversationDock({
     onExpandedChange?.(next);
   }
 
+  const topLimit = canMoveFloat && containerHeight !== null
+    ? Math.max(height, Math.min(ceiling, containerHeight - 32 - floatOffset.bottom)) : ceiling;
+
   function resizeFromKeyboard(event: KeyboardEvent<HTMLButtonElement>) {
     const edge = event.currentTarget.dataset.edge;
     const bounds = canMoveFloat && floatBounds();
@@ -183,7 +186,7 @@ export function ConversationDock({
     if (requested === null) return;
     event.preventDefault();
     changeExpanded(true);
-    setRequestedHeight(Math.max(floor, Math.min(bounds ? Math.min(ceiling, bounds.height + bounds.maxBottom - bounds.bottom) : ceiling, requested)));
+    setRequestedHeight(Math.max(floor, Math.min(topLimit, requested)));
   }
 
   function startResize(event: PointerEvent<HTMLButtonElement>) {
@@ -320,7 +323,7 @@ export function ConversationDock({
       <div className="conversation-dock__reader" hidden={fullscreen} role="region" aria-label={readerLabel}>{reader}</div>
       <section ref={conversationRegion} id={`${id}-conversation`} className="conversation-dock__conversation" hidden={collapseMode === "launcher" && !expanded} role={fullscreen ? "dialog" : undefined} aria-modal={fullscreen || undefined} onKeyDown={fullscreenKeys} onSubmitCapture={() => setContextOpen(false)} aria-label={conversationLabel ?? `${title} conversation`}>
         <button type="button" role="separator" aria-label={title === "Conversation" ? "Resize conversation" : `Resize ${title} conversation`} aria-orientation="horizontal"
-          aria-controls={`${id}-messages`} aria-valuemin={floor} aria-valuemax={ceiling} aria-valuenow={height}
+          aria-controls={`${id}-messages`} aria-valuemin={floor} aria-valuemax={topLimit} aria-valuenow={height}
           hidden={fullscreen} className="conversation-dock__resize" onKeyDown={resizeFromKeyboard}
           onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={finishResize} onPointerCancel={finishResize} onLostPointerCapture={finishResize}>
           <span aria-hidden="true" />
