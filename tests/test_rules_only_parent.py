@@ -110,6 +110,7 @@ class RulesOnlyProvider(FakeRuntime):
 
 
 def case(tmp_path, monkeypatch, surface, *, note="Preserve my saved note.", historical_session=False):
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
     managed = create_world_container(name="Rules-only World")
     world = managed.world_id
     plan = create_world_plan(title="Keep this Plan", world_id=world)
@@ -183,6 +184,18 @@ def test_real_rules_only_parent_atomic_completion_reopen_and_zero_read_replay(
     turns = service.list_turns(request.owner_scope.world_id,
         service.get_world_pointer(request.owner_scope.world_id).active_conversation_id)
     completed = turns[-1]
+    from apps.live_control_server.services.trace_export import export_attempt
+    trace, = service.list_context_trace_attempts(world_id=request.owner_scope.world_id, turn_id=getattr(completed, "envelope", completed).turn_id)
+    exported = export_attempt(trace, service)
+    calls = exported["calls"]
+    assert len(calls) == (1 if mode == "unused" else 3), exported["gaps"]
+    for call in calls:
+        assert json.loads(call["response"])["requestSha256"] == sha256(call["request"].encode()).hexdigest()
+    if mode != "unused":
+        for previous, following in zip(calls, calls[1:]):
+            step, = previous["application"]
+            assert step["operation"] == "lookup_rules"
+            assert step["outcome"] == json.loads(following["request"])["input"][-1]["output"]
     assert read_retained() == retained
     if surface == "plan":
         assert response.primary_work.content_basis is not None
@@ -211,6 +224,7 @@ def test_real_rules_only_parent_atomic_completion_reopen_and_zero_read_replay(
     monkeypatch.setattr(rules_lookup,"query_rules",forbidden)
     monkeypatch.setattr(rules_lookup,"admitted_bundle",forbidden)
     replay = execute(runtime, replay=True)
+    assert export_attempt(trace, service)["calls"] == calls
     assert replay.answer.text == response.answer.text
     if surface == "play":
         assert replay.play_source_context.basis == response.play_source_context.basis
@@ -260,6 +274,12 @@ def test_rules_only_rejects_foreign_authority_unproved_output_and_unsafe_redispa
     assert turn.assistant_text is None and turn.completion is None
     assert read_retained() == retained
     assert len(reads) == (0 if failure in {"foreign_model","foreign_tool","changed_bytes","body_model","tool_schema","output_limit"} else 1)
+    if failure in {"unknown_outcome", "missing_capture"}:
+        from apps.live_control_server.services.trace_export import export_attempt
+        trace, = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
+        last = export_attempt(trace, service)["calls"][-1]
+        assert last["phase"] == ("outcome_unknown" if failure == "unknown_outcome" else "response_received")
+        assert "response" not in last
     if reads:
         with pytest.raises(AgentTurnServiceError):
             execute(runtime)
@@ -406,7 +426,7 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
     from apps.live_control_server.services.saved_discussion import SavedDiscussion
 
     note = "Retain this exact saved scene detail. " * 400
-    _, _, execute, retained, read_retained = case(tmp_path, monkeypatch, surface, note=note)
+    req, service, execute, retained, read_retained = case(tmp_path, monkeypatch, surface, note=note)
     monkeypatch.setenv("OPENAI_API_KEY", "fixture")
     calls = []
 
@@ -419,7 +439,7 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
             assert body["input"][0]["content"].count(note) == 1
             assert note not in body["instructions"]
         if surface == "plan" and len(calls) == 1:
-            return httpx.Response(200, json={"status": "completed", "output": [{
+            return httpx.Response(200, json={"object":"response","status": "completed", "output": [{
                 "type": "function_call", "call_id": "call_1", "name": "lookup_rules",
                 "arguments": json.dumps({"question": "Can I end my move in a prone ally space?",
                                          "ruleset_id": "dnd_2024_srd_5_2_1"})}]})
@@ -430,7 +450,7 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
                 "rules_segments": [{"kind": "rules_claim", "text": capsule["excerpt_text"],
                                     "support_ids": [capsule["support_id"]]}],
                 "ordered_refs": [{"domain": "rules", "segment_index": 0}]})
-        return httpx.Response(200, json={"status": "completed", "output": [{
+        return httpx.Response(200, json={"object":"response","status": "completed", "output": [{
             "type": "message", "role": "assistant",
             "content": [{"type": "output_text", "text": text}]}]})
 
@@ -439,6 +459,14 @@ def test_direct_saved_discussion(application_state_dsn, tmp_path, monkeypatch, s
     assert response.answer.status == "ok"
     assert execute(runtime, replay=True).answer.text == response.answer.text
     assert len(calls) == (2 if surface == "plan" else 1)
+    from apps.live_control_server.services.trace_export import export_attempt
+    world = req.owner_scope.world_id
+    saved, = service.list_turns(world, service.get_world_pointer(world).active_conversation_id)
+    trace, = service.list_context_trace_attempts(world_id=world, turn_id=getattr(saved, "envelope", saved).turn_id)
+    records = export_attempt(trace, service)["calls"]
+    assert [json.loads(c["request"]) for c in records] == calls
+    assert all(c["response_format"] == "http" and json.loads(c["response"])["object"] == "response" for c in records)
+    assert "Bearer fixture" not in json.dumps(records)
     assert read_retained() == retained
 
 
@@ -480,3 +508,15 @@ def test_response_usage_counts_cached_subset_once():
         "input_tokens_details": {"cached_tokens": 80}, "output_tokens_details": {"reasoning_tokens": 10}}))
     assert usage["uncached_input_tokens"] == 20 and usage["total_tokens"] == 130
     assert usage["reasoning_tokens"] == 10
+
+
+def test_invalid_receipt_cannot_advance_diagnostic_phase():
+    from apps.live_control_server.services.rules_only_runtime import RulesOnlyRuntime
+    runtime = object.__new__(RulesOnlyRuntime)
+    runtime.failure = None
+    runtime.last_provider_attempt_id = uuid4()
+    runtime._entered = runtime._received = False
+    recorded = []
+    runtime._record = recorded.append
+    assert not runtime.record_lifecycle({"transition": "response_received"})
+    assert recorded == []

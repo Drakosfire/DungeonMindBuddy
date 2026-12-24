@@ -81,3 +81,27 @@ def test_application_record_failure_does_not_change_control_flow(caplog):
         assert "private content" not in caplog.text
     finally:
         capture._application.reset(token)
+
+
+def test_direct_discussion_capture_exact_bytes_and_failure_privacy(monkeypatch):
+    import httpx
+    from time import monotonic
+    from apps.live_control_server.services.provider_transcript import direct_scope, send_discussion
+
+    response = b'{ "object":"response","output":[],"usage":{"input_tokens":4} }'
+    replies = iter([httpx.Response(200, content=response), httpx.Response(401, text="private")])
+    calls = {}
+    with httpx.Client(transport=httpx.MockTransport(lambda _: next(replies))) as client, direct_scope(calls, monotonic()):
+        for key in ("ok", "denied"):
+            request = client.build_request("POST", "https://example.test", content=b'{ "input":[] }',
+                                           headers={"Authorization":"Bearer secret"})
+            send_discussion(client, request, request_id=key, provider="openai", model="fixture", mode="responses")
+    assert calls["ok"]["response"].encode() == response
+    assert calls["ok"]["request"] == '{ "input":[] }'
+    assert "secret" not in str(calls) and "private" not in str(calls)
+    assert "response" not in calls["denied"] and calls["denied"]["status"] == 401
+    monkeypatch.setattr("apps.live_control_server.services.provider_transcript.MAX_PROMPT_BYTES", 20)
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=response))) as client, direct_scope(calls, monotonic()):
+        result = send_discussion(client, request, request_id="large", provider="openai", model="fixture", mode="responses")
+    assert result.content == response
+    assert calls["large"]["omission"] == "private_evidence_size" and "response" not in calls["large"]
