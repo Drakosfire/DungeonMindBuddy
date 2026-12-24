@@ -32,8 +32,9 @@ try{
   assert.equal(await display.locator('pre:visible').count(),0)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  }
- await display.getByText('Other choices · 1').click()
+ await display.getByText('Other actions · 1').click()
  await display.getByText('Brainstorm ideas.',{exact:true}).waitFor()
+ await display.getByText('Decision details & raw trace').click()
  await display.getByText('Exact serialized request').click()
  assert.equal(await display.locator('pre:visible').textContent(),request)
  await page.selectOption('#view',{label:'Models'})
