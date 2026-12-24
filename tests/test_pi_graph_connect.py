@@ -54,6 +54,20 @@ class Wire(httpx2.AsyncBaseTransport):
                 "usage": {"input_tokens": 103, "output_tokens": 11},
                 "answers": {"object_kind": {"type": "choice", "choice": kind, "confidence": 1,
                     "probabilities": {k: float(k == kind) for k in question["criteria"]}}}})
+        if list(body["questions"]) == ["relationship_binding"]:
+            question = body["questions"]["relationship_binding"]
+            assert set(question["criteria"]) == {"matched", "clarify"}
+            state = body["state"]
+            if state["request"] == COMPOUND:
+                assert state["existing_name"] == "Elira"
+                assert state["additional_target_name"] == "the Old Mill"
+                assert state["new_object_end"] == "source"
+                assert state["additional_relationship_from_new_object"] == "smuggler at"
+            choice = "clarify" if self.selected == "clarify" else "matched"
+            return httpx2.Response(200, request=request, json={"model": body["model"],
+                "usage": {"input_tokens": 103, "output_tokens": 11},
+                "answers": {"relationship_binding": {"type": "choice", "choice": choice, "confidence": 1,
+                    "probabilities": {k: float(k == choice) for k in question["criteria"]}}}})
         if "action" not in body["questions"]:
             work = self.opening or (self.selected if self.selected in {
                 "preview_graph_connect", "graph_create_and_connect"} else "graph_connect")
@@ -70,6 +84,7 @@ class Wire(httpx2.AsyncBaseTransport):
         labels = body["questions"]["action"]["criteria"]
         selected = self.selected
         if "graph_create_and_connect" in labels:
+            assert self.opening is None
             fields = {"request", "new_name", "new_kind", "relationship", "new_object_end"}
             if "Also link" in body["state"]["request"]:
                 fields.add("additional_relationship_from_new_object")
@@ -1001,6 +1016,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 @pytest.mark.parametrize("message, choice, expected", [
     (COMPOUND, "graph_create_and_connect", "hidden"),
     (COMPOUND, "graph_create_and_connect", "linked"),
+    (COMPOUND, "clarify", "clarify"),
     (ADD, "add_person", "committed"),
     (ADD, "add_location", "rejected"),
     (ADD, "clarify", "clarify"),
@@ -1053,7 +1069,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         return event
 
     monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
-    chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening="graph_add" if message == ADD else None)
+    chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening={ADD: "graph_add", COMPOUND: "graph_create_and_connect"}.get(message))
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
     payload = {
@@ -1082,6 +1098,11 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         assert events.count("world") == events.count("action") == events.count("complete") == 1
         assert events[:3] == ["domain", "world", "action"] and events[-1] == "complete"
         assert not set(events).intersection({"handoff", "write", "context"})
+        if message == COMPOUND and expected == "clarify":
+            assert "invoke" not in events
+            assert not saved.get("graph_write_receipt")
+            assert attempt["observations"][-1]["stage"] == "clarify"
+            continue
         if message == COMPOUND:
             assert terminals == [dict(owner=choice, outcome="committed")]
             after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
