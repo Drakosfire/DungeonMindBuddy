@@ -7,7 +7,9 @@ try {
   const page=await browser.newPage()
   await page.setContent(readFileSync(new URL('../src/planSurface/components/TraceExplorer.html',import.meta.url),'utf8'))
   const prior=[{role:'user',content:'Earlier'},{role:'assistant',content:'Answer'}]
-  const calls=[prior,[]].map((rows,index)=>({provider_attempt_id:String(index),model:'Test',
+  const calls=[prior,[]].map((rows,index)=>({provider_attempt_id:String(index),model:'Test',start_ms:index*200,elapsed_ms:125,
+    phase:index?'interrupted':'complete',
+    application:index?[]:[{operation:'lookup_rules',outcome:'done',dispatch_ms:150}],
     response_format:index?'native_provider_reply':'http',request:JSON.stringify({input:[
       ...rows,{role:'user',content:'<img src=x> question'},{type:'function_call_output',output:'tool only'}
     ]})}))
@@ -19,6 +21,19 @@ try {
   for(const text of ['Earlier','Answer','<img src=x> question','different at 1'])assert.ok(history.includes(text))
   assert.ok(!history.includes('tool only'))
   assert.equal(await page.locator('#display img').count(),0)
+  await page.selectOption('#view',{label:'Timeline'})
+  const timeline=await page.locator('#display').innerText()
+  assert.equal(timeline.match(/125 ms/g)?.length,2)
+  assert.ok(timeline.indexOf('complete')>=0 && timeline.indexOf('complete')<timeline.indexOf('lookup_rules'))
+  assert.ok(timeline.indexOf('lookup_rules')<timeline.indexOf('interrupted'))
+  assert.ok(timeline.includes('0.150 s'))
+  await page.locator('#load').click()
+  await page.locator('#paste').fill(JSON.stringify({schema:'dmb_turn_context_trace_v1',
+    observations:[{kind:'failure',elapsed_ms:320}]}))
+  await page.locator('#parse').click()
+  await page.selectOption('#view',{label:'Timeline'})
+  assert.ok((await page.locator('#display').innerText()).includes('0.320 s · failure'))
+  assert.ok(!(await page.locator('#display').innerText()).includes('lookup_rules'))
 } finally {
   await browser.close()
 }
