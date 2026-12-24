@@ -112,7 +112,10 @@ def _creation_binding(spec, command_type, parser, clarification):
     def start(adapter, turn, decision, state, dialogue, calls, transport, *, run_action=None):
         # Bind only the selected operation. A failed extraction never authorizes
         # a different tool or a partial save of a compound instruction.
-        command = pi_graph_connect.bounded_arguments(turn.user_text, parser)
+        if command_type is pi_graph_connect.AddRequest:
+            command = pi_graph_connect.selected_add(turn.user_text, tuple(dialogue))
+        else:
+            command = pi_graph_connect.bounded_arguments(turn.user_text, parser)
         if command is None:
             from application_state.agent_conversation.types import TurnResult
             from application_state.errors import ApplicationStateError
