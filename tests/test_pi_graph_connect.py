@@ -22,6 +22,7 @@ SAVE = "Elira Vale is allied with the Northern Watch. Save that relationship."
 ADD = "Create Corvin Vale without any connections"
 SIBLING = "Create Corvin Vale, Elira's younger brother, and connect him to her."
 REVERSE = 'Create a person named "Corvin Vale" and connect from "Elira Vale" to it as sibling_of.'
+OM04_VARIANT = "Give Elira Vale a younger brother named Corvin Vale and record their sibling relationship."
 COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
@@ -1021,6 +1022,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 
 @pytest.mark.parametrize("surface", ["plan", "workspace"])
 @pytest.mark.parametrize("message, choice, expected", [
+    (OM04_VARIANT, "graph_create_and_connect", "sibling"),
     (REVERSE, "graph_create_and_connect", "linked"),
     (COMPOUND, "graph_create_and_connect", "hidden"),
     (COMPOUND, "graph_create_and_connect", "linked"),
@@ -1078,7 +1080,17 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         return event
 
     monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
-    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE) else "graph_add" if message in (ADD, "Add him") else None
+    if message == OM04_VARIANT:
+        from apps.live_control_server.services import action_arguments
+        extractions = []
+
+        async def extract(action, state, **kwargs):
+            assert state == {"request": OM04_VARIANT, "dialogue": ()}
+            extractions.append(state)
+            return kwargs["validate"](sibling_arguments())[0]
+
+        monkeypatch.setattr(action_arguments, "resolve_arguments", extract)
+    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE, OM04_VARIANT) else "graph_add" if message in (ADD, "Add him") else None
     chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening=opening)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
@@ -1125,10 +1137,19 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
             assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == 2 + int(message in (SAVE, ADD, COMPOUND, REVERSE))
+        assert wire.calls == 2 + int(message in (SAVE, ADD, COMPOUND, REVERSE, OM04_VARIANT))
         assert events.count("world") == events.count("action") == events.count("complete") == 1
         assert events[:3] == ["domain", "world", "action"] and events[-1] == "complete"
         assert not set(events).intersection({"handoff", "write", "context"})
+        if message == OM04_VARIANT:
+            assert len(extractions) == 1
+            after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
+            new, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
+            edge, = after["edges"]
+            assert (edge["source_id"], edge["target_id"]) == (new["id"], ids["alice"])
+            assert edge["id"] == saved["graph_write_receipt"]["assertion_id"]
+            assert events.count("invoke") == 1
+            continue
         if message == REVERSE:
             after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
             new, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
@@ -2429,3 +2450,52 @@ def test_selected_add_prior_name_duplicate(explorer, monkeypatch):
                           world_id="managed", turn_id=str(key), trace=None, transport=None,
                           calls=[], renew=lambda: None, run_action=lambda _: pytest.fail("duplicate write"))
     assert "already exists" in result
+
+def sibling_arguments(**override):
+    return dict(name="Corvin Vale", kind="person", existing="Elira Vale", new_object_end="source",
+                predicate="sibling_of", additional_target=None, additional_predicate=None, complete=True) | override
+
+
+@pytest.mark.parametrize("override", [
+    {"complete": False}, {"existing": "Invented"}, {"name": "Corv"}, {"kind": "location"},
+    {"additional_target": "Old Mill"}, {"additional_predicate": "smuggler_at"},
+    {"new_object_end": "either"}, {"predicate": None},
+])
+def test_connected_missing_argument(monkeypatch, override):
+    from apps.live_control_server.services import action_arguments
+    command = connect.selected_connected(OM04_VARIANT, ())
+
+    async def resolve(action, state, **kwargs):
+        return kwargs["validate"](sibling_arguments(**override))[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+    assert asyncio.run(connect.resolve_connected(None, connect.replace(command, dispatch=object()))) is None
+
+
+def test_connected_prior_endpoints(explorer, monkeypatch):
+    from apps.live_control_server.services import action_arguments
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    rows = (dict(role="assistant", content=OM04_VARIANT), dict(role="user", content="Also a smuggler at Old Mill."))
+    command = connect.selected_connected("Yes, save him with both connections.", rows)
+    key = uuid4()
+    grant = connect.Dispatch(capability=command.tool, turn_id=key, attempt=1)
+
+    async def extract(action, state, **kwargs):
+        assert state["dialogue"] == rows
+        return kwargs["validate"](sibling_arguments(additional_target="Old Mill",
+                                                     additional_predicate="smuggler_at"))[0]
+
+    async def inspect(action):
+        assert action.binding.name == "Corvin Vale"
+        assert action.binding.link[0] != "Old Mill"
+        decision = action.binding_decision(command.message)
+        assert decision.state["dialogue"] == list(rows)
+        assert decision.state["additional_target_name"] == "Old Mill"
+        assert decision.state["existing_name"] == "Elira Vale"
+        return "checked"
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", extract)
+    result = chat.execute(connect.replace(command, dispatch=grant), principal=explorer.principal,
+                          world_id="managed", turn_id=str(key), trace=None, transport=None,
+                          calls=[], renew=lambda: None, run_action=inspect)
+    assert result == "checked"
