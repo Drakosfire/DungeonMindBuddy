@@ -884,6 +884,27 @@ for the three generic lines about corpus completeness, missing requested
 details, and selected excerpts. They must be absent. Preserve the inline
 citation and sufficient source-specific qualification when evidence is limited.
 
+**5. Elderwyld multi-record refresh (reported regression).** Keep the original
+four results separate. In fresh Build conversation on an isolated populated
+Elderwyld copy, submit the original request including its final space,
+`Read and refresh me on Sessions 29, 30,31 `. Keep both versions of the
+Session 29 and 30 records and the Session 31 recap. Do not merge documents by
+session number. Expect Remember → read_source, a useful refresh for each
+session, no writes and a completed reply that matches after reload. Check the
+actual writer input for admitted passages. Require model-selected evidence IDs
+and Buddy-resolved citations. Open each citation before and after reload and
+verify the exact document, revision and UTF-8 span. Score omitted sessions,
+unsupported claims, incorrect source binding and failed delivery separately.
+Record first divergence, latency, tokens and estimated cost against serving.
+
+Offline control from the original private export: the Session 30 segment
+selected page2. Of five quotations, three occur on both page2 and page4,
+the third occurs only on page4 and the fifth only on page2. Neither page
+alone supports the entire selection. Exercise both unique passages in one
+answer, allowing separate claims. Verify both provenances without duplicating
+the prose. Reject unavailable or invented IDs. Keep the original failed
+receipt and private identifiers out of prompts and published fixtures.
+
 **Evaluator reference.** Session 30 uses **Tower Salvage Exchange** in the
 passage where Bonogo identifies the building with the cellar meat node. Open
 the citation and verify the wording in that passage. Keep this reference and
