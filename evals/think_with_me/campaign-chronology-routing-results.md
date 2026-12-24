@@ -19,3 +19,9 @@ Retain exact binding. Never accept the wrong quote, silently substitute the near
 * Across 17 original attempts, 50 Jev calls used 98,717 input and 16,143 output tokens. 20 Luna calls used 37,753 input and 4,241 output tokens. Prices unavailable.
 * Across 16 completed answers, first prose median / nearest-rank p95 was 2,190 / 4,417 ms and visible answer 2,590 / 5,134 ms. No recorded reload veto in those 16. No complete-run replay claim.
 * Local operator, product d5fa653ef7b3, evaluator 5f846d6fbb61, [OverMind #330](https://github.com/Drakosfire/DungeonOverMind/pull/330) 2855c1c45d18, failed receipt 9dc9ecb84a5663f7faf89b31. No production or sealed use. Session citation and Combat changes intervened. No individual mechanism attribution.
+
+## Follow-up on exact plan selection
+
+Across three earlier completed schedules (177 Sends), 53 of 76 reopened original plan quotes equalled the sole short body line. The other 23 were narrower. The selector in #8729 offered no shortcut for the other 207 citations. The interrupted Run example separately yields the intended 92-character option from the admitted text. These offline counts measure coverage only. They neither repair that receipt nor predict selection by a model.
+
+World format v14 offers session_plan_body_claim for eligible local plan IDs alongside literal session_record_claim. The host reconstructs the sole line and uses the same exact witness and saved claim as before. A supplied quote never falls back to that choice. Rules, revision offers and older authorized v2 requests retain their own formats. After any new v14 authorization keep a compatible reader for recovery. Assess actual selection, claim support, quotation width and delivery independently before drawing a quality conclusion.

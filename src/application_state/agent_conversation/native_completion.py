@@ -581,9 +581,9 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 segments.append(segment)
                 body_cites.extend(body)
             segments.append(offer)
-        elif row.get("kind") == "session_record_claim":
+        elif row.get("kind") in {"session_record_claim", "session_plan_body_claim"}:
             if session_claim is None:
-                session_claim = claim_projector(execution)
+                session_claim = claim_projector(execution, plan_body_choices=evidence.plan_body_choices)
             segments.append(session_claim(row))
         elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world"
                 or authorization.plan_dialogue or adventure_revision_discussion(execution)):

@@ -79,11 +79,23 @@ def writer_records(execution):
     return _project(execution)[0]
 
 
-def claim_projector(execution):
+def claim_projector(execution, *, plan_body_choices=False):
     if execution.policy.action.surface_id != "world":
         raise ValueError("Session claims require World discussion")
-    _, references = _project(execution)
-    return lambda raw: _bind(references, _Selection.model_validate(raw))
+    from .session_plan_spans import plan_body_options
+    packet, references = _project(execution)
+    options = plan_body_options(packet) if plan_body_choices else {}
+
+    def project(raw):
+        if isinstance(raw, dict) and raw.get("kind") == "session_plan_body_claim":
+            key = raw.get("selection_id")
+            if (set(raw) != {"kind", "text", "selection_id"} or not isinstance(key, str)
+                    or key not in options):
+                raise ValueError("Plan body choice was not offered")
+            raw = dict(raw, kind="session_record_claim", supporting_quote=options[key])
+        return _bind(references, _Selection.model_validate(raw))
+
+    return project
 
 
 def _bind(references, selection):

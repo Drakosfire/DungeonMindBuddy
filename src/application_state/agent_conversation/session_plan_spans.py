@@ -4,6 +4,8 @@ import re
 
 from .source_quote_binding import unique_quote_span
 
+FORMAT = "surface_native_evidence_selectors_v14"
+
 _STRUCTURE = re.compile(
     r"#{1,6} [^\n]+|<!-- dmb-playable-element:v2 kind=(?:beat|scene) id=[\w:-]+ -->"
 )
@@ -34,3 +36,13 @@ def plan_body_options(packet: dict) -> dict[str, str]:
         if span and text[slice(*span)] == body[0]:
             options[key] = body[0]
     return options
+
+
+def world_version(work, rules, evidence, execution, *, direct, retained=False, actual=None):
+    """Retained v2 stays literal. Revision offers take precedence over new choices."""
+    from .revision_offer import enabled
+
+    if (direct or rules.lookups or not work.get("completed_sessions")
+            or (retained and actual != FORMAT) or enabled(work, rules, evidence, execution)):
+        return 2
+    return 14 if plan_body_options(work["completed_sessions"]) else 2

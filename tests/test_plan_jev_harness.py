@@ -1232,7 +1232,7 @@ def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, requ
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
-                      session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
+                      session_kind=None, expect_plan_body=False, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
                       inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
@@ -1770,6 +1770,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     claim("original_plan", "Send a diver, pilot and scout."),
                     claim("prepared_roster", "Pilot\nScout"),
                 ]
+                expected = expect_plan_body
+                fmt = packet["text"]["format"]
+                assert fmt["name"] == f"surface_native_evidence_selectors_v{14 if expected else 2}"
+                choices = [item["properties"]["selection_id"]["enum"]
+                           for item in fmt["schema"]["properties"]["answer_segments"]["items"]["anyOf"]
+                           if item["properties"]["kind"].get("const") == "session_plan_body_claim"]
+                assert choices == ([[passages["original_plan"]["selection_id"]]] if expected else [])
+                if expected:
+                    assert packet["text"]["format"]["name"].endswith("_v14")
+                    assert "session_plan_body_claim" in packet["instructions"]
+                    if session_kind == "compare_records":
+                        writer_claims[0].pop("supporting_quote")
+                        writer_claims[0]["kind"] = "session_plan_body_claim"
+                    else:
+                        writer_claims[0]["supporting_quote"] = "pilot and scout"
                 if session_kind == "compare_records":
                     writer_claims.append(claim("scene_note", "Pilot went out. Scout stayed behind."))
                 segment = dict(kind="discussion", text="Scout was held back. Diver was cut from the roster."
@@ -4170,7 +4185,8 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
 
 
 @pytest.mark.parametrize("with_notes", [True, False])
-def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes):
+@pytest.mark.parametrize("short_plan", [False, True, "legacy"])
+def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes, short_plan):
     """Inspect an actual writer request and reopen each scripted claim against its own read."""
     from dataclasses import replace
     from uuid import uuid4
@@ -4186,6 +4202,8 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
     monkeypatch.setattr(editions, "WORLD", "managed")
     monkeypatch.setattr(sessions, "WORLD", "managed")
     markdown = V2_SOURCE_MARKDOWN.replace("### The Gate", "### The Gate\nSend a diver, pilot and scout.")
+    if short_plan:
+        markdown = markdown.split("<!-- dmb-playable-element:v2 kind=choice")[0]
     monkeypatch.setattr(sessions, "create_source_run", lambda: editions.create_source_run(markdown=markdown))
     run = sessions.ended_session("Pilot went out. Scout stayed behind.", "Strong tides.")
     actual = campaign_session.read_campaign_session
@@ -4198,11 +4216,32 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
         return replace(result, preparation=(roster,)) if kwargs["include_preparation"] else result
 
     monkeypatch.setattr(campaign_session, "read_campaign_session", with_roster)
-    with hosted_discussion(monkeypatch) as boundary:
-        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
-            message_override="Which crew were planned, prepared and actually sent out on the water?",
-            hosted=boundary, session_kind="compare_records" if with_notes else "without_notes")
+    from application_state.agent_conversation import AgentConversationService, session_plan_spans
+    with monkeypatch.context() as old:
+        if short_plan == "legacy":
+            # Produce the original v2 envelope before enabling the new reader.
+            old.setattr(session_plan_spans, "plan_body_options", lambda packet: {})
+        with hosted_discussion(monkeypatch) as boundary:
+            turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
+                message_override="Which crew were planned, prepared and actually sent out on the water?",
+                hosted=boundary, expect_plan_body=short_plan is True, session_kind="compare_records" if with_notes else "without_notes")
+    reopened = AgentConversationService().inspect_turn(world_id="managed", turn_id=turn.turn_id)
+    assert reopened.completion == turn.completion
     *claims, summary = turn.completion.answer_segments
+    assert claims[0].support.quote == ("pilot and scout" if short_plan is True and not with_notes
+                                      else "Send a diver, pilot and scout.")
+    if short_plan:
+        packet = answers.writer_records(turn.graph_context_execution)
+        key, = [p["selection_id"] for r in packet["records"] for p in r["passages"]
+                if p["kind"] == "original_plan"]
+        choice = dict(kind="session_plan_body_claim", text=claims[0].text, selection_id=key)
+        project = answers.claim_projector(turn.graph_context_execution, plan_body_choices=True)
+        with pytest.raises(ValueError):
+            answers.claim_projector(turn.graph_context_execution)(choice)
+        for bad in (dict(choice, selection_id="record99.0"), dict(choice, supporting_quote="pilot"),
+                    dict(choice, kind="session_record_claim", supporting_quote="pylot")):
+            with pytest.raises(ValueError):
+                project(bad)
     assert [c.source for c in claims] == ["original_plan", "prepared_roster"] + (["scene_note"] if with_notes else [])
     assert summary.text == ("Scout was held back. Diver was cut from the roster." if with_notes
                             else "Participation is unknown.")
