@@ -1,0 +1,41 @@
+# Typed arguments after Domain → Action
+
+Reviewed against [Buddy eda0ac2b8d1](https://github.com/Drakosfire/DungeonMindBuddy/tree/eda0ac2b8d1). Line numbers below refer to that revision. This is a source audit of the eight bindings in `apps/live_control_server/services/conversation_opening.py:111–121` and adjacent paths. It distinguishes observed failures from code risks. It does not claim model quality from source inspection.
+
+## Priority and ownership
+
+1. **Graph creation.** Replace the two grammars with strict arguments for every governed request. Measure the existing Old Mill J02 controls, paraphrases and J03 second link. Check the actual commit, absence of partial writes, and replay separately from argument quality.
+2. **Graph Connect.** Bind existing endpoints and edge direction from typed arguments. Keep the authorized candidate set and recheck target IDs before commit. Do not guess the direction from apostrophes, word order or punctuation.
+3. **Document creation and editing.** Reuse the typed creation and patch results. Distinguish the destination from content that mentions another session. Use the Session 32 refresh versus open instruction contrast and Session 31 edit on isolated Elderwyld. Verify receipt-based Undo.
+4. **Older entries, image movement and placement.** Route fresh legacy Graph requests through the shared opening before retiring direct discovery. Preserve historical receipt lookup. Verify the existing Build and Adventure controls separately.
+5. **Reading.** Measure discovery separately from final use of evidence. Retain ordinary lexical search and check how much the wording rules below change which sources reach the model.
+
+## Effect paths
+
+Paths without a directory are under `apps/live_control_server/services/`.
+
+| Capability | Evidence and consequence | Keep |
+|---|---|---|
+| Add and Create and Connect | `conversation_graph_write.py:111–145` and `pi_graph_connect.py:85–225` recognize verbs, noun phrases, possessives, punctuation and an optional “also” clause. One phrasing can bypass argument resolution while an equivalent request cannot. | One settled capability, exact submitted names, supported kinds, unique visible endpoints, allowed predicates, direction, journal-first recovery and one native commit for the primary pair. |
+| Existing-object Connect | `pi_connect_evidence.py:168–207,270–304` inspects possessive grammar and splits sentences to veto direction. It also builds different menus from predicate words and can omit earlier messages. `pi_connect_reasoning.py:150` checks literal support. | Preserve the difference between a statement and an example, ambiguity handling, the pending identity and the original actor. Replace grammar with typed evidence for each endpoint and predicate. |
+| Recap creation | `conversation_document.py:81–99,213–229` independently extracts session digits and campaign labels after the writer already supplied them. A worded number or multiple session references can force clarification. | Check campaign membership, distinguish GM evidence from assistant suggestions, preserve corrections and editable metadata. Do not let incidental numbers become destinations. |
+| Edit | `conversation_document_edit.py:83–112,140–150` removes a matching title, parses campaign and session expressions, then checks whether the page title occurs in patch text. The latter can switch a named target to the previous receipt. | Check target and original span separately. Never silently retarget. Keep saved version, layout and draft protections. |
+| Undo | `conversation_document_undo.py:17–50` already uses a typed named, previous or unresolved selection and a receipt lookup. No competing sentence parser found in this binding. | Keep ownership, receipt order and current revision checks. |
+| Passage correction | `direct_passage.py:78–106` uses escaped title matches during overflow to nominate candidates. This can affect recall but cannot by itself authorize editing. | Preserve original-passage comparison and exact source identity. |
+| Prepare combat | `conversation_roster_action.py:67–149,170–238` resolves a saved choice and checks the captured card and roster. No competing command grammar found in this binding. | Keep saved card, source spans, quantity, sheet identity and revision checks. |
+
+## Other entry points and reading
+
+- `agent_turn_service.py:7880–7884,7900–7911,8023–8036` distinguishes fresh legacy commands from historical recovery. Removing the shared parser outright would also affect old turns without recorded ownership. Authorize no new effect on recovery.
+- `src/application_state/build_proposal/image_move_decision.py:411–430` can change an affirmative image move to discussion based on a question mark, “please”, layout vocabulary or a direction expression. Check the requested image and supported slot as arguments instead.
+- `src/application_state/agent_conversation/plan_author_location.py:604,762–782` interprets quoting, prepositions and sentence boundaries to admit scope. Preserve selected text, identity, explicit exclusions and actual destination constraints.
+- `native_graph_reads.py:478–487` uses an arrival pattern and capitalization to select an episode search. `native_source_candidate_scope.py:246–294` uses name and route wording. `src/application_state/agent_conversation/corpus_source_search.py:21–22` recognizes specific as-of session phrasing. These can change candidate coverage before evidence selection.
+- `rules_lawyer.py:178–199` adds a concentration search hint while preserving the current query. `native_source_navigation.py:30` tokenizes search text. Treat these as retrieval behavior, not permission or intent. Machine identifiers, hashes, predicate syntax, Markdown and saved-source comparisons remain legitimate deterministic validation.
+
+## Evidence before the typed migration
+
+[OverMind #388](https://github.com/Drakosfire/DungeonOverMind/pull/388) measured three isolated Luna argument requests on [#8928](https://github.com/Drakosfire/DungeonMindBuddy/pull/8928). The standalone paraphrase bound Corvin Vale as a person in 1,728 ms (180 input, 48 output). A reconstructed follow-up did the same in 1,431 ms (209/68). The compound sibling negative set additional work required in 806 ms (181/55). No provider billing figure was captured. No routing or effect credit comes from these calls.
+
+An isolated Elderwyld replay used controlled Jev choices and the exact retained standalone response. It added one person, kept 5,436 edges and 51 page snapshots unchanged, reopened the saved result and returned the same receipt on duplicate submission. The replay took 40.354 seconds to the saved turn, including local work and simulated transport. It does not measure live model latency. Publication performance belongs to Optimization.
+
+Keep these results separate from the replacement path. Compare new model calls, tokens, latency, cost availability, result and receipt against these controls. Save the private self-contained trace packages for inspection.
