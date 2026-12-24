@@ -98,6 +98,11 @@ function decisionAnswers(text: string) {
 }
 
 function stopText(trace: BuddyTurnContextTrace, failure: Failure) {
+  if (failure.code === 'plan_writer_completion_rejected' ||
+      (failure.code === 'plan_jev_delivery_failure' && trace.observations.some(event =>
+        event.kind === 'failure' && event.code === 'plan_writer_completion_rejected' && event.sequence < failure.sequence))) {
+    return 'Buddy could not finalize the writer’s answer. The record does not specify which check failed.'
+  }
   if (trace.stop_reason === 'source_preparation_missing' || failure.code === 'build_source_preparation_missing') {
     return 'Buddy checked for the source-preparation record and could not find it. The trace does not explain why the record was missing.'
   }
@@ -175,7 +180,7 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
     const jev = call.provider === 'typesafe' || /^jev(?:[-.]|$)/i.test(call.model)
     const completed = action?.action === 'reply_completed'
     const result = completed ? 'A response came back and was used in the saved result.'
-      : outcome === 'response_received' ? 'A response arrived. Its result was not captured here.'
+      : outcome === 'response_received' ? 'The model returned a response.'
       : outcome === 'failed' ? 'The call failed.' : outcome === 'denied' ? 'The call was denied.' : 'No result was captured.'
     const accepted = selection ? selection.operation === 'select_candidates'
       ? `Buddy selected ${selection.selected_count} candidates to read.` : retrievalActions[selection.operation] : action ? actionLabels[action.action] : undefined

@@ -305,7 +305,7 @@ it.each(['none', 'click', 'arrow'])('coalesces reads during Send unless the read
   expect(load).toHaveBeenCalledTimes(1)
   if (interact !== 'none') {
     if (interact === 'arrow') fireEvent.keyDown(tab, {key: 'ArrowRight'})
-    else fireEvent.click(screen.getByRole('tab', {name: 'Diagnostics'}))
+    else fireEvent.click(screen.getByRole('tab', {name: 'Developer'}))
     await screen.findByText('Debug: fresh')
   }
   reader.rerender(view(false))
@@ -338,7 +338,7 @@ it('distinguishes a restored open Diagnostics panel from a new open during Send'
   reader.rerender(view('saved', true, true))
   fireEvent(screen.getByText('Trace').closest('details')!, new Event('toggle'))
   await act(async () => { startReadWave() })
-  expect(screen.getByRole('tab', {name: 'Diagnostics', selected: true})).toBeInTheDocument()
+  expect(screen.getByRole('tab', {name: 'Developer', selected: true})).toBeInTheDocument()
   expect(load).toHaveBeenCalledTimes(1)
   reader.rerender(view('saved', false, true))
   reader.rerender(view('saved', true, true))
