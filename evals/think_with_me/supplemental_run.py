@@ -37,8 +37,8 @@ from . import (
 )
 from .reload_evidence import load
 
-STATIC = Path(__file__).with_name("slice-seven-admission.md")
-FAMILIES = {"static": "buddy-pi-optional-seven","supplemental": "buddy-pi-composition-supplemental",
+STATIC = Path(__file__).with_name("domain-admission.md")
+FAMILIES = {"static": "buddy-domain-serving-supplement","supplemental": "buddy-pi-composition-supplemental",
             "automation": "buddy-pi-composition-automation"}
 AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
 
@@ -62,16 +62,16 @@ LEGACY = dict(
     scheduler="c215ad13ec3afd25a847f45657784b8e6d1f966825fd4e9c2b69edc2b98019b9",
 )
 PRIOR = dict(
-    revision="66fdc2a74b6eae2561039824da913b2470e83674",
-    apps="4ffcc99037e4f0097f0d76af9ff84c3f0973fb48",
-    src="810f370984fa81edfece8b65ab328dd55c918f46",
-    scheduler="3674cf2a402d6b29c9000e1619c4540578712d9bed10ca1679f314d0a674e87a",
+    revision="7dad6cd9908a74f17cd3e6f944fd59f18af53ca7",
+    apps="a15d68d099d2a8fdd437ec09cec72b13e52ca1f5",
+    src="23424c0c4bb2bdddbb0f24585c870ca9ade30c4e",
+    scheduler="ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5",
 )
 PRODUCT = dict(
-    revision="d3408baead2326ab8c679ceef0c7877db7bf9fbd",
-    apps="a99ccba27cc2f2ceaae5ce7c490efb8cf8f674d3",
-    src="d5b05c34457b9fff30b1d7ac32d467e5f0d5f75d",
-    scheduler="ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5",
+    revision="75936e3f0a1ec73c8379949af6516ddfd88786b2",
+    apps="7738eb087ac3a0b7133d010278aa63e2cb4c576f",
+    src="c22d7b1764c9b57717bf9a0b5a3e1dc9d2340ab9",
+    scheduler="4a708aec5a4ca243aa236261f52d50c0e83cc9f8ed2de688fd8993a932d69714",
 )
 OPTIONS = dict(
     native_calls=True,
@@ -133,7 +133,9 @@ def identity(gate, bundle, series):
         for name in ("generationengine", "openai", "dungeonmind", "worldkeeper")
     }
     driver = Path(os.environ["DMB_BENCHMARK_PLAYWRIGHT"]).resolve()
+    from .observed import PROFILE, EMPTY
     frozen.update(
+        profile=PROFILE, empty_fixture=EMPTY,
         product=parent,
         series=series,
         evals=a.git("rev-parse", "HEAD:evals"),
@@ -213,9 +215,9 @@ def registration(gate, actual, frozen):
             repeat_reason="First fresh measurement of full automation overhead. Preserve original exposures and holds.",
         )
     if frozen["series"]=="static":
-        plan.update(question="How does Slice 6 perform on 52 recall, four attribution and three implicit creative turns?",
-            prior_work="Slice 5 supplemental evidence is retained separately.",
-            repeat_reason="First Slice 6 assessment with native source calls. Whole release only.")
+        plan.update(question="How does the Domain candidate perform on 52 recall, four attribution and three implicit creative turns?",
+            prior_work="Prior 99-Send suites predate Domain. Report candidate supplement separately.",
+            repeat_reason="First Domain release assessment, original 59, no paired claim on this supplement.")
     return record, plan
 
 
@@ -406,7 +408,8 @@ class Run:
                 record,
                 directory,
                 arm="candidate",
-                journey=journey.Journey(record, steps),
+                journey=journey.Journey(record, steps, quote_only=True),
+                experiment={"version":"world_experiment_v1"},
             )
         )
         immutable_save(
@@ -425,6 +428,9 @@ class Run:
             if digest(inventory_pin)!=self.frozen["bundle"]:
                 raise ValueError("Unexpected supplemental inventory")
         private = self.gate.load(self.args.templates)
+        from .observed import EMPTY
+        if private["logical_sha256"] != EMPTY:
+            raise ValueError("Wrong supplemental template")
         self.app, self.core = private["app"], private["core"]
         distinct(self.app, self.core)
         self.owner = urlsplit(fixture._database(self.app))

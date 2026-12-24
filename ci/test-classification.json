@@ -1306,6 +1306,7 @@
       "tests/test_contextual_followup.py",
       "tests/test_conversation_first_proof.py",
       "tests/test_conversation_first_observation.py",
+      "tests/test_saved_limitation_projection.py",
       "tests/test_conversation_work_plan_routes.py",
       "tests/test_core_withdrawal_consumer.py",
       "tests/test_corpus_entity_profile_schema.py",

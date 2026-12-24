@@ -62,7 +62,7 @@ function journey(page, origin, composer, launcher, ready, ensureComposer, cleanB
     const opened={};
     for(const [index,claim] of (saved.citation_preview?.answer_segments??[]).entries()) {
       if (claim.kind!=="session_record_claim") continue;
-      try { opened[index]=await reopen(page,saved,index); }
+      try { opened[index]=await reopen(page,saved,index,5000,target.quoteOnly === true); }
       catch(error) { opened[index]={error:error.message}; }
     }
     return {opened};

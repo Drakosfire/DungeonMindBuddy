@@ -42,12 +42,12 @@ def receipt(lab, arm):
     else:
         manifest = load(lab / "pair.json")
         require(
-            v["frozen"]["evidence"] == manifest["evidence"] == product.SEVEN_REPORT
+            v["frozen"]["evidence"] == manifest["evidence"] == product.DOMAIN_REPORT
             and all(
                 manifest[a]["revision"] == rev
                 and manifest[a]
                 == {k: v["frozen"]["products"][a][k] for k in manifest[a]}
-                for a, rev in zip(ARMS, product.SLICE_SEVEN, strict=True)
+                for a, rev in zip(ARMS, product.DOMAIN_PAIR, strict=True)
             ),
             "Wrong paired family or product",
         )
@@ -212,7 +212,7 @@ def early_recall(root, start, steps, *, writer_sources=False):
 
 
 def journey_report(root, *, writer_sources=False):
-    evidence, rows = journey_replay.replay(root / "lab/supplemental/run")
+    evidence, rows = journey_replay.replay(root / "lab/supplemental/run", legacy=True)
     obs = journey_review.browser(evidence)
     coverage = [
         ("supplemental/" + k, e["capture"]["saved"]["client_turn_id"])
@@ -261,6 +261,10 @@ def report(root):
         and all((root / (k + ".closed")).exists() for k in ("pair", "journey")),
         "Unclosed workers",
     )
+    from evals.think_with_me.observed import audit
+    from evals.think_with_me.domain_capture import SCHEDULER
+    observations = {arm: audit(lab / arm / "run", n, scheduler=SCHEDULER)
+                    for arm,n in (("candidate",20), ("supplemental",59))}
     p, first, u = paired_report(root)
     s, last, v = journey_report(root)
     measurement.verify_coverage(first + last)
@@ -271,7 +275,7 @@ def report(root):
             dict(
                 inputs=load(root / "inputs.json"),
                 cache={a: cache_status(lab, a) for a in ARMS},
-                receipts=receipts,
+                observations=observations, receipts=receipts,
                 positions=first + last,
                 paired=p,
                 supplemental=s,
