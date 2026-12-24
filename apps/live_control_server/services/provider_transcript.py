@@ -103,6 +103,25 @@ def _safe_response(text):
     return seen
 
 
+_SEPARATORS = (b"\r\n\r\n", b"\n\n", b"\n\r\n")
+
+
+def _interrupted_events(call, chunks):
+    """Only a complete, verified SSE prefix survives a broken connection."""
+    end = max((pos + len(separator) for separator in _SEPARATORS
+               if (pos := chunks.rfind(separator)) >= 0), default=0)
+    if not end:
+        call["omission"] = "incomplete_stream_tail"
+        return
+    prefix = chunks[:end].decode("utf-8")
+    if not _safe_response(prefix):
+        call["omission"] = "provider_error_or_unknown_format"
+        return
+    call["response"] = prefix
+    if end != len(chunks):
+        call["omission"] = "incomplete_stream_tail"
+
+
 def _finish(call):
     chunks = call.pop("_bytes")
     encoding = call["encoding"]
@@ -114,12 +133,28 @@ def _finish(call):
         if encoding != "identity":
             bits = {"gzip": 31, "deflate": 15}[encoding]
             decoder = zlib.decompressobj(bits)
-            chunks = decoder.decompress(chunks, MAX_PROMPT_BYTES + 1)
+            try:
+                chunks = decoder.decompress(chunks, MAX_PROMPT_BYTES + 1)
+            except zlib.error:
+                if encoding != "deflate":
+                    raise
+                # HTTPX also accepts a raw DEFLATE stream.
+                decoder = zlib.decompressobj(-15)
+                chunks = decoder.decompress(chunks, MAX_PROMPT_BYTES + 1)
             if len(chunks) > MAX_PROMPT_BYTES:
                 call["omission"] = "private_evidence_size"
                 return
-            if not decoder.eof or decoder.unused_data:
+            if decoder.unused_data or (not decoder.eof and call["phase"] != "interrupted"):
                 raise ValueError()
+        if call.get("provider") != "fal" and chunks.lstrip(b"\r\n").startswith((b"event:", b"data:")):
+            if not chunks.endswith(_SEPARATORS):
+                call["phase"] = "interrupted"
+            if call["phase"] == "interrupted":
+                _interrupted_events(call, chunks)
+                return
+        if call["phase"] == "interrupted":
+            call["omission"] = "incomplete_response"
+            return
         text = chunks.decode("utf-8")
         if call.get("provider") == "fal":
             # Image results carry bearer URLs. Only expose a positive list
@@ -226,7 +261,7 @@ def operation_trace(world_id, operation, calls, outcome, result):
     """Return only to the authorized caller. Never persist uploaded images."""
     gaps = [] if calls else ["No provider request captured."]
     for call in calls.values():
-        if "response" not in call or call.get("omission"):
+        if call["phase"] != "complete" or "response" not in call or call.get("omission"):
             gaps.append(f"{call['provider_attempt_id']} · {call.get('omission', call['phase'])}")
     return dict(schema="buddy_operation_trace_v1", world_id=world_id,
                 operation=operation, outcome=outcome, result=result,

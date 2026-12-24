@@ -105,3 +105,83 @@ def test_direct_discussion_capture_exact_bytes_and_failure_privacy(monkeypatch):
         result = send_discussion(client, request, request_id="large", provider="openai", model="fixture", mode="responses")
     assert result.content == response
     assert calls["large"]["omission"] == "private_evidence_size" and "response" not in calls["large"]
+
+
+@pytest.mark.parametrize("encoding", ["identity", "gzip", "deflate", "raw_deflate"])
+def test_stream_break_keeps_only_verified_events_and_distinct_next_attempt(encoding):
+    import asyncio
+    import zlib
+    import httpx
+    from generationengine.providers.openai_dispatch import GuardedOpenAITransport
+    from generationengine.text_dispatch import TextDispatchGate
+
+    good = b'event: response.output_text.delta\r\ndata: {"type":"response.output_text.delta","delta":"yes"}\r\n\r\n'
+    partial = b'data: {"type":"response.output_text.delta","delta":"private\xe2'
+    payload = b'{"model":"test","tools":[],"stream":true,"input":"example"}'
+    sent = []
+
+    async def allow(event):
+        return True
+
+    class Body(httpx.AsyncByteStream):
+        def __init__(self, interrupted):
+            self.interrupted = interrupted
+
+        async def __aiter__(self):
+            body = good + (partial if self.interrupted else b"")
+            if encoding != "identity":
+                compressor = zlib.compressobj(wbits={"raw_deflate": -15, "deflate": 15, "gzip": 31}[encoding])
+                body = compressor.compress(body) + compressor.flush(zlib.Z_SYNC_FLUSH if self.interrupted else zlib.Z_FINISH)
+            yield body
+            if self.interrupted:
+                raise httpx.ReadError("private connection error")
+
+    class Wire(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            sent.append(request.content)
+            return httpx.Response(200, stream=Body(len(sent) == 1),
+                                  headers={"content-encoding": encoding.removeprefix("raw_")})
+
+    async def run():
+        with capture.capture_calls() as calls:
+            for attempt in range(2):
+                client = GuardedOpenAITransport(TextDispatchGate(allow, allow), Wire())
+                request = httpx.Request("POST", "https://api.openai.com/v1/responses", content=payload)
+                response = await client.handle_async_request(request)
+                if attempt == 0:
+                    with pytest.raises(httpx.ReadError):
+                        await response.aread()
+                else:
+                    assert await response.aread() == good
+                await response.aclose()
+        return calls
+
+    calls = asyncio.run(run())
+    first, last = calls.values()
+    assert sent == [payload, payload] and first["provider_attempt_id"] != last["provider_attempt_id"]
+    assert first["phase"] == "interrupted" and last["phase"] == "complete"
+    assert first["response"].encode() == last["response"].encode() == good
+    assert first["omission"] == "incomplete_stream_tail" and "omission" not in last
+    report = capture.operation_trace("world", "operation", calls, "done", None)
+    assert len(report["gaps"]) == 1 and "private" not in str(report)
+
+
+@pytest.mark.parametrize("bad", [
+    b'data: {"type":"response.failed","error":"private"}\n\n',
+    b'data: {"type":"error","message":"private"}\n\n',
+    b'data: {"type":"response.output_text.delta","delta":"private"}',
+])
+def test_incomplete_stream_does_not_retain_unverified_data(bad):
+    call = dict(_bytes=bad, provider="openai", encoding="identity", status=200, phase="interrupted")
+    capture._finish(call)
+    assert "response" not in call and "private" not in str(call)
+
+
+@pytest.mark.parametrize("leading", [b"", b"\n", b"\r\n"])
+def test_clean_eof_without_sse_separator_is_not_a_dispatched_event(leading):
+    prefix = leading + b'data: {"type":"response.output_text.delta","delta":"first"}\n\n'
+    tail = b'data: {"type":"response.output_text.delta","delta":"last"}\n'
+    call = dict(_bytes=prefix + tail, provider="openai", encoding="identity", status=200, phase="complete")
+    capture._finish(call)
+    assert call["response"].encode() == prefix
+    assert call["phase"] == "interrupted" and call["omission"] == "incomplete_stream_tail"
