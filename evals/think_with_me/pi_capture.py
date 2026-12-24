@@ -629,7 +629,7 @@ def _loop_events(record, question, work, interrupted, max_reviews, saved=None):
         )
         active = rows[:-1]
     if paired:
-        _require(len(active) >= 2 and active[1]["event"] == "world", "missing Action")
+        _require(len(active) >= 3 and active[1]["event"] == "world", "missing Action")
         opening.append(active[1]["result"])
         _require(active[1]["digest"] == _digest(opening), "Domain commitment")
         active = active[1:]
