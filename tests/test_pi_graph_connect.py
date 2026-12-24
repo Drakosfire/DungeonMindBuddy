@@ -2229,31 +2229,54 @@ def test_overlapping_names_in_group_have_one_option_per_record():
     assert sorted(p.name for p in question.pending.alternatives) == ["Elira", "Elira Vale"]
 
 
-def test_contextual_name_can_only_propose_a_question(monkeypatch):
+@pytest.mark.parametrize("message", [
+    "At the Orchard, record that Dara mentors Leon.",
+    "Orchard\nRecord that Dara mentors Leon.",
+    "Record that Dara mentors Leon at the Orchard",
+    "Record that Dara mentors Leon as discussed at the Orchard",
+    "At the Orchard record that relationship between Dara and Leon.",
+])
+def test_contextual_name_can_only_propose_a_question(monkeypatch, message):
     from types import SimpleNamespace
+    from apps.live_control_server.services import pi_connect_reasoning as reasoning
 
-    message = "At the Orchard, record that Dara mentors Leon."
-    view = dict(revision_id="rev", nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                for name in ("Dara Reed", "Dara Holt", "Leon", "Orchard", "The Inn", "The Queen")], completeness={},
-                capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    view = dict(revision_id="rev", nodes=[dict(id=name, kind="location" if name == "Orchard" else "person",
+                presentation=dict(recorded_names=[name])) for name in ("Dara Reed", "Dara Holt", "Leon", "Orchard")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
     envelope = dict(graph=view, native_world_id="world", binding_version=1)
-    command = connect.ConnectRequest(message, turn_id=uuid4())
+    dialogue = (dict(role="user", content="Dara mentors Leon."),
+                dict(role="assistant", content="They practice together."))
+    command = connect.ConnectRequest(message, turn_id=uuid4(), dialogue=dialogue)
     refs = facts.references(view, message)
-    decision = dict(action="resolve", source="a", target="b", setting="c", counterpart="b", predicate="mentors",
-                    context_phrase="At the Orchard")
 
-    async def interpret(action, state):
-        assert set(state["possible_settings"]) == {"b", "c"}
-        assert set(state["competing_aliases"]) == {"a", "b", "c"}
-        return decision
+    async def answer(action, state, *, schema, validate, **kwargs):
+        assert state["dialogue"] == list(dialogue)
+        assert state["possible_settings"] == ["c"]
+        variants = schema["properties"]["decision"]["anyOf"]
+        fields = next(v["properties"] for v in variants if v["properties"]["action"]["enum"] == ["resolve"])
+        assert set(fields) == {"action", "pair", "counterpart", "predicate"}
+        pairs = fields["pair"]["enum"]
+        assert len(pairs) == 2 and all("setting: Orchard, c" in label for label in pairs)
+        # The location may actually be a competing participant.
+        competing = next(v["properties"] for v in variants if v["properties"]["action"]["enum"] == ["identify"])
+        assert any("Orchard" in label for label in competing["pair"]["enum"])
+        selected = next(label for label in pairs if label.endswith("(a,b) (setting: Orchard, c)"))
+        row = dict(action="resolve", pair=selected, counterpart="b", predicate="mentors")
+        for bad in (dict(pair="invented"), dict(context_phrase="At the Orchard")):
+            with pytest.raises(ValueError):
+                validate(dict(decision=row | bad))
+        return validate(dict(decision=row))[0]
 
-    monkeypatch.setattr(facts, "interpret", interpret)
+    monkeypatch.setattr(reasoning, "resolve_arguments", answer)
     result = asyncio.run(facts.resolve(SimpleNamespace(envelope=envelope, previous_user_messages=()), command))
     assert result.pending.fixed.name == "Leon"
     assert {p.name for p in result.pending.alternatives} == {"Dara Reed", "Dara Holt"}
-    for invalid in (dict(setting="b"), dict(action="connect"), dict(source="c", setting="a"),
-                    dict(predicate="absent"), dict(context_phrase="Orchard"), dict(context_phrase=message)):
+    decision = dict(action="resolve", source="a", target="b", setting="c", counterpart="b", predicate="mentors")
+    for invalid in (dict(setting="b"), dict(action="connect"), dict(source="c", setting="a")):
         assert isinstance(facts.directed(command, envelope, refs, decision | invalid), str)
+    view["nodes"][-1]["kind"] = "object"
+    assert not facts.setting_aliases(view, refs)
+    assert isinstance(facts.directed(command, envelope, refs, decision), str)
 
 
 @pytest.mark.parametrize("message", [
@@ -2267,8 +2290,7 @@ def test_spelling_conflict_including_namesakes_cannot_drop_either_spelling(messa
     envelope = dict(graph=view, native_world_id="world", binding_version=1)
     command = connect.ConnectRequest(message, turn_id=uuid4())
     refs = facts.references(view, message)
-    for decision in (dict(source="a", target="c", setting="b", context_phrase="Myra"),
-                     dict(source="a", target="c", setting="b", context_phrase="Connect Myra"),
+    for decision in (dict(source="a", target="c", setting="b"),
                      dict(source="b", target="c")):
         rejected = facts.directed(command, envelope, refs, dict(action="resolve", counterpart="c", predicate="patron_of", **decision))
         assert isinstance(rejected, str)
