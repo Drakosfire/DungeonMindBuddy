@@ -292,13 +292,23 @@ it('explains the reproduced source-name failure using a fixed public description
 })
 
 
+import * as exportApi from './traceExport'
 describe('copy captured trace', () => {
+  function stubExport(t: BuddyTurnContextTrace) {
+    const bundle: exportApi.TraceExport = {schema:'buddy_trace_export_v1',trace:t,
+      calls:[{model:'writer',provider:'openai',provider_attempt_id:'a',api_mode:'responses',
+        request:'{"history":"prior"}',response:'{"reply":"complete"}',phase:'complete',
+        status:200,start_ms:10,elapsed_ms:50}],prompts:{},historical_passages:[],gaps:[]}
+    vi.spyOn(exportApi,'loadTraceExport').mockResolvedValue(bundle)
+    return bundle
+  }
   it('copies the selected attempt and complete record independently of timeline disclosure', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     try {
       const captured = {...trace([passage('A source excerpt with ``` fences.'),
         {kind:'failure' as const,sequence:1,elapsed_ms:23700,phase:'delivery',code:'build_source_name_missing',stage:'context_acquisition'}]), terminal_status:'interrupted' as const, attempt:2}
+      const bundle = stubExport(captured)
       render(<BuddyContextTrace ownerActive={false} trace={captured} />)
       expect(screen.getByText('Execution timeline').closest('details')).toHaveAttribute('open')
       fireEvent.click(screen.getByText('Diagnostics', {selector: 'summary'}))
@@ -310,12 +320,15 @@ describe('copy captured trace', () => {
       expect(copied).toContain('23.7s · Execution failed · build_source_name_missing')
       expect(copied).toContain('Stage: context_acquisition')
       const record = copied.split('Private exception diagnostic files are not included.\n\n')[1]
-      expect(JSON.parse(record.split('\n').map(line => line.slice(4)).join('\n'))).toEqual(captured)
+      expect(JSON.parse(record.split('\n').map(line => line.slice(4)).join('\n'))).toEqual(bundle)
+      expect(copied).toContain('{"history":"prior"}')
+      expect(copied).toContain('{"reply":"complete"}')
       expect(copied).not.toContain('Message DungeonBuddy')
       expect(copied).not.toContain('Refresh trace')
-    } finally { vi.unstubAllGlobals() }
+    } finally { vi.unstubAllGlobals(); vi.restoreAllMocks() }
   })
   it('reports clipboard rejection and allows another click', async () => {
+    stubExport(trace([]))
     const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     try {
@@ -327,7 +340,7 @@ describe('copy captured trace', () => {
       fireEvent.click(screen.getByText('Diagnostics', {selector: 'summary'}))
       fireEvent.click(screen.getByRole('button', {name:'Copy trace',exact:true}))
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Trace copied.'))
-    } finally { vi.unstubAllGlobals() }
+    } finally { vi.unstubAllGlobals(); vi.restoreAllMocks() }
   })
 })
 

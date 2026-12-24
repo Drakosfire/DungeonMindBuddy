@@ -83,13 +83,15 @@ function utterance(value: string | null | undefined, fallback: string) {
   return value == null ? fallback : value.split(/\r\n?|\n/).map(line => `    ${line}`).join('\n')
 }
 
-/** Use only this authorized turn and attempt. Never fetch prompts or other turns. */
-export function buddyTraceText(trace: BuddyTurnContextTrace): string {
+import type { TraceExport } from './traceExport'
+
+/** Preserve the legacy formatter for callers without a resolved bundle. */
+export function buddyTraceText(trace: BuddyTurnContextTrace, bundle?: TraceExport): string {
   const failed = trace.terminal_status === 'failed' || trace.terminal_status === 'interrupted'
   const failures = trace.observations.filter(event => event.kind === 'failure' && event.phase !== 'trace_capture')
   // A JSON string avoids Markdown fences in user-authored captured prose closing the record block.
   const { exchange, ...captured } = trace
-  const record = JSON.stringify(captured, null, 2).split('\n').map(line => `    ${line}`).join('\n')
+  const record = JSON.stringify(bundle ?? captured, null, 2).split('\n').map(line => `    ${line}`).join('\n')
   return [
     `# ${failed ? 'Reply error report' : 'How Buddy built this reply'}`,
     `World: ${trace.world_id}\nConversation: ${trace.conversation_id}\nTurn: ${trace.turn_id}\nTrace: ${trace.trace_id}\nAttempt: ${trace.attempt}`,
@@ -104,7 +106,17 @@ export function buddyTraceText(trace: BuddyTurnContextTrace): string {
     '## Execution timeline',
     'Each recorded observation is listed, including lifecycle and usage updates for the same provider call; do not sum those updates as separate charges.',
     ...trace.observations.map(event => `${event.sequence + 1}. ${(event.elapsed_ms / 1000).toFixed(1)}s · ${describe(event)}`),
+    ...(bundle ? [
+      '## Provider exchanges',
+      ...bundle.gaps.map(gap => utterance(gap, 'Missing evidence')),
+      ...bundle.calls.flatMap((call, n) => [
+        '### Call ' + (n + 1) + ' · ' + call.model,
+        'Request', utterance(call.request, 'Unavailable'),
+        'Response', utterance(call.response, call.omission ?? 'Unavailable'),
+      ]),
+    ] : []),
     '## Complete captured record',
+    bundle ? 'Private attempt export · buddy_trace_export_v1. Missing evidence is listed in gaps. Private exception diagnostic files are not included.' :
     'This attempt only. Includes recorded payloads and source excerpts. Referenced prompts and historical passages remain references; no additional material was fetched. Private exception diagnostic files are not included.',
     record,
   ].join('\n\n') + '\n'

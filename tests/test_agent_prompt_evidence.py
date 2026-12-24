@@ -159,6 +159,14 @@ def test_scoped_authenticated_route_and_no_path_selectors(evidence, monkeypatch)
         asyncio.run(get(path.replace(str(trace.trace_id), str(uuid4())))).status_code
         == 404
     )
+    export = path.split("/prompt/")[0] + "/export"
+    assert asyncio.run(get(export, auth=False)).status_code == 401
+    assert asyncio.run(get(export + "?path=foreign")).status_code == 422
+    assert asyncio.run(get(export.replace(str(trace.trace_id), str(uuid4())))).status_code == 404
+    bundle = asyncio.run(get(export))
+    assert bundle.status_code == 200 and "no-store" in bundle.headers["cache-control"]
+    assert bundle.json()["prompts"] == {str(ref.provider_attempt_id): text}
+    assert bundle.json()["gaps"] and not bundle.json()["calls"]
     batch_path = path.split(f"/{trace.trace_id}/prompt/")[0] + "/prompts"
     selector = {
         "trace_id": str(trace.trace_id),
