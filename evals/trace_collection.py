@@ -17,7 +17,17 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def retain_exports(client, directory, route, turn_id, response):
+def retain_exports(client, directory, route, turn_id, response, *, failure=None):
+    """Never replace an original delivery failure with an export error."""
+    try:
+        _save_attempts(client, directory, route, turn_id, response)
+    except Exception as exc:
+        if failure is None:
+            raise
+        failure.add_note(f"Trace export unavailable for {turn_id}: {type(exc).__name__}")
+
+
+def _save_attempts(client, directory, route, turn_id, response):
     """Save Copy trace while the authenticated mount and provider artifacts exist."""
     from evals.buddy_benchmark.artifacts import immutable_save
 

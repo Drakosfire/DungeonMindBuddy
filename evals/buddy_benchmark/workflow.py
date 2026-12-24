@@ -822,8 +822,6 @@ def capture_case(client, world, template, case, directory, *, context_only=False
             durable = turns[0]
             trace_response = client.get(route + "/turns/" + durable["turn_id"] + "/context-trace")
             trace = save("context-trace", trace_response)
-            from evals.trace_collection import retain_exports
-            retain_exports(client, directory, route, durable["turn_id"], trace_response)
             if (build_sequence or play) and known_response and response.status_code == 200:
                 delivered = response.json()
                 if (durable.get("lifecycle_status") != "completed"
@@ -844,6 +842,8 @@ def capture_case(client, world, template, case, directory, *, context_only=False
                 from application_state.agent_conversation import AgentConversationService
                 observed = AgentConversationService().inspect_turn(world_id=world, turn_id=UUID(turns[0]["turn_id"]))
                 context_stop.finalize(observed)
+            from evals.trace_collection import retain_exports
+            retain_exports(client, directory, route, durable["turn_id"], trace_response, failure=error)
         except Exception as exc:
             error = error or exc
         if play:

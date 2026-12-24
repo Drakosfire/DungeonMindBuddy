@@ -130,3 +130,21 @@ def test_copy_trace_survives_lab_cleanup(tmp_path):
             capture()
     (tmp_path / "context-trace.json").write_text(json.dumps({"body": {"attempts": attempts[1:]}}))
     assert export(tmp_path)["calls"][0]["response"] == "exact output"
+
+
+def test_failed_export_does_not_replace_delivery_error(tmp_path):
+    import httpx
+    from evals.trace_collection import retain_exports
+
+    failure = RuntimeError("original delivery failure")
+    attempt = dict(world_id="lab", turn_id="turn", trace_id=str(uuid4()))
+    body = dict(world_id="lab", turn_id="turn", attempts=[attempt])
+    response = httpx.Response(200, json=body)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(404)),
+                      base_url="http://test") as client:
+        args = (client, tmp_path, "/worlds/lab/conversation", "turn", response)
+        retain_exports(*args, failure=failure)
+        assert "HTTPStatusError" in failure.__notes__[0]
+        with pytest.raises(httpx.HTTPStatusError):
+            retain_exports(*args)
+        assert not list(tmp_path.iterdir())
