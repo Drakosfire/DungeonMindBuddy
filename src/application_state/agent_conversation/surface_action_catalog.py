@@ -499,6 +499,16 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
                 "The author explicitly requests a preview of a proposed source correction before saving. "
                 "Deferring a change or discussing it does not request a preview."
             )
+    if authoring_intent == "destination_v2" and DOCUMENT.key in menu:
+        menu["discuss"] += (
+            " Sharing material after discussion or a lookup stays in chat unless the user asks to save it."
+        )
+        menu[DOCUMENT.key] = (
+            "The user asks to save a new standalone document or recap now, or supplies the missing "
+            "material for their still-open request to create one. Look for the user's instruction, "
+            "not the format of the material or an assistant suggestion. Exclude examples, previews, "
+            "edits, Graph objects and completed, cancelled, deferred or superseded requests."
+        )
     if surface == "world" and state.get("attached_references"):
         menu["read_source"] += (
             " Use this for questions or creative work that depend on the attached references."
