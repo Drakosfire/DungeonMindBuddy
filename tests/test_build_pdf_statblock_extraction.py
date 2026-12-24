@@ -89,11 +89,15 @@ def test_valid_structured_response_becomes_a_complete_candidate(monkeypatch):
         }
         return httpx.Response(200, request=request, json=response)
 
-    result = asyncio.run(extraction.extract_statblock(
-        ["Ironhide Brute. Armor Class 15."], "Preserve printed values.",
-        transport=httpx.MockTransport(handle),
-    ))
-
+    from apps.live_control_server.services.provider_transcript import capture_calls
+    with capture_calls() as trace:
+        result = asyncio.run(extraction.extract_statblock(
+            ["Ironhide Brute. Armor Class 15."], "Preserve printed values.",
+            transport=httpx.MockTransport(handle),
+        ))
+    call, = trace.values()
+    assert "Ironhide Brute" in call["request"]
+    assert json.loads(call["response"])["output"][0]["id"] == "msg_pdf_statblock_fixture"
     assert result.status == "complete"
     assert result.definition.model_dump(mode="json", by_alias=True) == definition
     assert result.missing_details == []
@@ -171,7 +175,8 @@ def test_incomplete_output_requires_missing_details():
     ("movement", "render"), ("movement", "ocr"), ("movement", "model"),
     ("movement", "revoke"),
 ])
-def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unresolved, interrupt):
+@pytest.mark.parametrize("traced", [False, True])
+def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unresolved, interrupt, traced):
     from pathlib import Path
     from fastapi import HTTPException
     from application_state import pdf_statblock_review
@@ -229,7 +234,9 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
                 current = object()
             if interrupt == "revoke":
                 request.headers.clear()
-        return {"text": f"OCR for region {len(calls)}"}
+        from apps.live_control_server.services.build_pdf_ocr import _attempt, _text
+        with _attempt(crop, "Local OCR") as record:
+            return {"text": _text(json.dumps({"text": f"OCR for region {len(calls)}"}).encode(), record)}
 
     monkeypatch.setattr(agent, "read_crop_png", read_crop)
 
@@ -272,6 +279,9 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
          "page": 2, "left": 0.1, "top": 0.0, "right": 0.9, "bottom": 1.0},
     ]
     payload = {"regions": regions, "instruction": "Keep the printed names."}
+    if traced:
+        payload["trace"] = True
+
     class Request:
         def __init__(self, authorization=None):
             self.headers = {} if authorization is None else {"authorization": authorization}
@@ -293,6 +303,13 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
     response = agent.post_extract_pdf_statblock_review(
         "world-a", UUID(review_id), payload, Request("Bearer fixture"),
     )
+    if traced:
+        assert response.headers["cache-control"] == "no-store"
+        response = json.loads(response.body)
+        trace = response.pop("trace")
+        assert [json.loads(c["response"])["text"] for c in trace["calls"]] == [
+            "OCR for region 2", "OCR for region 4"]
+        assert trace["result"] == response
     assert response["revision"] == 1
     assert response["definition"] == definition
     assert "source_confirmation_required" not in response
@@ -307,6 +324,8 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
     repeated = agent.post_extract_pdf_statblock_review(
         "world-a", UUID(review_id), payload, Request("Bearer fixture"),
     )
+    if traced:
+        repeated = json.loads(repeated.body)
     assert repeated == response
     assert agent.get_pdf_statblock_review("world-a", UUID(review_id), Request("Bearer fixture")) == response
     assert len([call for call in calls if call[0] == "extract"]) == 1
@@ -575,3 +594,51 @@ def test_extraction_shares_only_the_last_exact_reader_across_render_and_text(mon
     text(a, region)
     renderer.request_pdf_tools()[1](a, region)
     assert opened == [a, b, a, a]
+
+
+@pytest.mark.parametrize("reject", [True, False])
+def test_private_ocr_wire_and_token_boundary(monkeypatch, reject):
+    from contextlib import contextmanager
+    from apps.live_control_server.services import build_pdf_ocr as ocr
+
+    wire = []
+    calls = {}
+
+    @contextmanager
+    def mocked(method, url, **kwargs):
+        wire.append(kwargs["content"])
+        assert kwargs["headers"]["Authorization"] == "Bearer secret"
+        response = httpx.Response(403 if reject else 200, request=httpx.Request(method, url),
+                                  stream=httpx.ByteStream(b'{"text": "exact OCR"}'))
+        yield response
+
+    monkeypatch.setattr(httpx, "stream", mocked)
+    with ocr.observe_ocr(calls):
+        try:
+            text = ocr.read_remote_text(b"fixture", "http://localhost/ocr", "secret")
+        except httpx.HTTPStatusError:
+            assert reject
+        else:
+            assert not reject and text == "exact OCR"
+    call, = calls.values()
+    assert wire == [b"fixture"]
+    assert call["request"] == "Zml4dHVyZQ=="
+    assert "secret" not in json.dumps(call)
+    if reject:
+        assert call["status"] == 403 and "response" not in call
+    else:
+        assert call["response"] == '{"text": "exact OCR"}'
+
+
+def test_ocr_nonzero_exit_preserves_code_without_stderr():
+    from apps.live_control_server.services import build_pdf_ocr as ocr
+    import subprocess
+
+    calls = {}
+    with pytest.raises(subprocess.CalledProcessError), ocr.observe_ocr(calls):
+        with ocr._attempt(b"png", "Local OCR"):
+            raise subprocess.CalledProcessError(7, "private-path", stderr=b"private-stderr")
+    call, = calls.values()
+    assert call["exit_code"] == 7
+    assert call["phase"] == "interrupted"
+    assert "private" not in json.dumps(call)

@@ -56,10 +56,12 @@ export function CropOcr({ worldId, region, hasPdfText }: { worldId: string; regi
     try {
       const { response } = await authenticatedApiFetch(`/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources/${withBuddy ? "review" : "ocr"}`, {
         method: "POST",
-        body: JSON.stringify(withBuddy ? { region, instruction, trace: true } : region),
+        body: JSON.stringify(withBuddy ? { region, instruction, trace: true } : {...region, trace: true}),
       });
       const result = await response.json();
       const record = result.trace;
+      if (!withBuddy && record?.schema === "buddy_operation_trace_v1" && record.world_id === worldId
+          && record.operation === "PDF transcription") inspect(record);
       if (withBuddy && record?.schema === "buddy_operation_trace_v1" && record.world_id === worldId
           && Object.entries(region).every(([key, value]) => record.result?.region?.[key] === value)
           && (response.ok ? record.result.text === result.text && Object.entries(region).every(

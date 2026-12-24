@@ -99,10 +99,12 @@ export function OperationDiagnostics({trace}: {trace: OperationTrace}) {
 
 export function useOperationTrace(scope?: string | null) {
   const [record, set] = useState<OperationTrace>()
+  const previousScope = useRef(scope)
   const epoch = getNativeGraphAccessGeneration()
   useEffect(() => {
     const clear = () => set(undefined)
-    clear()
+    if (previousScope.current !== scope) clear()
+    previousScope.current = scope
     window.addEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, clear)
     return () => window.removeEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, clear)
   }, [scope])

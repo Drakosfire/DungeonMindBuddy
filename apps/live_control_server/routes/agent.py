@@ -3108,9 +3108,59 @@ def _render_build_pdf_region(pdf, region, **kwargs):
         raise HTTPException(status_code=503, detail={"code": "pdf_region_render_unavailable"}) from exc
 
 
+def _pdf_diagnostics(world_id, request, operation, run, *, hosted_read):
+    from fastapi.responses import JSONResponse
+    from time import monotonic
+    from apps.live_control_server.services.build_pdf_ocr import observe_ocr
+    from apps.live_control_server.services.provider_transcript import capture_calls, operation_trace
+    from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
+    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
+        NativeWorldSourceAdmissionError, _source_world_binding,
+    )
+
+    def authorize():
+        if hosted_read:
+            require_build_pdf_access(request, world_id)
+        else:
+            enforce_native_graph_gm(request)
+
+    authorize()
+    try:
+        binding = _source_world_binding(None, world_id)
+    except NativeWorldSourceAdmissionError as exc:
+        raise HTTPException(exc.status_code, detail={"code": exc.code}) from exc
+    calls = {}
+    started = monotonic()
+    with observe_ocr(calls), capture_calls(started=started) as model_calls:
+        try:
+            result = run()
+            status = 200
+        except HTTPException as error:
+            if error.status_code not in (422, 502, 503) or not (calls or model_calls):
+                raise
+            result = {"detail": error.detail}
+            status = error.status_code
+    authorize()
+    _recheck_pdf_binding(world_id, binding)
+    calls.update(model_calls)
+    exported = dict(result)
+    if calls:
+        summary = {k: v for k, v in result.items() if k != "artwork"}
+        exported["trace"] = operation_trace(world_id, operation, calls,
+                                           "Failed" if status != 200 else "Result", summary)
+        if hosted_read and not model_calls:
+            exported["trace"]["gaps"].append("No statblock provider exchange captured.")
+    from fastapi.encoders import jsonable_encoder
+    return JSONResponse(jsonable_encoder(exported), status_code=status, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/worlds/{world_id}/build-pdf-sources/ocr")
 def post_read_build_pdf_region(world_id: str, body: dict, request: Request):
-
+    if body.get("trace") is True:
+        locator = {k: v for k, v in body.items() if k != "trace"}
+        return _pdf_diagnostics(world_id, request, "PDF transcription",
+                                lambda: post_read_build_pdf_region(world_id, locator, request),
+                                hosted_read=False)
     pdf, region = _authorized_build_pdf_region(world_id, body, request)
     png = _render_build_pdf_region(pdf, region)
     return read_crop_png(png)
@@ -3245,6 +3295,13 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
 
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
+    if body.get("trace") is True:
+        selection = {k: v for k, v in body.items() if k != "trace"}
+        return _pdf_diagnostics(
+            world_id, request, f"Statblock extraction · {review_id}",
+            lambda: post_extract_pdf_statblock_review(world_id, review_id, selection, request),
+            hosted_read=True,
+        )
     require_build_pdf_access(request, world_id)
     instruction = body.get("instruction", "")
     regions_body = body.get("regions")
