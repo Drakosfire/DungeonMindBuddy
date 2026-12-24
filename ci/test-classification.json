@@ -1712,6 +1712,7 @@
       "tests/test_surface_native_context.py",
       "tests/test_surface_native_plan_decision.py",
       "tests/test_surface_native_plan_work.py",
+      "tests/test_evidence_selection.py",
       "tests/test_surface_native_related_pages.py",
       "tests/test_surface_native_rules.py",
       "tests/test_surface_native_turn_records.py",

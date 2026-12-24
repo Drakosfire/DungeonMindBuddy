@@ -513,7 +513,7 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
                                  message_override="What did Névé hide?", hosted=boundary,
                                  inspect_relationship=hosted == "inspect")
     assert not any(getattr(event, "world_action", None) for event in turn.graph_context_execution.events)
-    assert events[:4] == ["world", "read", "choose", "read"]
+    assert events[:5] == ["domain", "world", "read", "choose", "read"]
     assert events[-3:] == ["context", "write", "complete"]
     assert events.count("world") == 1 and "handoff" not in events
 
