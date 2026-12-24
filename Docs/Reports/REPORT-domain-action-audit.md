@@ -83,6 +83,10 @@ All five individual observations were slower. No accuracy gain on this already p
 
 After [#8911 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51635491791), a second signed-in Home thread created a separate page, changed one word from red to blue and requested “Undo that.” Build showed blue before the reversal and red after reload, with the neighboring sentence intact. Copy trace included the complete three-message GM history, the settled undo_document instruction and the previous target with null title. Both links identified the same page. The creation receipt reversed the remaining test page and the test thread was removed. No live campaign was modified.
 
+### Create and connect
+
+After a settled `graph_create_and_connect`, the host resolves unique endpoints and validates labels before asking Jev about `relationship_binding`. The question compares the original name spans, type, predicate, direction and any additional relationship with the request. Only `matched` can invoke the bound operation. Clarification leaves the graph unchanged. The executor keeps the verified identifiers private. Creation and the first link share a commit. A second link has its own receipt and can still fail separately. Legacy requests without a dispatch retain their existing decision. Current-message extraction remains open under item 08.
+
 ### Standalone Graph creation
 
 A verified graph_add dispatch supplies the action. The standalone resolver asks for object_kind from the offered types or clarification. A previously bound type limits the menu to that type and clarification. No relationship can be inferred. Name extraction, access checks, duplicate detection, the native transaction and recovery still belong to their existing owners. Legacy calls without a dispatch retain their original question. This addresses only the duplicate election in standalone Graph creation. The current-message parser, compound creation and connection resolution in row 08 still need separate assessment.
