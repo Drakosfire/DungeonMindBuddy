@@ -5,6 +5,7 @@ import type { WorldAgentConversationHistoryTurn } from '../../api/types';
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 export type TraceTab = 'evidence' | 'timeline' | 'prompt' | 'diagnostics';
+export const TraceActionsContext = createContext<HTMLDivElement | null>(null);
 export const TraceTabContext = createContext<TraceTab | null>(null);
 export function TraceEvidence({ children }: { children: ReactNode }) {
   const tab = useContext(TraceTabContext);
@@ -167,6 +168,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     observer.observe(details.current);
     return () => observer.disconnect();
   }, [open]);
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const strip = useRef<HTMLDivElement>(null);
   const anchor = useRef<{reader: HTMLElement; top: number; scroll: number; width: number; height: number} | null>(null);
   useLayoutEffect(() => {
@@ -199,7 +201,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     setTab(next);
     onTabChange?.(next);
   }
-  const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['timeline', 'Execution timeline'], ['prompt', 'Prompt'], ['diagnostics', 'Diagnostics']];
+  const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['timeline', 'Summary'], ['prompt', 'Prompt'], ['diagnostics', 'Developer']];
   const tabId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +239,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     }}>
     <summary>Trace</summary>
     {(load || open) && <Fold>
+    <div className="trace-navigation">
     <div ref={strip} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${tabId}-${key}`} aria-controls={`${tabId}-panel`} aria-selected={tab === key}
@@ -252,11 +255,15 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
           }
         }}>{label}</button>)}
     </div>
+    <div ref={setActions} className="trace-action-slot" />
+    </div>
+    <TraceActionsContext.Provider value={actions}>
     <TraceTabContext.Provider value={tab}>
       <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>
         <TraceVisible.Provider value={visible && (!sending || inspectDuringSend)}>{children}</TraceVisible.Provider>
       </div>
     </TraceTabContext.Provider>
+    </TraceActionsContext.Provider>
     {open && busy && <p role="status">Loading reply details…</p>}
     {open && error && <div>
       <p role="alert">{error}</p><button type="button" onClick={() => inspect()}>Retry details</button>

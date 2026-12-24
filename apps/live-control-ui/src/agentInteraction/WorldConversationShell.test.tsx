@@ -913,7 +913,7 @@ it.each(placements)("opens the shared trace only for the saved turn after naviga
   expect(read).toHaveBeenCalledWith("world",turn,expect.any(AbortSignal));
   const evidence=screen.getByRole("tab",{name:"Evidence"});
   fireEvent.keyDown(evidence,{key:"ArrowRight"});
-  expect(screen.getByRole("tab",{name:"Execution timeline"})).toHaveFocus();
+  expect(screen.getByRole("tab",{name:"Summary"})).toHaveFocus();
   expect(read).toHaveBeenCalledTimes(1);
   fireEvent.click(trigger);
   await waitFor(()=>expect(trigger.closest("details")).not.toHaveAttribute("open"));
@@ -928,12 +928,12 @@ it.each([false,true])("resolves the shared trace default on first open and retai
   const trigger=screen.getByText("Trace");
   if(early){
     fireEvent.click(trigger);
-    await screen.findByRole("tab",{name:"Execution timeline",selected:true});
-    fireEvent.click(screen.getByRole("tab",{name:"Diagnostics"}));
+    await screen.findByRole("tab",{name:"Summary",selected:true});
+    fireEvent.click(screen.getByRole("tab",{name:"Developer"}));
   }
   view.rerender(<WorldReplyTrace {...binding} lifecycle="completed"/>);
   if(!early) fireEvent.click(trigger);
-  expect(await screen.findByRole("tab",{name:early?"Diagnostics":"Evidence",selected:true})).toBeVisible();
+  expect(await screen.findByRole("tab",{name:early?"Developer":"Evidence",selected:true})).toBeVisible();
 });
 
 it("cancels the shared trace read when the GM closes it",async()=>{

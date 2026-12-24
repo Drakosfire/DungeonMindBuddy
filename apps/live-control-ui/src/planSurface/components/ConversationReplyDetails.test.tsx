@@ -102,12 +102,12 @@ it('switches Trace tabs using the keyboard while keeping the selected tab focuse
   evidence.focus();
   fireEvent.keyDown(evidence, {key: 'ArrowRight'});
   expect(screen.queryByRole('tab', {name: 'Graph crawler'})).not.toBeInTheDocument();
-  const timeline = screen.getByRole('tab', {name: 'Execution timeline'});
+  const timeline = screen.getByRole('tab', {name: 'Summary'});
   expect(timeline).toHaveFocus();
   expect(timeline).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', timeline.id);
   fireEvent.keyDown(timeline, {key: 'End'});
-  expect(screen.getByRole('tab', {name: 'Diagnostics'})).toHaveFocus();
+  expect(screen.getByRole('tab', {name: 'Developer'})).toHaveFocus();
 });
 
 
@@ -117,7 +117,7 @@ it('confines saved suggestion review to Evidence when switching Trace tabs', () 
   </ConversationReplyDetails>);
   const suggestion = screen.getByRole('region', {name: 'Saved suggestion review'});
   expect(suggestion).toBeVisible();
-  for (const name of ['Execution timeline', 'Prompt', 'Diagnostics']) {
+  for (const name of ['Summary', 'Prompt', 'Developer']) {
     fireEvent.click(screen.getByRole('tab', {name}));
     expect(suggestion).not.toBeVisible();
   }
@@ -131,7 +131,7 @@ it('shows saved turn information only in Diagnostics',()=>{
   <TraceDiagnostics><p>Turn 6 · completed</p></TraceDiagnostics>
  </ConversationReplyDetails>);
  expect(screen.getByText('Turn 6 · completed')).not.toBeVisible();
- fireEvent.click(screen.getByRole('tab',{name:'Diagnostics'}));
+ fireEvent.click(screen.getByRole('tab',{name:'Developer'}));
  expect(screen.getByText('Turn 6 · completed')).toBeVisible();
 });
 
