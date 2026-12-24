@@ -22,6 +22,7 @@ SAVE = "Elira Vale is allied with the Northern Watch. Save that relationship."
 ADD = "Create Corvin Vale without any connections"
 SIBLING = "Create Corvin Vale, Elira's younger brother, and connect him to her."
 REVERSE = 'Create a person named "Corvin Vale" and connect from "Elira Vale" to it as sibling_of.'
+OM04_VARIANT = "Give Elira Vale a younger brother named Corvin Vale and record their sibling relationship."
 COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
@@ -41,20 +42,6 @@ class Wire(httpx2.AsyncBaseTransport):
                 "usage": {"input_tokens": 80, "output_tokens": 10},
                 "answers": {"domain": {"type": "choice", "choice": "make", "confidence": 1,
                     "probabilities": {k: float(k == "make") for k in criteria}}}})
-        if list(body["questions"]) == ["object_kind"]:
-            assert self.opening == "graph_add"
-            assert body["state"] == {"request": ADD, "name": "Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
-            question = body["questions"]["object_kind"]
-            assert question["instructions"].startswith("The selected action is graph_add.")
-            assert set(question["criteria"]) == {"person", "location", "clarify"}
-            assert "even if the surname is also a geographic word" in question["criteria"]["person"]
-            assert "when the name or request indicates a place" in question["criteria"]["location"]
-            kind = self.selected.removeprefix("add_")
-            assert kind in question["criteria"]
-            return httpx2.Response(200, request=request, json={"model": body["model"],
-                "usage": {"input_tokens": 103, "output_tokens": 11},
-                "answers": {"object_kind": {"type": "choice", "choice": kind, "confidence": 1,
-                    "probabilities": {k: float(k == kind) for k in question["criteria"]}}}})
         if list(body["questions"]) == ["relationship_binding"]:
             question = body["questions"]["relationship_binding"]
             assert set(question["criteria"]) == {"matched", "clarify"}
@@ -1021,6 +1008,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 
 @pytest.mark.parametrize("surface", ["plan", "workspace"])
 @pytest.mark.parametrize("message, choice, expected", [
+    (OM04_VARIANT, "graph_create_and_connect", "sibling"),
     (REVERSE, "graph_create_and_connect", "linked"),
     (COMPOUND, "graph_create_and_connect", "hidden"),
     (COMPOUND, "graph_create_and_connect", "linked"),
@@ -1078,7 +1066,7 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         return event
 
     monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
-    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE) else "graph_add" if message in (ADD, "Add him") else None
+    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE, OM04_VARIANT) else "graph_add" if message in (ADD, "Add him") else None
     chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening=opening)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
@@ -1091,7 +1079,22 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         "message": message,
     }
     payload["client_thread_id"] = str(uuid4())
-    resolved = []
+    extractions = []
+    if opening:
+        def arguments(state):
+            extractions.append(state["request"])
+            if opening == "graph_add":
+                kind = None if wire.selected == "clarify" else wire.selected.removeprefix("add_")
+                if state["request"] == "Add him":
+                    assert state["dialogue"][0]["content"] == ADD
+                    assert state["dialogue"][1]["content"] == first["assistant_text"]
+                return dict(name="Corvin Vale", kind=kind, requires_other_work=False)
+            if message == COMPOUND:
+                return sibling_arguments(existing="Elira", additional_target="the Old Mill",
+                                         additional_predicate="smuggler_at")
+            return sibling_arguments(new_object_end="target" if message == REVERSE else "source")
+
+        mock_creation_writer(monkeypatch, arguments)
     if message == "Add him":
         from apps.live_control_server.services import action_arguments
         wire.selected = "clarify"
@@ -1105,13 +1108,8 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         events.clear()
         wire.selected, wire.calls = choice, 0
 
-        async def resolve(action, state, **kwargs):
-            assert state["dialogue"][0]["content"] == ADD
-            assert state["dialogue"][1]["content"] == first["assistant_text"]
-            resolved.append(state["request"])
-            return kwargs["validate"](dict(name="Corvin Vale", kind="person", requires_other_work=False))[0]
-
-        monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+        assert extractions == [ADD]
+        extractions.clear()
     for _ in range(2):
         response = chat.client.post(TURN_URL, json=payload, headers={"Prefer": "return=saved-turn"})
         assert response.status_code == 200, response.text[:500]
@@ -1125,10 +1123,20 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
             assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == 2 + int(message in (SAVE, ADD, COMPOUND, REVERSE))
+        assert wire.calls == 2 + int(message in (SAVE, COMPOUND, REVERSE, OM04_VARIANT))
+        assert extractions == ([message] if opening else [])
         assert events.count("world") == events.count("action") == events.count("complete") == 1
         assert events[:3] == ["domain", "world", "action"] and events[-1] == "complete"
         assert not set(events).intersection({"handoff", "write", "context"})
+        if message == OM04_VARIANT:
+            assert len(extractions) == 1
+            after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
+            new, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
+            edge, = after["edges"]
+            assert (edge["source_id"], edge["target_id"]) == (new["id"], ids["alice"])
+            assert edge["id"] == saved["graph_write_receipt"]["assertion_id"]
+            assert events.count("invoke") == 1
+            continue
         if message == REVERSE:
             after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
             new, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
@@ -1158,10 +1166,8 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
-            assert stages == (["selected", "invoked", "rejected"] if expected == "rejected" else [expected])
+            assert stages == (["selected", "invoked", "rejected"] if expected == "rejected" else ["unbound" if message == ADD else expected])
             continue
-        if message == "Add him":
-            assert resolved == [message]
         if message in (ADD, "Add him"):
             after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
             node, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
@@ -1174,7 +1180,7 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
             assert saved["provenance"]["graph_write_root_turn_id"] == saved["turn_id"]
         *providers, decision, invocation, result = attempt["observations"]
         providers = [item for item in providers if item["kind"] == "provider_call" and item["outcome"] == "response_received"]
-        assert len({call["provider_attempt_id"] for call in providers}) == wire.calls
+        assert len({call["provider_attempt_id"] for call in providers}) == wire.calls + len(extractions)
         assert all(call["kind"] == "provider_call" and call["outcome"] == "response_received" for call in providers)
         assert [item["stage"] for item in (decision, invocation, result)] == [
             "selected", "invoked", "committed"]
@@ -2384,10 +2390,6 @@ def test_selected_add_reference(monkeypatch, name, extra, accepted):
     rows = (dict(role="assistant", content="How about Corvin Vale?"),) + (
         dict(role="user", content="Keep talking."), dict(role="assistant", content="Of course.")) * 5
     command = connect.selected_add("Add a person", rows)
-    assert command.object_kind == "person"
-    assert connect.selected_add("Add a person named him", rows) == command.__class__(
-        "Add a person named him", "", "person", dialogue=rows)
-    assert connect.standalone("Add a person") is None
     assert not command.name
     grant = connect.Dispatch(capability=command.tool, turn_id=uuid4(), attempt=1)
     command = connect.replace(command, dispatch=grant)
@@ -2395,7 +2397,6 @@ def test_selected_add_reference(monkeypatch, name, extra, accepted):
     async def resolve(action, state, **kwargs):
         assert state == dict(request=command.message, dialogue=rows)
         assert kwargs["name"] == "graph_add_arguments"
-        assert kwargs["validate"](dict(name=name, kind="location", requires_other_work=extra))[0] is None
         return kwargs["validate"](dict(name=name, kind="person", requires_other_work=extra))[0]
 
     monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
@@ -2407,7 +2408,13 @@ def test_selected_add_reference(monkeypatch, name, extra, accepted):
         assert asyncio.run(action.choose(command.message)).arguments == dict(name="requested", kind="person")
 
 
-def test_selected_add_no_partial_compound():
+def test_selected_add_no_partial_compound(monkeypatch):
+    from apps.live_control_server.services import action_arguments
+
+    async def resolve(action, state, **kwargs):
+        return kwargs["validate"](dict(name="Corvin Vale", kind="person", requires_other_work=True))[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
     command = connect.selected_add(COMPOUND, ())
     assert not command.name
     assert asyncio.run(connect.resolve_add(None, connect.replace(command, dispatch=object()))) is None
@@ -2429,3 +2436,125 @@ def test_selected_add_prior_name_duplicate(explorer, monkeypatch):
                           world_id="managed", turn_id=str(key), trace=None, transport=None,
                           calls=[], renew=lambda: None, run_action=lambda _: pytest.fail("duplicate write"))
     assert "already exists" in result
+
+def sibling_arguments(**override):
+    return dict(name="Corvin Vale", kind="person", existing="Elira Vale", new_object_end="source",
+                predicate="sibling_of", additional_target=None, additional_predicate=None, complete=True) | override
+
+
+@pytest.mark.parametrize("override", [
+    {"complete": False}, {"existing": "Invented"}, {"name": "Corv"}, {"kind": "location"},
+    {"additional_target": "Old Mill"}, {"additional_predicate": "smuggler_at"},
+    {"new_object_end": None}, {"predicate": None},
+])
+def test_connected_missing_argument(monkeypatch, override):
+    from apps.live_control_server.services import action_arguments
+    command = connect.selected_connected(OM04_VARIANT, ())
+
+    async def resolve(action, state, **kwargs):
+        return kwargs["validate"](sibling_arguments(**override))[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+    assert asyncio.run(connect.resolve_connected(None, connect.replace(command, dispatch=object()))) is None
+
+
+def test_connected_prior_endpoints(explorer, monkeypatch):
+    from apps.live_control_server.services import action_arguments
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    rows = (dict(role="assistant", content=OM04_VARIANT), dict(role="user", content="Also a smuggler at Old Mill."))
+    command = connect.selected_connected("Yes, save him with both connections.", rows)
+    key = uuid4()
+    grant = connect.Dispatch(capability=command.tool, turn_id=key, attempt=1)
+
+    async def extract(action, state, **kwargs):
+        assert state["dialogue"] == rows
+        return kwargs["validate"](sibling_arguments(additional_target="Old Mill",
+                                                     additional_predicate="smuggler_at"))[0]
+
+    async def inspect(action):
+        assert action.binding.name == "Corvin Vale"
+        assert action.binding.link[0] != "Old Mill"
+        decision = action.binding_decision(command.message)
+        assert decision.state["dialogue"] == list(rows)
+        assert decision.state["additional_target_name"] == "Old Mill"
+        assert decision.state["existing_name"] == "Elira Vale"
+        return "checked"
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", extract)
+    result = chat.execute(connect.replace(command, dispatch=grant), principal=explorer.principal,
+                          world_id="managed", turn_id=str(key), trace=None, transport=None,
+                          calls=[], renew=lambda: None, run_action=inspect)
+    assert result == "checked"
+
+
+@pytest.mark.parametrize("message", [SIBLING, COMPOUND])
+@pytest.mark.parametrize("apostrophe", ["'", "’"])
+def test_direct_sibling_uses_typed_arguments(message, apostrophe, monkeypatch):
+    from apps.live_control_server.services import action_arguments
+
+    async def resolve(action, state, **kwargs):
+        assert state["request"] == message.replace("'", apostrophe)
+        return kwargs["validate"](sibling_arguments(existing="Elira",
+            additional_target="the Old Mill" if message == COMPOUND else None,
+            additional_predicate="smuggler_at" if message == COMPOUND else None))[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+    monkeypatch.setattr(connect, "connected_offer", lambda *_: pytest.fail("legacy grammar"))
+    command = connect.selected_connected(message.replace("'", apostrophe), ())
+    result = asyncio.run(connect.resolve_connected(None, connect.replace(command, dispatch=object())))
+    assert result.existing == "Elira" and bool(result.link) == (message == COMPOUND)
+
+
+@pytest.mark.parametrize("name", ["O'Neil", "O’Neil"])
+def test_supplied_name_is_not_a_surname_fragment(name):
+    command = connect.selected_connected(f"Connect him to {name}", ())
+    assert connect.supplied_name(command, name)
+    assert not connect.supplied_name(command, "Neil")
+    assert not connect.supplied_name(command, "O")
+    assert not connect.supplied_name(command, "him")
+
+def mock_creation_writer(monkeypatch, arguments):
+    import httpx
+    from apps.live_control_server.services import plan_jev_writer
+
+    def respond(request):
+        body = json.loads(request.content)
+        schema = body["text"]["format"]
+        assert schema["name"] in ("graph_add_arguments", "graph_connected_arguments")
+        assert schema["strict"] and not schema["schema"]["additionalProperties"]
+        assert not body["tools"]
+        answer = arguments(json.loads(body["input"][0]["content"]))
+        return httpx.Response(200, request=request, json=dict(
+            id="resp_graph", object="response", created_at=1, status="completed", model=body["model"],
+            output=[dict(type="message", id="msg_graph", role="assistant", status="completed",
+                         content=[dict(type="output_text", text=json.dumps(answer), annotations=[])])],
+            usage=dict(input_tokens=90, output_tokens=32, total_tokens=122,
+                       input_tokens_details=dict(cached_tokens=0), output_tokens_details=dict(reasoning_tokens=0))))
+
+    provider = plan_jev_writer.PlanWriterProvider
+    monkeypatch.setattr(plan_jev_writer, "PlanWriterProvider",
+                        lambda **kw: provider(api_key="offline", transport=httpx.MockTransport(respond), **kw))
+
+
+def test_graph_argument_contract():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        connect.ConnectedArguments.model_validate(sibling_arguments(new_object_end="either"))
+    with pytest.raises(ValidationError):
+        connect.AddArguments.model_validate(dict(name="Alice", kind="person", requires_other_work="false"))
+
+def test_no_creation_with_invalid_second_sibling(explorer):
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    view = _read(explorer).json()["graph"]
+    command = connect.ConnectedRequest("save", "Corvin Vale", "person", "Elira Vale", "source",
+                                       "sibling_of", kinship=True, link=("Old Mill", "sibling_of"))
+    assert "two people" in connect.bind_connected(command, view)
+
+
+def test_argument_schema_retains_canonical_field_meaning():
+    add = connect.argument_schema(connect.AddArguments)["properties"]
+    connected = connect.argument_schema(connect.ConnectedArguments)["properties"]
+    assert add["kind"] == connected["kind"]
+    assert "surname" in add["kind"]["description"]
+    assert connected["predicate"] == connected["additional_predicate"]
+    assert "sibling_of" in connected["predicate"]["description"]
