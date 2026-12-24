@@ -29,3 +29,8 @@ Keep that attempt separate. Rebuild both arms and the unused supplement
 with the same workflow reader as the reporting process. Repeat only as a
 new full comparison. One control prompt is previously exposed. No
 candidate or supplemental prompt was submitted by the stopped run.
+
+Separate baseline measurement. This checkout runs only the exact 59
+supplemental positions on the serving release. Its own receipts and
+scores remain distinct from the 99. Compare the two distributions
+descriptively. They are independent runs with separate fixtures.

@@ -126,7 +126,7 @@ def overlay(
                 *paths,
             )
     suite = ["evals/think_with_me"]
-    if candidate == "75936e3f0a1ec73c8379949af6516ddfd88786b2":
+    if candidate in ("75936e3f0a1ec73c8379949af6516ddfd88786b2", "7dad6cd9908a74f17cd3e6f944fd59f18af53ca7"):
         # The deployed workflow only parsed controller decisions. Native World
         # snapshots must use the same reader in capture and report replay.
         suite.append("evals/buddy_benchmark/workflow.py")

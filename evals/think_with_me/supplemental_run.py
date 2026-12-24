@@ -38,7 +38,7 @@ from . import (
 from .reload_evidence import load
 
 STATIC = Path(__file__).with_name("domain-admission.md")
-FAMILIES = {"static": "buddy-domain-reader-supplement","supplemental": "buddy-pi-composition-supplemental",
+FAMILIES = {"static": "buddy-serving-prior-59","supplemental": "buddy-pi-composition-supplemental",
             "automation": "buddy-pi-composition-automation"}
 AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
 
@@ -67,12 +67,7 @@ PRIOR = dict(
     src="23424c0c4bb2bdddbb0f24585c870ca9ade30c4e",
     scheduler="ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5",
 )
-PRODUCT = dict(
-    revision="75936e3f0a1ec73c8379949af6516ddfd88786b2",
-    apps="7738eb087ac3a0b7133d010278aa63e2cb4c576f",
-    src="c22d7b1764c9b57717bf9a0b5a3e1dc9d2340ab9",
-    scheduler="4a708aec5a4ca243aa236261f52d50c0e83cc9f8ed2de688fd8993a932d69714",
-)
+PRODUCT = PRIOR.copy()
 OPTIONS = dict(
     native_calls=True,
     expected_scheduler=PRODUCT["scheduler"],
@@ -216,9 +211,10 @@ def registration(gate, actual, frozen):
             repeat_reason="First fresh measurement of full automation overhead. Preserve original exposures and holds.",
         )
     if frozen["series"]=="static":
-        plan.update(question="How does the Domain candidate perform on 52 recall, four attribution and three implicit creative turns?",
-            prior_work="Prior 99-Send suites predate Domain. Report candidate supplement separately.",
-            repeat_reason="First Domain release assessment, original 59, no paired claim on this supplement.")
+        plan.update(mode="reproduction",
+            question="How does the serving baseline perform on the same 52 recall, four attribution and three implicit creative turns?",
+            prior_work="The paired 20+20 omit these prompts. Historical scores used a different build.",
+            repeat_reason="First supplemental run for the pinned serving baseline. No paired prompts or candidate prompts dispatched here.")
     return record, plan
 
 
