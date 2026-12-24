@@ -56,6 +56,8 @@ def test_private_observation_never_changes_delivery(monkeypatch, mode):
 
 
 @pytest.mark.parametrize("text", [
+    'data: {"type":"response.error","message":"private"}',
+    'data: {"type":"response.unknown","message":"private"}',
     '{"message":"credential echoed"}',
     'event: response.failed\ndata: {"type":"response.output_text.delta","delta":"private"}\n\n',
     'data: {"message":"private"}\n\n',

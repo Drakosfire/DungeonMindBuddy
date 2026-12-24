@@ -79,9 +79,15 @@ def _safe_response(text):
             isinstance(body.get("answers"), dict)
             or (body.get("object") == "response" and isinstance(body.get("output"), list))
         )
+    from typing import get_args
+    from openai.types.responses import ResponseStreamEvent
+
+    variants = get_args(get_args(ResponseStreamEvent)[0])
+    supported = {name for variant in variants for name in get_args(variant.model_fields["type"].annotation)}
+    supported -= {"error", "response.failed"}
     seen = False
     for line in text.replace("\r\n", "\n").split("\n"):
-        if line.startswith("event:") and line[6:].strip() in ("response.failed", "error"):
+        if line.startswith("event:") and line[6:].strip() not in supported:
             return False
         if not line or line.startswith("event: response."):
             continue
@@ -90,7 +96,7 @@ def _safe_response(text):
         data = line[5:].strip()
         if data != "[DONE]":
             frame = json.loads(data)
-            if not check(frame) or not str(frame.get("type")).startswith("response."):
+            if not check(frame) or frame.get("type") not in supported:
                 return False
         seen = True
     return seen
