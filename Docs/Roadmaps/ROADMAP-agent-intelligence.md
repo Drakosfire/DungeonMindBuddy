@@ -6,6 +6,8 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Progress.** [#8903](https://github.com/Drakosfire/DungeonMindBuddy/pull/8903) separated the two follow-ups and preserved the remaining 14 Action choices. See the [comparison and replay](../Reports/REPORT-domain-action-audit.md#delivery-follow-up--8903). The [composition writer and production checks](../Reports/REPORT-domain-action-audit.md#composition-and-hosted-verification) establish creation on an isolated Elderwyld copy and missing-material handling in signed-in Buddy. [Edit and Undo evidence](../Reports/REPORT-domain-action-audit.md#session-32-edit-and-reversal) covers the isolated Elderwyld journey and signed-in Home to Build readback. Both the receipt button and conversational Undo restored the original text in separate signed-in checks. Keep passage targeting, other origins, long follow-ups and protected layouts open.
 
+**Graph.** [Standalone and combined creation](../Reports/REPORT-domain-action-audit.md#graph-delivery-evidence) now resolve arguments after Action. A signed-in Graph request exposed a missing workspace menu. Verify the same request there after restoring the offer. Track predicate support and history-based binding separately. Optimization owns publication latency.
+
 ## Delivery order
 
 Deliver serially against main. Keep each behavior change independently reviewable with its tests and evidence. Reuse the existing harness and populated Elderwyld copies. Preserve historical traces and measure the serving version before each change.
@@ -64,7 +66,9 @@ original passages. Preserve the existing ACT scores and recovery checks.
 3. **Coverage.** Pass the [document matrix](#tool-benchmark-contract) for every eligible route. Record missing capabilities and failed routes explicitly. Preserve authority, no-action controls and existing release holds.
 4. **Release.** Record the reviewed merge, deployed revision and signed-in verification on a disposable authorized copy. Verify the ordinary entry point, saved state, reopened links and both reversals. Report implemented, merged, deployed and verified separately. Only verified behavior closes delivery.
 
-### Delivery order and dependencies
+#**Graph.** [Standalone and combined creation](../Reports/REPORT-domain-action-audit.md#graph-delivery-evidence) now resolve arguments after Action. A signed-in Graph request exposed a missing workspace menu. Verify the same request there after restoring the offer. Track predicate support and history-based binding separately. Optimization owns publication latency.
+
+## Delivery order and dependencies
 
 Use the [World runtime contract](../Design/DESIGN-pi-execution-ownership.md#world-runtime-contract), [Jev-first work](ROADMAP-jev-first-pi.md) and [recovery contract](ROADMAP-conversation-recovery.md). Extend existing owners through one Pi invocation. Each row follows the previous merged outcome. Keep independently useful changes reviewable and include their tests, migrations, operator guidance and benchmark evidence.
 

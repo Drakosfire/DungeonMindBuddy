@@ -463,7 +463,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     from application_state.agent_conversation.library import read_active_messages
     history = read_active_messages(session.world, limit=10, before_sequence=None)
     preview = scenario.startswith("preview_")
-    assert history["messages"][-1]["user_question"] == {**pending.card(preview=preview), "surfaces": ["build", "plan", "index"]}
+    assert history["messages"][-1]["user_question"] == {**pending.card(preview=preview), "surfaces": ["build", "plan", "index", "workspace"]}
     assert saved["user_question"] == history["messages"][-1]["user_question"]
     if scenario == "click":
         assert response.json()["saved_turn"] == saved
@@ -520,7 +520,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         proposal = service.pending_objective(scope, actor)[0]
         assert proposal.origin_turn == pending.origin_turn and proposal.source == item
         card = read_active_messages(session.world, limit=10, before_sequence=None)["messages"][-1]["user_question"]
-        assert card["mode"] == "preview" and card == {**proposal.card(), "surfaces": ["build", "plan", "index"]}
+        assert card["mode"] == "preview" and card == {**proposal.card(), "surfaces": ["build", "plan", "index", "workspace"]}
         updated = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]
         assert updated["user_question"] == card
         assert updated["previous_question"] == str(pending.question_turn)
@@ -1018,6 +1018,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     assert "incomplete" in facts.references(view, SAVE)
 
 
+@pytest.mark.parametrize("surface", ["plan", "workspace"])
 @pytest.mark.parametrize("message, choice, expected", [
     (REVERSE, "graph_create_and_connect", "linked"),
     (COMPOUND, "graph_create_and_connect", "hidden"),
@@ -1031,7 +1032,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     (SAVE, "clarify", "clarify"),
     (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "clarify"),
 ])
-def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, message, choice, expected):
+def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monkeypatch, message, choice, expected):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.routes import agent
@@ -1081,7 +1082,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
     key = str(uuid4())
     payload = {
         **chat.payload, "turn_id": key, "client_thread_id": key,
-        "surface": {"surface_id": "plan", "instance_id": key},
+        "surface": {"surface_id": surface, "instance_id": key},
         "client_work_state": "none",
         "graph_request": {"mode": "world", "world_id": chat.world, "campaign_id": None, "revision_pin": None,
                           "focus": {"kind": "none", "session_id": None, "campaign_id": None}},

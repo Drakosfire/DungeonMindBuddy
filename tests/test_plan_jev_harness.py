@@ -2632,7 +2632,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
             ({"revise_passage", "preview_revise_passage", "write_document", "edit_document"} if hosted else set()) |
             ({"graph_connect", "preview_graph_connect", "inspect_relationship", "how_to_connect",
-              "graph_add", "graph_create_and_connect"} if hosted and surface in ("build", "plan") else set()) |
+              "graph_add", "graph_create_and_connect"} if hosted and surface in ("build", "plan", "workspace") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     if session_kind == "review":
         from application_state.agent_conversation.world_session_answers import claim_projector, validate_claims
