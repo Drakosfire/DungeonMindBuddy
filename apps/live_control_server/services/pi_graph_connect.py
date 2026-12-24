@@ -213,7 +213,7 @@ def selected_add(message, dialogue):
     direct = standalone(message)
     if direct and direct.name.casefold() not in {"him", "her", "them", "it", "that", "this", "there"}:
         return replace(direct, dialogue=dialogue)
-    return AddRequest(message, "", None, dialogue=dialogue)
+    return AddRequest(message, "", direct.object_kind if direct else None, dialogue=dialogue)
 
 
 async def resolve_add(action, command):
@@ -227,6 +227,7 @@ async def resolve_add(action, command):
             raise ValueError("Invalid Graph Add arguments")
         name = answer["name"]
         if (answer["requires_other_work"] is not False or answer["kind"] not in ("person", "location")
+                or (command.object_kind and command.object_kind != answer["kind"])
                 or not isinstance(name, str) or not name.strip() or name != name.strip()
                 or len(name.encode()) > explorer.MAX_NAME_BYTES or not name.isprintable()
                 or name.casefold() in {"him", "her", "them", "it", "that", "this", "there"}):

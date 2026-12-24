@@ -1025,6 +1025,7 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     (COMPOUND, "graph_create_and_connect", "hidden"),
     (COMPOUND, "graph_create_and_connect", "linked"),
     (COMPOUND, "clarify", "clarify"),
+    ("Add him", "add_person", "committed"),
     (ADD, "add_person", "committed"),
     (ADD, "add_location", "rejected"),
     (ADD, "clarify", "clarify"),
@@ -1077,7 +1078,7 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         return event
 
     monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
-    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE) else "graph_add" if message == ADD else None
+    opening = "graph_create_and_connect" if message in (COMPOUND, REVERSE) else "graph_add" if message in (ADD, "Add him") else None
     chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening=opening)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
@@ -1090,6 +1091,27 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         "message": message,
     }
     payload["client_thread_id"] = str(uuid4())
+    resolved = []
+    if message == "Add him":
+        from apps.live_control_server.services import action_arguments
+        wire.selected = "clarify"
+        prior = chat.client.post(TURN_URL, json=dict(payload, message=ADD, turn_id=str(uuid4())),
+                                 headers={"Prefer": "return=saved-turn"})
+        assert prior.status_code == 200, prior.text[:500]
+        first = prior.json()["saved_turn"]
+        payload["conversation_baseline"] = dict(observed_reply_id=first["turn_id"],
+            expected_pointer_revision=chat.service.get_world_pointer(chat.world).revision,
+            expected_active_conversation_id=first["conversation_id"])
+        events.clear()
+        wire.selected, wire.calls = choice, 0
+
+        async def resolve(action, state, **kwargs):
+            assert state["dialogue"][0]["content"] == ADD
+            assert state["dialogue"][1]["content"] == first["assistant_text"]
+            resolved.append(state["request"])
+            return kwargs["validate"](dict(name="Corvin Vale", kind="person", requires_other_work=False))[0]
+
+        monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
     for _ in range(2):
         response = chat.client.post(TURN_URL, json=payload, headers={"Prefer": "return=saved-turn"})
         assert response.status_code == 200, response.text[:500]
@@ -1138,7 +1160,9 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
             assert stages == (["selected", "invoked", "rejected"] if expected == "rejected" else [expected])
             continue
-        if message == ADD:
+        if message == "Add him":
+            assert resolved == [message]
+        if message in (ADD, "Add him"):
             after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
             node, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
             assert node["kind"] == "person" and len(after["nodes"]) == 3 and not after["edges"]
@@ -2367,6 +2391,7 @@ def test_selected_add_reference(monkeypatch, name, extra, accepted):
     async def resolve(action, state, **kwargs):
         assert state == dict(request=command.message, dialogue=rows)
         assert kwargs["name"] == "graph_add_arguments"
+        assert kwargs["validate"](dict(name=name, kind="location", requires_other_work=extra))[0] is None
         return kwargs["validate"](dict(name=name, kind="person", requires_other_work=extra))[0]
 
     monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
