@@ -583,3 +583,43 @@ An isolated writer-off Jev 1.14.0 test offered the same 13 saved Build page titl
 | Selected shorter per page | 0 | 4/4 | No | 47,739 / 9,501 |
 
 Cost was unavailable. The explicit cases requested the founding paragraph, a saved draft, a connected page origin and a full page. The general question asked about Mirathorn. The shorter rule preserved the distinction with 7,280 fewer input tokens than the longer per-page rule.
+
+## Domain then Action development score
+
+[Domain labels](right_action_intent/domain-v1.json) extend the unchanged 103 v1
+positions. Each row contains the original ID, primary domain, acceptable
+alternatives and rationale. Keep this file in the evaluator only. Two readings
+of the requests, one independently blinded to the first and to action gold,
+preceded reconciliation. These are development judgments. They give no unseen
+or Elderwyld execution credit.
+
+| Primary | Cases | Meaning |
+| --- | ---: | --- |
+| Remember | 14 | Recover existing material |
+| Understand | 0 | Explain causes, implications or meaning |
+| Imagine | 6 | Develop possibilities |
+| Decide | 4 | Evaluate or resolve a preference |
+| Make | 21 | Produce something new |
+| Change | 26 | Modify existing material |
+| Run | 27 | Operate or advance an activity |
+| Unresolved | 5 | No usable antecedent or question |
+
+Showing existing material favors Remember. Explicitly opening a view favors
+Run. Editing session notes favors Change. Initiating a preference check favors
+Decide. The cover rule verification permits Understand as an alternative.
+This set cannot establish primary Understand accuracy. Keep repeated positions
+for the historic denominator. Also examine distinct contexts and report the
+limited follow-up coverage (three positions with prior dialogue).
+
+The [offline scorer](right_action_intent/domain_score.py) consumes verified
+decisions only. Keep the original seven weights. The runner must bind both
+provider attempts, ordering, selected label and actual authorized menus before
+scoring. Control has no domain call. Each variant uses Jev first for Domain
+then for Action given that actual choice. No execution rights follow from
+classification. Score strict and alternative-inclusive domain hits over 98,
+action over 103, and joint over 98. A failed first decision earns no action
+credit. A failed second decision preserves the first grade. Keep labels out
+of provider requests and evaluate delivery and effects separately.
+
+Run offline checks from the repository root with
+`python3 -m unittest tests.test_right_action_domains`.
