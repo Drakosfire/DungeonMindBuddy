@@ -159,9 +159,12 @@ class SavedDiscussion:
                                 payloadJson=raw.decode(), payloadSha256=digest, payloadUtf8Bytes=len(raw))
                     if not authorize(view) or not lifecycle({"transition": "sdk_entered"}):
                         raise ValueError("Rules dispatch refused")
+                from .provider_transcript import send_discussion
+                request_id = str(uuid4())
                 started = time()
                 try:
-                    response = client.send(request)
+                    response = send_discussion(client, request, request_id=request_id, provider=provider,
+                                               model=model, mode=budget["apiMode"])
                     response.raise_for_status()
                     data = strict_json(response.content.decode())
                     text, tool = _parse(data, allow_lookup="tools" in body, seen=seen)
@@ -170,7 +173,6 @@ class SavedDiscussion:
                         lifecycle({"transition": "outcome_unknown"})
                     return AgentRuntimeResult(status="error", error_code="provider_response_unavailable",
                                               model_calls=calls, observed_model_call_count=index + 1)
-                request_id = str(uuid4())
                 calls.append(map_hermes_observer_to_model_call(dict(
                     api_request_id=request_id, model=model, response_model=data.get("model"),
                     provider=provider, api_mode=budget["apiMode"], started_at=started,

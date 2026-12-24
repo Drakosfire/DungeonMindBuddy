@@ -472,6 +472,11 @@ includes private prompts, history, provider outputs and source passages.
 Never log the clipboard payload. Preserve the legacy single-attempt JSON
 reader and list missing evidence in new exports.
 
+Saved discussion captures Responses HTTP bodies. An injected Rules-only child
+may expose only prepared requests and native SDK replies.
+Label that format separately from raw HTTP, retain each lookup with its
+producing call and leave interrupted replies absent.
+
 Place Explore trace beside Copy trace. Both controls wrap in narrow docks.
 Open a focused full-window dialog without changing the active conversation
 or editor. Default to the first step with the full sequence accessible.
