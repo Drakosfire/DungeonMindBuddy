@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import logging
+from time import monotonic
 from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
@@ -20,7 +22,7 @@ class RulesOnlyRuntime:
         self.service, self.request, self.submitted_intent = service, request, submitted_intent
         self.turn, self.world_id = turn, turn.world_id
         self.expected_conversation_id = turn.conversation_id
-        self.fence = SimpleNamespace(renewer=renewer)
+        self.fence = SimpleNamespace(renewer=renewer, service=service)
         self.budget = budget
         self.last_provider_attempt_id = self.producing_provider_attempt_id = None
         self.build_claim_evidence = {}
@@ -29,6 +31,51 @@ class RulesOnlyRuntime:
         self.context_capture = None
         self.rules_runtime = NativeRulesRuntime(self, rules_capability(graph=False))
         self._entered = self._received = self._captured = False
+
+    def run_observed(self, run, invocation):
+        from .agent_context_trace_collector import ContextTraceCollector
+        from .provider_transcript import _persist
+
+        self._calls = {}
+        self._started = monotonic()
+        try:
+            self.context_capture = ContextTraceCollector(self.fence)
+        except Exception:
+            logging.getLogger(__name__).warning("Rules trace unavailable")
+        try:
+            return run(self.invocation(invocation), self.authorize, request_budget=self.budget,
+                       on_graph_operation=self.broker_operation,
+                       on_provider_lifecycle=self.record_lifecycle,
+                       on_native_provider_reply=self.capture_native_provider_reply,
+                       native_rules_capture_required=True)
+        finally:
+            _persist(self, self._calls)
+
+    def _record(self, transition, *, view=None, reply=None, lookup=None):
+        # The child exposes its prepared request and exact native IPC reply,
+        # never HTTP headers or an unvalidated provider error.
+        if getattr(self, "context_capture", None) is None:
+            return
+        try:
+            key = str(self.last_provider_attempt_id)
+            now = (monotonic() - self._started) * 1000
+            if view is not None:
+                self._calls[key] = dict(
+                    provider_attempt_id=key, provider=view["provider"], model=view["model"],
+                    api_mode=view["apiMode"], request=view["payloadJson"], start_ms=now,
+                    response_format="native_provider_reply", application=[],
+                )
+            call = self._calls[key]
+            if lookup is not None:
+                call["application"].append(dict(operation="lookup_rules", outcome=lookup["resultJson"],
+                                                dispatch_ms=now))
+                return
+            call.update(phase=transition, elapsed_ms=now-call["start_ms"])
+            if reply is not None and reply.status != "failed":
+                from .native_rules_capture import encode_native_reply_wire
+                call["response"] = encode_native_reply_wire(reply).decode("utf-8")
+        except Exception:
+            logging.getLogger(__name__).warning("Rules provider record unavailable")
 
     def _is_build_turn(self):
         return False
@@ -92,6 +139,8 @@ class RulesOnlyRuntime:
                         raise ValueError("Rules-only input includes a foreign tool call")
             self.last_provider_attempt_id = uuid4()
             accepted = self.rules_runtime.authorize(view)
+            if accepted:
+                self._record("authorized", view=view)
             self._entered = self._received = self._captured = False
             return accepted
         except Exception as exc:
@@ -106,6 +155,7 @@ class RulesOnlyRuntime:
         if not accepted:
             self.failure = ValueError("Rules-only provider reply was not durably captured")
         else:
+            self._record("complete", reply=reply)
             self._captured = True
             if reply.status == "answered":
                 self.producing_provider_attempt_id = self.last_provider_attempt_id
@@ -116,6 +166,8 @@ class RulesOnlyRuntime:
             if self.failure is not None or self.last_provider_attempt_id is None:
                 return False
             transition = lifecycle.get("transition")
+            if transition in {"sdk_entered", "response_received", "known_not_sent", "outcome_unknown"}:
+                self._record(transition)
             if transition == "sdk_entered":
                 if self._entered:
                     raise ValueError("Rules-only SDK entry was already acknowledged")
@@ -139,7 +191,9 @@ class RulesOnlyRuntime:
     def broker_operation(self, message):
         if self.failure is not None or not self._received or message.get("toolName") != "lookup_rules":
             raise ValueError("Rules-only has no authority for this tool operation")
-        return self.rules_runtime.lookup(message)
+        result = self.rules_runtime.lookup(message)
+        self._record("complete", lookup=result)
+        return result
 
     def complete(self, turn):
         if (self.failure is not None or not self._received or self.producing_provider_attempt_id is None):

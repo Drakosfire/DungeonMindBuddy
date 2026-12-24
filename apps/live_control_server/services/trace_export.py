@@ -24,6 +24,8 @@ def export_attempt(trace, service):
     missing = set()
     for call in calls:
         key = call["provider_attempt_id"]
+        if call.get("response_format") == "native_provider_reply":
+            gaps.append(f"{key} · native SDK reply only, raw HTTP and usage unavailable")
         if call.get("phase") != "complete" or "response" not in call:
             gaps.append(f"{key} · {call.get('omission', call['phase'])}")
     for event in trace.observations:

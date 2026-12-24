@@ -110,6 +110,7 @@ class RulesOnlyProvider(FakeRuntime):
 
 
 def case(tmp_path, monkeypatch, surface, *, note="Preserve my saved note.", historical_session=False):
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
     managed = create_world_container(name="Rules-only World")
     world = managed.world_id
     plan = create_world_plan(title="Keep this Plan", world_id=world)
@@ -183,6 +184,18 @@ def test_real_rules_only_parent_atomic_completion_reopen_and_zero_read_replay(
     turns = service.list_turns(request.owner_scope.world_id,
         service.get_world_pointer(request.owner_scope.world_id).active_conversation_id)
     completed = turns[-1]
+    from apps.live_control_server.services.trace_export import export_attempt
+    trace, = service.list_context_trace_attempts(world_id=request.owner_scope.world_id, turn_id=getattr(completed, "envelope", completed).turn_id)
+    exported = export_attempt(trace, service)
+    calls = exported["calls"]
+    assert len(calls) == (1 if mode == "unused" else 3), exported["gaps"]
+    for call in calls:
+        assert json.loads(call["response"])["requestSha256"] == sha256(call["request"].encode()).hexdigest()
+    if mode != "unused":
+        for previous, following in zip(calls, calls[1:]):
+            step, = previous["application"]
+            assert step["operation"] == "lookup_rules"
+            assert step["outcome"] == json.loads(following["request"])["input"][-1]["output"]
     assert read_retained() == retained
     if surface == "plan":
         assert response.primary_work.content_basis is not None
@@ -211,6 +224,7 @@ def test_real_rules_only_parent_atomic_completion_reopen_and_zero_read_replay(
     monkeypatch.setattr(rules_lookup,"query_rules",forbidden)
     monkeypatch.setattr(rules_lookup,"admitted_bundle",forbidden)
     replay = execute(runtime, replay=True)
+    assert export_attempt(trace, service)["calls"] == calls
     assert replay.answer.text == response.answer.text
     if surface == "play":
         assert replay.play_source_context.basis == response.play_source_context.basis
@@ -260,6 +274,12 @@ def test_rules_only_rejects_foreign_authority_unproved_output_and_unsafe_redispa
     assert turn.assistant_text is None and turn.completion is None
     assert read_retained() == retained
     assert len(reads) == (0 if failure in {"foreign_model","foreign_tool","changed_bytes","body_model","tool_schema","output_limit"} else 1)
+    if failure in {"unknown_outcome", "missing_capture"}:
+        from apps.live_control_server.services.trace_export import export_attempt
+        trace, = service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)
+        last = export_attempt(trace, service)["calls"][-1]
+        assert last["phase"] == ("outcome_unknown" if failure == "unknown_outcome" else "response_received")
+        assert "response" not in last
     if reads:
         with pytest.raises(AgentTurnServiceError):
             execute(runtime)

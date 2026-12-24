@@ -9794,12 +9794,7 @@ def execute_agent_turn(
                 if not callable(guarded_run):
                     raise AgentTurnServiceError("Rules-only execution requires a guarded native runtime.",
                         code="rules_execution_unavailable", status_code=503, provider_dispatched=False)
-                result = guarded_run(rules_only_adapter.invocation(invocation), rules_only_adapter.authorize,
-                    request_budget=rules_only_adapter.budget,
-                    on_graph_operation=rules_only_adapter.broker_operation,
-                    on_provider_lifecycle=rules_only_adapter.record_lifecycle,
-                    on_native_provider_reply=rules_only_adapter.capture_native_provider_reply,
-                    native_rules_capture_required=True)
+                result = rules_only_adapter.run_observed(guarded_run, invocation)
             else:
                 result = run_with_private_evidence(
                     selected_runtime, invocation,
