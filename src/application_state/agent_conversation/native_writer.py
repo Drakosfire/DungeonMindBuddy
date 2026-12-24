@@ -750,6 +750,14 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
                 compact_graph_qualifications=authorization.compact_plan_graph_qualifications,
                 deduplicate_recap_prose=authorization.deduplicate_plan_recap_prose,
             )}
+            if messages[-1] != expected_message and prose_work.get("related_authored_pages"):
+                from .evidence_selection import plan_wire
+                prose_work = plan_wire(prose_work)
+                expected_message = {"role": "user", "content": render_plan_evidence(
+                    prose_frame, prose_work,
+                    compact_graph_qualifications=authorization.compact_plan_graph_qualifications,
+                    deduplicate_recap_prose=authorization.deduplicate_plan_recap_prose,
+                )}
             if len(prose) != 1 or messages[-1] != expected_message:
                 raise ValueError('Plan writer prose differs from its exact admitted evidence')
     if (authorization.compact_plan_editor_prose or authorization.compact_plan_graph_qualifications
@@ -809,14 +817,21 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     variant_passage_review = format_name in VARIANT_PASSAGE_FORMATS
     variant_edits = format_name in {VARIANT_EDITS_FORMAT, VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS}
     variant_format = variant_edits or format_name == VARIANT_WRITER_FORMAT
+    from .evidence_selection import build_wire, indexed_build
     expected_wire_work = (build_work_view(expected_work,prefix,include_variant=variant_format,
         variant_edits=variant_edits, variant_passage_review=variant_passage_review,
-        bind_lore_page="lore_page_destination" in work_frame["build_work"]) if build_local
+        bind_lore_page="lore_page_destination" in work_frame["build_work"],
+        selected_passages=indexed_build(work_frame)) if build_local
         else {k: v for k, v in expected_work.items() if k != 'schema'} if prefix.policy.action.surface_id == 'world'
         else play_work_view(expected_work) if play_local
         else prose_work if prose_work is not None
         else plan_work_view(expected_work,prefix) if authored_local else expected_work)
     from .evidence_selection import indexed, page_wire, selected_sessions
+    if authored_local and prose_work is None and indexed(work_frame):
+        from .evidence_selection import plan_wire
+        expected_wire_work = plan_wire(expected_wire_work)
+    if build_local and indexed_build(work_frame):
+        expected_wire_work = build_wire(expected_wire_work)
     if prefix.policy.action.surface_id == "world" and (indexed(work_frame) or selected_sessions(work_frame)):
         expected_wire_work = page_wire(expected_wire_work, authorization.discussion_saved)
     if t.canonical_sha256(work_frame) != t.canonical_sha256(expected_wire_work):

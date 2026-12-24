@@ -592,9 +592,13 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 or authorization.plan_dialogue or adventure_revision_discussion(execution)):
             segments.append(DraftDiscussionV1.model_validate(row))
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
-            from .evidence_selection import bind_page, indexed
+            from .evidence_selection import bind_native_page, bind_page, indexed, indexed_build
             passage = None
-            if row.get("kind") == "related_page_claim" and indexed(evidence.output_work_frame):
+            selected_build = evidence.build_local and indexed_build(evidence.output_work_frame)
+            if row.get("kind") == "related_page_claim" and (selected_build or (
+                    execution.policy.action.surface_id == "plan" and indexed(evidence.output_work_frame))):
+                row, passage = bind_native_page(row, evidence.work_frame, evidence.output_work_frame)
+            elif row.get("kind") == "related_page_claim" and indexed(evidence.output_work_frame):
                 row, passage = bind_page(row, evidence.work_frame)
             if execution.policy.action.surface_id != 'build':
                 from .build_related_pages import discussion_page_read_enabled
@@ -612,14 +616,24 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             if evidence.build_local:
                 from .native_build_work_view import resolve_selectors
                 row=resolve_selectors(row,evidence.work_frame)
+                if selected_build and row["kind"] == "saved_source_claim":
+                    if set(row) != {"kind", "text", "section_read_ids"}:
+                        raise ValueError("Saved claims require section selections only")
+                    by_id = {str(read.read_id): read.text for read in evidence.saved_sections}
+                    if any(key not in by_id for key in row["section_read_ids"]):
+                        raise ValueError("Unadmitted section selection")
+                    row["supporting_quotes"] = [by_id[key] for key in row["section_read_ids"]]
             segment,citation=normalize_native_segment(row,draft_record=evidence.draft_record,
-                passage=passage, projected_pages=execution.policy.action.surface_id == 'world',
+                passage=passage, projected_pages=passage is not None or execution.policy.action.surface_id == 'world',
                 saved_sections=evidence.saved_sections,related_pages=evidence.related_pages,source_basis=getattr(receipt.work_context,'source_basis',None),index=len(segments))
             segments.append(segment)
             if citation is not None:
                 saved_cites.append(citation)
         elif row.get('kind') == 'statblock_pdf_claim':
             from .native_build_work_view import resolve_statblock_pdf_quote
+            from .evidence_selection import indexed_build, bind_pdf
+            if evidence.build_local and indexed_build(evidence.output_work_frame):
+                row = bind_pdf(row, evidence.work_frame)
 
             if (execution.policy.action.surface_id != 'build' or not evidence.build_local
                     or set(row) != {'kind', 'source', 'quote'}):

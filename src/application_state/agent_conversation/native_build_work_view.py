@@ -80,7 +80,7 @@ def variant_output_version(work_frame):
 
 
 def semantic_frame(host, execution, *, include_variant=False, variant_edits=False,
-                   variant_passage_review=False, bind_lore_page=False,
+                   variant_passage_review=False, bind_lore_page=False, selected_passages=False,
                    retained_raw_markdown=False):
     from .build_primary_context import NATIVE_WORK_SCHEMA
     from .model_markdown import project_model_markdown
@@ -171,10 +171,11 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
         from .plan_objective import SELECTION_GUIDANCE
         work['plan_requirements'] = SELECTION_GUIDANCE
     if 'related_authored_pages' in host:
+        from .model_markdown import project_retained_source_markdown
         related = host['related_authored_pages']
         work['related_pages'] = [{'selection': aliases[row['read_id']],
             'title': row['page']['title'], 'visibility': row['page']['visibility'],
-            'markdown': authored_text(row['markdown'])} for row in related['pages']]
+            'markdown': (project_retained_source_markdown if selected_passages else authored_text)(row['markdown'])} for row in related['pages']]
         work['related_page_availability'] = [{'title': row['page']['title'],
             'visibility': row['page']['visibility'], 'acquisition': row['acquisition']}
             for row in related['availability']]
