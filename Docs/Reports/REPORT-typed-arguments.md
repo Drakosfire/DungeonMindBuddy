@@ -62,3 +62,18 @@ A separate isolated Elderwyld replay used controlled Jev and the exact retained 
 The isolated Elderwyld B04 follow-up saved one populated Session 32 recap in the correct campaign. All 51 existing pages remained unchanged and the transcript reopened. [Registration](https://github.com/Drakosfire/DungeonOverMind/pull/391) retained the earlier discussion and Domain decisions and controlled both Actions because the menu changed. Only the writer was live. It took 2.129 s with 665 input and 203 output tokens versus the historical 3.550 s with 524 and 162. Estimated list cost was $0.0001680 versus $0.0001334. One observation cannot establish a speedup or routing quality. The private walkthrough is Elderwyld-Typed-Recap.html.
 
 In the signed-in isolated test World, the follow-up correctly resolved “thirty-two” from discussion despite a background session. No campaign was available, so no recap was saved there. A subsequent ordinary document request saved the event and opened the correct text in Build. Retain the test chat. Hosted recap persistence remains unverified.
+
+## Typed document edit
+
+[Main #8939](https://github.com/Drakosfire/DungeonMindBuddy/pull/8939) and [serving port #8940](https://github.com/Drakosfire/DungeonMindBuddy/pull/8940) both passed 78 focused database-backed cases. The writer resolves recap qualifiers from the admitted discussion and pending clarification. The host checks the saved target, revision, binding and exact patch. A title inside patch content needs independent previous-result proof. Pending campaign identifiers cannot silently select unbound lore. This can require clarification when a title also appears in replacement text.
+
+[OverMind #392](https://github.com/Drakosfire/DungeonOverMind/pull/392) reused the existing seven-turn isolated Elderwyld journey. Four controlled discussion turns preceded save, edit and Undo. The final three Domain results and Undo writer were replayed, Actions controlled and retained creation adapted to supply the literal session number. The edit writer alone ran live. It received all five earlier exchanges, appended the exact paragraph to the same Session 32 recap and Undo restored the original body. The transcript reopened after each turn and all 51 original pages stayed unchanged. The private Elderwyld-Typed-Edit.html and JSON retain the compared requests and responses.
+
+| Edit writer | Seconds | Input | Output | Reasoning included in output | Estimated USD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Historical measurement | 1.412 | 699 | 39 | 0 | 0.0000894 |
+| Typed qualifiers | 2.972 | 871 | 302 | 241 | 0.0002381 |
+
+Both used GPT-6 Luna with zero cached input, priced at repository list rates. The starting saved text matched exactly. The slower sample warrants monitoring. This single comparison cannot isolate the timing cause or establish end-to-end routing quality.
+
+[Deployment 51664830978](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51664830978) confirmed live revision 7decd690a0f. In the signed-in isolated test World, Graph conversation changed the body of Dawn Courier from dawn to dusk. Build opened the same saved document with dusk. “Undo that edit” in the same conversation from Build marked the edit undone. Reload showed the original dawn text. Both traces were retained. This verifies ordinary document editing across pages. Recap persistence was exercised separately in the Elderwyld copy.
