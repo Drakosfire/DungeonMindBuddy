@@ -69,6 +69,7 @@ class ConnectedRequest(GraphRequest):
     link: tuple[str, str] | None = None
     dispatch: Dispatch | None = field(default=None, kw_only=True)
     dialogue: tuple[dict, ...] = field(default=(), kw_only=True)
+    needs_arguments: bool = field(default=False, kw_only=True)
     tool = CREATE_CONNECTED.key
     kind = "create_and_connect"
     step = None  # This single native operation already owns the turn's root key.
@@ -217,7 +218,7 @@ def supplied_name(command, name):
     return (isinstance(name, str) and name.strip() and name == name.strip() and name.isprintable()
             and len(name.encode()) <= explorer.MAX_NAME_BYTES
             and name.casefold() not in {"him", "her", "them", "it", "that", "this", "there"}
-            and any(re.search(r"(?<![\w'-])" + re.escape(name) + r"(?![\w'-])", t) for t in texts))
+            and any(re.search(r"(?<![\w'-])" + re.escape(name) + r"(?=[’']s\b|(?![\w’'-]))", t) for t in texts))
 
 
 def selected_add(message, dialogue):
@@ -266,8 +267,8 @@ def selected_connected(message, dialogue):
         if (supplied_name(direct, direct.name) and supplied_name(direct, direct.existing)
                 and direct.predicate and (not direct.link or supplied_name(direct, direct.link[0]))):
             return direct
-        return replace(direct, name="")
-    return ConnectedRequest(message, "", "", "", "", "", dialogue=dialogue)
+        return replace(direct, needs_arguments=True)
+    return ConnectedRequest(message, "", "", "", "", "", dialogue=dialogue, needs_arguments=True)
 
 
 async def resolve_connected(action, command):
@@ -280,6 +281,10 @@ async def resolve_connected(action, command):
     fields = dict(name=text, kind=dict(**text, enum=["person", "location", None]), existing=text,
                   new_object_end=dict(**text, enum=["source", "target", None]), predicate=text,
                   additional_target=text, additional_predicate=text, complete=dict(type="boolean"))
+
+    def changes_name(original, proposed):
+        return supplied_name(command, original) and original != proposed
+
     def validate(answer):
         if not isinstance(answer, dict) or answer.keys() != fields.keys():
             raise ValueError("Invalid connected creation fields")
@@ -287,6 +292,9 @@ async def resolve_connected(action, command):
         target, extra = answer["additional_target"], answer["additional_predicate"]
         if (answer["complete"] is not True or answer["kind"] not in ("person", "location")
                 or (command.object_kind and command.object_kind != answer["kind"])
+                or changes_name(command.name, answer["name"])
+                or changes_name(command.existing, answer["existing"])
+                or (command.link and changes_name(command.link[0], target))
                 or (command.new_object_end and command.new_object_end != answer["new_object_end"])
                 or (command.predicate and command.predicate != label)
                 or (command.link and (not target or extra != command.link[1]))
@@ -297,7 +305,7 @@ async def resolve_connected(action, command):
                 or ((target is not None or extra is not None)
                     and not (supplied_name(command, target) and isinstance(extra, str) and valid_label(extra)))):
             return None, {}
-        return replace(command, name=answer["name"], object_kind=answer["kind"], existing=answer["existing"],
+        return replace(command, needs_arguments=False, name=answer["name"], object_kind=answer["kind"], existing=answer["existing"],
                        new_object_end=answer["new_object_end"], predicate=label, kinship=label == "sibling_of",
                        link=(target, extra) if target else None), {}
 
@@ -1146,7 +1154,8 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
     elif recovery:
         raise GraphWriteUnverified("No frozen relationship was found for this request. Nothing was resubmitted.")
     else:
-        if isinstance(command, (AddRequest, ConnectedRequest)) and not command.name:
+        if ((isinstance(command, AddRequest) and not command.name)
+                or (isinstance(command, ConnectedRequest) and command.needs_arguments)):
             connected = isinstance(command, ConnectedRequest)
             resolve = resolve_connected if connected else resolve_add
             try:

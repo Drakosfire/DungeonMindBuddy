@@ -2499,3 +2499,30 @@ def test_connected_prior_endpoints(explorer, monkeypatch):
                           world_id="managed", turn_id=str(key), trace=None, transport=None,
                           calls=[], renew=lambda: None, run_action=inspect)
     assert result == "checked"
+
+
+@pytest.mark.parametrize("message", [SIBLING, COMPOUND])
+@pytest.mark.parametrize("apostrophe", ["'", "’"])
+def test_direct_sibling_needs_no_writer(message, apostrophe):
+    selected = connect.selected_connected(message.replace("'", apostrophe), ())
+    assert selected.existing == "Elira" and not selected.needs_arguments
+
+
+@pytest.mark.parametrize("new,existing,substitute", [
+    ("Corvin Vale", "her", {"name": "Other Person"}),
+    ("him", "Elira Vale", {"existing": "Other Person"}),
+])
+def test_connected_keeps_explicit_names(monkeypatch, new, existing, substitute):
+    from apps.live_control_server.services import action_arguments
+    rows = (dict(role="user", content="Corvin Vale, Elira Vale and Other Person"),)
+    command = connect.selected_connected(
+        f"Create a person named {new} and connect it to {existing} as sibling of.", rows)
+    assert command.needs_arguments
+
+    async def resolve(action, state, **kwargs):
+        assert kwargs["validate"](sibling_arguments(**substitute))[0] is None
+        return kwargs["validate"](sibling_arguments())[0]
+
+    monkeypatch.setattr(action_arguments, "resolve_arguments", resolve)
+    result = asyncio.run(connect.resolve_connected(None, connect.replace(command, dispatch=object())))
+    assert (result.name, result.existing) == ("Corvin Vale", "Elira Vale")
