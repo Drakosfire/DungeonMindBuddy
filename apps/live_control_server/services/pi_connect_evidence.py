@@ -246,15 +246,16 @@ async def resolve(action, command, hits=None):
         for label in graph["capabilities"]["allowed_predicates"]:
             if permitted(graph["capabilities"], label) and any(name_matches(label.replace("_", " "), command.message.casefold())):
                 for source, target in (("a", "b"), ("b", "a")):
-                    decisions[f"fact_{len(decisions)}"] = dict(action="connect", source=source, target=target, counterpart=target, predicate=label)
+                    decisions[f"fact_{len(decisions)}"] = dict(action="connect", source=source, target=target, predicate=label)
     if decisions:
         options = {k: f"{refs.labels[v['source']]} → {v['predicate'].replace('_',' ')} → {refs.labels[v['target']]}"
                    for k, v in decisions.items()}
         options.update(interpret="The requested fact is not listed or needs context.", unknown="Role or direction is unspecified.")
-        choice = await identity_decision(action, state, options,
-            "Which entire directed relationship is specified? Keep role modifiers. Preserve unresolved names as groups.")
+        choice, counterpart = await identity_decision(action, state, options,
+            "Which entire directed relationship is specified? Keep role modifiers. Preserve unresolved names as groups.",
+            counterparts=refs.labels)
         if choice in decisions:
-            return directed(command, action.envelope, refs, decisions[choice])
+            return directed(command, action.envelope, refs, dict(decisions[choice], counterpart=counterpart))
         if choice == "unknown":
             return action.declined
     actions = ["missing_relationship"]

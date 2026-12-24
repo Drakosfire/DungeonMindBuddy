@@ -95,7 +95,7 @@ class Wire(httpx2.AsyncBaseTransport):
                 selected = next(k for k, text in labels.items() if text == "Elira Vale → allied with → Northern Watch")
             else:
                 selected = "unknown"
-        choices = {"action": selected}
+        choices = {"action": selected, "counterpart":"b"}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
             "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
@@ -370,10 +370,10 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     monkeypatch.setattr(graph, "action_candidates", competing)
     offers = []
 
-    async def decide(action, state, options, instruction):
+    async def decide(action, state, options, instruction, *, counterparts=None):
         offers.append(options)
         if "unknown" in options:
-            return next(k for k, value in options.items() if value == "elira → allied with → Northern Watch")
+            return next(k for k, value in options.items() if value == "elira → allied with → Northern Watch"), next(k for k,v in counterparts.items() if v=="Northern Watch")
         if scenario == "preview_reverse":
             return "reverse"
         if scenario in {"cancel", "lost_cancel"}:
@@ -2585,3 +2585,20 @@ def test_connect_history_with_two_named_endpoints(monkeypatch, request_text, rol
         assert result == "clarify"
     else:
         assert result.predicate == "mentor_of"
+
+
+def test_catalog_fact_direction_must_match_independent_same_call_selection():
+    from types import SimpleNamespace
+    graph = dict(revision_id="rev", nodes=[dict(id=n, presentation=dict(recorded_names=[n]))
+                 for n in ("Ash", "Briar")], completeness={},
+                 capabilities=dict(connect=True, allowed_predicates=["mentor_of"], allows_custom_predicates=False))
+    calls = []
+    async def decide(request):
+        calls.append(request)
+        fact, target = request.questions
+        assert target.name == "counterpart"
+        return {"action":next(k for k,v in fact.option_descriptions.items() if v == "Briar → mentor of → Ash"),
+                "counterpart":next(k for k,v in target.option_descriptions.items() if v == "Briar")}
+    action = SimpleNamespace(envelope=dict(graph=graph), decide=decide, previous_user_messages=())
+    output = asyncio.run(facts.resolve(action, connect.ConnectRequest("Connect Ash as mentor of Briar.")))
+    assert len(calls) == 1 and "Nothing changed" in output

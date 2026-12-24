@@ -659,12 +659,19 @@ def ask_identity(pending):
                          pending)
 
 
-async def identity_decision(action, state, options, instruction):
+async def identity_decision(action, state, options, instruction, *, counterparts=None):
     from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
+    questions = [ChoiceDecisionQuestion(name="action", options=tuple(options),
+        option_descriptions=options, question=instruction)]
+    if counterparts is not None:
+        choices = {**counterparts, "unsure":"No single target is specified."}
+        questions.append(ChoiceDecisionQuestion(name="counterpart", options=tuple(choices),
+            option_descriptions=choices,
+            question="Which object does the requested relationship point to? For a role, whose role holder is described?"))
     request = DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
-        questions=(ChoiceDecisionQuestion(name="action", options=tuple(options),
-            option_descriptions=options, question=instruction),))
-    return (await action.decide(request))["action"]
+        questions=tuple(questions))
+    answers = await action.decide(request)
+    return answers["action"] if counterparts is None else (answers["action"], answers["counterpart"])
 
 
 async def classify_continuation(action, pending, turn_id, message):
