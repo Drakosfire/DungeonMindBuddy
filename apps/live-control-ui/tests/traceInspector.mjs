@@ -15,9 +15,10 @@ try{
   candidate_1:{selected:'exclude'},candidate_2:{selected:'include'}}})
  const stream='data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'message',content:[
   {type:'output_text',text:JSON.stringify({answer_segments:[{text:'The lock opened. <img src=x>'}]})}]}]}})+'\n\n'
+ const partial='data: {"type":"response.in_progress"}\n\n'
  const calls=[{model:'Jev',request,response},{model:'Writer',request:JSON.stringify({input:[
   {role:'system',content:'Use the records.'},{role:'user',content:'{"user_question":"What happened?"}'}],
-  tools:[{name:'read_source'}]}),response:stream},{model:'Missing',request,omission:'No retained reply'}]
+  tools:[{name:'read_source'}]}),response:stream},{model:'Interrupted',request:'{}',response:partial},{model:'Missing',request,omission:'No retained reply'}]
  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',
   calls:calls.map((c,i)=>({...c,provider_attempt_id:String(i),application:[]})),
   trace:{schema:'dmb_turn_context_trace_v1',observations:[]},gaps:[]}))
@@ -41,5 +42,11 @@ try{
  assert.equal(await display.locator('img').count(),0)
  await display.getByText('Tools · 1',{exact:true}).click()
  await display.getByText('1 · read source · 1',{exact:true}).waitFor({timeout:1500})
+ assert.match(await display.innerText(),/No structured final response identified/)
+ for(const [model,text] of [['Writer',stream],['Interrupted',partial]]){
+  const card=display.locator('article').filter({has:page.getByRole('heading',{name:model,exact:true})})
+  await card.getByText('Exact serialized response',{exact:true}).click()
+  assert.equal(await card.locator('pre:visible').textContent(),text)
+ }
  assert.deepEqual(errors,[])
 }finally{await browser.close()}
