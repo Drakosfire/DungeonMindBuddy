@@ -829,3 +829,24 @@ Set DMB_CANVAS_DIR for a different directory or use --canvas-tsx where the
 exporter accepts explicit targets. Review benchmark reports and payload JSON
 directly. The retained TSX shells use an older editor viewer format and are
 available for historical replay.
+
+## Review retained traces offline
+
+Run `python -m evals.trace_collection cases.json review.html` from Buddy.
+Use a new private output path outside the repo. This reads local evidence
+only. It embeds the shipped Trace Explorer, never a second renderer.
+
+```json
+{
+  "builds": ["Candidate", "Baseline"],
+  "cases": [
+    {"title": "A01", "paths": ["candidate/run/group-10/A01", "baseline-copy.json"]}
+  ]
+}
+```
+
+Paths relative to the manifest identify a single-attempt Send folder with
+its original sibling artifacts directory or a Buddy JSON trace export.
+Only combine matching questions in a row. Retained prompt references must
+match their SHA-256. Saved interpretations cannot recover missing raw responses.
+Keep the manifest and HTML private. They can contain campaign text.
