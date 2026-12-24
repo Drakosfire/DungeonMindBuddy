@@ -674,3 +674,29 @@ def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
                     assert all(alias.name.split(".")[0] in sys.stdlib_module_names for alias in item.names)
                 if isinstance(item, ast.Constant) and isinstance(item.value, str):
                     assert item.value not in keys
+
+
+@pytest.mark.parametrize("menu,followup,expected", [
+    (("write_document", "edit_document"), True, "destination_v2"),
+    (("write_document",), True, "destination_v2"),
+    (("edit_document",), True, "destination_v1"),
+    (("write_document", "edit_document"), False, None),
+    ((), True, None),
+])
+def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, followup, expected):
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    adapter = _adapter("workspace", "owner")
+    adapter.fence = None
+    adapter.request.message = "Here are my notes."
+    adapter.request.world_question = True
+    adapter.native_source_authority = object()
+    adapter.native_query = NativePlayWorldPendingV1(managed_world_id="mill", question=adapter.request.message)
+    adapter.submitted_intent = SimpleNamespace()
+    adapter.authorize_saved_context = lambda: None
+    monkeypatch.setattr(opening, "pending_offer", lambda *_: menu)
+    history = (dict(role="user", content="Help me."), dict(role="assistant", content="Go ahead."))
+    dispatch = PlanJevDispatch(adapter, (), dialogue=history if followup else (),
+                               allowed_operations=("discover_more", "finish_retrieval"))
+    assert dispatch.parent.authoring_intent == expected
