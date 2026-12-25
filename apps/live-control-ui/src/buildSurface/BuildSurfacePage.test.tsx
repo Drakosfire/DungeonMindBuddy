@@ -1853,7 +1853,7 @@ describe("BuildSurfacePage", () => {
         read.mockClear();
         if (scenario==="dirty") type();
         let finish!: (value:typeof original)=>void;
-        read.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+        read.mockResolvedValue(snapshot("Dawn",3)).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
         act(()=>observeDocumentReceipt(notice));
         expect(read).toHaveBeenCalledTimes(scenario==="dirty"?0:1);
         if (scenario==="typing during read") type();
@@ -1866,9 +1866,12 @@ describe("BuildSurfacePage", () => {
         if (scenario!=="dirty") await act(async()=>{finish(snapshot("Dawn",3));});
         if (scenario==="clean") {
           await screen.findByText("Dawn");
-          read.mockResolvedValue(snapshot("Dusk",4));
+          expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("Dawn");
+          read.mockClear().mockResolvedValue(snapshot("Dusk",4));
           act(()=>observeDocumentReceipt({...notice,undone:true}));
-          await screen.findByText("Dusk");
+          expect(read).toHaveBeenCalledTimes(1);
+          expect(read.mock.calls[0][0]).toBe(DOC_ID);
+          await waitFor(()=>expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("Dusk"));
         } else if (scenario==="switch World") {
           read.mockClear();
           act(()=>observeDocumentReceipt({...notice,undone:true}));
