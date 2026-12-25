@@ -447,3 +447,6 @@ def test_node_evidence_hides_unadmitted_ids_but_retains_incoming_endpoints(inspe
     assert [node["node_id"] for node in visible["nodes"]] == [
         inspection.objects["endpoint"]
     ]
+    assert not visible["nodes"][0]["evidence_ref_ids"]
+    assert not visible["nodes"][0]["source_artifact_ids"]
+    assert not visible["source_anchors"]
