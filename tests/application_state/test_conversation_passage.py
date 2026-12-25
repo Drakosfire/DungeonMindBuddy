@@ -2090,3 +2090,23 @@ def test_passage_title_answer(chat, mode):
     assert chat.post(repeat=True) == result
     chat.undo(result)
     assert chat.read().markdown == OLD
+
+
+def test_passage_title_then_excerpt_preview(chat):
+    original = OTHER + "\n\n" + OLD
+    chat.save(original)
+    chat.preview = True
+    first = chat.post("workspace", "Preview a correction. Arrival was dawn.")
+    assert first["user_question"]["mode"] == "preview_title"
+    saved = chat.post("build", "Mirathorn", previous=first)
+    choices = saved["user_question"]["choices"]
+    assert {item["detail"] for item in choices} == {OTHER, OLD}
+    chosen = next(item for item in choices if item["detail"] == OLD)
+    label = " · ".join(chosen[k] for k in ("name", "kind", "detail"))
+    preview = chat.post("plan", label, previous=saved, answer=dict(action="select", key=chosen["key"]))
+    assert preview["user_question"]["mode"] == "preview"
+    assert chat.read().markdown == original
+    applied = chat.post("build", "Apply", previous=preview, answer=dict(action="apply"))
+    assert chat.read().markdown == OTHER + "\n\n" + NEW
+    chat.undo(applied)
+    assert chat.read().markdown == original
