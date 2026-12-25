@@ -15,6 +15,37 @@ from apps.live_control_server.integrations.worldkeeper.record_graph_review impor
 from . import native_graph_explorer as graph
 
 
+def _check_followup(request, identity):
+    """Validate the frozen second instruction before deriving its source reference."""
+    from .pi_graph_connect import dependent_id
+
+    if request.next_operation_id != dependent_id(identity):
+        raise ValueError("unexpected dependent Graph operation")
+    # The created ID is not allocated yet. Reuse the connected draft's
+    # target and label validation without fabricating a source object.
+    target = graph.NativeGraphExplorerCreateAndConnectRequest(
+        managed_world_id=identity.managed_world_id,
+        native_world_id=request.native_world_id,
+        binding_version=request.binding_version,
+        expected_revision_id=request.expected_revision_id,
+        operation_id=request.next_operation_id,
+        kind="create_and_connect",
+        name=request.name,
+        object_kind=request.object_kind,
+        existing_id=request.next_target_id,
+        new_object_end="source",
+        predicate=request.next_predicate,
+    )
+    if graph._normalize_request(target)["predicate"] != request.next_predicate:
+        raise ValueError("noncanonical dependent Graph predicate")
+    if (
+        request.new_object_end == "source"
+        and request.existing_id == target.existing_id
+        and request.predicate == target.predicate
+    ):
+        raise ValueError("duplicate dependent Graph instruction")
+
+
 def _reservation(record, identity, principal, bound):
     graph._require_gm(principal)
     if (
@@ -36,7 +67,13 @@ def _reservation(record, identity, principal, bound):
     }.get(payload["kind"])
     if model is None:
         raise ValueError("unsupported Graph request")
-    normalized = graph._normalize_request(model.model_validate(payload))
+    if (
+        model is graph.NativeGraphExplorerCreateAndConnectRequest
+        and "next_operation_id" in payload
+    ):
+        model = graph.ChainedCreation
+    request = model.model_validate(payload)
+    normalized = graph._normalize_request(request)
     if (
         normalized != payload
         or graph.canonical_json(normalized) != record["request_json"]
@@ -58,11 +95,19 @@ def _reservation(record, identity, principal, bound):
     created = record["created_at"]
     if not isinstance(created, datetime) or created.utcoffset() is None:
         raise ValueError("Graph reservation timestamp must include a time zone")
-    return graph._source_request(
+    source = graph._source_request(
         normalized,
         graph._source_admission_id(identity.operation_id, principal.subject, bound),
         created_at=created.astimezone(UTC),
     )
+    if type(request) is graph.ChainedCreation:
+        _check_followup(request, identity)
+        # Keep the admission ID stable. A changed instruction must conflict
+        # with the original source even if the local checksum was recomputed.
+        source = source.model_copy(
+            update={"foreign_refs": [f"dmb:graph-chain:v1:{record['request_sha256']}"]}
+        )
+    return source
 
 
 def reserved_source(record, *, identity, principal, bound, domain, profile, authorize):

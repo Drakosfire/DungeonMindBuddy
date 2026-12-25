@@ -167,6 +167,17 @@ verified source revision as parent and match the submitted operations.
 Buddy checks the journal readback before returning a review. Preparation
 only publishes evidence. Confirmation and verified readback are separate.
 
+### Binding a second instruction during source recovery
+
+The internal record source builder can reconstruct a chained request.
+It validates the deterministic follow-up operation ID, target and label.
+The first source includes an opaque reference to the exact canonical
+journal request. This binds the second instruction without representing
+the second relationship as a saved fact. The source admission ID stays
+stable across retries. A different target or predicate changes the source
+command and cannot reuse the original admission. Single requests retain
+their original source format. This does not enable chained routing.
+
 ## Confirming a record-backed Add or Connect
 
 The [confirmation service](../../apps/live_control_server/services/native_graph_record_commit.py)
