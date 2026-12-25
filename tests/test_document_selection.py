@@ -31,10 +31,29 @@ def test_bad_selection(changes):
         select("At dusk.", **changes)
 
 
-def test_ambiguous_text_still_needs_a_wider_selection():
-    source = "At dusk. Before dusk."
-    with pytest.raises(ValueError, match="unambiguous"):
-        select(source).apply(source, None)
+@pytest.mark.parametrize("operation,expected", [
+    ("replace", "At dusk. Before dawn."),
+    ("before", "At dusk. Before dawndusk."),
+    ("after", "At dusk. Before duskdawn."),
+])
+def test_ids_identify_the_second_occurrence(operation, expected):
+    header = "---\ntitle: dusk\n---\n"
+    source = header + "At dusk. Before dusk."
+    patch = select(source, operation=operation, first_id=5, last_id=5)
+    assert patch.apply(source, None)[0] == header + expected
+    with pytest.raises(ValueError):
+        patch.apply(source.replace("At", "By"), None)
+
+
+def test_repeated_word_layout_uses_selected_byte_offset(monkeypatch):
+    from application_state.agent_conversation import document_patch
+    source = "Été été été."
+    offsets = []
+    monkeypatch.setattr(document_patch.presentation, "rebind_paragraph",
+                        lambda _, body, start, end, delta: offsets.append((start, end, delta)))
+    patch = select(source, first_id=3, last_id=3)
+    assert patch.apply(source, object())[0] == "Été été dawn."
+    assert offsets == [(12, 17, -1)]
 
 
 @pytest.mark.parametrize(("operation", "expected"), [
