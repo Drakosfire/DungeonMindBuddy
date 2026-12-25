@@ -1986,3 +1986,35 @@ def test_plain_original_preview_apply_undo(chat, changed):
     assert current(NEW) == before + 1
     assert chat.undo(applied) == chat.undo(applied)
     assert current(OLD) == before + 2
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+def test_plain_original_amend(chat):
+    chat.preview = True
+    first = chat.post("workspace", "Preview only. " + MESSAGE)
+    chat.answer = "amend"
+    chat.replacement = "The courier reached the crossing at midday."
+    revised = chat.post("plan", "Use midday instead.", previous=first)
+    assert chat.input["prior_preview"] == NEW
+    assert chat.input["original_paragraph"] == OLD
+    assert chat.replacement in revised["user_question"]["preview"]
+    assert pages.snapshot_page(chat.doc, world_id=WORLD).committed_revision.markdown == OLD
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+@pytest.mark.parametrize("competitor", [False, True])
+def test_plain_original_direct_commit(chat, tmp_path, competitor):
+    from application_state.agent_conversation.revision_output import Reassessment
+
+    def compose():
+        if competitor:
+            other = pages.create_page(world_id=WORLD, title="Another account", require_processing_intent=True)
+            save_page(tmp_path, str(other.page.work_object_id), OTHER)
+        return Reassessment(outcome="revised", replacement=NEW)
+
+    chat.replacement = compose
+    saved = chat.post("workspace", MESSAGE)
+    assert chat.calls[-1] == ("writer",)
+    assert ("saved_passage" in saved) == (not competitor)
+    page = pages.snapshot_page(chat.doc, world_id=WORLD)
+    assert page.committed_revision.markdown == (OLD if competitor else NEW)
