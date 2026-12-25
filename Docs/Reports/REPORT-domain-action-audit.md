@@ -321,3 +321,23 @@ Estimates use $0.042 per million Jev input tokens and $0.10/$0.50 per million Lu
 #9007 verifies discovery without an edit. #9009 and [#9010 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51713749926) add a read-only choice to eligible menus while preserving older readers. Offline Elderwyld replay preserved the Domain request and reproduced identical Action bytes on main and serving. The Action request grew from 5910 to 5988 bytes with one option and three changed descriptions. No new Elderwyld grade follows from this replay.
 
 #9011–#9013 restore the shared conversation toolbar and growing input. In an assigned thread an unseen restored lookup key no longer creates a persistent blank message. The exact lookup continues. A later network failure restores manual checking. The regression recovered a late reply without reposting, then delivered a new question. This does not establish why the original Send lacked a saved outcome.
+
+### Make and destination
+
+Serving 7d9cf9a58fc, [experiment #9022](https://github.com/Drakosfire/DungeonMindBuddy/pull/9022),
+[registration #396](https://github.com/Drakosfire/DungeonOverMind/pull/396), receipt ff877d95ddfd030c7364a408.
+The existing Elderwyld Right Action schedule plus three prep contrasts used 27 fresh shared
+Domain decisions and 54 alternating Action requests on Jev 1.14.0. Both scored 26/27.
+For the original named prep request, the first divergence was Action. Discuss won at
+66% on production. The rewrite chose write_document at 92%. The independent result
+vote still favored chat, which gates editor proposals only. Explicit save and chat-only
+contrasts passed. For notes following a completed refresh, Discuss fell from 62% to
+46%. Creation won at 50%, a raw regression. The strict majority check kept it in
+discussion in offline projection. Preserve the miss. See
+`surface_action_catalog.conversation_work` and `jev_retrieval_contract.selected_world_action`.
+
+Across the seven Make requests, median Action latency was 202 vs 187 ms, p95 259 vs
+205 ms and input tokens 11,366 vs 10,319. Total reported cost including shared calls
+was $0.003661434. Single observations do not establish speed. No writer, save, Undo
+or chained action ran. Hold the rewrite. Test whether distinguishing an instruction
+from supplied material first recovers the notes case without losing named creation.
