@@ -542,3 +542,12 @@ and reload restored its original text and preserved campaign and session.
 The serving branch passed 175 contract and selection tests and 31 focused
 database tests. This single signed-in example does not cover unquoted
 or nested inserts, other edit operations or populated Elderwyld.
+
+### Draft to saved document
+
+Home selected Run for a request to save a draft unchanged. That menu
+could not create a document. The first divergence was Domain. See
+[the routing comparison](../../evals/right-action-intent.md#saving-an-existing-draft-as-a-new-document).
+Ship the document_v4 reader before enabling new ballots. For recovery,
+restore the earlier fresh menu selection and retain the new reader.
+Active-session menus and historical decisions keep their original wording.

@@ -1839,3 +1839,22 @@ def test_new_document_domain_replays_original_criteria_and_preserves_action(doma
         bind_domain_v1(old, current, response)
     with pytest.raises(ValueError):
         bind_domain_v1(new, previous, response)
+
+
+@pytest.mark.parametrize("session, available, expected", [
+    (False, True, "document_v4"),
+    (False, False, "change_v3"),
+    (True, True, "segmented_v1"),
+])
+def test_domain_ballot_limits_document_wording_to_world_creation(session, available, expected):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    source, _, _ = _domain_pair()
+    parent = source.model_copy(update={"capabilities": ("write_document",) if available else ()})
+    dispatch = SimpleNamespace(parent=parent, prepared=None, domain_step=None,
+                               _world_request=prepare_decision(parent), session_opening=session)
+    ballot = PlanJevDispatch.domain_ballot(dispatch)
+    assert ballot.parent.domain_menu == expected
+    question, = ballot._world_request.questions
+    assert ("new document" in question.option_descriptions["make"]) == (expected == "document_v4")
