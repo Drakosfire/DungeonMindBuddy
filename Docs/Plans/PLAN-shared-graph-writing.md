@@ -78,7 +78,9 @@ Discard the token whenever the display, actor or World changes.
 Send the token in `X-Buddy-Graph-Display` alongside `change-v1` on
 confirmation or same-ID recovery. The server checks the principal,
 binding, World scope, parent, verified child, descriptors, Core source
-epoch and APP 0294 document and map generations. An eligible response
+epoch and APP 0294 document and map generations. The verified source
+receipt must account for the only epoch increase since the graph read.
+An eligible response
 adds `display` with a replacement `token` and nullable `node` and `edge`
 in the expanded canvas format. For creation, add the new node and its
 two represented assertions. For a connection, add the directed edge

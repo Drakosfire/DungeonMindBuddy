@@ -334,11 +334,14 @@ def _creation(visible, record, saved):
     return graph.AdmittedGraphCreation(visible.entity_id, name.value.value)
 
 
-def _display_edit(context, source, payload, visible, relationship):
+def _display_edit(context, source, payload, visible, relationship, *, admission_epoch):
     """Use only Core's admitted facts from the exact, current saved child."""
     if (
         visible.current_revision_id != visible.child_revision_id
         or source.request.expected_parent_revision_id != payload["expected_revision_id"]
+        # Recovery verified the exact source receipt. Only its admission
+        # may account for the epoch increase from the previous display.
+        or visible.source_epoch != admission_epoch
     ):
         return None
     node = edge = None
@@ -429,7 +432,10 @@ def _committed(
         # The saved child and the current admission pin can differ on replay.
         result["admitted_revisions"] = graph.AdmittedGraphRevisions(
             payload["expected_revision_id"], saved.child_revision_id, visible.current_revision_id,
-            _display_edit(context, source, payload, visible, relationship),
+            _display_edit(
+                context, source, payload, visible, relationship,
+                admission_epoch=record["source_receipt"]["source_authority_epoch"],
+            ),
         )
     if payload["kind"] == "connect":
         edge = visible.assertion

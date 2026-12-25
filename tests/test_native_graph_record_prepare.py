@@ -1964,7 +1964,7 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
 
     case = reviewed
     case.narrow = True
-    epoch = 5
+    epoch = case.receipt.source_authority_epoch
     support = object()
     head = case.head
 
@@ -1984,7 +1984,7 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
     monkeypatch.setattr(display, "_support", lambda *_: support)
     base = display.DisplayBase(
         case.principal, case.request.managed_world_id, head.space_id,
-        case.request.binding_version, head.revision_id, 4,
+        case.request.binding_version, head.revision_id, epoch - 1,
         head.domain_contract_ref, head.semantic_profile_ref, support,
     )
     app = FastAPI()
@@ -2016,9 +2016,13 @@ def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed,
             {"revision": "different"}, {"domain": None}, {"profile": None},
         ):
             assert call(display.finish(replace(base, **changes))) == saved
-        epoch = 6
+        # The source can commit between opening the graph head and its
+        # source view. A subsequent withdrawal then also looks like +1.
+        overlap = display.finish(replace(base, epoch=epoch))
+        epoch += 1
         assert call(token) == saved
-        epoch = 5
+        assert call(overlap) == saved
+        epoch -= 1
         support = object()
         assert call(token) == saved
         case.visible = False
@@ -2052,7 +2056,8 @@ def test_display_keeps_admitted_edge_direction_and_requires_exact_child(kind):
 
     def edit():
         return commit._display_edit(
-            context, source, payload, visible, edge if kind == "create_and_connect" else None
+            context, source, payload, visible, edge if kind == "create_and_connect" else None,
+            admission_epoch=2,
         )
 
     assert edit().edge == dict(
