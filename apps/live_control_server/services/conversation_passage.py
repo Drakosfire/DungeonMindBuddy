@@ -105,7 +105,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             origin, correction = pending.origin_turn, pending.correction
             named = (turn.user_text, decision.key)
         comparison = await direct_passage.compare(action, world_id=world, message=correction.user_utterance,
-            dialogue=dialogue, authorize=lambda scope: _authorize(adapter, scope), named=named)
+            dialogue=dialogue, authorize=lambda scope: _authorize(adapter, scope), named=named, preview=preview)
         if isinstance(comparison, str):
             question = None
             if comparison in ("discovery_required", "discovery_limit"):
