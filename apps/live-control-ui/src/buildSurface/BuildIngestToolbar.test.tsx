@@ -301,6 +301,24 @@ describe("BuildIngestToolbar", () => {
       sessionStorage.clear();
     });
 
+    it("offers explicit repair of a saved campaign missing from an empty catalog", async () => {
+      sessionStorage.clear();
+      const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+        document_class:"recap",recap_campaign_id:"winter-campaign",recap_session:8};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved,record});
+      vi.mocked(campaigns.listBuildCampaigns).mockResolvedValueOnce({...catalog,campaign_ids:[]});
+      const update = vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockResolvedValueOnce(record);
+      renderToolbar();
+      const id = await screen.findByLabelText(/New campaign identifier/);
+      expect(id).toHaveValue("winter-campaign");
+      expect(id).toHaveAttribute("readonly");
+      expect(update).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByText("Create campaign and apply details"));
+      expect(update).toHaveBeenCalledExactlyOnceWith(DOC_ID,{expected_revision:2, recap_session:8,
+        recap_campaign_id:"winter-campaign",register_recap_campaign:true,recap_binding:binding});
+      await waitFor(()=>expect(screen.getByLabelText("Campaign")).toHaveValue("winter-campaign"));
+    });
+
     it.each(["owner","denied","conflict"])("registers the first campaign only by explicit owner action (%s)", async scenario => {
       sessionStorage.clear();
       const user = userEvent.setup();
