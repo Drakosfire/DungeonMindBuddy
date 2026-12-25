@@ -73,9 +73,12 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
         for question in opening.questions
     )
     action = opening.model_copy(update={"questions": questions})
-    if parent.domain_menu == "segmented_v1":
+    if parent.domain_menu in ("segmented_v1", "make_v2"):
         from .domain_menu import segment_action
-        return segment_action(action, link.selected)
+        action = segment_action(action, link.selected)
+        if parent.domain_menu == "make_v2" and link.selected == "make":
+            from .make_action import describe_make
+            return describe_make(action)
     return action
 
 

@@ -1280,7 +1280,7 @@ def verify(
     if expected_scheduler == domain_capture.SCHEDULER:
         # check_prefix already verified the exact, linked Action wire.
         parent_record = json.loads(opening["parent"])
-        if parent_record.get("domain_menu") == "segmented_v1":
+        if parent_record.get("domain_menu") in ("segmented_v1", "make_v2"):
             from application_state.agent_conversation.jev_retrieval_contract import (
                 NativeRetrievalDecisionInputV2, prepare_decision,
             )
