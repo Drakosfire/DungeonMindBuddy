@@ -741,6 +741,90 @@ describe("managed change receipts", () => {
     return { client, fetcher };
   }
 
+  const key = "a".repeat(64);
+  const node = {
+    id: change.created_node_id, name: "Nara", kind: "person",
+    presentation: { recorded_names: ["Nara"], classification_terms: ["dnd5e:npc"] },
+  };
+  const update = {
+    ...reply, change: { ...change, verified_revision_id: pins.committed_revision_id },
+    display: { token: "b".repeat(64), node, edge: null },
+  };
+  const connection = {
+    kind: "connect", operation_id: "op-2", expected_revision_id: pins.committed_revision_id,
+    source_id: node.id, target_id: "entity:lina", predicate: "knows",
+  } as const;
+  const edge = { id: "edge:1", source_id: connection.source_id, target_id: connection.target_id, predicate: "knows" };
+  const linked = {
+    ...reply, operation_id: connection.operation_id,
+    change: { kind: "connect", assertion_id: edge.id, expected_revision_id: connection.expected_revision_id,
+      committed_revision_id: "revision-5", verified_revision_id: "revision-5" },
+    display: { token: "c".repeat(64), node: null, edge },
+  };
+
+  async function displayClient(initial: unknown = update, link: unknown = linked, full = nativeGraph) {
+    const headers = { "X-Buddy-Graph-Projection": "d".repeat(64), "X-Buddy-Graph-Display": key };
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json(envelope({ graph: full }), { headers }))
+      .mockResolvedValueOnce(response(initial)).mockResolvedValueOnce(response(link));
+    const projectionReuse = {};
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    const base = await api.readGraph();
+    return { api, base, fetcher, projectionReuse };
+  }
+
+  it("advances the exact frozen display through Add and recovered Connect without another graph read", async () => {
+    const { api, base, fetcher, projectionReuse } = await displayClient();
+    const saved = await api.confirmChange!(create);
+    if (saved.status !== "verified_change" || !saved.display) throw new Error("Missing saved display");
+    const added = saved.display.next;
+    expect(saved.display.base).toBe(base);
+    expect(base.nodes).toHaveLength(1);
+    expect(added.nodes[0]).toBe(base.nodes[0]);
+    expect(added.edges).toBe(base.edges);
+    expect(added.nodes[1]).toEqual(node);
+    expect(Object.isFrozen(added.nodes[1].presentation)).toBe(true);
+    expect(added.graph_sha256).toBeNull();
+    expect(projectionReuse).toEqual({ entry: undefined });
+    const recovered = await api.readChange!(connection);
+    if (recovered.status !== "verified_change" || !recovered.display) throw new Error("Missing linked display");
+    const next = recovered.display.next;
+    expect(recovered.display.base).toBe(added);
+    expect(next.nodes).toBe(added.nodes);
+    expect(next.edges).toEqual([edge]);
+    expect(next.revision_id).toBe("revision-5");
+    expect(next.completeness).toMatchObject({ listed_entities: 2, listed_assertions: 3 });
+    expect(fetcher.mock.calls.map(([, init]) => new Headers(init.headers).get("X-Buddy-Graph-Display")))
+      .toEqual(["1", key, update.display.token]);
+  });
+
+  it.each([
+    { ...update, display: undefined }, { ...update, change }, { ...update, change: null },
+    { ...update, display: { ...update.display, token: key } },
+    { ...update, display: { ...update.display, node: { ...node, name: "Other" } } },
+    { ...update, display: { ...update.display, node: { ...node, id: "entity:other" } } },
+    { ...update, display: { ...update.display, edge } },
+  ])("preserves the receipt without trusting an unusable display %#", async value => {
+    const { api, base } = await displayClient(value);
+    expect(await api.confirmChange!(create)).toEqual({ operation_id: create.operation_id, status: "verified_change", change: value.change });
+    expect(base.nodes).toHaveLength(1);
+  });
+
+  it("withholds the display on a reversed link and never submits the operation again", async () => {
+    const reversed = { ...edge, source_id: edge.target_id, target_id: edge.source_id };
+    const { api, fetcher } = await displayClient(update, { ...linked, display: { ...linked.display, edge: reversed } });
+    await api.confirmChange!(create);
+    expect(await api.readChange!(connection)).not.toHaveProperty("display");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("never offers a display token for an incomplete graph", async () => {
+    const full = { ...nativeGraph, completeness: { ...nativeGraph.completeness, status: "partial", omitted_entities: 1 } };
+    const { api, fetcher } = await displayClient(update, linked, full);
+    expect(await api.confirmChange!(create)).not.toHaveProperty("display");
+    expect(new Headers(fetcher.mock.calls[1][1].headers).has("X-Buddy-Graph-Display")).toBe(false);
+  });
+
   it("validates request, save and visibility pins and never reads a canvas for a receipt", async () => {
     const { client, fetcher } = await setup(reply, { ...reply, change: null });
     await expect(client.api.confirmChange!(create)).resolves.toEqual({

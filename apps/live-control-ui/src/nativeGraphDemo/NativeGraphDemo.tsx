@@ -507,7 +507,7 @@ function NativeGraphDemoContext({
           <div className="native-demo-context__menu-actions">
             <SurfaceContextAction disabled={!canRefresh || loading || refreshing || hasPendingOperation} onClick={() => { dismissMenu(); onRefresh(); }}>Refresh</SurfaceContextAction>
             <SurfaceContextAction disabled={!graph || hasPendingOperation} onClick={() => { dismissMenu(); onPanelChange(activePanel === "info" ? null : "info"); }}>Info</SurfaceContextAction>
-            <SurfaceContextAction disabled={!graph} onClick={() => { dismissMenu(); onExport(); }}>Export snapshot</SurfaceContextAction>
+            <SurfaceContextAction disabled={!graph || (graph.graph_sha256 === null && hasPendingOperation)} onClick={() => { dismissMenu(); onExport(); }}>Export snapshot</SurfaceContextAction>
           </div>
         </SurfaceContextPopover>
       </div>
@@ -690,7 +690,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setNeighborhoodDepth(1);
     setCameraFocusRequest(undefined);
     cameraFocusRequestIdRef.current += 1;
-    setCameraFocusResetRequest({requestId: cameraFocusRequestIdRef.current, fitView: viewFocusId !== null});
+    // An incremental link can replace a layout of isolated nodes with a
+    // connected component outside the previous camera, without remounting.
+    setCameraFocusResetRequest({
+      requestId: cameraFocusRequestIdRef.current,
+      fitView: viewFocusId !== null || graph?.graph_sha256 === null,
+    });
     selectionClearRequestIdRef.current += 1;
     setClearSelectionRequest(selectionClearRequestIdRef.current);
     setActivePanel((current) => current === "details" ? null : current);
@@ -940,6 +945,14 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   async function finishChange(receipt: VerifiedGraphChange, operation: PendingNativeOperation, owner: number | null) {
     const current = graphRef.current;
     if (!current || receipt.operation_id !== operation.operation_id) throw new Error("The graph operation changed.");
+    if (receipt.display?.base === current && receipt.change && ownsOperation(owner, operation.operation_id)) {
+      const next = receipt.display.next;
+      const nodeId = "created_node_id" in receipt.change ? receipt.change.created_node_id : null;
+      installServerGraph(next);
+      setLoading(false);
+      await clearRecoveredOperation("Saved. The current graph is ready.", owner, operation, next, true, nodeId);
+      return;
+    }
     await readSavedGraph({ receipt, worldId: current.world_id }, operation, owner);
   }
 
@@ -1692,8 +1705,32 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setNotice({ kind: "info", text: "Add a relationship label, then review it with DungeonMind before confirming." });
   }
 
-  const exportSnapshot = useCallback(() => {
+  const exportSnapshot = useCallback(async () => {
     if (!graph) return;
+    let full = graph;
+    if (graph.graph_sha256 === null) {
+      if (pendingRef.current) return;
+      const owner = mountedOwnerRef.current;
+      const current = () => owner !== null && owner === mountedOwnerRef.current
+        && graphRef.current === graph && !pendingRef.current;
+      try {
+        setNotice({ kind: "info", text: "Checking the saved revision for export…" });
+        full = await api.readGraph();
+        if (!current()) return;
+        if (full.world_id !== graph.world_id || !full.graph_sha256) throw new Error();
+        installServerGraph(full);
+        if (full.revision_id !== graph.revision_id) {
+          setNotice({ kind: "warning", text: "The graph changed. Review the current revision before exporting." });
+          return;
+        }
+      } catch (error) {
+        if (current()) {
+          setNotice({ kind: "warning", accessDenied: isGraphAccessDenied(error),
+            text: "Could not verify this revision for export. Refresh the graph and try again." });
+        }
+        return;
+      }
+    }
     const currentLayout = layout.worldId === graph.world_id ? layout : null;
     const snapshot = {
       format: "dungeonmind-index-graph-snapshot-v1",
@@ -1702,8 +1739,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       exported_at: new Date().toISOString(),
       world_id: graph.world_id,
       revision_id: graph.revision_id,
-      graph_sha256: graph.graph_sha256,
-      graph,
+      graph_sha256: full.graph_sha256,
+      graph: full,
       presentation: { layout_revision: currentLayout?.revision ?? 0, positions: currentLayout?.positions ?? {} },
       ...(mode === "managed" ? { selected_world_title: worldTitle ?? null } : {}),
     };
@@ -1715,7 +1752,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     } catch (error) {
       setNotice({ kind: "error", text: `The snapshot could not be downloaded: ${describeError(error)}` });
     }
-  }, [graph, layout, mode, worldTitle]);
+  }, [api, graph, installServerGraph, layout, mode, worldTitle]);
   const refreshFromContext = useCallback(() => { void refreshGraph(); }, [refreshGraph]);
 
   const neighborhoodContent = viewFocusId && graph ? <div className="world-graph-canvas__neighborhood" role="group" aria-label="Neighborhood controls">
@@ -2091,7 +2128,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         </div>
       ) : null}
       {limitations.map((limitation) => <p className="native-demo-limit-detail" key={limitation}>{limitation}</p>)}
-      <p className="native-demo-limit-detail">Revision <code>{graph.revision_id}</code> · digest <code>{graph.graph_sha256.slice(0, 16)}…</code></p>
+      <p className="native-demo-limit-detail">Revision <code>{graph.revision_id}</code>{graph.graph_sha256 && <> · digest <code>{graph.graph_sha256.slice(0, 16)}…</code></>}</p>
       {mode === "playground" ? <p className="native-demo-limit-detail">Saved for this browser session. Clearing cookies or session expiry loses the link to this graph.</p> : null}
       <p className="native-demo-limit-detail">Browser storage holds presentation layout and a tab-scoped recovery draft only; DungeonMind remains the semantic authority.</p>
     </section>
@@ -2341,7 +2378,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         {!embedded ? <footer className="native-demo-footer">
           <span>{embedded ? "This private demo graph is separate from your existing Worlds." : "DungeonMind is the semantic authority for this graph."}</span>
           {embedded ? <span>This graph is saved by DungeonMind for this browser session. If the session expires or its cookie is cleared, this browser may lose its link to the graph.</span> : null}
-          <span>Graph digest <code>{graph.graph_sha256.slice(0, 16)}…</code></span>
+          {graph.graph_sha256 && <span>Graph digest <code>{graph.graph_sha256.slice(0, 16)}…</code></span>}
           <span>Browser storage holds only view layout and tab-scoped recoverable drafts.</span>
         </footer> : null}
       </div>

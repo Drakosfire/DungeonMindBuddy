@@ -1649,6 +1649,42 @@ describe("NativeGraphDemo", () => {
     } as const;
   }
 
+  it.each([true, false])("requires the exact base object before applying a display (match %s)", async match => {
+    const user = userEvent.setup();
+    const next = { ...createdGraph, graph_sha256: null };
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce(createdGraph),
+      confirmChange: vi.fn(async operation => ({
+        ...savedCreate(operation), display: { base: match ? graph : { ...graph }, next },
+      })),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
+    expect(api.readGraph).toHaveBeenCalledTimes(match ? 1 : 2);
+    expect(api.confirmChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the canonical revision for export and stops if the graph advanced", async () => {
+    const user = userEvent.setup();
+    const next = { ...createdGraph, graph_sha256: null };
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce({ ...createdGraph, revision_id: "revision-003" }),
+      confirmChange: vi.fn(async operation => ({ ...savedCreate(operation), display: { base: graph, next } })),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Graph tools" }));
+    await user.click(screen.getByRole("button", { name: "Add object" }));
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    expect(api.readGraph).toHaveBeenCalledTimes(1);
+    await user.click(graphAction("Export snapshot"));
+    expect(await screen.findByText(/Review the current revision before exporting/)).toBeVisible();
+    expect(api.readGraph).toHaveBeenCalledTimes(2);
+  });
+
   it("announces a verified save before readback and retries only the display after failure", async () => {
     const user = userEvent.setup();
     const refresh = deferred<NativeGraph>();

@@ -47,7 +47,8 @@ export interface NativeGraphCompleteness {
 export interface NativeGraph {
   readonly world_id: string;
   readonly revision_id: string;
-  readonly graph_sha256: string;
+  /** Only full reads have a canonical payload digest. Wire validation still requires it. */
+  readonly graph_sha256: string | null;
   readonly nodes: readonly NativeGraphNode[];
   readonly edges: readonly NativeGraphEdge[];
   readonly storage: "postgres" | "memory";
@@ -134,6 +135,7 @@ export interface UnresolvedGraphMention {
 
 export type VerifiedGraphChange = {
   readonly status: "verified_change";
+  readonly display?: { readonly base: NativeGraph; readonly next: NativeGraph };
   readonly operation_id: string;
   /** Null confirms the save without permitting display of its results. */
   readonly change: null | ({

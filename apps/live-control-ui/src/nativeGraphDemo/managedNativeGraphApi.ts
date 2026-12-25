@@ -1,3 +1,4 @@
+import { advanceDisplay, openDisplay } from "./managedGraphDisplay";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
 import { sameInspectionPin, type InspectionPin, type NativeGraphChronology, type NativeGraphEntity } from "../api/nativeGraphInspection";
@@ -309,6 +310,8 @@ export function createManagedNativeGraphApi(
   let invalidated = false;
   let lastSnapshot: NativeGraph | null = null;
   const activeControllers = new Set<AbortController>();
+  let display: ReturnType<typeof openDisplay>;
+  const displayKeys = new WeakMap<NativeGraph, string>();
   const projectionEntries = new WeakMap<NativeGraph, NonNullable<GraphProjectionReuse["entry"]>>();
   const snapshotPins = new WeakMap<NativeGraph, {
     readonly pin: InspectionPin;
@@ -439,7 +442,8 @@ export function createManagedNativeGraphApi(
           Accept: "application/json",
           "Content-Type": "application/json",
           ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
-          ...(options.projectionReuse ? { "X-Buddy-Graph-Projection": retained?.validator ?? "1" } : {}),
+          "X-Buddy-Graph-Projection": retained?.validator ?? "1",
+          "X-Buddy-Graph-Display": "1",
         },
         body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
         signal: init.signal,
@@ -456,6 +460,9 @@ export function createManagedNativeGraphApi(
         return invalidResponse("The selected World’s native binding changed. Reload the World selection before continuing.");
       }
       binding = receivedBinding;
+      const key = headers?.get("X-Buddy-Graph-Display");
+      if (key) displayKeys.set(envelope.graph, key);
+      else displayKeys.delete(envelope.graph);
       if (options.projectionReuse && validator && /^[a-f0-9]{64}$/.test(validator)) {
         projectionEntries.set(envelope.graph, { validator, envelope });
       }
@@ -563,12 +570,17 @@ export function createManagedNativeGraphApi(
       throw invalidManagedGraph("The selected World is not verified for this operation.");
     }
     const operation = { ...input };
+    const base = display && display.graph === lastSnapshot && display.graph.revision_id === operation.expected_revision_id
+      ? display : undefined;
     const started = generation;
     let reply: Awaited<ReturnType<typeof send>>;
     try {
       reply = await send(path, {
         method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Buddy-Graph-Response": "change-v1" },
+        headers: {
+          Accept: "application/json", "Content-Type": "application/json", "X-Buddy-Graph-Response": "change-v1",
+          ...(base ? { "X-Buddy-Graph-Display": base.key } : {}),
+        },
         body: JSON.stringify({ managed_world_id: managedWorldId, operation_id: operation.operation_id }),
       }, started);
     } catch (error) {
@@ -590,6 +602,14 @@ export function createManagedNativeGraphApi(
     if (operationIdentityMatches(body, managedWorldId, binding, "dmb_native_graph_change_v1")) {
       const verified = verifiedChange(body, operation);
       if (!verified) throw invalidManagedGraph("The change does not match the requested operation.");
+      if (base && display === base && lastSnapshot === base.graph) {
+        display = advanceDisplay(base, operation, verified, body.display);
+        if (options.projectionReuse) options.projectionReuse.entry = undefined;
+        if (display) {
+          const next = registerSnapshot(display.graph, started);
+          return { ...verified, display: { base: base.graph, next } };
+        }
+      }
       return verified;
     }
     if (!operationIdentityMatches(body, managedWorldId, binding)) {
@@ -633,6 +653,7 @@ export function createManagedNativeGraphApi(
       const startedGeneration = generation;
       const graph = await baseApi.readGraph(signal);
       const snapshot = registerSnapshot(graph, startedGeneration, true);
+      display = openDisplay(snapshot, displayKeys.get(graph));
       if (options.projectionReuse) {
         const entry = projectionEntries.get(graph);
         options.projectionReuse.entry = entry && snapshot !== graph
@@ -723,6 +744,7 @@ export function createManagedNativeGraphApi(
       generation += 1;
       binding = null;
       lastSnapshot = null;
+      display = undefined;
       for (const controller of activeControllers) controller.abort();
       activeControllers.clear();
     },
