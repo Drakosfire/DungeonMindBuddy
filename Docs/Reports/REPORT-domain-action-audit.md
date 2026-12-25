@@ -682,3 +682,34 @@ Writer cost was unavailable. Each time Build showed one added paragraph
 in the intended Session 33 recap and the original text on the referenced
 page. Receipt Undo and reopening the recap restored the original text,
 type, campaign and session. This test World is separate from Elderwyld.
+
+### Recap qualifiers from earlier conversation
+
+**Original failure.** [Registration 408](https://github.com/Drakosfire/DungeonOverMind/pull/408)
+replayed creation, then ran one fresh edit on #9128 in an isolated Elderwyld
+copy. The GM named the Session 31 recap and supplied a paragraph mentioning
+Session 32. Change (94%) and Edit document (100%) were correct. Luna supplied
+the correct destination, exact paragraph, campaign from an earlier GM turn
+and a session label from the title. Validation looked for the campaign in the
+current instruction and expected a bare number. No revision was saved.
+The edit took 3.99 s mounted. Jev took 448 and 258 ms, Luna 2,861 ms.
+Totals were 2,630 input and 562 output tokens. Billing was unavailable.
+
+**Application replay.** [#9132](https://github.com/Drakosfire/DungeonMindBuddy/pull/9132)
+lets an independently bound literal append corroborate the campaign from GM
+history and a canonical session label from the verified title. Insertion text
+and assistant history alone cannot supply that proof. With the same six
+request and response pairs across setup and edit, #9125 asked for a title,
+#9128 rejected the metadata and the repair saved the exact paragraph.
+Peer revisions held, Undo restored title, text and metadata, and reversing
+setup restored the 51-page set. The original failure remains scored.
+This replay measures neither fresh model reliability nor live latency.
+
+**Signed-in verification.** After [#9133 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51785456106),
+using a World ID as the campaign in an earlier turn caused a correct refusal.
+With the registered campaign in a fresh chat, Home recorded Change → Edit
+document and Luna returned the earlier campaign ID with null session fields.
+The trace window was 3.9 s. Build showed the new paragraph on the Session 33
+recap. Undo and reload restored the text and retained the campaign and S33.
+This isolated test World verifies the campaign branch. The session label
+branch was exercised against the Elderwyld copy in replay only.
