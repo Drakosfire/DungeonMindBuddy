@@ -30,7 +30,10 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
       setCurrent(previous => previous?.api.readGraph === readGraph
         ? {worldId, api: {...previous.api}} : previous);
     });
+    const changes = new Set<Promise<void>>();
     const readGraph: GraphClient["readGraph"] = signal => {
+      // A forced fresh visit skips readInitialGraph and comes here directly.
+      if (changes.size) return Promise.all(changes).then(() => readGraph(signal));
       const result = owned.api.readGraph(signal
         ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal);
       warmRead = { result, signal };
@@ -41,7 +44,6 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
       });
       return result;
     };
-    const changes = new Set<Promise<void>>();
     function readInitialGraph(): GraphRead {
       // A newly mounted Graph must not take a pre-commit promise while
       // another visit is still confirming or recovering the operation.

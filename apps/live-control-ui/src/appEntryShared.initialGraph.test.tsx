@@ -169,15 +169,17 @@ it.each(["confirmChange", "readChange"] as const)("detaches the old canvas on %s
   expect(send).toHaveBeenCalledExactlyOnceWith(operation);
 });
 
-it("detaches a read taken during an interrupted confirmation", async () => {
+it("waits for an interrupted confirmation before a fresh read", async () => {
   let fail!: (error: Error) => void;
   confirmChange.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
-  readGraph.mockResolvedValueOnce("initial").mockResolvedValueOnce("before commit").mockResolvedValueOnce("after commit");
+  readGraph.mockResolvedValueOnce("initial").mockResolvedValueOnce("after commit");
   const client = warmClient();
   const pending = client().confirmChange!(operation);
-  await expect(client().readGraph()).resolves.toBe("before commit");
+  const fresh = client().readGraph();
+  expect(readGraph).toHaveBeenCalledTimes(1);
   fail(new Error("connection lost"));
   await expect(pending).rejects.toThrow("connection lost");
+  await expect(fresh).resolves.toBe("after commit");
   await expect(client().readInitialGraph!()).resolves.toBe("after commit");
   expect(confirmChange).toHaveBeenCalledTimes(1);
 });
@@ -201,7 +203,7 @@ it("reuses a legacy canvas only when recovery did not overlap Undo", async () =>
   expect(readGraph).toHaveBeenCalledTimes(2);
 });
 
-it("opens Graph during confirmation without installing a late pre-commit read", async () => {
+it.each([false, true])("opens Graph during confirmation without a stale read (fresh %s)", async freshInitialRead => {
   let finish!: () => void;
   let late!: (value: string) => void;
   confirmChange.mockImplementationOnce(() => new Promise(resolve => {
@@ -216,7 +218,7 @@ it("opens Graph during confirmation without installing a late pre-commit read", 
   const view = render(<WarmWorldGraphProvider worldId="world"><Control /></WarmWorldGraphProvider>);
   fireEvent.click(await screen.findByText("Save"));
   view.rerender(<WarmWorldGraphProvider worldId="world">
-    <ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" />
+    <ManagedWorldGraph freshInitialRead={freshInitialRead} worldTitle="World" stateScopeId="world" openBuildHref="/build" />
   </WarmWorldGraphProvider>);
   expect(screen.getByText("loading")).toBeTruthy();
   expect(readGraph).toHaveBeenCalledTimes(1);
