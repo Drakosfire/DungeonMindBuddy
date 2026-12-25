@@ -147,6 +147,7 @@ function read(text){
   sequence.push({group:'model',name,routing,call,body,output,usage,time,snapshot})
   for(const step of list(call.application)){
    if(!obj(step)||typeof step.operation!=='string'||typeof step.outcome!=='string')throw Error()
+   if(routing==='requested_work'&&step.operation==='Action resolution')continue
    sequence.push({group:'tool',name:'Buddy · '+step.operation,order:call.events.at(-1)?.elapsed_ms??time,
     item:{outcome:step.outcome,provider_attempt_id:id,ms_since_dispatch_start:step.dispatch_ms}})
   }
@@ -617,6 +618,9 @@ function renderStep(s,mode,parent=$('display')){
    element(top,'span',[ms!=null?Math.round(ms)+' ms':null,u?.input_tokens!=null?u.input_tokens+' in · '+u.output_tokens+' out':null].filter(Boolean).join(' · '))
    const q=s.body?.questions?.[s.routing],v=s.output?.answers?.[s.routing]
    questionPanel(box,s.routing,q,v,true)
+   if(s.routing==='requested_work')for(const step of list(c.application)){
+    if(step.operation==='Action resolution')element(box,'p',step.outcome)
+   }
    lookup()
    otherVotes(box,s.body?.questions,s.output?.answers,s.routing,!!s.finish)
    const panel=box.querySelector('.ballot')
