@@ -1,3 +1,4 @@
+import {SurfaceNavbarIconButton} from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import {WorldPlanAgentAnswer} from "../planSurface/components/WorldPlanAgentAnswer";
 import {AppearanceControl} from "../ui/AppearanceControl";
 import {isConversationLifecycle} from "../api/types";
@@ -495,8 +496,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   }
   return <section className="world-conversation-session" aria-label="World conversation">
     <nav aria-label="Conversation controls">
-      <button type="button" disabled={!pointer} onClick={() => choose()}>New conversation</button>
-      <button type="button" onClick={library.show}>Saved conversations</button>
+      <SurfaceNavbarIconButton icon="new" label="New conversation" disabled={!pointer} onClick={choose}/>
+      <SurfaceNavbarIconButton icon="history" label="Saved conversations" onClick={library.show}/>
     </nav>
     {expanded && library.open && <Library {...library.props}/>}
     {peer?.retained && !rows.length && <p role="status">The conversation changed. Buddy kept your unsent text in this tab.</p>}
@@ -569,8 +570,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
           <WorldReplyTrace key={id} worldId={world}
             conversationId={item.conversation} turnId={id} lifecycle={item.status}/>}
       </li>)}
-      {rows.map(row => row.saved ? null : <li key={row.key} data-conversation-state="local">
-        {!row.retryDiscussion && <p data-conversation-request="">{row.text}</p>}
+      {rows.map(row => row.saved || (row.lookupOnly && row.unseenLookup && thread) ? null : <li key={row.key} data-conversation-state="local">
+        {!row.retryDiscussion && !row.lookupOnly && <p data-conversation-request="">{row.text}</p>}
         {!!row.references?.length &&
           <MessageReferences worldId={world} label="Message references" readOnly
             value={[...row.references]} onChange={()=>{}}/>}
