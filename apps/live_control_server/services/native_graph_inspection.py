@@ -873,7 +873,7 @@ def _shared_retrieval_projection(
         )
         from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import map_entity_result
 
-        selected_entities = _search_subjects(read, search_entities)
+        selected_entities = read.subjects
         nodes = [
             map_entity_result(entity, entity_id, attributes=attributes, allow_multiple=True)
             for entity_id, entity in selected_entities.items()
@@ -1128,7 +1128,7 @@ def shared_evidence(request, principal):
     )
 
 
-def _reviewed_search_matches(hits, result, read, space, repository):
+def _reviewed_search_matches(hits, result, evidence_by_id, space, repository):
     from hashlib import sha256
 
     from graph_memory.retrieval.models import WorldGraphNativeReviewedSourceObservationMatch
@@ -1177,7 +1177,7 @@ def _reviewed_search_matches(hits, result, read, space, repository):
             anchor = first_readable.get(assertion.assertion_id)
             if anchor is None:
                 continue
-            evidence = read.parsed.evidence_by_id.get(anchor.evidence_ref_id)
+            evidence = evidence_by_id.get(anchor.evidence_ref_id)
             if evidence is None:
                 continue
             excerpt = text[:768]
@@ -1204,56 +1204,34 @@ def _reviewed_search_matches(hits, result, read, space, repository):
 
 def shared_search(request, principal, *, include_source_pins=False,
                   expected_native_world_id=None, expected_binding_version=None):
-    from dungeonmind.application.vnext import SearchReadService
+    from .native_graph_record_search import open_search
 
     bound, head, pin = _shared_retrieval_pin(request, principal)
     if expected_native_world_id is not None and (
         pin.native_world_id != expected_native_world_id or pin.binding_version != expected_binding_version
     ):
         raise InspectionUnavailable("native_inspection_binding_changed")
-    read_binding, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
-    if read_binding != bound:
-        raise InspectionUnavailable("native_inspection_binding_changed")
-    search = SearchReadService().search_entities(read, request.query_text, limit=20)
+    with open_search(bound, pin, principal, request) as rows:
+        result = _search_response(request, bound, head, pin, rows, include_source_pins)
+        _response(bound, pin)
+        return result
+
+
+def _search_response(request, bound, head, pin, rows, include_source_pins):
+    selection = rows.selection
+    selected = list(selection.ids)
+    reasons = selection.reasons
+    missing = selection.missing
     seeds = list(dict.fromkeys(request.seed_node_ids))
-    reader = EntityReadService()
-
-    def complete_batch(ids):
-        if not ids:
-            return {}
-        return {
-            entity.identity.entity_id: entity
-            for entity in reader.get_complete_entities(read, ids)
-        }
-
-    # Seeds and hits without an admitted match need an assertion proof before selection.
-    unproven_hits = (hit.entity.entity_id for hit in search.hits if not hit.admitted_match_assertions)
-    proof_ids = tuple(dict.fromkeys((*seeds, *unproven_hits)))
-    complete_entities = complete_batch(proof_ids)
-    present = sorted(seed for seed in seeds if complete_entities[seed].assertions)
-    missing = sorted(set(seeds) - set(present))
-    reasons = {
-        hit.entity.entity_id: list(hit.match_kinds)
-        for hit in search.hits
-        if hit.admitted_match_assertions or complete_entities[hit.entity.entity_id].assertions
-    }
-    for seed in present:
-        reasons.setdefault(seed, []).append("exact_seed")
-    others = [entity_id for entity_id in reasons if entity_id not in present]
-    remaining = max(request.bounds.max_nodes - len(present), 0)
-    selected = present + others[:remaining]
-
-    pending = [entity_id for entity_id in selected if entity_id not in complete_entities]
-    complete_entities.update(complete_batch(pending))
     result = _shared_retrieval_projection(
-        request, bound, head, pin, read,
-        search_entities={entity_id: complete_entities[entity_id] for entity_id in selected},
+        request, bound, head, pin, rows, search_entities=rows.complete,
     )
     truncated = list(result.coverage.truncated_fields)
-    if len(others) > remaining or search.completeness.status != "complete":
+    if selection.truncated:
         truncated = list(dict.fromkeys([*truncated, "nodes"]))
+    evidence_by_id = rows.evidence_by_id
     observations = _reviewed_search_matches(
-        search.hits, result, read, pin.native_world_id, native.read_repository()
+        selection.hits, result, evidence_by_id, pin.native_world_id, native.read_repository()
     )
     for match in observations:
         if "reviewed_source_observation" not in reasons[match.subject_node_id]:
@@ -1281,7 +1259,7 @@ def shared_search(request, principal, *, include_source_pins=False,
     for anchor in result.source_anchors:
         if not anchor.readable:
             continue
-        evidence = read.parsed.evidence_by_id.get(anchor.evidence_ref_id)
+        evidence = evidence_by_id.get(anchor.evidence_ref_id)
         if (evidence is None or evidence.source_artifact_id != anchor.source_artifact_id
                 or not evidence.source_revision_id or anchor.revision_id != pin.revision_id):
             raise InspectionUnavailable("native_search_source_identity_mismatch")

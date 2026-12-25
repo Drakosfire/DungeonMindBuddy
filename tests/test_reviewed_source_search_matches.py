@@ -192,7 +192,6 @@ def test_reviewed_matches_use_first_readable_emitted_anchor(monkeypatch):
     hit = SimpleNamespace(entity=SimpleNamespace(entity_id=node.node_id), admitted_match_assertions=assertions)
     evidence = {row.evidence_ref_id: SimpleNamespace(source_artifact_id="source", source_revision_id="rev")
                 for row in anchors}
-    read = SimpleNamespace(parsed=SimpleNamespace(evidence_by_id=evidence))
     class EmittedAnchors(list):
         scans = 0
 
@@ -202,6 +201,6 @@ def test_reviewed_matches_use_first_readable_emitted_anchor(monkeypatch):
 
     emitted = EmittedAnchors(anchors[:3])
     result = SimpleNamespace(nodes=[node], source_anchors=emitted)
-    matches = inspection._reviewed_search_matches([hit], result, read, "world", object())
+    matches = inspection._reviewed_search_matches([hit], result, evidence, "world", object())
     assert emitted.scans == 1
     assert [(m.assertion_id, m.evidence_ref_ids) for m in matches] == [("a", ["1"]), ("b", ["1"])]

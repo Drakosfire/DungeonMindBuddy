@@ -766,3 +766,142 @@ def test_neighborhood_admits_only_checked_seeds_and_display(
     else:
         with pytest.raises(inspection_service.InspectionUnavailable):
             retrieve()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "none",
+        "binding",
+        "pin",
+        "query",
+        "limit",
+        "seeds",
+        "subject",
+        "complete",
+        "access",
+    ],
+)
+def test_search_visible_seeds_and_source_pins(inspection, monkeypatch, fault):
+    from contextlib import contextmanager
+
+    from dungeonmind.application.vnext import SearchReadService
+    from dungeonmind.infrastructure.postgres.record_search_display import (
+        RecordSearchDisplay,
+        RecordSearchMatches,
+    )
+    from graph_memory.retrieval.models import WorldGraphSearchRequest
+
+    from apps.live_control_server.services import native_graph_record_search as search
+
+    campaign = inspection.lane.run.campaign_id
+    pin = inspection_service.InspectionPin(
+        **catalog(inspection, scope_mode="campaign", campaign_id=campaign)["scope"]
+    )
+    endpoint = inspection.objects["endpoint"]
+    hidden = inspection.objects["other-campaign"]
+    request = WorldGraphSearchRequest.model_validate(
+        dict(
+            schema="dmb_world_graph_search_request_v1",
+            worldId=pin.managed_world_id,
+            campaignId=campaign,
+            revisionPin=pin.revision_id,
+            queryText="Object",
+            seedNodeIds=[endpoint, hidden, "missing"],
+            bounds=dict(maxNodes=4),
+        )
+    )
+
+    def retrieve():
+        return inspection_service.shared_search(request, gm, include_source_pins=True)
+
+    expected = retrieve()
+    assert expected.result.matched_node_ids[0] == endpoint
+    assert expected.result.coverage.missing_seed_node_ids == sorted([hidden, "missing"])
+    assert expected.source_pins and "nodes" in expected.result.coverage.truncated_fields
+    repo = native.read_repository()
+    read, access, _, _ = native.read_context(
+        repo, pin.native_world_id, pin.revision_id, campaign
+    )
+    ranked = SearchReadService().search_entities(read, request.query_text, limit=20)
+    matches = RecordSearchMatches(
+        ranked.identity,
+        ranked.normalized_query,
+        ranked.limit,
+        ranked.hits,
+        ranked.completeness,
+        (endpoint,),
+    )
+    reader = native.GraphReadRepository(
+        object(), source_read_projection=records.project_current_document_sources
+    )
+    monkeypatch.setattr(reader, "get_head", repo.get_head)
+    monkeypatch.setattr(native, "read_repository", lambda: reader)
+    monkeypatch.setattr(
+        native, "read_context", lambda *a, **k: pytest.fail("full read")
+    )
+
+    @contextmanager
+    def select(
+        database,
+        *,
+        space_id,
+        revision_id,
+        query,
+        limit,
+        seed_ids,
+        authorize,
+        project,
+        source_projection,
+        select_display,
+    ):
+        assert database is reader.record_database
+        assert (query, limit, seed_ids) == ("Object", 20, tuple(request.seed_node_ids))
+        assert authorize(None, space_id, revision_id, query, limit, seed_ids)
+        assert not authorize(None, space_id, revision_id, "other", limit, seed_ids)
+        assert not authorize(None, space_id, revision_id, query, limit + 1, seed_ids)
+        assert not authorize(None, space_id, revision_id, query, limit, ())
+        assert not authorize(None, space_id, "other", query, limit, seed_ids)
+        assert source_projection is records.project_current_document_sources
+        assert project(read.parsed).request == read.request
+        ids = select_display(matches)
+        assert list(ids) == expected.result.matched_node_ids
+        entities = records.EntityReadService()
+        complete = entities.get_complete_entities(read, ids)
+        subjects = entities.get_entities(read, ids)
+        result = RecordSearchDisplay(matches, complete, subjects, access.source_view)
+        if fault == "binding":
+            inspection.bound["binding_version"] += 1
+        if fault == "pin":
+            result = replace(
+                result,
+                matches=replace(
+                    matches, identity=replace(matches.identity, revision_id="other")
+                ),
+            )
+        if fault == "query":
+            result = replace(result, matches=replace(matches, normalized_query="other"))
+        if fault == "limit":
+            result = replace(result, matches=replace(matches, limit=10))
+        if fault == "seeds":
+            result = replace(result, matches=replace(matches, visible_seeds=("other",)))
+        if fault == "subject":
+            result = replace(result, subjects=tuple(reversed(subjects)))
+        if fault == "complete":
+            result = replace(result, complete=complete[:-1])
+        yield result
+
+    monkeypatch.setattr(search, "open_record_search_if_active", select)
+    if fault == "access":
+
+        def deny(*_):
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(records, "require_explorer_access", deny)
+        with pytest.raises(PermissionError):
+            retrieve()
+    elif fault == "none":
+        assert retrieve() == expected
+    else:
+        with pytest.raises(inspection_service.InspectionUnavailable):
+            retrieve()
