@@ -69,10 +69,11 @@ def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
             state = payload["state"]
             assert set(state) == {"completed_exchanges", "user_utterance", "passages"}
             assert state["user_utterance"] == message
-            assert len(state["completed_exchanges"]) == (0 if case == "direct" else 3)
-            assert all(len(value) <= 1200 for pair in state["completed_exchanges"] for value in pair.values())
+            assert state["completed_exchanges"] == [
+                {"earlier_request": user, "earlier_reply": reply} for user, reply in history
+            ]
             assert not any(x in str(payload) for x in (scope, doc, "Retelling", "Foreign", "Only the open",
-                                                      "Private notes", "discarded", "out of scope"))
+                                                      "Private notes"))
             assert "private-cover" not in str(payload) and "22222222" not in str(payload)
             options = state["passages"]
             assert any("Mirathorn" in item["title"] for item in options.values())
@@ -95,11 +96,17 @@ def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
             return httpx2.Response(200, request=request, json=dict(model=payload["model"], answers=answers,
                 usage={"input_tokens": 85, "output_tokens": 9}))
 
-    dialogue = [dict(role=role, content=value) for x in ("discarded", "x" * 1200 + "out of scope",
-        "A city", "What do we know about Mirathorn's founding?") for role, value in (("user", x), ("assistant", "History."))]
+    history = [] if case == "direct" else [
+        ("First request", "First reply"),
+        ("x" * 1200 + "request tail", "y" * 1200 + "reply tail"),
+        ("A city", "Which city?"),
+        ("What do we know about Mirathorn's founding?", "History."),
+    ]
+    dialogue = [dict(role=role, content=value) for user, reply in history
+                for role, value in (("user", user), ("assistant", reply))]
     action = SimpleNamespace(renew=lambda: authorize(scope), transport=Wire(), calls=[], trace=None, observe=None)
     run = direct_passage.compare(action, world_id=scope, message=message,
-                                 dialogue=[] if case == "direct" else dialogue, authorize=authorize)
+                                 dialogue=dialogue, authorize=authorize)
     if case in ("no_access", "revoked"):
         with pytest.raises(PermissionError):
             asyncio.run(run)
