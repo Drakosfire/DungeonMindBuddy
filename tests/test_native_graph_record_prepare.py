@@ -346,17 +346,7 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
     )
     principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
     _public_record_route(flow, monkeypatch)
-    if connected:
-        with flow.store.atomic():
-            result = service.prepare_record_change(
-                request,
-                principal,
-                store=flow.store,
-                bound=flow.current,
-                database="database",
-            )
-    else:
-        result = graph.prepare(request, principal)
+    result = graph.prepare(request, principal)
     assert result["status"] == "prepared"
     review = service.recovery.reopen_record_review(
         flow.saved(),
@@ -410,6 +400,10 @@ def test_never_save_a_review_after_a_failed_boundary(flow, monkeypatch, issue):
 
 @pytest.fixture
 def reviewed(flow, monkeypatch):
+    return _reviewed_creation(flow, monkeypatch)
+
+
+def _reviewed_creation(flow, monkeypatch, *, connected=False):
     from dungeonmind.application.vnext.record_revision import record_revision_id
     from worldkeeper.application.authority import (
         CommitAuthorityWitness,
@@ -419,7 +413,7 @@ def reviewed(flow, monkeypatch):
 
     from apps.live_control_server.services import native_graph_record_commit as commit
 
-    _prepare_worldkeeper(flow, monkeypatch)
+    _prepare_worldkeeper(flow, monkeypatch, connected=connected)
     review = flow.review
     proof = RecordChildProof("d" * 64, "e" * 64)
     child = record_revision_id(proof.header_sha256)
@@ -433,6 +427,11 @@ def reviewed(flow, monkeypatch):
             CommitResultBinding("new-object", "entity", "ent:1"),
             CommitResultBinding("new-object-name", "assertion", "asrt:1"),
             CommitResultBinding("new-object-classification", "assertion", "asrt:2"),
+        )
+        + (
+            (CommitResultBinding("new-relationship", "assertion", "asrt:edge"),)
+            if connected
+            else ()
         ),
         proof,
     )
@@ -454,6 +453,13 @@ def reviewed(flow, monkeypatch):
     def send(writer, prepared):
         assert flow.saved()["status"] == "unknown"
         assert prepared == review
+        if connected:
+            gate = writer.link_admission
+            assert gate.request.revision_id == review.expected_parent_revision_id
+            assert gate.intent.existing_id == "entity:A"
+            assert gate.intent.new_object_end == flow.request.new_object_end
+            assert gate.authorize(None, frozenset({"entity:A"}), gate.request)
+            assert not gate.authorize(None, frozenset({"ent:1"}), gate.request)
         exact = commit.compile_prepared_change_to_dungeonmind(
             prepared
         ).prospective_contribution
@@ -499,6 +505,8 @@ def reviewed(flow, monkeypatch):
     monkeypatch.setattr(flow.authority, "commit_and_verify", send)
     monkeypatch.setattr(flow.authority, "read_prepared_change", lookup)
     monkeypatch.setattr(commit, "read_admitted_record_object", visible)
+    flow.read_object = visible
+    flow.child_id = child
     monkeypatch.setattr(graph, "_graph_envelope", canvas)
     flow.confirm = lambda: graph.confirm(flow.identity, flow.principal)
     flow.lookup = lambda: graph.operation(flow.identity, flow.principal, resume=True)
@@ -1555,3 +1563,122 @@ def test_connected_rejects_chained_operations_before_reservation(connected):
     with pytest.raises(ValueError, match="single connected creation"):
         connected.run(chained)
     assert connected.saved() is None and "publish" not in connected.seen
+
+
+def _connected_canvas(case, monkeypatch, end="source"):
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    case.request = case.request.model_copy(update={"new_object_end": end})
+    _reviewed_creation(case, monkeypatch, connected=True)
+    source, target = ("ent:1", "entity:A") if end == "source" else ("entity:A", "ent:1")
+    case.claim = SimpleNamespace(
+        assertion_id="asrt:edge",
+        subject_entity_id=source,
+        predicate=case.review.prepared_operations[-1].predicate,
+        value=SimpleNamespace(entity_id=target),
+    )
+
+    def visible(db, *, selection, **kwargs):
+        assert selection.relationship_id == "asrt:edge"
+        assert (
+            selection.intent.predicate == case.review.prepared_operations[-1].predicate
+        )
+        assert (
+            kwargs["source_projection"]
+            is service.admission.project_current_document_sources
+        )
+        creation = case.read_object(db, selection=selection, **kwargs)
+        if creation:
+            return SimpleNamespace(creation=creation, relationship=case.claim)
+
+    def canvas(revision):
+        return {
+            "graph": {
+                "revision_id": revision,
+                "nodes": [{"id": source}, {"id": target}],
+                "edges": [
+                    dict(
+                        id="asrt:edge",
+                        source_id=source,
+                        target_id=target,
+                        predicate="visited",
+                    )
+                ],
+                "completeness": dict(omitted_entities=0, unexamined_entities=0),
+            }
+        }
+
+    case.canvases = {None: canvas("current"), case.child_id: canvas(case.child_id)}
+    monkeypatch.setattr(
+        graph,
+        "_graph_envelope",
+        lambda *args, revision_id=None: case.canvases[revision_id],
+    )
+    monkeypatch.setattr(commit, "read_admitted_connected_creation", visible)
+    return case
+
+
+@pytest.mark.parametrize("end", ["source", "target"])
+def test_connected_commit_recovers_both_ids_after_lost_reply(
+    connected, monkeypatch, end
+):
+    case = _connected_canvas(connected, monkeypatch, end)
+    send = case.authority.commit_and_verify
+
+    def lose(writer, prepared):
+        send(writer, prepared)
+        raise TimeoutError
+
+    monkeypatch.setattr(case.authority, "commit_and_verify", lose)
+    with pytest.raises(graph.NativeGraphOutcomeUnverified):
+        case.confirm()
+    assert case.saved()["status"] == "unknown"
+    result = case.lookup()
+    assert (
+        result["created_node_id"] == "ent:1" and result["assertion_id"] == "asrt:edge"
+    )
+    assert result == case.prepare() == case.confirm()
+    assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize(
+    "missing", ["current", "exact", "incomplete", "admission", "direction"]
+)
+def test_connected_commit_omits_both_ids_together(connected, monkeypatch, missing):
+    case = _connected_canvas(connected, monkeypatch)
+    if missing == "current":
+        case.canvases[None]["graph"]["nodes"].pop()
+    elif missing == "exact":
+        case.canvases[case.child_id]["graph"]["edges"].clear()
+    elif missing == "incomplete":
+        case.canvases[case.child_id]["graph"]["completeness"]["omitted_entities"] = 1
+    elif missing == "direction":
+        case.canvases[None]["graph"]["edges"][0].update(
+            source_id="entity:A", target_id="ent:1"
+        )
+    else:
+        case.visible = False
+    result = case.confirm()
+    assert result["status"] == "committed"
+    assert "created_node_id" not in result and "assertion_id" not in result
+
+
+def test_connected_commit_refuses_different_claim(connected, monkeypatch):
+    case = _connected_canvas(connected, monkeypatch)
+    case.claim.subject_entity_id = "other"
+    with pytest.raises(graph.NativeGraphOutcomeUnverified):
+        case.confirm()
+    assert case.saved()["status"] == "committed"
+
+
+def test_connected_writer_refusal_is_terminal(connected, monkeypatch):
+    from worldkeeper.integrations.dungeonmind.record_commit import RecordLinkRefused
+
+    case = _connected_canvas(connected, monkeypatch)
+
+    def refuse(*args):
+        raise RecordLinkRefused
+
+    monkeypatch.setattr(case.authority, "commit_and_verify", refuse)
+    assert case.confirm()["code"] == "connection_changed"
+    assert case.saved()["status"] == "rejected"

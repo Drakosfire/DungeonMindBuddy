@@ -153,7 +153,8 @@ object kind and checks the existing endpoint before reservation and again
 at the source revision. Only that endpoint and the new evidence may be
 requested by WorldKeeper. The direction is part of the saved request.
 A chained creation needs its own recovery binding and cannot use this
-path. The managed route for combined creation is unchanged.
+path. The managed service selects this path for a single combined request
+on a registered record World.
 
 Buddy saves the request and any worker recovery pointer together, then
 checkpoints the uncertain outcome before source dispatch. On retry,
@@ -181,6 +182,21 @@ only if Core admits the exact saved object both at its child and at the
 canvas revision and the ID occurs on the canvas. A committed response can
 therefore omit the ID. The public record writer also accepts links between
 existing objects. Database activation constraints remain in place.
+
+### Confirming a creation with one relationship
+
+WorldKeeper submits the exact prepared intent. Under the publication
+locks Core checks the existing endpoint again, verifies the new object
+and its direct facts, and checks the relationship direction and predicate.
+A refusal leaves the already admitted evidence in history. The creation
+and relationship publish in one subsequent revision or neither publishes.
+
+Confirmation and operation lookup verify the original child and current
+visibility together. Buddy returns both result IDs only when the directed
+edge and endpoints appear on both canvases and the original canvas is
+complete. If the result cannot be identified, the verified commit stands.
+A retry uses the original operation ID. The conversation recovery path
+for a combined change currently uses these same canvases.
 
 ### Internal connection confirmation
 

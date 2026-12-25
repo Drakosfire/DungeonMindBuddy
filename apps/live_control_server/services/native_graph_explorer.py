@@ -1632,7 +1632,11 @@ def prepare(
 
             # An earlier admission may itself have advanced the requested head.
             # Never route an existing snapshot review to the record writer.
-            if type(request) in (NativeGraphExplorerCreateRequest, NativeGraphExplorerConnectRequest) and (
+            if type(request) in (
+                NativeGraphExplorerCreateRequest,
+                NativeGraphExplorerConnectRequest,
+                NativeGraphExplorerCreateAndConnectRequest,
+            ) and (
                 record is None or (record["prepared"] is None and record["status"] in ("reserved", "unknown"))
             ):
                 from .native_graph_record_commit import try_prepare_change
