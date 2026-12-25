@@ -60,7 +60,7 @@ class DocumentQuestion(ObjectiveGap):
 
 
 def verify_selection(conn, turn, command, actor):
-    """Only the exact displayed destination can resolve a retained creation."""
+    """Bind a continued edit or creation to its own retained question."""
     claim = conn.execute("""SELECT origin_turn,answer_to,opening->'continuation'
         FROM agent.capability_claim WHERE turn_id=%s AND actor_key=%s AND capability=%s""",
         (turn.turn_id, actor, command.dispatch.capability)).fetchone()
@@ -79,6 +79,11 @@ def verify_selection(conn, turn, command, actor):
         (previous, actor, command.dispatch.capability, turn.world_id, turn.conversation_id, origin)).fetchone()
     if not row:
         raise Conflict("Missing document question")
+    from .document_journal import EDIT
+    if command.dispatch.capability == EDIT:
+        from .document_edit_question import verify_edit_title
+
+        return verify_edit_title(turn, command, origin, previous, raw, row)
     question, instruction = DocumentQuestion.model_validate(row[0]), row[1]
     if (question.origin_turn != origin
             or question.question_turn != previous or question.instruction != instruction):
