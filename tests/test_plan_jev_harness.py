@@ -533,6 +533,11 @@ def test_plain_page_read_scope(application_state_dsn, tmp_path):
     assert not related.discover(request)
     with pages.page_read_snapshot() as conn:
         assert pages.saved_prose_snapshot(conn, pointer.document_id, world_id="managed") is None
+        assert pages.saved_prose_snapshot(conn, legacy_id, world_id="managed", direct=True) is None
+        assert pages.saved_prose_snapshot(conn, pointer.document_id, world_id="other", direct=True) is None
+        direct = pages.saved_prose_snapshot(conn, pointer.document_id, world_id="managed", direct=True)
+        assert direct.markdown == "The courier arrived at dawn."
+        assert pages.saved_prose_titles(conn, "managed", direct=True) == {pointer.document_id: "Dawn Courier"}
         for world, revision, expected in [
             ("managed", page.revision, True), ("other", page.revision, False),
             ("managed", page.revision + 1, False),

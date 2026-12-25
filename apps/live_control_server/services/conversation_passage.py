@@ -126,7 +126,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         # The GM supplied the destination. Only this exact saved paragraph matters.
         with pages.page_read_snapshot() as conn:
             conn.execute("SET LOCAL statement_timeout = '500ms'")
-            if isinstance(revision_selection.current_passages(conn, world, pinned), str):
+            if isinstance(revision_selection.current_passages(conn, world, pinned, direct=True), str):
                 return _STALE, None
 
     result = await passage_wording.revise(action, correction, passage, previous=previous)
