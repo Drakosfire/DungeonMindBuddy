@@ -1276,10 +1276,24 @@ def verify(
         "opening provider",
     )
     decision = bodies[opening["provider"]]
+    expected_menu = record["events"][0]["menu"]
+    if expected_scheduler == domain_capture.SCHEDULER:
+        # check_prefix already verified the exact, linked Action wire.
+        parent_record = json.loads(opening["parent"])
+        if parent_record.get("domain_menu") == "segmented_v1":
+            from application_state.agent_conversation.jev_retrieval_contract import (
+                NativeRetrievalDecisionInputV2, prepare_decision,
+            )
+            from application_state.agent_conversation.domain_menu import segment_action
+
+            parent = NativeRetrievalDecisionInputV2.model_validate_json(opening["parent"])
+            full = prepare_decision(parent)
+            _require(tuple(expected_menu) == full.questions[0].options, "worker authorization menu")
+            expected_menu = segment_action(full, result["domain"]).questions[0].options
     _require(
         decision["state"]["user_utterance"] == request["message"]
         and set(decision["questions"]["requested_work"]["criteria"])
-        == set(record["events"][0]["menu"]),
+        == set(expected_menu),
         "opening menu",
     )
     responses = [p for p in prompts if p["api_mode"] == "responses"]
