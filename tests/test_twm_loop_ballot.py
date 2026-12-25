@@ -12,6 +12,8 @@ def ballot(work, *, surface="adventure", share=0.9, action=0.75):
         return dict(kind="choice", selected=key, probabilities=probs)
 
     labels = ["discuss", "read_source", "inspect_relationship"]
+    if work == "preview_document":
+        labels.append(work)
     if surface:
         direct = f"propose_{surface}_edit"
         labels.extend([direct, direct + "_with_source"])
@@ -82,12 +84,15 @@ def test_proposal_majorities(surface, source, share, action, keep):
 
 
 @pytest.mark.parametrize("surface", ["adventure", None])
-@pytest.mark.parametrize("work", ["inspect_relationship", "read_source", "discuss"])
+@pytest.mark.parametrize("work", ["inspect_relationship", "preview_document", "read_source", "discuss"])
 def test_result_does_not_grant_action(work, surface):
     data = ballot(work, surface=surface)
     more = work != "discuss"
     expected = "read_source" if more else "discuss"
     run(data, expected, more=more)
+    if work == "preview_document":
+        with pytest.raises(ValueError):
+            run(data, "discuss", more=False)
     with pytest.raises(ValueError):
         run(data, expected, more=more, action="propose_adventure_edit")
     with pytest.raises(ValueError):

@@ -89,7 +89,7 @@ def loop_choice(vote, selected, fallback):
     if action in WORLD_SUGGESTIONS and action != work:
         raise ValueError("Unrequested suggestion")
     if (
-        work in ("inspect_relationship", "read_source", "discuss")
+        work in ("inspect_relationship", "preview_document", "read_source", "discuss")
         or work in WORLD_SUGGESTIONS
     ):
         keep = False
@@ -100,6 +100,7 @@ def loop_choice(vote, selected, fallback):
             )
         source = work in SUGGESTIONS_WITH_SOURCE or work in (
             "inspect_relationship",
+            "preview_document",
             "read_source",
         )
         if (
