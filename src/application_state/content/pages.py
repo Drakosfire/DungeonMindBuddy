@@ -777,7 +777,13 @@ _PROSE_FIELDS = """
            (draft.work_object_id IS NOT NULL AND draft.markdown IS DISTINCT FROM revision.markdown) AS dirty,
            revision.markdown, revision.content_sha256
 """
-_PROSE_SCOPE = """
+# Keep plain saved page lookup separate from original-passage edits.
+_SAVED_READ_CLASS = """
+    AND (metadata.document_class <> ''
+         OR (metadata.document_class IS NULL AND metadata.require_processing_intent))
+"""
+
+_COMMITTED_PROSE_SCOPE = """
     FROM content.work_object AS page
     JOIN content.page_metadata AS metadata USING (work_object_id)
     JOIN content.work_revision AS revision
@@ -787,11 +793,11 @@ _PROSE_SCOPE = """
     LEFT JOIN content.working_copy AS draft ON draft.work_object_id = page.work_object_id
     WHERE page.world_id = %s
       AND page.kind = 'worldbuilding_source' AND page.status = 'active'
-      AND metadata.document_class <> ''
       AND metadata.authority_state IN ('draft', 'reviewed', 'canonical')
 """
 
 
+_PROSE_SCOPE = _COMMITTED_PROSE_SCOPE + " AND metadata.document_class <> '' "
 _PROSE_SEARCH_SCOPE = _PROSE_SCOPE + """
     AND metadata.recap_session IS NULL
     AND metadata.visibility_state IN ('internal', 'player_safe')
@@ -833,7 +839,9 @@ def saved_paragraph_matches(world_id, revisions, words):
         rows = conn.execute(r"""
             WITH offered AS (
                 SELECT page.work_object_id AS id, page.object_revision AS rev, revision.markdown
-        """ + _PROSE_SEARCH_SCOPE + r"""
+        """ + _COMMITTED_PROSE_SCOPE + _SAVED_READ_CLASS + r"""
+                  AND metadata.recap_session IS NULL
+                  AND metadata.visibility_state IN ('internal', 'player_safe')
                   AND page.work_object_id = ANY(%s)
                   AND octet_length(revision.markdown) <= 262144
                   AND encode(sha256(convert_to(revision.markdown, 'UTF8')), 'hex') = revision.content_sha256
@@ -900,7 +908,7 @@ def read_selected_page_body_in_transaction(
           AND page.kind = 'worldbuilding_source' AND page.status = 'active'
           AND page.object_revision = %s AND page.title = %s
           AND metadata.visibility_state = %s
-          AND metadata.document_class <> ''
+        """ + _SAVED_READ_CLASS + """
           AND metadata.authority_state IN ('draft', 'reviewed', 'canonical')
         """,
         (document_id, world_id, object_revision, title, visibility),
