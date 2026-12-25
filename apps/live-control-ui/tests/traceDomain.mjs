@@ -133,4 +133,6 @@ try {
  await page.locator('#flow').getByText(/Action ·/).click()
  assert.match(await display.innerText(),/Propose build edit/i)
  assert.ok((await display.innerText()).includes(outcome))
+ await page.selectOption('#view',{label:'Full flow'})
+ assert.equal(await display.getByText(outcome,{exact:true}).count(),1)
 }finally{await browser.close()}
