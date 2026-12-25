@@ -22,6 +22,10 @@ from dungeonmind.application.vnext import (
     open_native_text_source_access_context,
 )
 from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+from dungeonmind.infrastructure.postgres.record_admission import (
+    RecordAdmissionSelection,
+    read_record_admission_if_active,
+)
 from dungeonmind.infrastructure.postgres.record_converted_result import read_converted_publication_if_active
 from dungeonmind.infrastructure.postgres.record_lineage import read_retained_record_lineage_if_active
 from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
@@ -151,6 +155,48 @@ def descriptors(repo, space_id, revision_id):
         domain_ref=revision.domain_contract_ref,
         profile_ref=revision.semantic_profile_ref,
     )
+
+
+def proposal_admission(repo, access, admission_id, opened):
+    """Verify provenance of admitted text without granting access to sibling spans."""
+    if opened.status != "available":
+        raise ValueError("Proposal source unavailable")
+    space = access.space_id
+    receipt = None
+    if type(repo) in (_GraphRepository, GraphReadRepository):
+        pin = RecordAdmissionSelection(
+            space_id=space,
+            revision_id=access.revision_id,
+            source_epoch=access.source_view.epoch,
+            admission_id=admission_id,
+            evidence_ref_id=opened.evidence_ref_id,
+            source_artifact_id=opened.source_artifact_id,
+            source_revision_id=opened.source_revision_id,
+            body_sha256=opened.body_sha256,
+        )
+        receipt = read_record_admission_if_active(
+            repo.record_database,
+            selection=pin,
+            authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
+        )
+    if receipt is None:
+        receipt = repo.get_native_source_admission_receipt(space, admission_id)
+        if receipt is None or (
+            receipt.space_id != space or receipt.admission_id != admission_id
+            or repo.get_publication_receipt(space, admission_id) != receipt.publication_receipt
+        ):
+            raise ValueError("Proposal source admission unavailable")
+    if (
+        receipt.publication_receipt.space_id != space
+        or receipt.publication_receipt.publication_id != admission_id
+        or receipt.source_authority_epoch > access.source_view.epoch
+        or receipt.source_artifact_id != opened.source_artifact_id
+        or receipt.source_revision_id != opened.source_revision_id
+        or receipt.origin is None
+        or not any(b.evidence_ref_id == opened.evidence_ref_id for b in receipt.bindings)
+    ):
+        raise ValueError("Proposal admission differs from admitted text")
+    return receipt
 
 
 def converted_publication(repo, space_id, revision_id, publication_id, entity_id):

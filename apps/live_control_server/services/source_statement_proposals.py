@@ -2,7 +2,11 @@
 
 from hashlib import sha256
 
-from dungeonmind.application.vnext import EntityReadService, open_admitted_native_text
+from dungeonmind.application.vnext import (
+    EntityReadService,
+    open_admitted_native_text,
+    open_admitted_native_text_batch,
+)
 from dungeonmind.contracts.semantic_profile import SemanticProfileRef
 from dungeonmind.contracts.vnext.domain import DomainContractRef
 from dungeonmind.domain.errors import PersistenceIntegrityError
@@ -58,6 +62,49 @@ def _producer_budget():
     return budget
 
 
+def _proposal_evidence(repo, access, request):
+    opened = open_admitted_native_text(access, request.evidence_ref_id)
+    if (
+        opened.status != "available"
+        or opened.evidence_ref_id != request.evidence_ref_id
+        or opened.body_sha256 != request.source_sha256
+        or sha256(opened.body_text.encode()).hexdigest() != request.source_sha256
+    ):
+        raise ValueError("Admitted source is unavailable or changed")
+    receipt = statements.native.proposal_admission(
+        repo, access, request.source_admission_id, opened
+    )
+    # Each sibling needs separate admission at this pin. Preserve receipt order
+    # even when the initial selection was in the middle of the source.
+    others = tuple(
+        b.evidence_ref_id for b in receipt.bindings if b.evidence_ref_id != opened.evidence_ref_id
+    )
+    siblings = dict(zip(others, open_admitted_native_text_batch(access, others), strict=True))
+    siblings[opened.evidence_ref_id] = opened
+    extents = []
+    for binding in receipt.bindings:
+        sibling = siblings[binding.evidence_ref_id]
+        evidence = access.parsed.get_evidence(binding.evidence_ref_id)
+        if (
+            sibling.status != "available"
+            or sibling.evidence_ref_id != binding.evidence_ref_id
+            or sibling.source_artifact_id != opened.source_artifact_id
+            or sibling.source_revision_id != opened.source_revision_id
+            or sibling.body_sha256 != request.source_sha256
+            or evidence is None
+            or evidence.source_span_ref_id != binding.span_id
+        ):
+            raise ValueError("Admitted sibling evidence is unavailable or changed")
+        extents.append({
+            "evidence_ref_id": binding.evidence_ref_id,
+            "start_byte": sibling.span_start_byte,
+            "end_byte": sibling.span_end_byte,
+            "span_sha256": sibling.span_sha256,
+        })
+    logical = {"namespace": receipt.origin.namespace, "object_id": receipt.origin.object_id}
+    return opened.body_text, logical, extents
+
+
 def _acquire(request, principal):
     require_native_graph_gm(principal)
     if not principal.subject:
@@ -85,26 +132,10 @@ def _acquire(request, principal):
         or read.parsed.identity != identity
     ):
         raise ValueError("Proposal revision differs from selected World or revision")
-    opened = open_admitted_native_text(access, request.evidence_ref_id)
-    if opened.status != "available" or opened.body_sha256 != request.source_sha256:
-        raise ValueError("Admitted source is unavailable or changed")
-    raw = opened.body_text.encode()
-    if sha256(raw).hexdigest() != request.source_sha256:
-        raise ValueError("Authorized source body digest changed")
-    logical, _anchor = statements._source(
-        repo,
-        space,
-        access,
-        {
-            "source_admission_id": request.source_admission_id,
-            "evidence_ref_id": request.evidence_ref_id,
-        },
-        request.source_sha256,
-        opened.span_start_byte,
-        opened.span_end_byte,
-        opened.span_sha256,
-    )
-    body = opened.body_text
+    try:
+        body, logical, extents = _proposal_evidence(repo, access, request)
+    except (PersistenceIntegrityError, PermissionError) as exc:
+        raise ValueError("Proposal source proof unavailable") from exc
     identities = []
     for entity_id in sorted(read.parsed.entities_by_id):
         admitted = EntityReadService().get_entity(read, entity_id)
@@ -141,32 +172,6 @@ def _acquire(request, principal):
         },
         "scope": request.model_dump(mode="json", exclude={"operation_id"}),
     }
-    # The seed authenticates the source identity. Every sibling candidate still
-    # needs its own receipted membership and Core access/integrity verification.
-    receipt = repo.get_native_source_admission_receipt(space, request.source_admission_id)
-    extents = []
-    for binding in receipt.bindings:
-        sibling = open_admitted_native_text(access, binding.evidence_ref_id)
-        if (
-            sibling.status != "available"
-            or sibling.source_artifact_id != opened.source_artifact_id
-            or sibling.source_revision_id != opened.source_revision_id
-            or sibling.body_sha256 != request.source_sha256
-        ):
-            raise ValueError("Admitted sibling evidence is unavailable or changed")
-        statements._source(
-            repo, space, access,
-            {"source_admission_id": request.source_admission_id,
-             "evidence_ref_id": binding.evidence_ref_id},
-            request.source_sha256, sibling.span_start_byte,
-            sibling.span_end_byte, sibling.span_sha256,
-        )
-        extents.append({
-            "evidence_ref_id": binding.evidence_ref_id,
-            "start_byte": sibling.span_start_byte,
-            "end_byte": sibling.span_end_byte,
-            "span_sha256": sibling.span_sha256,
-        })
     if canonical(statements.native.binding(request.managed_world_id)) != canonical(bound):
         raise ValueError("World binding changed while reading proposal evidence")
     return repo, space, packet, extents

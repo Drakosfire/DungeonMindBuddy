@@ -388,3 +388,17 @@ source prevents replay.
 
 These read checks do not enable preparation or publication of new
 record-backed statements.
+
+### Sources admitted after conversion
+
+Start with the selected evidence at the requested World revision. Buddy
+uses that admitted text to check the exact source receipt at the current
+source epoch. The same text under a different admission is insufficient.
+A record receipt remains in its native format. An original snapshot
+admission still goes through its own publication verifier.
+
+The proposal reader opens the other spans in one batch and checks each
+against the ordered receipt bindings. A hidden or mismatched span blocks
+the proposal before generation. Withdrawal also blocks later retrieval
+and replay. These checks establish source correspondence only and do
+not grant permission to publish a statement.
