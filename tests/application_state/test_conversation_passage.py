@@ -1414,7 +1414,8 @@ def test_title_inside_patch_followup(chat, monkeypatch, restricted):
 
 
 @pytest.mark.parametrize("mode", ["same", "claim", "different", "stale", "content", "world",
-                                  "unbound", "multiple", "competing", "action", "other_claim"])
+                                  "unbound", "multiple", "competing", "action", "other_claim",
+                                  "navigation", "unfinished_search", "foreign_search", "body"])
 def test_previous_edit_through_saved_preview(monkeypatch, mode):
     """Use the retained World discovery → ballot → read shape from Session 32."""
     from hashlib import sha256
@@ -1432,6 +1433,23 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
     read = RelatedPageRead(event_id=uuid4(), sequence=13, read_id=uuid4(), page=page, markdown=OLD,
                            selection_event_id=uuid4() if mode == "unbound" else ballot.event_id)
     events = [first, ballot, read]
+    if mode in ("navigation", "unfinished_search", "foreign_search", "body"):
+        from application_state.agent_conversation.native_corpus import (
+            NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1, native_corpus_search_handle,
+        )
+        from application_state.agent_conversation.native_source_keywords import keyword_catalog
+
+        ballot.controller_attempt_id = uuid4()
+        grant = NativeBodySearchAuthorizedV1.model_construct(
+            event_id=uuid4(), query_sha256="a" * 64,
+            provider_attempt_id=uuid4() if mode == "foreign_search" else ballot.controller_attempt_id)
+        ballot.selected_handles.extend([native_corpus_search_handle(grant.query_sha256),
+                                        *keyword_catalog("lantern check opening line", "b" * 64)])
+        events.append(grant)
+        if mode != "unfinished_search":
+            events.append(NativeBodySearchObservedV1.model_construct(authorization_event_id=grant.event_id))
+        if mode == "body":
+            ballot.selected_handles.append("native-full-document:" + "c" * 64)
     if mode == "multiple":
         events.append(read)
     if mode == "competing":
@@ -1444,7 +1462,8 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
     kind = {"claim": "related_page_claim", "other_claim": "session_record_claim"}.get(mode, "discussion")
     pins = destination._discussion(None, WORLD, uuid4(), "discussion" if kind == "discussion" else "source_grounded",
                                    [{"kind": kind}])
-    if mode in ("unbound", "multiple", "competing", "action", "other_claim"):
+    if mode in ("unbound", "multiple", "competing", "action", "other_claim",
+                "unfinished_search", "foreign_search", "body"):
         assert pins is None
         return
     assert pins == [page]
@@ -1452,7 +1471,7 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
         document_id=uuid4() if mode == "different" else page.document_id,
         object_revision=3 if mode == "stale" else 2,
         content_sha256="0" * 64 if mode == "content" else page.content_sha256)
-    if mode in ("same", "claim"):
+    if mode in ("same", "claim", "navigation"):
         destination._verify_reads(pins, previous)
     else:
         with pytest.raises(ApplicationStateConflictError):
