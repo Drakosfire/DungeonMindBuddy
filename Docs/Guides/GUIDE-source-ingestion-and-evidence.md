@@ -83,6 +83,20 @@ Earlier ingestion designs are useful context, but check their status and date
 before relying on a statement about “today.” Current code, the applicable
 contract and fresh evidence govern the particular path being changed.
 
+## Checking a new Graph Add
+
+For a World already known to use records, first check the scoped App
+journal for the operation ID. An earlier attempt may have moved the head.
+For a new standalone person or location, [inspect the record head](../../apps/live_control_server/services/native_graph_record_admission.py)
+at the requested revision. Buddy checks GM access and World binding before,
+during and after the metadata read, resolves the exact descriptor digests,
+and checks the selected object kind. This step reads no graph projection.
+
+The result is a precondition for reservation. It grants no authority to
+publish or to display facts. Repeat authorization at each subsequent
+transaction. Keep link visibility checks and any name matching separate.
+The shipping snapshot route remains unchanged.
+
 ## Reopening Graph reviews
 
 The [record review codec](../../apps/live_control_server/integrations/worldkeeper/record_graph_review.py)
