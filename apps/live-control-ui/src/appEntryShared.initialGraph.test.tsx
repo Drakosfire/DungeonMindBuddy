@@ -5,13 +5,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ManagedWorldGraph, WarmWorldGraph } from "./appEntryShared";
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 
-const { readGraph, readOperation } = vi.hoisted(() => ({ readGraph: vi.fn(), readOperation: vi.fn() }));
+const { readGraph, readOperation, confirmChange, readChange } = vi.hoisted(() => ({
+  readGraph: vi.fn(), readOperation: vi.fn(), confirmChange: vi.fn(), readChange: vi.fn(),
+}));
 const timing = vi.hoisted(() => ({ defer: false }));
 vi.mock("./nativeGraphDemo/graphStartupTiming", () => ({
   get deferGraphWarmupForTiming() { return timing.defer; },
 }));
 vi.mock("./nativeGraphDemo/managedNativeGraphApi", () => ({
-  createManagedNativeGraphApi: () => ({ api: { readGraph, readOperation }, invalidate: vi.fn() }),
+  createManagedNativeGraphApi: () => ({ api: { readGraph, readOperation, confirmChange, readChange }, invalidate: vi.fn() }),
 }));
 vi.mock("./auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({ status: "authenticated" }) }));
 vi.mock("./ui/deferredComponent", () => ({ deferredComponent: () => ({ api, readOnly }: { api: { readInitialGraph: () => Promise<string> }; readOnly?: boolean }) => {
@@ -134,4 +136,67 @@ it("does not remember an operation snapshot started before a chat change", async
     <ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" />
   </WarmWorldGraphProvider>);
   expect(await screen.findByText("after")).toBeTruthy();
+});
+
+const operation = {
+  kind: "create_object", object_kind: "person", name: "Nara",
+  expected_revision_id: "parent", operation_id: "one",
+} as const;
+
+function warmClient() {
+  let current!: NonNullable<React.ContextType<typeof WarmWorldGraph>>;
+  function Control() {
+    const api = useContext(WarmWorldGraph);
+    if (api) current = api;
+    return null;
+  }
+  render(<WarmWorldGraphProvider worldId="world"><Control /></WarmWorldGraphProvider>);
+  return () => current;
+}
+
+it.each(["confirmChange", "readChange"] as const)("detaches the old canvas on %s without starting a full read", async method => {
+  const send = method === "confirmChange" ? confirmChange : readChange;
+  send.mockResolvedValueOnce({ status: "verified_change", operation_id: "one", change: null });
+  let finish!: (graph: string) => void;
+  readGraph.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce("current");
+  const client = warmClient();
+  await expect(client()[method]!(operation)).resolves.toMatchObject({ status: "verified_change" });
+  finish("withdrawn");
+  expect(readGraph).toHaveBeenCalledTimes(1);
+  await expect(client().readInitialGraph!()).resolves.toBe("current");
+  await expect(client().readInitialGraph!()).resolves.toBe("current");
+  expect(readGraph).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledExactlyOnceWith(operation);
+});
+
+it("detaches a read taken during an interrupted confirmation", async () => {
+  let fail!: (error: Error) => void;
+  confirmChange.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  readGraph.mockResolvedValueOnce("initial").mockResolvedValueOnce("before commit").mockResolvedValueOnce("after commit");
+  const client = warmClient();
+  const pending = client().confirmChange!(operation);
+  await expect(client().readInitialGraph!()).resolves.toBe("before commit");
+  fail(new Error("connection lost"));
+  await expect(pending).rejects.toThrow("connection lost");
+  await expect(client().readInitialGraph!()).resolves.toBe("after commit");
+  expect(confirmChange).toHaveBeenCalledTimes(1);
+});
+
+it("reuses a legacy canvas only when recovery did not overlap Undo", async () => {
+  const { observeGraphReceipt } = await import("./graphReceipt");
+  let finish!: () => void;
+  readChange.mockResolvedValueOnce({ status: "committed", graph: "saved" })
+    .mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ status: "committed", graph: "before Undo" });
+    }));
+  readGraph.mockResolvedValueOnce("initial").mockResolvedValueOnce("after Undo");
+  const client = warmClient();
+  await client().readChange!(operation);
+  await expect(client().readInitialGraph!()).resolves.toBe("saved");
+  const pending = client().readChange!(operation);
+  act(() => observeGraphReceipt("world", "turn", true));
+  finish();
+  await pending;
+  await expect(client().readInitialGraph!()).resolves.toBe("after Undo");
+  expect(readGraph).toHaveBeenCalledTimes(2);
 });

@@ -18,11 +18,14 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
     type GraphRead = ReturnType<GraphClient["readGraph"]>;
     let warmRead: { result: GraphRead; signal?: AbortSignal } | undefined;
     let generation = 0;
+    const forgetGraph = () => {
+      generation++;
+      warmRead = undefined;
+    };
     const stop = watchGraphReceipts(worldId, () => {
       // Detach even an in-flight warmup. Its completion can no longer
       // replace the next read. Keep server-validated projection reuse.
-      generation++;
-      warmRead = undefined;
+      forgetGraph();
       // A Graph opened before Undo settled already took the old promise.
       setCurrent(previous => previous?.api.readGraph === readGraph
         ? {worldId, api: {...previous.api}} : previous);
@@ -42,8 +45,27 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
     const rememberGraph = (graph: Awaited<GraphRead>, started: number) => {
       if (!lifetime.signal.aborted && generation === started) warmRead = { result: Promise.resolve(graph) };
     };
+    async function change<T extends { readonly status: string; readonly graph?: Awaited<GraphRead> }>(request: () => Promise<T>): Promise<T> {
+      // A receipt certifies a save, never the cached canvas. Detach reads
+      // from before and during the request, even when the response is lost.
+      forgetGraph();
+      const started = generation;
+      let snapshot: Awaited<GraphRead> | undefined;
+      try {
+        const result = await request();
+        if (result.status === "committed") snapshot = result.graph;
+        return result;
+      } finally {
+        const reusable = generation === started && !warmRead;
+        forgetGraph();
+        if (snapshot && reusable) rememberGraph(snapshot, generation);
+      }
+    }
+    const { confirmChange, readChange } = owned.api;
     setCurrent({ worldId, api: {
       ...owned.api, readGraph, readInitialGraph,
+      confirmChange: confirmChange && (input => change(() => confirmChange(input))),
+      readChange: readChange && (input => change(() => readChange(input))),
       async prepare(input) {
         const started = generation;
         const result = await owned.api.prepare(input);
