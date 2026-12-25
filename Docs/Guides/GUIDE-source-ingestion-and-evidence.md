@@ -135,7 +135,10 @@ or both visible endpoints before reserving anything. A duplicate link
 returns `already_exists` without a reservation. If the link appears
 during an interrupted preparation, the original operation is stale.
 Recheck both endpoints on recovery, even when the original source
-advanced the head. The internal link preparation path is available for
+advanced the head. After WorldKeeper prepares the change, recheck
+visibility and duplicates at the exact source revision before saving
+the review. An endpoint can lose its last visible source without a
+revision change. The internal link preparation path is available for
 isolated tests. The public service still routes only standalone Add to it.
 
 Buddy saves the request and any worker recovery pointer together, then

@@ -127,6 +127,22 @@ def _review(database, source, pin, receipt, payload, principal, bound, context):
     return packet
 
 
+def link_available(request, parent, principal, bound, database):
+    """Verify current admission at the exact revision produced by the source."""
+    try:
+        selected = admission.inspect_record_link(
+            request.model_copy(update={"expected_revision_id": parent}),
+            principal=principal,
+            bound=bound,
+            database=database,
+        )
+    except graph.NativeGraphExplorerError as exc:
+        if exc.code in ("stale_revision", "unknown_endpoint"):
+            return False
+        raise
+    return not selected.already_connected
+
+
 def _stale(store, operation):
     store.mark_rejected(
         operation,
@@ -221,6 +237,11 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
         graph._assert_binding(bound, principal, authorize_after_read=True)
 
     parent = receipt.publication_receipt.published_revision_id
+    # Existence in the prepared plan alone cannot prove current visibility.
+    if isinstance(context, admission.RecordLinkContext) and not link_available(
+        request, parent, principal, bound, database
+    ):
+        return _stale(store, operation)
     store.mark_prepared(
         operation,
         source_admission_id=pin.publication_id,

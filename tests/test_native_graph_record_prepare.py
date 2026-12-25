@@ -790,6 +790,25 @@ def link(flow, monkeypatch):
         predicate="dungeonbuddy.custom:visited",
     )
 
+    initial = service.admission._read_head
+
+    def read(db, *, space_id, expected_revision_id, authorize):
+        if expected_revision_id == "rev:1":
+            return initial(
+                db,
+                space_id=space_id,
+                expected_revision_id=expected_revision_id,
+                authorize=authorize,
+            )
+        assert expected_revision_id in (None, "rev:source")
+        assert authorize(None, space_id, expected_revision_id)
+        if expected_revision_id is not None:
+            assert flow.receipt and "review" in flow.seen
+            flow.head.revision_id = expected_revision_id
+        return flow.head
+
+    monkeypatch.setattr(service.admission, "_read_head", read)
+
     def select(db, *, request, entity_ids, authorize, **kwargs):
         assert entity_ids == ids and authorize(None, entity_ids, request)
         assert request.revision_id == flow.head.revision_id
@@ -852,11 +871,6 @@ def test_interrupted_link_rechecks_current_endpoints_without_rebasing(
         link.run(link.link.model_copy(update={"target_id": "different"}))
     assert error.value.code == "operation_id_conflict"
 
-    def current(db, *, space_id, expected_revision_id, authorize):
-        assert expected_revision_id is None and authorize(None, space_id, None)
-        return link.head
-
-    monkeypatch.setattr(service.admission, "_read_head", current)
     link.head.revision_id = "rev:source"
     if later == "hidden":
         link.endpoints.entity_ids = frozenset()
@@ -872,7 +886,7 @@ def test_interrupted_link_rechecks_current_endpoints_without_rebasing(
     else:
         assert link.run(link.link)["status"] == "prepared"
         assert len(link.commands) == 2 and link.commands[0] == link.commands[1]
-    assert link.seen.count("select") == 2
+    assert link.seen.count("select") == (3 if later == "visible" else 2)
     assert link.seen.count("publish") == link.seen.count("turn") == 1
 
 
@@ -903,3 +917,34 @@ def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
     monkeypatch.setattr(service, "read_record_preparation", select)
     assert link.run(link.link)["code"] == "stale_revision"
     assert link.saved()["prepared"] is None
+
+
+@pytest.mark.parametrize("change", ["hidden", "duplicate", "denied"])
+def test_recheck_link_admission_after_worldkeeper_review(link, monkeypatch, change):
+    review = service._review
+
+    def changed(*args):
+        packet = review(*args)
+        link.head.revision_id = "rev:source"
+        if change == "hidden":
+            link.endpoints.entity_ids = frozenset({"entity:A"})
+        elif change == "duplicate":
+            link.endpoints.links = (link.edge,)
+        else:
+
+            def deny(*args, **kwargs):
+                raise graph.NativeGraphExplorerError("access_denied", "Denied", 403)
+
+            monkeypatch.setattr(service.admission, "_read_endpoints", deny)
+        return packet
+
+    monkeypatch.setattr(service, "_review", changed)
+    if change == "denied":
+        with pytest.raises(graph.NativeGraphExplorerError) as exc:
+            link.run(link.link)
+        assert exc.value.code == "access_denied"
+    else:
+        assert link.run(link.link)["code"] == "stale_revision"
+        assert link.saved()["status"] == "rejected"
+    assert link.saved()["prepared"] is None
+    assert link.seen.count("publish") == 1
