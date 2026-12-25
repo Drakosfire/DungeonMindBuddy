@@ -31,10 +31,13 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     selection = await create.resolve_arguments(action, create._context(dialogue, turn.user_text),
         instructions="The selected action is undo_document. Resolve the reference to one complete saved "
                      "document change from user_utterance and completed_exchanges. "
-                     "For a document named in the request use named and copy its title exactly, even if "
-                     "unknown. Never substitute the latest save for a different named target. "
-                     "For an unnamed last result such as undo that use previous with null title. "
-                     "Another Undo after a reversal refers to the previous change on that same page. "
+                     "Choose target by how the GM refers to the document in user_utterance. "
+                     "Use named only for an explicit destination title in user_utterance. Copy that "
+                     "title exactly, even if unknown. Never substitute another page. "
+                     "Use previous with title null for references to the last result or the same "
+                     "document, even when completed_exchanges reveals its title. Never copy a title "
+                     "from history into this field. After a reversal, previous means the preceding "
+                     "unreversed change on that same document. "
                      "If no single reversible target is identified, return unresolved with null title. "
                      "Examples, quoted material and hypothetical changes do not identify a target. "
                      "Partial, multiple, non-document or skipped changes cannot bind to one latest receipt.",
