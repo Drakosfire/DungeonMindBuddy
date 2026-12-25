@@ -594,3 +594,55 @@ def test_access_revoked_on_commit_readback_prevents_display(reviewed, monkeypatc
         reviewed.confirm()
     assert error.value.status == 403
     assert reviewed.saved()["status"] == "unknown"
+
+
+def test_canvas_limit_after_commit_is_recoverable_without_republishing(
+    reviewed, monkeypatch
+):
+    def oversized(*args):
+        raise graph.NativeGraphExplorerError(
+            "native_graph_response_limit", "Canvas too large.", 413
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(graph, "_graph_envelope", oversized)
+        with pytest.raises(graph.NativeGraphExplorerError) as error:
+            reviewed.confirm()
+        assert error.value.status == 503 and error.value.code == "receipt_unavailable"
+        assert reviewed.saved()["status"] == "committed"
+    assert reviewed.lookup()["created_node_id"] == "ent:1"
+    assert reviewed.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize(
+    "code,status", [("access_denied", 403), ("binding_changed", 409)]
+)
+def test_conversation_cannot_infer_rejection_from_failed_post_commit_access(
+    reviewed, monkeypatch, code, status
+):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    events = []
+
+    def denied(*args):
+        raise graph.NativeGraphExplorerError(code, "Access changed", status)
+
+    def complete(*args, **kwargs):
+        return reviewed.confirm()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(graph, "_graph_envelope", denied)
+        patch.setattr(chat.pi_graph_connect, "execute", complete)
+        with pytest.raises(chat.GraphWriteUnverified) as error:
+            chat.execute(
+                SimpleNamespace(step=None, tool="graph_add"),
+                principal=reviewed.principal,
+                world_id="example",
+                turn_id="test",
+                observe=events.append,
+            )
+        assert error.value.__cause__.status == status
+        assert [event["stage"] for event in events] == ["unknown"]
+        assert reviewed.saved()["status"] == "committed"
+    assert reviewed.lookup()["created_node_id"] == "ent:1"
+    assert reviewed.seen.count("commit") == 1

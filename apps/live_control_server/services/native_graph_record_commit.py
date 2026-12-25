@@ -11,6 +11,7 @@ from dungeonmind.infrastructure.postgres.record_object import (
     RecordObjectSelection,
     read_admitted_record_object,
 )
+from fastapi import HTTPException
 from worldkeeper.application.commit import WorldChangeCommitter
 from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
 from worldkeeper.integrations.dungeonmind.record_commit import (
@@ -135,7 +136,18 @@ def _visible(database, context, source, review, saved, principal, bound, revisio
 
 
 def _committed(record, database, context, source, review, saved, principal, bound):
-    current = graph._graph_envelope(bound, principal)
+    try:
+        current = graph._graph_envelope(bound, principal)
+    except graph.NativeGraphExplorerError as exc:
+        if exc.code != "native_graph_response_limit":
+            raise
+        # The operation already committed. A 413 would tell conversation
+        # callers the write was rejected and prevent same-ID recovery.
+        raise graph.NativeGraphExplorerError(
+            "receipt_unavailable",
+            "The saved change cannot be displayed. Keep the original operation ID.",
+            503,
+        ) from exc
     canvas = current["graph"]
     visible = _visible(
         database,
@@ -258,14 +270,21 @@ def _resolve(record, bound, principal, store, confirm, resume):
 def resolve_create(record, bound, principal, store, *, confirm, resume=False):
     """Only an explicit confirmation can dispatch. Lookup may repair an interrupted journal."""
     try:
-        return _resolve(record, bound, principal, store, confirm, resume)
-    except graph.NativeGraphExplorerError:
+        try:
+            return _resolve(record, bound, principal, store, confirm, resume)
+        finally:
+            graph._assert_binding(bound, principal, authorize_after_read=True)
+    except HTTPException:
         raise
+    except graph.NativeGraphExplorerError as exc:
+        # A denial or binding change can follow dispatch. HTTP callers must
+        # still get the denial, but it cannot establish a rejected write.
+        raise graph.NativeGraphOutcomeUnverified(
+            exc.code, str(exc), exc.status
+        ) from exc
     except Exception as exc:
-        raise graph.NativeGraphExplorerError(
+        raise graph.NativeGraphOutcomeUnverified(
             "receipt_unavailable",
             "Graph verification unavailable. Keep this operation ID.",
             503,
         ) from exc
-    finally:
-        graph._assert_binding(bound, principal, authorize_after_read=True)

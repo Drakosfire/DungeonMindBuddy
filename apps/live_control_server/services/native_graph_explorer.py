@@ -102,6 +102,10 @@ class NativeGraphExplorerError(Exception):
         self.status = status
 
 
+class NativeGraphOutcomeUnverified(NativeGraphExplorerError):
+    """The caller cannot verify a reviewed operation. Preserve its HTTP status."""
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
