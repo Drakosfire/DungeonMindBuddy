@@ -1,13 +1,16 @@
 """One bounded body edit under the existing Page transaction."""
 
+from unicodedata import category
+
 from application_state.agent_conversation.revision_destination import named_original
 
 from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import campaign, resolve_edit
-from application_state.agent_conversation.document_patch import Patch
+from application_state.agent_conversation.document_patch import Patch, PatchFields
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
 from application_state.agent_conversation.conversation_objective import actor_key
-from application_state.content import repository
+
+from application_state.content import page_presentation, repository
 from application_state.errors import ApplicationStateConflictError
 from application_state.unit_of_work import checked_unit_of_work
 
@@ -32,16 +35,20 @@ _INSTRUCTIONS = (
     "In background_campaigns list only campaign IDs mentioned as content or superseded, else []. "
     "Comparisons and quoted text to insert are content. For conflicting targets clarify. "
     "For replace, before or after "
-    "copy one unique exact original quote and supply only replacement or insertion text "
-    "including needed whitespace. For append or explicit full rewrite use empty original. "
+    "select a unique original span by first_id and last_id inclusive from document.anchors. "
+    "Use the same ID for a single word. Punctuation has its own IDs. Include only the intended "
+    "span. Buddy preserves all intervening whitespace. Supply only replacement or insertion text "
+    "including needed whitespace. For all other operations use null for both IDs. "
     "Preserve facts, references and structure. No front matter, HTML or media. "
     "If the destination is unclear or different, use target unresolved and operation clarify. "
     "For a known target use clarify if the change or passage is ambiguous, or unsupported for "
-    "metadata or draft-only changes. Leave original and replacement empty for these outcomes."
+    "metadata or draft-only changes. Leave both IDs null and replacement empty for these outcomes."
 )
 
 
-class EditArguments(Patch):
+class EditArguments(PatchFields):
+    first_id: int | None
+    last_id: int | None
     requires_recap: bool
     campaign: str | None
     session: int | None
@@ -49,10 +56,45 @@ class EditArguments(Patch):
     background_campaigns: list[str]
 
 
+def _anchors(markdown):
+    """Use local positions in the body only. Keep the unmodified source for slicing."""
+    spans = []
+    i = len(page_presentation.leading_yaml(markdown))
+    while i < len(markdown):
+        start = i
+        i += 1
+        if markdown[start].isspace():
+            continue
+        word = markdown[start].isalnum()
+        while i < len(markdown) and (
+            (word and markdown[i].isalnum()) or category(markdown[i]).startswith("M")
+        ):
+            i += 1
+        spans.append((start, i))
+    return spans
+
+
+def _resolve_edit(raw, markdown, spans):
+    args = EditArguments.model_validate(raw)
+    first, last = args.first_id, args.last_id
+    original = ""
+    if args.target != "unresolved" and args.operation in ("before", "after", "replace"):
+        if first is None or last is None or not 1 <= first <= last <= len(spans):
+            raise ValueError("Unknown document selection")
+        original = markdown[spans[first - 1][0]:spans[last - 1][1]]
+    elif args.operation in ("append", "rewrite") and (first is not None or last is not None):
+        raise ValueError("Unexpected document selection")
+    patch = Patch(target=args.target, title=args.title, operation=args.operation,
+                  original=original, replacement=args.replacement)
+    return args, patch
+
+
 def _schema():
     schema = EditArguments.model_json_schema()
     for key in ("campaign", "session", "session_literal"):
         schema["properties"][key] = {"type": ["integer" if key == "session" else "string", "null"]}
+    for key in ("first_id", "last_id"):
+        schema["properties"][key] = {"type": ["integer", "null"]}
     return schema
 
 
@@ -140,7 +182,9 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     if history and [(p["earlier_request"], p["earlier_reply"])
                     for p in context["completed_exchanges"][-len(history):]] != history:
         return _UNAVAILABLE, None
-    context["document"] = dict(title=page.title, markdown=source.markdown)
+    spans = _anchors(source.markdown)
+    context["document"] = dict(title=page.title, markdown=source.markdown,
+        anchors={str(i): source.markdown[a:b] for i, (a, b) in enumerate(spans, 1)})
     if token:
         context["document"].update(campaign=page.metadata.recap_campaign_id, session=page.metadata.recap_session)
     owner._authorize(adapter, turn.world_id)
@@ -157,17 +201,17 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             "For a clear edit to that page use previous and copy document.title. "
             "Do not apply a change meant for a different page."
         )
-    patch = await create.resolve_arguments(action, context, instructions=instructions,
+    args, patch = await create.resolve_arguments(action, context, instructions=instructions,
         document_writer=adapter.budget["providerRoles"]["writer"],
         schema=_schema(), name="edit_document", effort="low",
-        validate=lambda raw: (EditArguments.model_validate(raw), {}))
+        validate=lambda raw: (_resolve_edit(raw, source.markdown, spans), {}))
     if patch.target == "unresolved":
         return _ASK_TARGET, None
     # A previous-result claim must pass the journal's full receipt check.
     if patch.title != page.title or patch.target not in (kind, "previous"):
         return _UNAVAILABLE, None
     requests = [turn.user_text, *pending]
-    if not _matches_destination(patch, page, token, requests, campaigns):
+    if not _matches_destination(args, page, token, requests, campaigns):
         if not token:
             return "That document has no matching campaign and session binding. I left it unchanged.", None
         return "That recap doesn’t match the campaign or session. I left it unchanged.", None
