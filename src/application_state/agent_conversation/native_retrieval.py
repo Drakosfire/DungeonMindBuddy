@@ -376,7 +376,7 @@ def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False, domain_t
         if linked:
             verify_domain_capture(turn, domain_trace, parent, auth.domain_step, original)
         else:
-            validate_choice_wire(prepare_domain_v1(_opening(parent)), proof["request_json"].encode(),
+            validate_choice_wire(prepare_domain_v1(_opening(parent), menu=parent.domain_menu), proof["request_json"].encode(),
                                  descriptions=True, ordered_state=True)
         return parent
     raw = proof["request_json"]
