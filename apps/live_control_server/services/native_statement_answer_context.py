@@ -4,6 +4,8 @@ from contextlib import nullcontext
 
 from fastapi.encoders import jsonable_encoder
 from dungeonmind.application.vnext import EntityReadService
+from dungeonmind.domain.errors import PersistenceIntegrityError
+from dungeonmind.application.vnext.record_revision import record_revision_id
 from application_state.agent_conversation.native_statement_input import (
     NativeStatementFrameV1,
 )
@@ -19,14 +21,16 @@ def authority(ref, kind):
 
 
 def header(snapshot):
-    r = snapshot.revision
+    return {**_identity(snapshot.revision), "graph_sha256": snapshot.graph_payload_sha256}
+
+
+def _identity(r):
     return {
         "space_id": r.space_id,
         "revision_id": r.revision_id,
         "parent_revision_id": r.parent_revision_id,
         "domain_ref": authority(r.domain_contract_ref, "domain"),
         "profile_ref": authority(r.semantic_profile_ref, "profile"),
-        "graph_sha256": snapshot.graph_payload_sha256,
     }
 
 
@@ -38,33 +42,37 @@ def build_frame(selection, principal):
     bound = statements.native.binding(selection.managed_world_id)
     repo = statements.native.repository()
     space = bound["native_world_id"]
-    snapshot = repo.get_revision(space, selection.revision_id)
-    if snapshot is None:
-        raise ValueError("Selected immutable native revision is unavailable")
-    h = header(snapshot)
+    try:
+        pinned = statements._context(
+            repo, space, selection.revision_id, selection.campaign_id, principal.role
+        )
+    except (PersistenceIntegrityError, PermissionError) as exc:
+        raise ValueError("Selected immutable native revision is unavailable") from exc
+    access = pinned[1]
+    h = _identity(access.parsed.identity)
     if (
-        h["domain_ref"] != selection.domain_ref
+        (access.space_id, access.revision_id) != (space, selection.revision_id)
+        or (h["space_id"], h["revision_id"]) != (space, selection.revision_id)
+        or h["domain_ref"] != selection.domain_ref
         or h["profile_ref"] != selection.profile_ref
     ):
         raise ValueError("Native authority reference differs from selection")
-    pinned = statements._context(
-        repo, space, selection.revision_id, selection.campaign_id, principal.role
-    )
     subject = EntityReadService().get_complete_entity(pinned[0], selection.subject_id)
     if not subject.found or not subject.assertions:
         raise ValueError("Selected native subject is unavailable in this scope")
-    read = statements.read_subject(
-        managed_world_id=selection.managed_world_id,
-        campaign_id=selection.campaign_id,
-        revision_id=selection.revision_id,
-        entity_id=selection.subject_id,
-        principal=principal,
+    if statements.native.binding(selection.managed_world_id) != bound:
+        raise ValueError("Native binding changed during context composition")
+    read = statements._subject_bundles(
+        repo, space, selection.revision_id, selection.campaign_id,
+        selection.subject_id, principal, pinned, subject,
     )
     gaps = list(read["gap_codes"])
     supports = []
     for bundle in read["statements"]:
         try:
             supports.append(build_support(repo, space, selection.revision_id, bundle, pinned))
+        except (PersistenceIntegrityError, PermissionError) as exc:
+            raise ValueError("Native statement publication proof unavailable") from exc
         except (ValueError, TypeError, KeyError, AttributeError):
             gaps.append("statement_correspondence_unavailable")
     if statements.native.binding(selection.managed_world_id) != bound:
@@ -93,39 +101,66 @@ def build_frame(selection, principal):
     )
 
 
+def _publication_links(repo, space, revision_id, child):
+    links = statements.native.retained_lineage(repo, space, revision_id, child)
+    if links is not None:
+        for link in links:
+            row = _identity(link)
+            digest = link.record_header_sha256
+            if link.graph_payload_sha256 is not None and digest is None:
+                row["graph_sha256"] = link.graph_payload_sha256
+            elif (link.graph_payload_sha256 is None and digest
+                  and record_revision_id(digest) == link.revision_id):
+                row["record_header_sha256"] = digest
+            else:
+                raise ValueError("Native correspondence header proof differs")
+            yield row
+        return
+    cursor = revision_id
+    while cursor is not None:
+        node = repo.get_revision(space, cursor)
+        if node is None:
+            raise ValueError("Native correspondence ancestry unavailable")
+        row = header(node)
+        yield row
+        if cursor == child:
+            break
+        cursor = row["parent_revision_id"]
+
+
+def _ancestry(repo, space, revision_id, receipt):
+    child = receipt["published_revision_id"]
+    rows, seen, cursor = [], set(), revision_id
+    for row in _publication_links(repo, space, revision_id, child):
+        if (cursor is None or cursor in seen or row["space_id"] != space
+                or row["revision_id"] != cursor):
+            raise ValueError("Native correspondence ancestry differs or cycles")
+        seen.add(cursor)
+        rows.append(row)
+        cursor = row["parent_revision_id"]
+    if not rows or rows[-1]["revision_id"] != child:
+        raise ValueError("Read revision is not descended from publication")
+    if (receipt["space_id"] != space or cursor != receipt["expected_parent_revision_id"]
+            or not rows[-1].get("graph_sha256")
+            or rows[-1].get("graph_sha256") != receipt["graph_payload_sha256"]):
+        raise ValueError("Native original receipt/header differs")
+    return rows
+
+
 def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=False, measure_detail=nullcontext,
                   open_passage=statements._open_statement_passage):
     """One original publication/source proof, shared by both read owners."""
     with measure_detail("native_graph_statement_lineage"):
-        original = statements._recover(repo, space, bundle["payload"], open_passage=open_passage)
+        original = statements._recover(
+            repo, space, bundle["payload"], open_passage=open_passage,
+            correspondence=(revision_id, bundle["statement_id"]),
+        )
         if (
             original is None
             or original["bundle"]["statement_id"] != bundle["statement_id"]
         ):
             raise ValueError("Original qualified statement publication unavailable")
-        child = original["receipt"]["published_revision_id"]
-        ancestry, seen, cursor = [], set(), revision_id
-        while cursor is not None:
-            if cursor in seen:
-                raise ValueError("Native correspondence ancestry cycles")
-            seen.add(cursor)
-            node = repo.get_revision(space, cursor)
-            if node is None:
-                raise ValueError("Native correspondence ancestry unavailable")
-            row = header(node)
-            ancestry.append(row)
-            if cursor == child:
-                if (
-                    row["parent_revision_id"]
-                    != original["receipt"]["expected_parent_revision_id"]
-                    or row["graph_sha256"]
-                    != original["receipt"]["graph_payload_sha256"]
-                ):
-                    raise ValueError("Native original receipt/header differs")
-                break
-            cursor = row["parent_revision_id"]
-        else:
-            raise ValueError("Read revision is not descended from publication")
+        ancestry = _ancestry(repo, space, revision_id, original["receipt"])
     payload = bundle["payload"]
     with measure_detail("native_graph_source_open"):
         opened = open_passage(pinned[1], payload["proof"]["evidence_ref_id"])

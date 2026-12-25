@@ -715,3 +715,140 @@ def test_native_statement_rejects_partial_allowance(window, reserve):
     from application_state.agent_conversation.native_statement_input import NativeStatementWriterPolicyV2
     with pytest.raises(ValidationError, match="allowance must be complete"):
         NativeStatementWriterPolicyV2(model="gpt-6-luna", context_limit_tokens=window, output_token_reserve=reserve)
+
+
+def test_converted_statement_reuses_admitted_subject_and_original_receipt(lane, monkeypatch):
+    from apps.live_control_server.services import source_statements as statements
+
+    _, saved = commit(lane)
+    selected = selection_for(lane)
+    expected = build_frame(selected, GM)
+    support, = expected.supports
+    receipt = saved["result"]["receipt"]
+    world = lane.world.world_id
+    result = lane.repo.get_prospective_publication(world, receipt["publication_id"])
+    reads = []
+    original = statements._context
+
+    def read(*args, **options):
+        reads.append(args[2])
+        return original(*args, **options)
+
+    def converted(repo, space, revision, publication, entity):
+        assert (repo, space, revision, publication, entity) == (
+            lane.repo, world, selected.revision_id, receipt["publication_id"], support.statement_id
+        )
+        return result
+
+    monkeypatch.setattr(statements, "_context", read)
+    monkeypatch.setattr(statements.native, "converted_publication", converted)
+    monkeypatch.setattr(statements, "get_prospective_publication",
+                        lambda *a, **kw: pytest.fail("legacy aggregate verification"))
+    assert build_frame(selected, GM) == expected
+    # Selected context, then an independent check at the original publication.
+    assert reads == [selected.revision_id, receipt["published_revision_id"]]
+
+
+@pytest.mark.parametrize("failure", [None, "world", "parent", "digest", "ancestor", "mixed"])
+def test_record_correspondence_keeps_digest_types_and_exact_endpoints(lane, monkeypatch, failure):
+    from dataclasses import replace
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+    from dungeonmind.infrastructure.postgres.record_lineage import PublicationLink
+    from apps.live_control_server.services import native_statement_answer_context as answers
+
+    _, saved = commit(lane)
+    receipt = saved["result"]["receipt"]
+    world = lane.world.world_id
+    original = lane.repo.get_revision(world, receipt["published_revision_id"]).revision
+    root = PublicationLink(
+        world, original.revision_id, original.parent_revision_id, original.domain_contract_ref,
+        original.semantic_profile_ref, original.graph_payload_sha256, None,
+    )
+    digest = "c" * 64
+    pin = record_revision_id(digest)
+    tip = replace(root, revision_id=pin, parent_revision_id=root.revision_id,
+                  graph_payload_sha256=None, record_header_sha256=digest)
+    if failure == "world":
+        tip = replace(tip, space_id="other")
+    if failure == "parent":
+        tip = replace(tip, parent_revision_id="other")
+    if failure == "digest":
+        root = replace(root, graph_payload_sha256="0" * 64)
+    if failure == "mixed":
+        tip = replace(tip, graph_payload_sha256=digest)
+
+    def retained(database, *, space_id, revision_id, ancestor_revision_id, authorize):
+        assert database is db
+        args = (space_id, revision_id, ancestor_revision_id)
+        assert args == (world, pin, original.revision_id)
+        assert authorize(None, *args)
+        for i in range(3):
+            assert not authorize(None, *args[:i], "other", *args[i + 1:])
+        return (tip,) if failure == "ancestor" else (tip, root)
+
+    db = object()
+    native = answers.statements.native
+    monkeypatch.setattr(native, "read_retained_record_lineage_if_active", retained)
+    repo = native.GraphReadRepository(db)
+    monkeypatch.setattr(repo, "get_revision", lambda *_: pytest.fail("unexpected full graph"))
+    if failure:
+        with pytest.raises(ValueError):
+            answers._ancestry(repo, world, pin, receipt)
+        return
+    child, published = answers._ancestry(repo, world, pin, receipt)
+    assert child["record_header_sha256"] == digest and "graph_sha256" not in child
+    assert published == header(lane.repo.get_revision(world, original.revision_id))
+
+
+def test_converted_receipt_is_scoped_to_the_admitted_statement(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+
+    repo = native.GraphReadRepository(object())
+
+    def verify(database, *, space_id, revision_id, publication_id, entity_id, authorize):
+        assert database is repo.record_database
+        args = space_id, revision_id, publication_id, entity_id
+        assert args == ("world", "pin", "pub", "statement")
+        assert authorize(None, *args)
+        for i in range(4):
+            assert not authorize(None, *args[:i], "other", *args[i + 1:])
+        raise PermissionError
+
+    monkeypatch.setattr(native, "read_converted_publication_if_active", verify)
+    with pytest.raises(PermissionError):
+        native.converted_publication(repo, "world", "pin", "pub", "statement")
+
+
+@pytest.mark.parametrize("failure", ["receipt", "lineage", "binding"])
+def test_statement_rejects_unverified_proof_before_dispatch(
+    lane, application_state_dsn, monkeypatch, tmp_path, failure
+):
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+    from apps.live_control_server.services import source_statements as statements
+
+    commit(lane)
+    wire = Wire()
+    client = native_client(lane, monkeypatch, tmp_path, wire)
+    request = request_for(lane)
+    request["conversation_baseline"] = {
+        "expected_active_conversation_id": None,
+        "expected_pointer_revision": 0,
+        "observed_reply_id": None,
+    }
+
+    def unavailable(*args):
+        if failure == "receipt":
+            raise PersistenceIntegrityError("invalid receipt")
+        if failure == "lineage":
+            raise PermissionError("denied")
+        original = statements.native.binding
+        monkeypatch.setattr(statements.native, "binding",
+                            lambda world: {**original(world), "binding_version": 2})
+        return None
+
+    lookup = "converted_publication" if failure == "receipt" else "retained_lineage"
+    monkeypatch.setattr(statements.native, lookup, unavailable)
+    response = client.post("/api/live/agent/turn", json=request)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "native_statement_context_unavailable"
+    assert wire.requests == []

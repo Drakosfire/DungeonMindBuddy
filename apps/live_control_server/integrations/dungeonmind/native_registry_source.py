@@ -22,6 +22,8 @@ from dungeonmind.application.vnext import (
     open_native_text_source_access_context,
 )
 from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+from dungeonmind.infrastructure.postgres.record_converted_result import read_converted_publication_if_active
+from dungeonmind.infrastructure.postgres.record_lineage import read_retained_record_lineage_if_active
 from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
 from apps.live_control_server import config
@@ -148,6 +150,37 @@ def descriptors(repo, space_id, revision_id):
     return resolve_dungeonbuddy_descriptors(
         domain_ref=revision.domain_contract_ref,
         profile_ref=revision.semantic_profile_ref,
+    )
+
+
+def converted_publication(repo, space_id, revision_id, publication_id, entity_id):
+    """Restrict the original receipt lookup to this admitted statement and pin."""
+    if type(repo) not in (_GraphRepository, GraphReadRepository):
+        return None
+    return read_converted_publication_if_active(
+        repo.record_database,
+        space_id=space_id,
+        revision_id=revision_id,
+        publication_id=publication_id,
+        entity_id=entity_id,
+        authorize=lambda _conn, space, pin, publication, entity: (
+            (space, pin, publication, entity) == (space_id, revision_id, publication_id, entity_id)
+        ),
+    )
+
+
+def retained_lineage(repo, space_id, revision_id, ancestor_id):
+    """Read only links between the host's authorized selection and original publication."""
+    if type(repo) not in (_GraphRepository, GraphReadRepository):
+        return None
+    return read_retained_record_lineage_if_active(
+        repo.record_database,
+        space_id=space_id,
+        revision_id=revision_id,
+        ancestor_revision_id=ancestor_id,
+        authorize=lambda _conn, space, tip, root: (
+            (space, tip, root) == (space_id, revision_id, ancestor_id)
+        ),
     )
 
 

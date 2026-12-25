@@ -353,3 +353,17 @@ current visibility separately before displaying any recovered facts.
 The adapter accepts ordinary create, connect and create-and-connect
 requests. Internally chained requests and the shipping snapshot route
 retain their existing recovery path.
+
+## Reopening a statement after record edits
+
+The [statement answer reader](../../apps/live_control_server/services/native_statement_answer_context.py)
+uses the admitted subject at the selected revision and verifies the statement
+again at its original publication. For a converted publication it checks the
+original receipt and result bindings using the conversion proof. Current
+source access still controls whether the supporting text can be opened.
+
+Ancestry runs from the selected revision back to the publication. Snapshot
+links keep their original `graph_sha256`. A record link has
+`record_header_sha256` instead. The original v1 receipt still requires
+the original graph digest and parent. Reading intervening links does not
+require reconstructing their graphs.

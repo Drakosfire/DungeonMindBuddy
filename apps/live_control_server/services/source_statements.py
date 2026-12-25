@@ -437,9 +437,14 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
     }
 
 
-def _recover(repo, space, payload, *, open_passage=_open_statement_passage):
+def _recover(repo, space, payload, *, open_passage=_open_statement_passage, correspondence=None):
     operation = mapping.publication_id(payload["clause"])
-    aggregate = get_prospective_publication(space, operation, repository=repo)
+    aggregate = None
+    if correspondence is not None:
+        revision_id, statement_id = correspondence
+        aggregate = native.converted_publication(repo, space, revision_id, operation, statement_id)
+    if aggregate is None:
+        aggregate = get_prospective_publication(space, operation, repository=repo)
     if aggregate is None:
         return None
     bindings = aggregate.prospective_result.results
@@ -448,7 +453,9 @@ def _recover(repo, space, payload, *, open_passage=_open_statement_passage):
         for b in bindings
         if b.client_op_id == "statement" and b.result_kind == "entity"
     ]
-    if len(objects) != 1:
+    if (len(objects) != 1 or aggregate.publication_receipt.space_id != space
+            or aggregate.publication_receipt.publication_id != operation
+            or (correspondence is not None and objects[0].durable_id != correspondence[1])):
         _refuse(
             "statement_receipt_invalid", "Original statement mapping is unavailable"
         )
@@ -670,6 +677,11 @@ def read_subject(*, managed_world_id, campaign_id, revision_id, entity_id, princ
     pinned = _context(repo, space, revision_id, campaign_id, principal.role)
     read = pinned[0]
     subject = EntityReadService().get_complete_entity(read, entity_id)
+    return _subject_bundles(repo, space, revision_id, campaign_id, entity_id, principal, pinned, subject)
+
+
+def _subject_bundles(repo, space, revision_id, campaign_id, entity_id, principal, pinned, subject):
+    """Use the subject and evidence view from the same admitted context."""
     gaps = [] if subject.completeness.status == "complete" else ["subject_read_partial"]
     links = [
         a
