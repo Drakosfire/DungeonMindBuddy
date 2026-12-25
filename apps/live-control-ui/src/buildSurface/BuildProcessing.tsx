@@ -19,6 +19,9 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [intent, setIntent] = useState<string | null>(null);
+  const [newCampaign,setNewCampaign] = useState("");
+  const [registering,setRegistering] = useState(false);
+  const [registrationError,setRegistrationError] = useState(false);
   const [editing,setEditing] = useState(false);
   const [reserved,setReserved] = useState<number>();
   const submitted = useRef(false);
@@ -150,7 +153,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
     (settings.needsBinding && fields.campaign !== page.recap_campaign_id));
   const change = (campaign:string, session:string, selected = false) => settings.change({
     mode:"recap", campaign, session, binding:selected ? listing?.binding ?? "" : fields.binding ||
-      (campaign === page.recap_campaign_id ? listing?.binding ?? "" : ""),
+      (campaign === page.recap_campaign_id && campaigns.includes(campaign) ? listing?.binding ?? "" : ""),
   });
   const modes = <div role="group" className="build-source-mode-toggle" aria-label="Document type">
       <button type="button" className="build-source-mode-toggle__button" aria-pressed={fields.mode === "worldbuilding"}
@@ -164,20 +167,43 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
   const sameSession = documents?.filter(item => item.world_id === worldId && item.status === "active" &&
     item.document_id !== documentId && item.recap_campaign_id === fields.campaign &&
     item.recap_session === Number(fields.session));
+  const identifier = pinned || fields.campaign || newCampaign.trim();
+  const firstCampaign = listing?.can_create && !campaigns.length;
+  const staleRegistration = !!fields.binding && fields.binding !== listing?.binding;
   const setup = <>
-    {recap && <fieldset className="build-recap-settings"><legend>Recap details</legend>
-      <label>Campaign<select aria-label="Campaign" value={reselect ? "" : fields.campaign} onChange={e => change(e.target.value,fields.session,true)}>
+    {recap && <fieldset disabled={registering} className="build-recap-settings"><legend>Recap details</legend>
+      {!firstCampaign && <label>Campaign<select aria-label="Campaign" value={reselect ? "" : fields.campaign} onChange={e => change(e.target.value,fields.session,true)}>
         <option value="">Choose a campaign</option>
         {campaignLabels(campaigns).map(({id,label}) => <option key={id} value={id} disabled={!!pinned && id !== pinned}>{label}</option>)}
-      </select></label>
+      </select></label>}
+      {firstCampaign && <label>New campaign identifier
+        <input value={pinned || fields.campaign || newCampaign} readOnly={!!pinned || !!fields.campaign} maxLength={128}
+          onChange={event=>setNewCampaign(event.target.value)} />
+        Start with a letter or digit. Use letters, digits, dots, underscores or hyphens.
+      </label>}
       <label>Session number<input inputMode="numeric" value={fields.session} onChange={e => change(fields.campaign,e.target.value)} /></label>
       {suggestion && !fields.session && <button type="button" onClick={() => change(fields.campaign,suggestion)}>Use session {suggestion} from title</button>}
       {!!sameSession?.length && <p role="status">Other pages for this session · {sameSession.map(item=>item.title).join(", ")}</p>}
-      {listing && !campaigns.length ? <p>No campaigns here. Ask the World owner to register one. You can keep writing.</p> : reselect ? <p role="alert">Choose a verified campaign again. The previous selection could not be confirmed.</p>
+      {firstCampaign && listing ? <>
+        {staleRegistration && <p role="alert">The World binding changed. Discard the unsaved settings and choose again.</p>}
+        <button type="button" disabled={staleRegistration || !settings.canRegister || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(identifier)}
+          onClick={async () => {
+            setRegistering(true);
+            setRegistrationError(false);
+            try {
+              if (!await settings.registerCampaign(identifier,listing.binding)) setRegistrationError(true);
+            } catch { setRegistrationError(true); }
+            finally {
+              setRegistering(false);
+              setAttempt(previous=>previous+1);
+            }
+          }}>Create campaign and apply details</button>
+      </> : listing && !campaigns.length ? <p>No campaigns here. Ask the World owner to register one. You can keep writing.</p> : reselect ? <p role="alert">Choose a verified campaign again. The previous selection could not be confirmed.</p>
         : (!valid && listing) && <p>Choose a registered campaign and enter a positive whole session number.</p>}
+      {registrationError && <p role="alert">Couldn’t confirm campaign creation. Check the campaign list and saved page before retrying.</p>}
     </fieldset>}
     {catalog === "unavailable" && <button type="button" onClick={() => setAttempt(n => n+1)}>Refresh campaigns</button>}
-    {(settings.failed || settings.invalid || settings.storageError) && <div role="alert">
+    {(settings.failed || settings.invalid || settings.storageError || (firstCampaign && staleRegistration)) && <div role="alert">
       {settings.storageError ? "Browser recovery is unavailable." : settings.failed ? "Settings couldn’t be confirmed. Review your entries before retrying." : "Complete the page details. Prose can still save."}
       {settings.failed && <p>Loaded settings · {page.title} · {page.recap_campaign_id
         ? page.recap_campaign_id + " / Session " + page.recap_session : page.document_class ?? "No type"}</p>}
