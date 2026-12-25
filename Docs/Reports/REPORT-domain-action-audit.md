@@ -385,3 +385,41 @@ action, the actual Elderwyld write, or the extended cross-surface edit sequence.
 
 Preserve the versioned readers if disabling the new policy. Continue 4D with
 the existing Elderwyld correction, explicit application and reversal sequence.
+
+### Session 32 after reference search
+
+**Rows 05 and 06, one retained Elderwyld history.** On the prior release,
+[405](https://github.com/Drakosfire/DungeonOverMind/pull/405) preserved the
+saved recap while the GM explored cutting the opening, gave a wording preference
+and requested a shorter version in chat. Applying the correction then failed.
+Jev chose Change → edit_document. Buddy asked which document to edit before
+contacting the edit writer. The first preview had searched and selected 17
+published passages. The resolver treated those extra decisions as a break in
+the discussion even though the writer received only dialogue and requested work.
+
+[9059](https://github.com/Drakosfire/DungeonMindBuddy/pull/9059) changed
+[document destination resolution](../../src/application_state/agent_conversation/document_destination.py).
+Completed search navigation and verified published recap section reads can
+preserve an earlier receipt through chat. They grant no new destination.
+Competing titles, changed page versions and other saved documents still matter.
+[9060 deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51750114167)
+as 36c11c61beb. Signed-in Build reopened both prior Undo records in a test World.
+
+[406](https://github.com/Drakosfire/DungeonOverMind/pull/406) replayed the
+18 requests through edit routing. Four candidate ballots matched by item and
+question across ordering changes. The remaining requests matched byte for byte.
+The four previously unreached calls ran once. The writer selected the previous
+document and replaced one word at anchor 59. The opening survived. Undo restored
+the exact original. All 51 neighboring page versions matched throughout, and
+reversing creation restored the original page set. All six reopened replies and
+trace exports matched. Private traces remain outside the repository.
+
+| Fresh calls | Input tokens | Output tokens | Time | Reported cost |
+| --- | ---: | ---: | ---: | ---: |
+| Edit and Undo writers | 2,276 | 182 | 2.323 s and 0.986 s | unavailable |
+| Undo Domain and Action | 2,659 | 234 | 0.565 s and 0.199 s | $0.000111678 |
+
+The old clarification took 1.002 s. The successful edit took 2.937 s including
+replayed routing. Undo took 2.246 s. These durations cannot establish a live
+latency delta. Fresh routing variance and a hosted reproduction of the same
+search remain unmeasured. Preserve the original failure in 405.
