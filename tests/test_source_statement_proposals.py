@@ -1647,7 +1647,7 @@ def test_proposal_review_uses_only_the_verified_publication_path(lane, monkeypat
         service._ancestry(lane.repo, space, req.read_revision_id, selected)
 
 
-@pytest.mark.parametrize("change", [None, "packet", "binding"])
+@pytest.mark.parametrize("change", [None, "packet", "binding", "boolean", "float"])
 def test_review_reuses_one_extraction_and_rechecks_binding_at_save(lane, monkeypatch, change):
     wire = Wire()
     with client(monkeypatch, wire) as c:
@@ -1664,8 +1664,9 @@ def test_review_reuses_one_extraction_and_rechecks_binding_at_save(lane, monkeyp
 
         def prepared(*args):
             result = prepare(*args)
-            if change == "packet":
-                result["envelope"]["binding"]["binding_version"] = 2
+            bad_versions = {"packet": 2, "boolean": True, "float": 1.0}
+            if change in bad_versions:
+                result["envelope"]["binding"]["binding_version"] = bad_versions[change]
             if change == "binding":
                 bound = native.binding(req.managed_world_id)
                 monkeypatch.setattr(native, "binding", lambda _: bound | {"binding_version": 2})

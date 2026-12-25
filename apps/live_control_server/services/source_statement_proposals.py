@@ -63,7 +63,11 @@ def _acquire(request, principal):
     if not principal.subject:
         raise ValueError("Authenticated proposal owner required")
     bound = statements.native.binding(request.managed_world_id)
-    if bound["managed_world_id"] != request.managed_world_id:
+    if (
+        bound["managed_world_id"] != request.managed_world_id
+        or type(bound["binding_version"]) is not int
+        or bound["binding_version"] < 1
+    ):
         raise ValueError("Managed World binding differs from request")
     repo = statements.native.repository()
     space = bound["native_world_id"]
@@ -163,7 +167,7 @@ def _acquire(request, principal):
             "end_byte": sibling.span_end_byte,
             "span_sha256": sibling.span_sha256,
         })
-    if statements.native.binding(request.managed_world_id) != bound:
+    if canonical(statements.native.binding(request.managed_world_id)) != canonical(bound):
         raise ValueError("World binding changed while reading proposal evidence")
     return repo, space, packet, extents
 
@@ -555,9 +559,12 @@ def review(operation_id, world, request, principal):
     def authorize_review():
         require_explorer_access(principal, world)
         current = statements.native.binding(world)
-        if any(current.get(k) != v for k, v in material["authority"]["binding"].items()):
+        expected = material["authority"]["binding"]
+        if canonical({k: current.get(k) for k in expected}) != canonical(expected):
             raise ValueError("World binding changed during proposal review")
-        if packet["status"] == "prepared" and packet["envelope"]["binding"] != current:
+        if packet["status"] == "prepared" and (
+            canonical(packet["envelope"]["binding"]) != canonical(current)
+        ):
             raise ValueError("Reviewed packet has a different World binding")
 
     saved = store.change(record, review=decision, authorize=authorize_review)
