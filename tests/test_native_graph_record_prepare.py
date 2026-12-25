@@ -212,6 +212,27 @@ def test_binding_changed_inside_source_transaction(flow, monkeypatch):
     assert "review" not in flow.seen
 
 
+def _public_record_route(flow, monkeypatch):
+    from contextlib import nullcontext
+
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    def select(db, *, space_id, expected_revision_id, authorize):
+        assert authorize(None, flow.head.space_id, None) and not authorize(
+            None, "foreign", None
+        )
+        return flow.head
+
+    monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
+    monkeypatch.setattr(
+        graph.native,
+        "read_repository",
+        lambda: graph.native.GraphReadRepository("database"),
+    )
+    monkeypatch.setattr(graph.native, "record_database", lambda: "database")
+    monkeypatch.setattr(commit, "read_record_head_if_active", select)
+
+
 def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
     from dungeonmind.application.vnext.native_source_admission import (
         plan_source_record_revision,
@@ -318,35 +339,8 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
         managed_world_id="example", operation_id=request.operation_id
     )
     principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
-    from contextlib import nullcontext
-
-    from apps.live_control_server.services import native_graph_record_commit as commit
-
-    def select(db, *, space_id, expected_revision_id, authorize):
-        assert authorize(None, case.space, None) and not authorize(
-            None, "foreign", None
-        )
-        return flow.head
-
-    monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
-    monkeypatch.setattr(
-        graph.native,
-        "read_repository",
-        lambda: graph.native.GraphReadRepository("database"),
-    )
-    monkeypatch.setattr(graph.native, "record_database", lambda: "database")
-    monkeypatch.setattr(commit, "read_record_head_if_active", select)
-    if connect:
-        with flow.store.atomic():
-            result = service.prepare_record_change(
-                request,
-                principal,
-                store=flow.store,
-                database="database",
-                bound=flow.current,
-            )
-    else:
-        result = graph.prepare(request, principal)
+    _public_record_route(flow, monkeypatch)
+    result = graph.prepare(request, principal)
     assert result["status"] == "prepared"
     review = service.recovery.reopen_record_review(
         flow.saved(),
@@ -879,6 +873,36 @@ def test_duplicate_or_hidden_link_does_not_reserve_or_publish(link):
     assert "turn" not in link.seen and "pin" not in link.seen
 
 
+@pytest.mark.parametrize("state", ["same", "advanced", "missing", "reversed"])
+def test_public_duplicate_rechecks_revision_and_direction(link, monkeypatch, state):
+    _public_record_route(link, monkeypatch)
+    link.endpoints.links = (link.edge,)
+    request = link.link
+    principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
+    source, target = request.source_id, request.target_id
+    if state == "reversed":
+        source, target = target, source
+    edge = {"source_id": source, "target_id": target, "predicate": "visited"}
+    canvas = {
+        "graph": {
+            "revision_id": "later"
+            if state == "advanced"
+            else request.expected_revision_id,
+            "edges": [] if state == "missing" else [edge],
+        }
+    }
+    monkeypatch.setattr(graph, "_graph_envelope", lambda *_: canvas)
+    if state == "same":
+        result = graph.prepare(request, principal, dispatch="turn")
+        assert result["status"] == "already_exists" and result["graph"] == canvas
+    else:
+        with pytest.raises(graph.NativeGraphExplorerError) as error:
+            graph.prepare(request, principal, dispatch="turn")
+        assert (error.value.status, error.value.code) == (409, "stale_revision")
+    assert link.saved() is None
+    assert {"turn", "checkpoint", "pin", "publish"}.isdisjoint(link.seen)
+
+
 @pytest.mark.parametrize("later", ["visible", "hidden", "duplicate"])
 def test_interrupted_link_rechecks_current_endpoints_without_rebasing(
     link, monkeypatch, later
@@ -1156,7 +1180,7 @@ def reviewed_link(link, monkeypatch):
             edge.target_id,
         )
         assert selection.predicate == operation.predicate
-        assert request.revision_id is None
+        assert request.revision_id == getattr(link, "canvas_revision", None)
         assert (
             source_intent.expected_published_revision_id
             == plan.expected_parent_revision_id
@@ -1246,3 +1270,97 @@ def test_internal_link_requires_the_original_directed_assertion(reviewed_link, f
     with pytest.raises(graph.NativeGraphOutcomeUnverified):
         case.resolve(True)
     assert case.saved()["status"] == "committed"
+
+
+@pytest.fixture
+def linked_canvas(reviewed_link, monkeypatch):
+    case = reviewed_link
+    case.canvas_revision = "later"
+    case.hide = None
+
+    def canvas(bound, principal, *, revision_id=None):
+        assert case.saved()["status"] == "committed"
+        assert principal == case.principal and bound == case.current
+        at_child = revision_id is not None
+        if at_child:
+            assert revision_id == case.published.child_revision_id
+        edge = case.edge
+        visible = case.hide != ("child" if at_child else "current")
+        return {
+            "graph": {
+                "revision_id": revision_id or "later",
+                "nodes": [
+                    {"id": edge.source_id, "name": "Ada" if at_child else "Ada Now"},
+                    {"id": edge.target_id, "name": "Bay"},
+                ],
+                "edges": [
+                    {
+                        "id": edge.assertion_id,
+                        "source_id": edge.source_id,
+                        "target_id": edge.target_id,
+                        "predicate": "visited",
+                    }
+                ]
+                if visible
+                else [],
+            }
+        }
+
+    monkeypatch.setattr(graph, "_graph_envelope", canvas)
+    return case
+
+
+def test_managed_link_recovery_uses_child_labels_and_current_canvas(linked_canvas):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.routes import native_graph_explorer as routes
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    case = linked_canvas
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: (
+        case.principal
+    )
+    prefix = "/api/live/native-graph-explorer/"
+    key = case.identity.model_dump()
+    with TestClient(app) as client:
+        confirmed = client.post(prefix + "confirm", json=key)
+        assert confirmed.status_code == 200
+        result = confirmed.json()
+        assert result["status"] == "committed"
+        assert result["assertion_id"] == case.edge.assertion_id
+        assert result["connection_at_commit"] == ["Ada", "visited", "Bay"]
+        assert result["graph"]["graph"]["nodes"][0]["name"] == "Ada Now"
+        assert client.post(prefix + "operations/read", json=key).json() == result
+        assert (
+            client.post(prefix + "prepare", json=case.request.model_dump()).json()
+            == result
+        )
+    recovered = graph.operation(case.identity, case.principal, receipt_only=True)
+    reply = chat.committed_reply(recovered, chat.pi_graph_connect.CONNECT.key)
+    assert reply.receipt.assertion_id == case.edge.assertion_id
+    assert reply.receipt.node_id == case.edge.source_id
+    assert "Ada → visited → Bay" in reply.text
+    assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("missing", ["child", "current", "admission"])
+def test_link_labels_require_both_canvases_and_scoped_admission(linked_canvas, missing):
+    case = linked_canvas
+    case.hide = missing
+    case.visible = missing != "admission"
+    result = graph.confirm(case.identity, case.principal)
+    assert result["status"] == "committed" and "graph" in result
+    assert "assertion_id" not in result and "connection_at_commit" not in result
+    assert case.seen.count("commit") == 1
+
+
+def test_reopened_link_review_cannot_display_a_hidden_endpoint(reviewed_link):
+    case = reviewed_link
+    case.endpoints.entity_ids = frozenset({case.edge.source_id})
+    result = graph.operation(case.identity, case.principal)
+    assert result["status"] == "rejected" and result["code"] == "stale_revision"
+    assert "review" not in result and case.edge.target_id not in str(result)
+    assert graph.confirm(case.identity, case.principal) == result
+    assert "commit" not in case.seen

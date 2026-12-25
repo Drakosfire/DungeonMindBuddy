@@ -35,7 +35,7 @@ from . import native_graph_record_prepare as preparation
 from . import native_graph_record_recovery as recovery
 
 
-def try_prepare_create(request, bound, principal, store, dispatch):
+def try_prepare_change(request, bound, principal, store, dispatch):
     """None means use the snapshot route. Read errors never permit fallback."""
     repo = graph.native.read_repository()
     if not isinstance(repo, graph.native.GraphReadRepository):
@@ -57,7 +57,7 @@ def try_prepare_create(request, bound, principal, store, dispatch):
             return None
         if head.space_id != space:
             raise ValueError("storage selector returned a different World")
-        return preparation.prepare_record_change(
+        response = preparation.prepare_record_change(
             request,
             principal,
             store=store,
@@ -65,6 +65,19 @@ def try_prepare_create(request, bound, principal, store, dispatch):
             bound=bound,
             dispatch=dispatch,
         )
+        if response["status"] == "already_exists":
+            # Duplicate checks intentionally precede any journal reservation.
+            current = graph._graph_envelope(bound, principal)
+            if current["graph"][
+                "revision_id"
+            ] != request.expected_revision_id or not graph._existing_edge(
+                graph._normalize_request(request), current
+            ):
+                raise graph.NativeGraphExplorerError(
+                    "stale_revision", "Refresh the graph and check the connection.", 409
+                )
+            response["graph"] = current
+        return response
     except graph.NativeGraphExplorerError:
         raise
     except Exception as exc:
@@ -201,8 +214,10 @@ def _visible(
     )
 
 
-def _canvas(bound, principal):
+def _canvas(bound, principal, *, revision=None):
     try:
+        if revision is not None:
+            return graph._graph_envelope(bound, principal, revision_id=revision)
         return graph._graph_envelope(bound, principal)
     except graph.NativeGraphExplorerError as exc:
         if exc.code != "native_graph_response_limit":
@@ -277,7 +292,31 @@ def _committed(
             != graph._native_predicate(payload["predicate"], context.profile)
         ):
             raise ValueError("unexpected admitted relationship")
-        result["assertion_id"] = edge.assertion_id
+        if receipt_only:
+            result["assertion_id"] = edge.assertion_id
+            return result
+        if not graph._existing_edge(payload, current, assertion_id=edge.assertion_id):
+            return result
+        exact = (
+            current
+            if revision == saved.child_revision_id
+            else _canvas(bound, principal, revision=saved.child_revision_id)
+        )
+        if exact["graph"][
+            "revision_id"
+        ] != saved.child_revision_id or not graph._existing_edge(
+            payload, exact, assertion_id=edge.assertion_id
+        ):
+            return result
+        labels = {row["id"]: row["name"] for row in exact["graph"]["nodes"]}
+        source_id, target_id = payload["source_id"], payload["target_id"]
+        if source_id in labels and target_id in labels:
+            result["assertion_id"] = edge.assertion_id
+            result["connection_at_commit"] = [
+                labels[source_id],
+                payload["predicate"],
+                labels[target_id],
+            ]
         return result
     if visible.entity_id != saved.object_results[0].durable_object_id:
         raise ValueError("unexpected admitted object")
@@ -423,6 +462,12 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
             receipt_only,
         )
     if status == "prepared" and not confirm:
+        # The summary contains the endpoint IDs. The source epoch can
+        # change independently of the revision after preparation.
+        if link and not preparation.link_available(
+            request, review.expected_parent_revision_id, principal, bound, database
+        ):
+            return preparation._stale(store, operation)
         return graph._status_response(
             record, "prepared", review={"summary": graph._summary(record["request"])}
         )
@@ -480,9 +525,12 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
     )
 
 
-def resolve_create(
+def resolve_change(
     record, bound, principal, store, *, confirm, resume=False, receipt_only=False
 ):
+    # Existing Connect clients, including conversation recovery, consume the
+    # exact child labels and a current canvas even when reopening a receipt.
+    link = record["request"]["kind"] == "connect"
     return _resolve_checked(
         record,
         bound,
@@ -490,8 +538,8 @@ def resolve_create(
         store,
         confirm=confirm,
         resume=resume,
-        receipt_only=receipt_only,
-        link=False,
+        receipt_only=receipt_only and not link,
+        link=link,
     )
 
 
