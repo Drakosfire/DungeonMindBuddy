@@ -64,8 +64,8 @@ export async function loadRecapSnapshot(worldId:string,campaignId:string,runId:s
     candidateSha256:bare(p.candidateSha256),spanIndexSha256:bare(p.spanIndexSha256),sourceMarkdown:p.sourceMarkdown};
   return {snapshot,projection:p,source};
 }
-async function post(path:string,body:unknown):Promise<Record<string,unknown>>{
-  const {response}=await authenticatedApiFetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function post(path:string,body:unknown,accept?:string):Promise<Record<string,unknown>>{
+  const {response}=await authenticatedApiFetch(path,{method:'POST',headers:{'Content-Type':'application/json',...(accept?{Accept:accept}:{})},body:JSON.stringify(body)});
   let value:unknown;try{value=await response.json();}catch{throw new LiveApiError('Native Recap outcome is unknown: invalid response. Retain and retry the exact request.',response.status);}
   if(!response.ok){const d=record(value)&&record(value.detail)?value.detail:{};throw new LiveApiError(typeof d.message==='string'?d.message:'Native Recap operation refused. Retain its exact request.',response.status,{code:typeof d.code==='string'?d.code:null});}
   if(!record(value))invalid();return value;
@@ -112,23 +112,59 @@ export function buildExtension(s:Pick<Snapshot,"worldId"|"sourceSha256">,c:Pick<
     expected_source_authority_epoch:c.prepare_coordinates.expected_source_authority_epoch,created_at:createdAt,
     spans:[{client_ref:'operator-selected-witness',evidence_role:'support',start_byte:w.startByte,end_byte:w.endByte,expected_slice_sha256:w.sha256}]};
 }
+// The request is also the persisted retry payload. Negotiate only the response.
+const extensionAccept = 'application/json;profile=dm_native_source_evidence_extension_receipt_v2, application/json';
+
+function matchesExtensionFormat(receipt: Record<string, unknown>, request: Extension): boolean {
+  const publication = receipt.publication_receipt;
+  if (!record(publication) || publication.published_revision_id === request.expected_parent_revision_id
+      || receipt.source_authority_epoch !== request.expected_source_authority_epoch + 1) return false;
+  if (receipt.schema_version === 'dm_native_source_evidence_extension_receipt_v1') {
+    return publication.schema_version === 'dm_knowledge_publication_receipt_v1'
+      && publication.status === 'published' && digest(publication.graph_payload_sha256)
+      && digest(publication.command_sha256) && !('header_sha256' in publication)
+      && !('change_sha256' in publication) && !('body_sha256' in receipt);
+  }
+  return receipt.schema_version === 'dm_native_source_evidence_extension_receipt_v2'
+    && receipt.body_sha256 === request.expected_body_sha256
+    && publication.schema_version === 'dm_knowledge_publication_receipt_v2'
+    && publication.status === 'published' && !('graph_payload_sha256' in publication)
+    && digest(publication.command_sha256) && digest(publication.change_sha256)
+    && digest(publication.header_sha256)
+    && publication.published_revision_id === 'rev:' + publication.header_sha256.slice(0, 32);
+}
+
+// Core hashes the proof before adding the publication and the receipt version.
+// Proof field names are ASCII and all numeric values are integral byte offsets or epochs.
+async function extensionCommandDigest(receipt: Record<string, unknown>): Promise<string> {
+  const {schema_version: _schema, publication_receipt: _publication, ...proof} = receipt;
+  const command = {schema: 'dm_record_extension_command_v1', proof};
+  return sha256(JSON.stringify(command, (_, value: unknown) => record(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+    : value));
+}
+
 export async function extendEvidence(s:Pick<Snapshot,"nativeWorldId">,request:Extension){
-  const v=await post('/api/live/source-statements/extend-evidence',request),r=v.receipt;
-  if(v.status!=='committed'||!record(r)||r.schema_version!=='dm_native_source_evidence_extension_receipt_v1'
+  const v=await post('/api/live/source-statements/extend-evidence',request,extensionAccept),r=v.receipt;
+  if(v.status!=='committed'||!record(r)||!matchesExtensionFormat(r,request)
     ||r.extension_id!==request.extension_id||r.original_admission_id!==request.original_admission_id
     ||r.source_artifact_id!==request.source_artifact_id||r.source_revision_id!==request.source_revision_id||r.space_id!==s.nativeWorldId
-    ||!digest(r.original_admission_sha256)||!digest(r.intent_sha256)||!positive(r.source_authority_epoch)||r.source_authority_epoch<request.expected_source_authority_epoch
+    ||!digest(r.original_admission_sha256)||!digest(r.intent_sha256)||!positive(r.source_authority_epoch)
     ||!Array.isArray(r.bindings)||!Array.isArray(r.proofs)||r.bindings.length!==request.spans.length||r.proofs.length!==request.spans.length
     ||!record(r.publication_receipt)||r.publication_receipt.space_id!==s.nativeWorldId||r.publication_receipt.publication_id!==request.extension_id
     ||r.publication_receipt.expected_parent_revision_id!==request.expected_parent_revision_id||!text(r.publication_receipt.published_revision_id))invalid('Evidence extension response is unverified. Retain and retry the exact request.');
-  const seen=new Set<string>(),evidence=new Set<string>();
+  const seen=new Set<string>(),evidence=new Set<string>(),spans=new Set<string>();
   for(let i=0;i<request.spans.length;i++){
     const b=r.bindings[i],p=r.proofs[i],wanted=request.spans.find(span=>record(b)&&span.client_ref===b.client_ref);
     if(!record(b)||!record(p)||!wanted||seen.has(String(b.client_ref))||!text(b.span_id)||!text(b.evidence_ref_id)
-      ||evidence.has(b.evidence_ref_id)||p.schema_version!=='dm_native_utf8_span_v1'||p.source_revision_id!==request.source_revision_id
+      ||spans.has(b.span_id)||evidence.has(b.evidence_ref_id)||p.schema_version!=='dm_native_utf8_span_v1'||p.source_revision_id!==request.source_revision_id
       ||p.span_id!==b.span_id||p.evidence_ref_id!==b.evidence_ref_id||p.start_byte!==wanted.start_byte||p.end_byte!==wanted.end_byte
       ||p.slice_sha256!==wanted.expected_slice_sha256)invalid('Evidence extension span proof does not match the retained request.');
-    seen.add(String(b.client_ref));evidence.add(b.evidence_ref_id);
+    seen.add(String(b.client_ref));evidence.add(b.evidence_ref_id);spans.add(b.span_id);
+  }
+  if (r.schema_version === 'dm_native_source_evidence_extension_receipt_v2'
+    && await extensionCommandDigest(r) !== r.publication_receipt.command_sha256) {
+    invalid('Evidence extension command differs from its receipt. Retain and retry the exact request.');
   }
   return v;
 }

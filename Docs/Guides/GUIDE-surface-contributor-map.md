@@ -212,6 +212,12 @@ for evidence interactions. Buddy owns pending work and review. DungeonMind
 owns durable World facts and provenance, with WorldKeeper coordinating the
 supported publication path.
 
+For a selected passage, the [extension client](../../apps/live-control-ui/src/api/nativeRecapPublicationApi.ts)
+advertises record receipts through the Accept header while keeping the saved
+request unchanged. It checks either the original snapshot receipt or a record
+receipt with the new source epoch, body digest and published revision. Keep
+the exact request for retry if the response cannot be verified.
+
 Start with the [recap admission checks](../../tests/test_live_recap_ingest_api.py)
 and follow the source ingestion guide for the affected publication gate.
 
