@@ -147,6 +147,7 @@ function read(text){
   sequence.push({group:'model',name,routing,call,body,output,usage,time,snapshot})
   for(const step of list(call.application)){
    if(!obj(step)||typeof step.operation!=='string'||typeof step.outcome!=='string')throw Error()
+   if(routing==='requested_work'&&step.operation==='Action resolution')continue
    sequence.push({group:'tool',name:'Buddy · '+step.operation,order:call.events.at(-1)?.elapsed_ms??time,
     item:{outcome:step.outcome,provider_attempt_id:id,ms_since_dispatch_start:step.dispatch_ms}})
   }
@@ -599,7 +600,10 @@ function renderStep(s,mode,parent=$('display')){
  if(s.proposal)fold(box,'Writer’s proposed answer · before validation',node=>explainCheckpoint(node,s.proposal))
  if(s.call){
   const c=s.call,u=s.usage
-  function lookup(){
+  function explainResolution(){
+   if(mode!=='Performance'&&mode!=='History'&&s.routing==='requested_work')for(const step of list(c.application)){
+    if(step.operation==='Action resolution')element(box,'p',step.outcome)
+   }
    if(!s.finish)return
    const vote=s.output?.answers?.source_scope
    const summary='No additional World search requested'
@@ -617,7 +621,7 @@ function renderStep(s,mode,parent=$('display')){
    element(top,'span',[ms!=null?Math.round(ms)+' ms':null,u?.input_tokens!=null?u.input_tokens+' in · '+u.output_tokens+' out':null].filter(Boolean).join(' · '))
    const q=s.body?.questions?.[s.routing],v=s.output?.answers?.[s.routing]
    questionPanel(box,s.routing,q,v,true)
-   lookup()
+   explainResolution()
    otherVotes(box,s.body?.questions,s.output?.answers,s.routing,!!s.finish)
    const panel=box.querySelector('.ballot')
    const more=element(box,'details',null,'meta')
@@ -639,7 +643,7 @@ function renderStep(s,mode,parent=$('display')){
    box.append(more)
    return
   }
-  lookup()
+  explainResolution()
   element(box,'p',[c.provider,c.api_mode,c.phase,c.provider_attempt_id].filter(Boolean).join(' · '),'note')
   const duration=u?.duration_ms??c.elapsed_ms
   const cost=u?.cost_usd??s.output?.observation?.cost_usd
