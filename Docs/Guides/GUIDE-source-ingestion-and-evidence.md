@@ -99,3 +99,22 @@ keep their original format. A missing record dependency or a damaged
 review cannot trigger a new publication. Keep the operation ID for recovery.
 The [codec tests](../../tests/test_native_graph_record_review.py) exercise
 the record path when the installed WorldKeeper exposes record proofs.
+
+### Recovering the original source request
+
+[Graph record recovery](../../apps/live_control_server/services/native_graph_record_recovery.py)
+uses the reservation's creation time in UTC for the first source command
+and every retry, even when the database session changes time zones.
+Updating the journal or restarting the worker must reproduce the same
+command. An operation ID alone cannot establish that the bytes match.
+
+Use this adapter only for a World known to use record storage. Load the
+original actor's row with the App store, resolve the pinned descriptors
+and schema, and supply the transaction authorization check. Reopening a
+review verifies the binding before and after Core readback. A missing
+receipt cannot authorize a replacement. Reconcile the original operation
+with WorldKeeper before reporting a save.
+
+The adapter accepts ordinary create, connect and create-and-connect
+requests. Internally chained requests and the shipping snapshot route
+retain their existing recovery path.
