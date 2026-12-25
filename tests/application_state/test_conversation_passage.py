@@ -172,7 +172,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             answer = getattr(scenario, "discussion_reply", "A bell rings beneath the river whenever a stranger lies.")
             segments = [dict(kind="discussion", text=answer)]
             if getattr(scenario, "cite_preview", False):
-                segments.insert(0, dict(kind="related_page_claim", text=NEW, passage_id="p1.1"))
+                segments[:0] = [dict(kind="related_page_claim", text=text, passage_id="p1.1")
+                                for text in (NEW, "The courier arrived at dawn.")]
             writer = WriterWire(None, json.dumps(dict(schema="dmb_surface_evidence_answer_v8",
                 answer_segments=segments,
                 limitations=[], requested_detail_gaps=[])))
@@ -1418,7 +1419,7 @@ def test_title_inside_patch_followup(chat, monkeypatch, restricted):
 
 @pytest.mark.parametrize("mode", ["same", "claim", "different", "stale", "content", "world",
                                   "unbound", "multiple", "competing", "action", "other_claim",
-                                  "navigation", "unfinished_search", "foreign_search", "body"])
+                                  "navigation", "unfinished_search", "foreign_search", "body", "wrong_read", "wrong_family"])
 def test_previous_edit_through_saved_preview(monkeypatch, mode):
     """Use the retained World discovery → ballot → read shape from Session 32."""
     from hashlib import sha256
@@ -1436,7 +1437,7 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
     read = RelatedPageRead(event_id=uuid4(), sequence=13, read_id=uuid4(), page=page, markdown=OLD,
                            selection_event_id=uuid4() if mode == "unbound" else ballot.event_id)
     events = [first, ballot, read]
-    if mode in ("navigation", "unfinished_search", "foreign_search", "body"):
+    if mode in ("claim", "navigation", "unfinished_search", "foreign_search", "body", "wrong_read", "wrong_family"):
         from application_state.agent_conversation.native_corpus import (
             NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1, native_corpus_search_handle,
         )
@@ -1461,12 +1462,18 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
     execution = SimpleNamespace(events=events, policy=SimpleNamespace(action=action))
     prior = types.Turn.model_construct(graph_context_execution=execution)
     monkeypatch.setattr(repository, "get_turn", lambda *_: prior)
-    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: {"attachments": [{"kind": "completion"}]})
-    kind = {"claim": "related_page_claim", "other_claim": "session_record_claim"}.get(mode, "discussion")
+    attachments = [{"kind": "completion"}]
+    if mode in ("claim", "wrong_read", "wrong_family"):
+        attachments.append(dict(kind="citation", segment_index=0,
+                                family="session_record" if mode == "wrong_family" else "related_page",
+                                read_id=str(uuid4() if mode == "wrong_read" else read.read_id)))
+    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: {"attachments": attachments})
+    kind = "related_page_claim" if len(attachments) > 1 else (
+        "session_record_claim" if mode == "other_claim" else "discussion")
     pins = destination._discussion(None, WORLD, uuid4(), "discussion" if kind == "discussion" else "authored_grounded",
                                    [{"kind": kind}])
     if mode in ("unbound", "multiple", "competing", "action", "other_claim",
-                "unfinished_search", "foreign_search", "body"):
+                "unfinished_search", "foreign_search", "body", "wrong_read", "wrong_family"):
         assert pins is None
         return
     assert pins == [page]
