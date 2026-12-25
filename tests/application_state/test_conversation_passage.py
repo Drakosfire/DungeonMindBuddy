@@ -1760,3 +1760,26 @@ def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
     assert chat.read().markdown == (OTHER if change == "competing_save" else NEW)
     original = library.read_active_messages(WORLD)["messages"][0]["saved_document"]["change"]
     assert not original.get("undo")
+
+
+@pytest.mark.parametrize("campaign,session,literal,accepted", [
+    ("C20", 32, "32", True), ("C2", 32, "32", False),
+    ("C20", 31, "31", False), ("C20", 32, "31", False),
+])
+def test_previous_recap_metadata_echo(chat, monkeypatch, campaign, session, literal, accepted):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32,
+                         session_literal="32", background_campaigns=[], campaign="C20", markdown=OLD)
+    saved = chat.post("workspace", "Create a recap for Session 32 in C20. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    prior = chat.discuss(saved, "Actually dawn, not dusk. Keep that correction in chat for now.")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Crossing", operation="replace", original="dusk",
+                     replacement="dawn", requires_recap=False, campaign=campaign,
+                     session=session, session_literal=literal)
+    result = chat.post("workspace", "Apply that correction to the recap.", previous=prior)
+    assert ("saved_document" in result) is accepted, result["assistant_text"]
+    if accepted:
+        assert result["saved_document"]["document_id"] == doc
+    assert chat.read(doc).markdown == (NEW if accepted else OLD)

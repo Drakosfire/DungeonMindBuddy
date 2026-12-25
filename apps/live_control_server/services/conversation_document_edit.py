@@ -114,7 +114,7 @@ def _schema():
     return schema
 
 
-def _matches_destination(patch, page, token, requests, campaigns):
+def _matches_destination(patch, page, token, requests, campaigns, *, verified_previous):
     if not token:
         for request in requests[1:]:
             ids = create._series_ids(request, campaigns)
@@ -129,13 +129,16 @@ def _matches_destination(patch, page, token, requests, campaigns):
         ids.update(key for key in campaigns if create._mentioned(request, key))
         if ids.difference(patch.background_campaigns, {meta.recap_campaign_id}):
             return False
-    if patch.campaign is not None and not any(
+    # A previous-result receipt already pins the page and its metadata before
+    # inference. An exact echo adds no new destination or write authority.
+    if patch.campaign is not None and not verified_previous and not any(
             create._mentioned(request, patch.campaign) for request in requests):
         return False
     if patch.campaign is not None and patch.campaign != meta.recap_campaign_id:
         return False
     if patch.session is not None or patch.session_literal is not None:
-        if patch.session != meta.recap_session or not create._session_supported(patch, requests):
+        echo = verified_previous and patch.session_literal == str(meta.recap_session)
+        if patch.session != meta.recap_session or not (echo or create._session_supported(patch, requests)):
             return False
     return True
 
@@ -341,7 +344,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 return ask_title(_EditQuestion.SEPARATE_TITLE)
             selector = "previous"
     requests = [turn.user_text, *pending]
-    if not _matches_destination(args, page, token, requests, campaigns):
+    if not _matches_destination(args, page, token, requests, campaigns,
+                                verified_previous=kind == "previous" and args.target == "previous"):
         if not token:
             return "That document has no matching campaign and session binding. I left it unchanged.", None
         return "That recap doesn’t match the campaign or session. I left it unchanged.", None
