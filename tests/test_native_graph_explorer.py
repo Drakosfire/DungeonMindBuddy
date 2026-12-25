@@ -1725,6 +1725,35 @@ def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrate
         assert intent == legacy_intent
         prepared = runtime.prepare_change(legacy_intent)
         packet = service.transport.encode_prepared(prepared)
+        # Signed bytes captured with WorldKeeper #27 before record proofs existed.
+        original_digests = {
+            "editor-person": (
+                "80b2236f75b9bbab899448fe4de9d3bebf2de123c47d66170e4df41b7293c031",
+                "e50084a2ffa7449e8021e5773ee6a1a9a0d254926981b6626613a7c4826480fd",
+            ),
+            "editor-place": (
+                "e596c36c32cb9fd7d5f593f174c0353abd119cf55ff32687daba9ef62d04da24",
+                "520ab3cbe1b0a630467899e98a0cf74fe72284e16f2bc6398ee78352c88500e7",
+            ),
+            "editor-connection": (
+                "757ea7790eeb3756163a8ffd3bcdc7fc3ea4693f0c789835f4325acb977eca16",
+                "4ea32ce9179c7d803393b63436b89ac18db06a88e0fedc028460f65b5c69a4eb",
+            ),
+        }
+        assert transport.digest(packet) == original_digests[operation_id][int(migrated)]
+        assert "record_parent" not in packet["value"]["fields"]
+        for patch in ({"record_parent": None}, {"parent_graph_payload_sha256": None}):
+            invalid = copy.deepcopy(packet)
+            invalid["value"]["fields"].update(patch)
+            with pytest.raises(ValueError):
+                transport.decode_prepared(invalid)
+        if hasattr(prepared, "record_parent"):
+            from dataclasses import replace
+
+            # The candidate must refuse a record proof even alongside a snapshot digest.
+            proof = getattr(wk, "RecordParentProof")("a" * 64, "source", "b" * 64, "c" * 64)
+            with pytest.raises(ValueError, match="snapshot preparation required"):
+                transport.encode_prepared(replace(prepared, record_parent=proof))
         recovered = service._decode_prepared({
             **bound, "principal_subject": "editor", "operation_id": operation_id,
             "request": request, "prepared": packet, "source_receipt": {"evidence_ref_id": evidence_id},
