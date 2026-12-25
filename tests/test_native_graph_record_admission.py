@@ -324,3 +324,230 @@ def test_changed_head_between_link_reads(check_link, monkeypatch, revoked):
     with pytest.raises(graph.NativeGraphExplorerError) as error:
         inspect()
     assert error.value.code == ("access_denied" if revoked else "stale_revision")
+
+
+@pytest.fixture
+def name_offer(create, monkeypatch):
+    from apps.live_control_server.services import pi_graph_connect as actions
+
+    _, head, current, seen = create
+    principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
+    identity = graph.NativeGraphExplorerOperationRequest(
+        managed_world_id="example", operation_id=str(uuid4())
+    )
+    command = actions.AddRequest("Add Straße", "Straße", "person", resolved=True)
+    repo = graph.native.GraphReadRepository("database")
+    result = SimpleNamespace(head=head, matched=False)
+
+    def inspect(database, *, space_id, expected_revision_id, authorize):
+        assert database == "database" and (space_id, expected_revision_id) == (
+            "space:A",
+            None,
+        )
+        assert not authorize(None, "space:B", None)
+        assert not authorize(None, space_id, "other")
+        assert authorize(None, space_id, None) is True
+        seen.append("head")
+        return head
+
+    def lookup(
+        database, *, predicate, value, request, authorize, source_projection, **kwargs
+    ):
+        assert database == "database"
+        assert (predicate, value) == ("dnd5e:name", "Straße")
+        assert source_projection is admission.project_current_document_sources
+        assert request == domain.build_dungeonbuddy_projection_request(
+            domain.DungeonBuddyVNextProjectionInput(
+                world_id="space:A",
+                revision_id="rev:1",
+                scope_mode="world",
+                role="gm",
+            ),
+            graph_schema=head.graph_schema,
+        )
+        assert not authorize(None, "other", value, request)
+        assert not authorize(None, predicate, "other", request)
+        assert not authorize(
+            None, predicate, value, request.model_copy(update={"revision_id": "other"})
+        )
+        assert authorize(None, predicate, value, request)
+        seen.append("literal")
+        return result
+
+    def missing(*args, **kwargs):
+        seen.append("journal")
+        return {"status": "not_found"}
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected general lookup or write")
+
+    async def offer(action):
+        seen.append("offer")
+        return action
+
+    monkeypatch.setattr(graph, "operation", missing)
+    monkeypatch.setattr(graph, "prepare", forbidden)
+    monkeypatch.setattr(graph, "action_candidates", forbidden)
+    monkeypatch.setattr(graph.native, "read_repository", lambda: repo)
+    monkeypatch.setattr(admission, "read_record_head_if_active", inspect)
+    monkeypatch.setattr(admission, "read_visible_record_literal", lookup)
+
+    def execute(request=command):
+        return actions.execute(
+            request,
+            identity,
+            principal,
+            renew=lambda: None,
+            calls=[],
+            trace=None,
+            transport=None,
+            run_action=offer,
+        )
+
+    return SimpleNamespace(
+        execute=execute,
+        result=result,
+        command=command,
+        seen=seen,
+        current=current,
+        actions=actions,
+    )
+
+
+@pytest.mark.parametrize(
+    "schema", ["dm_vnext_graph_v1", graph.NATIVE_AUDIENCE_GRAPH_SCHEMA]
+)
+def test_resolved_add_reconciles_first_then_binds_exact_revision(name_offer, schema):
+    case = name_offer
+    case.result.head.graph_schema = schema
+    action = case.execute()
+    assert action.binding is case.command
+    assert action.envelope["native_world_id"] == "space:A"
+    assert action.envelope["binding_version"] == 7
+    assert action.envelope["graph"]["revision_id"] == "rev:1"
+    assert action.offer["choices"]["kind"] == ["person"]
+    assert [x for x in case.seen if x != "access"] == [
+        "journal",
+        "head",
+        "literal",
+        "offer",
+    ]
+    case.seen.clear()
+    case.result.matched = True
+    assert "already exists" in case.execute()
+    assert "offer" not in case.seen
+
+
+def test_resolved_location_preserves_scope_and_input_at_prepare(name_offer, monkeypatch):
+    import asyncio
+    from dataclasses import replace
+
+    action = name_offer.execute(replace(name_offer.command, object_kind="location"))
+
+    class ReachedPrepare(Exception):
+        pass
+
+    def capture(request, principal):
+        assert principal == action.principal
+        assert request == graph.NativeGraphExplorerCreateRequest(
+            **action.identity.model_dump(),
+            kind="create_object",
+            object_kind="location",
+            name="Straße",
+            native_world_id="space:A",
+            binding_version=7,
+            expected_revision_id="rev:1",
+        )
+        raise ReachedPrepare
+
+    async def invoke():
+        await action.invoke(await action.choose(action.command.message))
+
+    monkeypatch.setattr(graph, "prepare", capture)
+    with pytest.raises(ReachedPrepare):
+        asyncio.run(invoke())
+
+
+def test_resolved_add_receipt_wins_before_any_lookup(name_offer, monkeypatch):
+    receipt = object()
+    monkeypatch.setattr(
+        name_offer.actions, "reconcile", lambda *args: ("committed", receipt)
+    )
+    assert name_offer.execute() is receipt
+    assert not name_offer.seen
+
+
+@pytest.mark.parametrize(
+    "condition", ["revoked", "binding", "stale", "epoch", "error", "invalid"]
+)
+def test_resolved_add_fails_closed_without_wider_lookup(
+    name_offer, monkeypatch, condition
+):
+    def denied(*args):
+        raise graph.NativeGraphExplorerError("access_denied", "Denied", 403)
+
+    def read(*args, **kwargs):
+        if condition == "revoked":
+            monkeypatch.setattr(graph, "_require_access", denied)
+        elif condition == "binding":
+            name_offer.current["binding_version"] += 1
+        elif condition == "stale":
+            raise KnowledgeStaleParentRevisionError(
+                space_id="space:A",
+                expected_parent_revision_id="rev:1",
+                actual_head_revision_id="rev:2",
+            )
+        elif condition == "epoch":
+            name_offer.result.head = SimpleNamespace(
+                **dict(vars(name_offer.result.head), source_epoch=9)
+            )
+        elif condition == "invalid":
+            name_offer.result.matched = 0
+        else:
+            raise TimeoutError
+        return name_offer.result
+
+    monkeypatch.setattr(admission, "read_visible_record_literal", read)
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        name_offer.execute()
+    assert error.value.code == {
+        "revoked": "access_denied",
+        "binding": "binding_changed",
+        "stale": "stale_revision",
+    }.get(condition, "native_graph_unavailable")
+    assert "offer" not in name_offer.seen
+
+
+@pytest.mark.parametrize("snapshot", [True, False])
+def test_general_lookup_retained_for_snapshot_and_untyped_add(
+    name_offer, monkeypatch, snapshot
+):
+    case = name_offer
+    seen = []
+
+    def current(*args, **kwargs):
+        assert snapshot
+        return None
+
+    def candidates(world, principal, text):
+        seen.append(text)
+        return {
+            "graph": {
+                "nodes": [
+                    {"kind": "person", "presentation": {"recorded_names": ["Straße"]}}
+                ],
+                "capabilities": {"create": True, "object_kinds": ["person"]},
+                "completeness": {"status": "complete"},
+            }
+        }
+
+    monkeypatch.setattr(admission, "read_record_head_if_active", current)
+    monkeypatch.setattr(graph, "action_candidates", candidates)
+    request = (
+        case.command
+        if snapshot
+        else case.actions.AddRequest("Add Straße", "Straße", None)
+    )
+    assert "already exists" in case.execute(request)
+    assert seen == ["Straße" if snapshot else "Add Straße"]
+    assert "literal" not in case.seen and "offer" not in case.seen

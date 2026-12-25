@@ -173,13 +173,21 @@ class _TimedReadDatabase(PostgresDatabase):
             self._measure("core_db_connect", perf_counter() - start)
 
 
+class GraphReadRepository(PostgresNativeSourceEvidenceRepository):
+    """Keep bounded Graph lookups on the same read-only connection configuration."""
+
+    def __init__(self, database, **kwargs):
+        super().__init__(database, **kwargs)
+        self.record_database = database
+
+
 def read_repository(*, verification_cache=None, measure=None):
     """Every inspection connection is read-only, including Core source reads."""
     dsn = config.world_graph_authority_database_url()
     options = conninfo_to_dict(dsn).get("options", "")
     read_dsn = make_conninfo(dsn, options=(options + " -c default_transaction_read_only=on").strip())
     database = PostgresDatabase(read_dsn) if measure is None else _TimedReadDatabase(read_dsn, measure)
-    return PostgresNativeSourceEvidenceRepository(
+    return GraphReadRepository(
         database,
         verification_cache=verification_cache,
         source_read_projection=project_current_document_sources,
