@@ -676,14 +676,22 @@ def test_duplicate_requires_explicit_separate_choice(chat, changed):
     assert len(pages.list_pages(world_id=WORLD)) == 2
 
 
-def test_edit_previous_document(chat):
+@pytest.mark.parametrize("target", ["previous", "named", "different"])
+def test_edit_previous_document(chat, target):
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="River", kind="lore", session=None, session_literal=None, background_campaigns=[], campaign=None, markdown=OLD)
     first = chat.post(message="Save a new page called River. " + OLD)
     document = first["saved_document"]["document_id"]
     chat.vote = "edit_document"
-    chat.edit = dict(target="previous", title="River", operation="replace", original="dusk", replacement="dawn")
+    chat.edit = dict(target="previous" if target == "previous" else "named",
+                     title="Mirathorn" if target == "different" else "River",
+                     operation="replace", original="dusk", replacement="dawn")
     second = chat.post("plan", "Change dusk to dawn in that saved page.", previous=first)
+    if target == "different":
+        assert not second.get("saved_document")
+        assert chat.read(document).markdown == OLD
+        assert chat.read().markdown == OLD
+        return
     assert second["saved_document"]["document_id"] == document, second["assistant_text"]
     assert chat.read(document).markdown == NEW
     assert chat.post(repeat=True)["turn_id"] == second["turn_id"]
@@ -1521,8 +1529,10 @@ def test_edit_after_world_page_preview(chat, preview_title, cite, proposal, monk
         preview = chat.discuss(preview, "Actually I prefer noon to dawn.")
     assert chat.read().markdown == NEW
     chat.vote = "edit_document"
-    chat.edit = dict(target="previous", title="Mirathorn", operation="replace", original="dawn", replacement="noon")
-    changed = chat.post("workspace", "Actually, use noon in that document.", previous=preview)
+    chat.edit = dict(target="named" if proposal else "previous", title="Mirathorn",
+                     operation="replace", original="dawn", replacement="noon")
+    changed = chat.post("workspace", "Apply that wording correction to the saved document." if proposal
+                        else "Actually, use noon in that document.", previous=preview)
     if preview_title == "Mirathorn":
         assert changed["saved_document"]["document_id"] == saved["saved_document"]["document_id"]
         assert chat.read().markdown == NEW.replace("dawn", "noon")
