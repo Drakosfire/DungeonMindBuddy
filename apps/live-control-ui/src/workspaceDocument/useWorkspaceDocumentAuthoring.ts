@@ -983,7 +983,7 @@ export function useWorkspaceDocumentAuthoring(
         surface: args.surface, kind: args.kind, emptyMarkdownFallback,
       });
       if (!opened.localState || opened.localState.dirty || opened.status === "conflict" || opened.status === "reject") return;
-      await draftWriter.write(opened.localState, current);
+      await draftWriter.refreshClean(opened.localState, current);
       if (!current()) return;
       expectedRevisionRef.current = next.loaded_revision;
       snapshotRef.current = next;
