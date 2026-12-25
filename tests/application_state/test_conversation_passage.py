@@ -70,6 +70,15 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                     vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
                 elif name == "source_scope":
                     vote = "exclude"
+                elif name == "operation":
+                    vote = "finish_retrieval"
+                elif name == "post_read_plan":
+                    vote = "finish_if_selected_reads_succeed"
+                elif name.startswith("candidate_"):
+                    label = wire["state"]["candidates"][int(name.split("_")[1])]["label"]
+                    vote = "include" if label == scenario.preview_title else "exclude"
+                    if vote == "include":
+                        scenario.included.append(label)
                 elif name == "response":
                     vote = scenario.answer
                 elif name == "intended_passage":
@@ -151,7 +160,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                 async def handle_async_request(self, request):
                     questions = json.loads(request.content)["questions"]
                     scenario.discussion_calls.append(tuple(questions))
-                    if getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
+                    if hasattr(scenario, "preview_title") or getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
                         return await Wire().handle_async_request(request)
                     return await super().handle_async_request(request)
 
@@ -1448,3 +1457,33 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
     else:
         with pytest.raises(ApplicationStateConflictError):
             destination._verify_reads(pins, previous)
+
+
+@pytest.mark.parametrize("preview_title", ["Mirathorn", "Maelthor"])
+def test_edit_after_world_page_preview(chat, preview_title, monkeypatch):
+    from application_state.agent_conversation.types import NativeCorpusUnavailableV1
+
+    def pages_only(world_id, *args, **kwargs):
+        return None, NativeCorpusUnavailableV1(managed_world_id=world_id, failure_code="native_source_head_unavailable")
+
+    monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", pages_only)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    saved = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    assert saved["saved_document"]
+    chat.vote = "preview_document"
+    chat.preview_title = preview_title
+    chat.included = []
+    preview = chat.discuss(saved, "What if we cut the opening?")
+    assert chat.included == [preview_title]
+    assert chat.read().markdown == NEW
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Mirathorn", operation="replace", original="dawn", replacement="noon")
+    changed = chat.post("workspace", "Actually, use noon in that document.", previous=preview)
+    if preview_title == "Mirathorn":
+        assert changed["saved_document"]["document_id"] == saved["saved_document"]["document_id"]
+        assert chat.read().markdown == NEW.replace("dawn", "noon")
+        chat.undo(changed)
+    else:
+        assert not changed.get("saved_document")
+    assert chat.read().markdown == NEW
