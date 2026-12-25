@@ -52,6 +52,14 @@ def test_author_picked_entity_uses_core_at_current_pin_without_becoming_a_search
     selected = references(lane)
     origin = selected.references[0].graph_revision
     admit_unrelated(lane, 'after-author-selection')
+    reads = []
+    original = lane.repo.get_revision
+
+    def observe(space, revision):
+        reads.append((space, revision))
+        return original(space, revision)
+
+    monkeypatch.setattr(lane.repo, 'get_revision', observe)
     def forbidden(*_args):
         pytest.fail('Source body opened during target metadata discovery')
     monkeypatch.setattr(native, 'open_admitted_native_text', forbidden)
@@ -61,6 +69,7 @@ def test_author_picked_entity_uses_core_at_current_pin_without_becoming_a_search
     assert query.schema_ == 'dmb_native_graph_query_v4'
     assert not query.discovered_entity_ids and not query.matches and not query.assertion_matches
     assert query.authority.revision_id != origin
+    assert reads == [(lane.world.world_id, query.authority.revision_id), (lane.world.world_id, origin)]
     assert query.authority.revision_id == lane.repo.get_head(lane.world.world_id).head_revision_id
     assert context.query == query and len(query.authored_targets) == 1
     target = query.authored_targets[0]
@@ -70,6 +79,41 @@ def test_author_picked_entity_uses_core_at_current_pin_without_becoming_a_search
     assert all(m.discovered_entity_ids == (lane.ids['B'],) for m in target.assertion_matches)
     assert 'Untrusted display label' not in query.model_dump_json()
     assert type(query).model_validate_json(query.model_dump_json(by_alias=True)) == query
+
+
+def test_supplied_context_does_not_keep_a_retired_selection_alive(lane, monkeypatch):
+    from tests.test_native_plan_assertions import _prepared_query_source
+
+    publish(lane)
+    selected = references(lane)
+    source, binding = _prepared_query_source(lane)
+    assert selected.references[0].graph_revision == source.authority.revision_id
+    monkeypatch.setattr(lane.repo, 'get_revision', lambda *_: None)
+    with pytest.raises(ValueError, match='Authored selection snapshot is unavailable'):
+        native.prepare_query(lane.world.world_id, 'B', GM, repository=lane.repo,
+            resolve_binding=lambda _: binding, authored_references=selected,
+            source_context=source, authored_only=True)
+
+
+def test_historical_attachment_integrity_failure_is_not_an_absent_target(lane, monkeypatch):
+    from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
+
+    publish(lane)
+    selected = references(lane)
+    origin = selected.references[0].graph_revision
+    admit_unrelated(lane, 'after-selection')
+    original = native.statements._context
+
+    def check(repo, space, revision, *args, **kwargs):
+        if revision == origin:
+            raise KnowledgeReadContextIntegrityError('invalid selected revision')
+        return original(repo, space, revision, *args, **kwargs)
+
+    monkeypatch.setattr(native.statements, '_context', check)
+    with pytest.raises(KnowledgeReadContextIntegrityError, match='invalid selected revision'):
+        native.prepare_query(lane.world.world_id, 'B', GM, repository=lane.repo,
+            resolve_binding=lambda _: bound(lane), authored_references=selected,
+            world_attachments=True)
 
 
 @pytest.mark.parametrize('mutation', ['world', 'native', 'binding', 'revision', 'node', 'role'])
@@ -655,3 +699,42 @@ def test_empty_reference_input_refuses_orphan_human_records_without_capture(reco
     with pytest.raises(ValueError, match='captured|captured before'):
         changed = execution(context.context_receipt_sha256, policy, events)
         validate_context_binding(context, changed)
+
+
+def test_supplied_context_rechecks_source_epoch_before_entity_read(lane, monkeypatch):
+    from tests.test_native_plan_assertions import _prepared_query_source
+
+    publish(lane)
+    selected = references(lane)
+    source, binding = _prepared_query_source(lane)
+    admit_unrelated(lane, 'new-source-authority')
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('stale access reached entity lookup')
+
+    monkeypatch.setattr(native.EntityReadService, 'get_complete_entity', forbidden)
+    with pytest.raises(ValueError, match='Authored selection source authority changed'):
+        native.prepare_query(lane.world.world_id, 'B', GM, repository=lane.repo,
+            resolve_binding=lambda _: binding, authored_references=selected,
+            source_context=source, authored_only=True)
+
+
+def test_missing_historical_world_attachment_returns_no_support(lane, monkeypatch):
+    publish(lane)
+    selected = references(lane)
+    origin = selected.references[0].graph_revision
+    admit_unrelated(lane, 'new-head')
+    original = lane.repo.get_revision
+
+    def retained(space, pin):
+        return None if pin == origin else original(space, pin)
+
+    monkeypatch.setattr(lane.repo, 'get_revision', retained)
+    _, result = native.prepare_query(lane.world.world_id, 'B', GM, repository=lane.repo,
+        resolve_binding=lambda _: bound(lane), authored_references=selected,
+        world_attachments=True, authored_only=True)
+    target, = result.authored_targets
+    assert target.status == 'unavailable'
+    assert target.selection_revision_id == origin
+    assert target.gap_codes == ('native_authored_entity_unavailable',)
+    assert not target.matches and not target.assertion_matches

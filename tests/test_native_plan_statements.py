@@ -724,3 +724,53 @@ def test_native_catalog_batch_preserves_query_and_reopened_support(lane, monkeyp
     batched_reads = selected(lane, batched_context)
     assert batched_reads[0]
     assert batched_reads == selected(lane, singleton_context)
+
+
+def test_query_and_reopen_use_only_the_verified_revision(lane, monkeypatch):
+    from apps.live_control_server.services import native_graph_reads as native
+
+    commit(lane)
+    _, expected = query(lane)
+    advance(lane)
+    monkeypatch.setattr(native, 'resolve_managed_world_binding', lambda _: bound(lane))
+    original = lane.repo.get_revision
+    calls = []
+
+    def observe(space, rid):
+        calls.append((space, rid))
+        return original(space, rid)
+
+    monkeypatch.setattr(lane.repo, 'get_revision', observe)
+    pin = expected.authority.revision_id
+    _, prepared = query(lane, revision_id=pin)
+    assert prepared == expected
+    assert calls == [(lane.world.world_id, pin)]
+    calls.clear()
+    reopened = native.reopen_context(expected, GM)
+    assert reopened.query == expected
+    assert reopened.pinned[1].revision_id == pin
+    assert calls == [(lane.world.world_id, pin)]
+
+
+@pytest.mark.parametrize('mismatch', ['space', 'parsed', 'profile', 'epoch'])
+def test_reopened_context_rejects_mismatched_read_authority(lane, monkeypatch, mismatch):
+    from apps.live_control_server.services import native_graph_reads as native
+
+    commit(lane)
+    ctx, saved = query(lane)
+    monkeypatch.setattr(native, 'resolve_managed_world_binding', lambda _: bound(lane))
+    access = ctx.pinned[1]
+    if mismatch == 'space':
+        access = replace(access, space_id='other')
+    elif mismatch == 'parsed':
+        identity = replace(access.parsed.identity, revision_id='other')
+        access = replace(access, parsed=replace(access.parsed, identity=identity))
+    else:
+        authority = saved.authority
+        changes = ({'acquisition_epoch': authority.acquisition_epoch + 1} if mismatch == 'epoch' else
+            {'profile_ref': authority.profile_ref.model_copy(update={'descriptor_sha256': 'a' * 64})})
+        saved = saved.model_copy(update={'authority': authority.model_copy(update=changes)})
+    monkeypatch.setattr(native.statements, '_context', lambda *a, **kw: (
+        ctx.pinned[0], access, *ctx.pinned[2:]))
+    with pytest.raises(ValueError, match='pinned revision|authority changed'):
+        native.reopen_context(saved, GM)

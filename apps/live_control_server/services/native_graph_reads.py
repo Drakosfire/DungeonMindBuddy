@@ -14,6 +14,7 @@ from hashlib import sha256
 import json
 import re
 from threading import Lock
+from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext import (
     SearchReadService, EntityReadService, EvidenceReadService, list_admitted_native_text_sources,
     open_admitted_native_evidence_spans, open_admitted_native_text,
@@ -35,7 +36,7 @@ from application_state.agent_conversation.native_plan_statements import (
     NativePlanStatementMatchV1, NativePlanStatementReadV1, NativePlanStatementReadAuthorizedV1, validate_support_authority,
 )
 from . import source_statements as statements
-from .native_statement_answer_context import header, build_support, authority as descriptor_reference
+from .native_statement_answer_context import build_support, authority as descriptor_reference
 from .native_pdf_evidence import open_admitted_pdf_evidence
 from .managed_world_graph_projection import resolve_managed_world_binding
 from .world_graph_projection import WorldGraphProjectionServiceError
@@ -546,6 +547,16 @@ def _resolve_episode_campaign_focus(shape, objects, assertions, read, *, selecti
 
 
 
+def _query_descriptors(access, space, revision_id):
+    """Use the exact context Core admitted, including after a record publication."""
+    parsed = access.parsed
+    if ((access.space_id, access.revision_id, parsed.identity.space_id, parsed.identity.revision_id)
+            != (space, revision_id, space, revision_id)):
+        raise ValueError('Prepared native query differs from its pinned revision')
+    return dict(domain_ref=descriptor_reference(parsed.domain_contract_ref, 'domain'),
+                profile_ref=descriptor_reference(parsed.semantic_profile_ref, 'profile'))
+
+
 def prepare_query(managed_world_id, question, principal, *, source_context=None,
                   revision_id=None, repository=None, resolve_binding=None,
                   scope_mode='world', campaign_id=None, authored_references=None,
@@ -596,11 +607,8 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         revision_id = source.revision_id
         access = source_context.access
         parsed = access.parsed
-        h = dict(domain_ref=descriptor_reference(parsed.domain_contract_ref, 'domain'),
-            profile_ref=descriptor_reference(parsed.semantic_profile_ref, 'profile'))
-        if ((access.space_id, access.revision_id, parsed.identity.space_id, parsed.identity.revision_id)
-                != (space, revision_id, space, revision_id)
-                or source.domain_ref.model_dump(mode='json') != h['domain_ref']
+        h = _query_descriptors(access, space, revision_id)
+        if (source.domain_ref.model_dump(mode='json') != h['domain_ref']
                 or source.profile_ref.model_dump(mode='json') != h['profile_ref']
                 or source.acquisition_epoch != access.source_view.epoch):
             raise ValueError('Prepared native query differs from its source authority')
@@ -632,7 +640,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             revision_id = head.head_revision_id
         with measure("native_turn_graph_projection"):
             pinned = statements._context(repo, space, revision_id, campaign_id, 'gm', scope_mode=scope_mode)
-        h = header(repo.get_revision(space, revision_id))
+        h = _query_descriptors(pinned[1], space, revision_id)
     authority = NativePlanQueryAuthorityV1(managed_world_id=managed_world_id, native_world_id=space,
         binding_version=bound.binding_version, revision_id=revision_id,
         domain_ref=h['domain_ref'], profile_ref=h['profile_ref'],
@@ -664,13 +672,25 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     unavailable_nodes = set()
     if authored_references is not None:
         for ref in selected_objects:
-            if repo.get_revision(space, ref.graph_revision) is None:
-                if world_attachments:
-                    unavailable_nodes.add(ref.node_id)
-                    continue
-                raise ValueError('Authored selection snapshot is unavailable')
-            origin = (pinned if ref.graph_revision == revision_id else
-                statements._context(repo, space, ref.graph_revision, None, 'gm', scope_mode='world'))
+            origin = pinned
+            # A supplied source context may predate retirement of a selection.
+            # Only reuse the context opened by this call at the same pin.
+            if ref.graph_revision != revision_id or source_context is not None:
+                try:
+                    origin = statements._context(
+                        repo, space, ref.graph_revision, None, 'gm', scope_mode='world')
+                except KnowledgeReadContextIntegrityError:
+                    # Only a missing revision may degrade to an unavailable attachment.
+                    if repo.get_revision(space, ref.graph_revision) is not None:
+                        raise
+                    if world_attachments:
+                        unavailable_nodes.add(ref.node_id)
+                        continue
+                    raise ValueError('Authored selection snapshot is unavailable') from None
+                _query_descriptors(origin[1], space, ref.graph_revision)
+                if (ref.graph_revision == revision_id
+                        and origin[1].source_view.epoch != authority.acquisition_epoch):
+                    raise ValueError('Authored selection source authority changed')
             selected = read_entity(ref.graph_revision, ref.node_id, origin)
             if not selected.found or selected.completeness.status != 'complete':
                 if world_attachments:
@@ -1084,7 +1104,7 @@ def reopen_context(query, principal):
     repo = statements.native.repository()
     pinned = statements._context(repo, authority.native_world_id, authority.revision_id,
         authority.campaign_id, principal.role, scope_mode=authority.scope_mode)
-    h = header(repo.get_revision(authority.native_world_id, authority.revision_id))
+    h = _query_descriptors(pinned[1], authority.native_world_id, authority.revision_id)
     if (h['domain_ref'] != authority.domain_ref.model_dump() or h['profile_ref'] != authority.profile_ref.model_dump()
             or pinned[1].source_view.epoch < authority.acquisition_epoch):
         raise ValueError('Historical native query authority changed')
