@@ -578,3 +578,16 @@ browser client ID and the server turn ID. The final check binds both client
 identifiers through the saved turn's identity record. A preliminary narrow
 run timed out looking for the desktop outline label after both reversals.
 The final check verifies the scene itself on both layouts.
+
+## Active document decisions
+
+[Registration and result](https://github.com/Drakosfire/DungeonOverMind/pull/409#issuecomment-8067248053) on serving #9137, receipt `3ad652aa529775dec7e0e3f2`. Jev 1.14.0 received each distinct Elderwyld request once. Both layouts produced identical bytes. The second request used the recorded successful creation history.
+
+| Request | Domain | Action | Transport |
+| --- | --- | --- | --- |
+| Active Play, create Session 32 | Make 92% | write_document 100% | 506 + 174 ms |
+| Populated Build, append to Session 31 | Change 94% | edit_document 100% | 171 + 246 ms |
+
+Percentages are selected probabilities. Both Action responses selected include for source scope. Build also selected use_action. These choices alone establish neither a read nor a write. The four calls consumed 4,054 input and 510 output tokens at a gateway-reported $0.000170268. No retries or live writer calls. Transport excludes execution and rendering.
+
+Chromium replayed the exact four responses against matching requests on isolated Elderwyld copies at 1366 and 390 pixels with controlled writer outputs. Each layout retained both saved results, reversed both changes, restored the exact Session 31 text and metadata, and reopened the same active session without changing progress. All six exported requests and responses per layout matched the replay. Signed-in Elderwyld and live writer performance remain unmeasured here.
