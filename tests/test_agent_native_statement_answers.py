@@ -820,7 +820,7 @@ def test_converted_receipt_is_scoped_to_the_admitted_statement(monkeypatch):
         native.statement_publication(repo, "world", "pin", "pub", "statement")
 
 
-@pytest.mark.parametrize("failure", ["receipt", "lineage", "binding", "entity", "digest"])
+@pytest.mark.parametrize("failure", ["receipt", "lineage", "binding", "entity", "digest", "original_source"])
 def test_statement_rejects_unverified_proof_before_dispatch(
     lane, application_state_dsn, monkeypatch, tmp_path, failure
 ):
@@ -838,6 +838,14 @@ def test_statement_rejects_unverified_proof_before_dispatch(
     }
 
     def unavailable(*args):
+        if failure == "original_source":
+            # The selected subject is readable. Only the original publication
+            # has a corrupt source proof, which must stop provider dispatch.
+            def corrupt(*args, **kwargs):
+                raise PersistenceIntegrityError("private extension proof details")
+
+            monkeypatch.setattr(statements.native, "statement_admission", corrupt)
+            return None
         if failure == "receipt":
             raise PersistenceIntegrityError("invalid receipt")
         if failure == "lineage":
@@ -864,11 +872,12 @@ def test_statement_rejects_unverified_proof_before_dispatch(
                             lambda world: {**original(world), "binding_version": 2})
         return None
 
-    lookup = "statement_publication" if failure in {"receipt", "entity", "digest"} else "retained_lineage"
+    lookup = "retained_lineage" if failure in {"lineage", "binding"} else "statement_publication"
     monkeypatch.setattr(statements.native, lookup, unavailable)
     response = client.post("/api/live/agent/turn", json=request)
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "native_statement_context_unavailable"
+    assert "private extension proof details" not in response.text
     assert wire.requests == []
 
 

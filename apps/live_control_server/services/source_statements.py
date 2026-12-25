@@ -460,8 +460,8 @@ def _checked_bundle(repo, space, revision, campaign, statement_id, statement, ac
     except (PermissionError, DungeonMindError) as exc:
         # The source can change after the subject was admitted. Keep this
         # bundle out of results and never expose internal proof errors.
-        raise StatementUnavailableError(
-            "statement_bundle_unavailable", "Selected statement evidence is unavailable"
+        raise StatementError(
+            "statement_bundle_unavailable", "Selected statement evidence could not be verified"
         ) from exc
     logical, quote = _source(
         repo,
