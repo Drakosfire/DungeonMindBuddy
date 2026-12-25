@@ -368,6 +368,15 @@ links keep their original `graph_sha256`. A record link has
 the original graph digest and parent. Reading intervening links does not
 require reconstructing their graphs.
 
+For a statement created on record storage, the reader checks the v2
+receipt against the original child header, parent and ordered results.
+It checks the statement entity against the exact creation operation.
+It admits the evidence at the selected revision and again at publication,
+checks the source identity, span and quoted bytes, and rechecks the source
+epoch before returning support. Another span from the same source cannot
+substitute for the reviewed passage. An unavailable or withdrawn source
+cannot supply a quote, even when the statement itself is historical.
+
 ## Reviewing a saved proposal after another edit
 
 The [proposal service](../../apps/live_control_server/services/source_statement_proposals.py)

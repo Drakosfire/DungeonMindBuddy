@@ -18,6 +18,7 @@ from dungeonmind.application.vnext.provenance import validate_provenance_snapsho
 from dungeonmind.contracts.vnext.domain import Assertion
 
 from dungeonmind.application.vnext import (
+    list_admitted_native_text_sources,
     open_native_graph_overview_context,
     open_native_text_source_access_context,
 )
@@ -26,7 +27,10 @@ from dungeonmind.infrastructure.postgres.record_admission import (
     RecordAdmissionSelection,
     read_record_admission_if_active,
 )
-from dungeonmind.infrastructure.postgres.record_converted_result import read_converted_publication_if_active
+from dungeonmind.infrastructure.postgres.record_allocation import (
+    RecordAllocationSelection,
+    read_record_allocation_if_active,
+)
 from dungeonmind.infrastructure.postgres.record_lineage import read_retained_record_lineage_if_active
 from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
@@ -199,20 +203,60 @@ def proposal_admission(repo, access, admission_id, opened):
     return receipt
 
 
-def converted_publication(repo, space_id, revision_id, publication_id, entity_id):
-    """Restrict the original receipt lookup to this admitted statement and pin."""
+def statement_admission(repo, space, access, proof, digest):
+    """Verify a stored statement's source before opening its exact clause."""
+    if type(repo) not in (_GraphRepository, GraphReadRepository) or set(proof) != {
+        "source_admission_id", "evidence_ref_id",
+    }:
+        return None
+    key = proof["evidence_ref_id"]
+    catalog = list_admitted_native_text_sources(access, evidence_ref_ids=(key,))
+    if (
+        not catalog.complete or len(catalog.sources) != 1
+        or catalog.space_id != space or access.space_id != space
+        or catalog.revision_id != access.revision_id
+        or catalog.source_authority_epoch != access.source_view.epoch
+    ):
+        raise ValueError("Statement evidence unavailable")
+    source, = catalog.sources
+    if source.evidence_ref_ids != (key,) or source.source_revision.content_sha256 != digest:
+        raise ValueError("Statement source identity changed")
+    pin = RecordAdmissionSelection(
+        space, access.revision_id, access.source_view.epoch, proof["source_admission_id"],
+        key, source.source_artifact.source_artifact_id, source.source_revision.source_revision_id,
+        digest,
+    )
+    receipt = read_record_admission_if_active(
+        repo.record_database, selection=pin,
+        authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
+    )
+    if receipt is None:
+        return None
+    if (
+        receipt.publication_receipt.space_id != space
+        or receipt.publication_receipt.publication_id != pin.admission_id
+        or receipt.source_authority_epoch > pin.source_epoch
+        or receipt.source_artifact_id != pin.source_artifact_id
+        or receipt.source_revision_id != pin.source_revision_id
+        or receipt.origin is None or receipt.origin != source.origin
+    ):
+        raise ValueError("Statement record source differs from selected evidence")
+    return receipt
+
+
+def statement_publication(repo, space_id, revision_id, publication_id, entity_id):
+    """Restrict the original allocation to the admitted statement and selected revision."""
     if type(repo) not in (_GraphRepository, GraphReadRepository):
         return None
-    return read_converted_publication_if_active(
-        repo.record_database,
-        space_id=space_id,
-        revision_id=revision_id,
-        publication_id=publication_id,
-        entity_id=entity_id,
-        authorize=lambda _conn, space, pin, publication, entity: (
-            (space, pin, publication, entity) == (space_id, revision_id, publication_id, entity_id)
-        ),
+    pin = RecordAllocationSelection(space_id, revision_id, publication_id, "statement", entity_id)
+    found = read_record_allocation_if_active(
+        repo.record_database, selection=pin, authorize=lambda _conn, selected: selected == pin,
     )
+    if found is None:
+        return None
+    if found.publication is None:
+        raise ValueError("Missing original statement publication")
+    return found.publication
 
 
 def retained_lineage(repo, space_id, revision_id, ancestor_id):

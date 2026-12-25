@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from fastapi.encoders import jsonable_encoder
 from dungeonmind.application.vnext import EntityReadService
 from dungeonmind.domain.errors import PersistenceIntegrityError
+from dungeonmind.contracts.vnext.publication import KnowledgePublicationReceipt, KnowledgePublicationReceiptV2
 from dungeonmind.application.vnext.record_revision import record_revision_id
 from application_state.agent_conversation.native_statement_input import (
     NativeStatementFrameV1,
@@ -145,10 +146,15 @@ def publication_path(repo, space, revision_id, child):
 
 def _ancestry(repo, space, revision_id, receipt):
     rows = publication_path(repo, space, revision_id, receipt["published_revision_id"])
-    if (receipt["space_id"] != space
-            or rows[-1]["parent_revision_id"] != receipt["expected_parent_revision_id"]
-            or not rows[-1].get("graph_sha256")
-            or rows[-1].get("graph_sha256") != receipt["graph_payload_sha256"]):
+    published = rows[-1]
+    if "record_header_sha256" in published:
+        proof = KnowledgePublicationReceiptV2.model_validate(receipt)
+        matches = published["record_header_sha256"] == proof.header_sha256
+    else:
+        proof = KnowledgePublicationReceipt.model_validate(receipt)
+        matches = published.get("graph_sha256") == proof.graph_payload_sha256
+    if (proof.space_id != space or published["parent_revision_id"] != proof.expected_parent_revision_id
+            or not matches):
         raise ValueError("Native original receipt/header differs")
     return rows
 
@@ -173,6 +179,12 @@ def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=Fa
         if opened is None:
             raise statements.StatementUnavailableError("statement_source_unavailable", "Exact source passage unavailable")
     clause = payload["clause"]
+    if "record_header_sha256" in ancestry[-1] and (
+        opened.pin.evidence_ref_id != payload["proof"]["evidence_ref_id"]
+        or opened.pin.content_sha256 != clause["source_sha256"]
+        or repo.open_native_source_view(space).epoch != pinned[1].source_view.epoch
+    ):
+        raise ValueError("Source changed during statement correspondence")
     support = {
         "statement_id": bundle["statement_id"],
         "payload": payload,

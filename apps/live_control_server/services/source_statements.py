@@ -15,7 +15,11 @@ from dungeonmind.application.vnext import (
 )
 from dungeonmind.application.vnext.native_source_access import NativeTextPassage
 from dungeonmind.application.vnext.prospective import get_prospective_publication
-from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1, NativeTextSpanPin
+from dungeonmind.contracts.vnext.native_source import (
+    NativeSourceAdmissionReceiptV2,
+    NativeSourceEvidenceExtensionV1,
+    NativeTextSpanPin,
+)
 from dungeonmind.domain.canonical import canonical_sha256
 from fastapi.encoders import jsonable_encoder
 
@@ -140,11 +144,19 @@ def statement_passage_reader(reserve_transfer):
 
 
 def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256,
-            *, open_passage=_open_statement_passage):
+            *, open_passage=_open_statement_passage, record_receipt=None):
     if type(proof) is not dict:
         _refuse("statement_source_invalid", "Complete admitted source proof required")
+    if record_receipt is not None and (
+        not isinstance(record_receipt, NativeSourceAdmissionReceiptV2)
+        or record_receipt.publication_receipt.space_id != space
+        or record_receipt.publication_receipt.publication_id != proof.get("source_admission_id")
+    ):
+        _refuse("statement_source_invalid", "Record admission differs from the selected source")
     if set(proof) == {"source_admission_id", "evidence_ref_id"}:
-        receipt = repo.get_native_source_admission_receipt(space, proof["source_admission_id"])
+        receipt = record_receipt if record_receipt is not None else (
+            repo.get_native_source_admission_receipt(space, proof["source_admission_id"])
+        )
         bindings = receipt.bindings if receipt is not None else ()
     elif set(proof) == {"source_evidence_extension_id", "evidence_ref_id"}:
         extension = repo.get_native_source_evidence_extension_receipt(
@@ -171,10 +183,12 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
     invalid = "Source proof does not match the selected admitted revision"
     if (
         receipt is None
-        or receipt.space_id != space
         or receipt.origin is None
-        or repo.get_publication_receipt(space, receipt.admission_id)
-        != receipt.publication_receipt
+        or (record_receipt is None and (
+            receipt.space_id != space
+            or repo.get_publication_receipt(space, receipt.admission_id)
+            != receipt.publication_receipt
+        ))
         or not any(b.evidence_ref_id == proof["evidence_ref_id"] for b in bindings)
     ):
         _refuse("statement_source_invalid", invalid)
@@ -185,6 +199,12 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
         raise StatementUnavailableError("statement_source_invalid", invalid)
     if (
         opened.pin.content_sha256 != source_sha256
+        or (record_receipt is not None and (
+            opened.pin.evidence_ref_id != proof["evidence_ref_id"]
+            or opened.source_authority_epoch != receipt.source_authority_epoch
+            or [b.span_id for b in bindings if b.evidence_ref_id == proof["evidence_ref_id"]]
+            != [opened.pin.span_id]
+        ))
         or opened.pin.source_artifact_id != receipt.source_artifact_id
         or opened.pin.source_revision_id != receipt.source_revision_id
     ):
@@ -404,6 +424,9 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
                 "statement_bundle_unavailable",
                 "Statement qualification metadata differs",
             )
+    record_receipt = native.statement_admission(
+        repo, space, access, payload["proof"], clause["source_sha256"]
+    )
     logical, quote = _source(
         repo,
         space,
@@ -413,7 +436,7 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
         clause["start_byte"],
         clause["end_byte"],
         clause["clause_sha256"],
-        open_passage=open_passage,
+        open_passage=open_passage, record_receipt=record_receipt,
     )
     if logical != clause["logical_source"] or quote != payload["quote"]:
         _refuse("statement_bundle_unavailable", "Stored source correspondence differs")
@@ -428,8 +451,10 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
                 order[side + "_start"],
                 order[side + "_end"],
                 order[side + "_sha256"],
-                open_passage=open_passage,
+                open_passage=open_passage, record_receipt=record_receipt,
             )
+    if record_receipt is not None and repo.open_native_source_view(space).epoch != access.source_view.epoch:
+        _refuse("statement_source_invalid", "Source authority changed during statement inspection")
     return {
         "statement_id": statement_id,
         "payload": payload,
@@ -444,7 +469,7 @@ def _recover(repo, space, payload, *, open_passage=_open_statement_passage, corr
     aggregate = None
     if correspondence is not None:
         revision_id, statement_id = correspondence
-        aggregate = native.converted_publication(repo, space, revision_id, operation, statement_id)
+        aggregate = native.statement_publication(repo, space, revision_id, operation, statement_id)
     if aggregate is None:
         aggregate = get_prospective_publication(space, operation, repository=repo)
     if aggregate is None:

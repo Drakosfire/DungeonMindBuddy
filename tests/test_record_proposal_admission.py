@@ -173,3 +173,56 @@ def test_source_epoch_change_cannot_reach_writer(inspection, sibling_span_lane, 
     assert response.status_code == 409, response.text
     assert not wire.requests
     assert service.store.read(req.operation_id, GM.subject, req.managed_world_id) is None
+
+
+@pytest.mark.parametrize("fault", [
+    None, "admission", "denied", "artifact", "epoch", "origin", "span", "other_passage",
+])
+def test_stored_statement_requires_the_selected_record_passage(inspection, monkeypatch, fault):
+    req, receipt, access, repo, _, _ = inspection
+    proof = {"source_admission_id": req.source_admission_id, "evidence_ref_id": req.evidence_ref_id}
+    opened = source_statements._open_statement_passage(access, req.evidence_ref_id)
+    assert opened is not None
+
+    def verify(database, *, selection, authorize):
+        assert database is repo.record_database
+        assert authorize(None, selection)
+        assert not authorize(None, replace(selection, revision_id="foreign"))
+        assert not authorize(None, replace(selection, evidence_ref_id=receipt.bindings[0].evidence_ref_id))
+        assert selection.evidence_ref_id == req.evidence_ref_id
+        if fault == "denied":
+            raise PermissionError
+        if fault == "admission":
+            receipt.publication_receipt.publication_id = "other"
+        if fault == "artifact":
+            receipt.source_artifact_id = "other"
+        if fault == "epoch":
+            receipt.source_authority_epoch = access.source_view.epoch + 1
+        if fault == "origin":
+            receipt.origin = None
+        if fault == "span":
+            receipt.bindings[1].span_id = "other"
+        return receipt
+
+    monkeypatch.setattr(native, "read_record_admission_if_active", verify)
+
+    def read():
+        record = native.statement_admission(repo, req.managed_world_id, access, proof, req.source_sha256)
+        passage = opened
+        if fault == "other_passage":
+            passage = replace(opened, pin=opened.pin.model_copy(
+                update={"evidence_ref_id": receipt.bindings[0].evidence_ref_id},
+            ))
+        return source_statements._source(
+            repo, req.managed_world_id, access, proof, req.source_sha256,
+            opened.pin.start_byte, opened.pin.end_byte, opened.pin.slice_sha256,
+            open_passage=lambda *_: passage, record_receipt=record,
+        )
+
+    if fault:
+        with pytest.raises((PermissionError, ValueError)):
+            read()
+    else:
+        logical, quote = read()
+        assert quote == opened.text
+        assert logical == {"namespace": receipt.origin.namespace, "object_id": receipt.origin.object_id}

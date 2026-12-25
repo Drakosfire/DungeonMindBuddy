@@ -741,7 +741,7 @@ def test_converted_statement_reuses_admitted_subject_and_original_receipt(lane, 
         return result
 
     monkeypatch.setattr(statements, "_context", read)
-    monkeypatch.setattr(statements.native, "converted_publication", converted)
+    monkeypatch.setattr(statements.native, "statement_publication", converted)
     monkeypatch.setattr(statements, "get_prospective_publication",
                         lambda *a, **kw: pytest.fail("legacy aggregate verification"))
     assert build_frame(selected, GM) == expected
@@ -805,18 +805,19 @@ def test_converted_receipt_is_scoped_to_the_admitted_statement(monkeypatch):
 
     repo = native.GraphReadRepository(object())
 
-    def verify(database, *, space_id, revision_id, publication_id, entity_id, authorize):
+    def verify(database, *, selection, authorize):
+        from dataclasses import replace
+
         assert database is repo.record_database
-        args = space_id, revision_id, publication_id, entity_id
-        assert args == ("world", "pin", "pub", "statement")
-        assert authorize(None, *args)
-        for i in range(4):
-            assert not authorize(None, *args[:i], "other", *args[i + 1:])
+        assert selection == native.RecordAllocationSelection("world", "pin", "pub", "statement", "statement")
+        assert authorize(None, selection)
+        for field in ("space_id", "revision_id", "publication_id", "client_op_id", "entity_id"):
+            assert not authorize(None, replace(selection, **{field: "other"}))
         raise PermissionError
 
-    monkeypatch.setattr(native, "read_converted_publication_if_active", verify)
+    monkeypatch.setattr(native, "read_record_allocation_if_active", verify)
     with pytest.raises(PermissionError):
-        native.converted_publication(repo, "world", "pin", "pub", "statement")
+        native.statement_publication(repo, "world", "pin", "pub", "statement")
 
 
 @pytest.mark.parametrize("failure", ["receipt", "lineage", "binding", "entity", "digest"])
@@ -863,7 +864,7 @@ def test_statement_rejects_unverified_proof_before_dispatch(
                             lambda world: {**original(world), "binding_version": 2})
         return None
 
-    lookup = "converted_publication" if failure in {"receipt", "entity", "digest"} else "retained_lineage"
+    lookup = "statement_publication" if failure in {"receipt", "entity", "digest"} else "retained_lineage"
     monkeypatch.setattr(statements.native, lookup, unavailable)
     response = client.post("/api/live/agent/turn", json=request)
     assert response.status_code == 409, response.text
@@ -891,7 +892,7 @@ def test_statement_unavailable_original_passage_requires_valid_receipt(lane, mon
             monkeypatch.setattr(lane.repo, "get_native_source_admission_receipt", lambda *_: None)
         return None
 
-    monkeypatch.setattr(statements.native, "converted_publication", reopen_original)
+    monkeypatch.setattr(statements.native, "statement_publication", reopen_original)
     if not valid_receipt:
         with pytest.raises(statements.StatementError) as exc:
             build_frame(selected, GM)
@@ -902,3 +903,27 @@ def test_statement_unavailable_original_passage_requires_valid_receipt(lane, mon
     assert len(opened) == 1
     assert frame.status == "partial" and not frame.supports
     assert frame.gap_codes == ["statement_correspondence_unavailable"]
+
+
+def test_native_receipt_requires_exact_typed_header_and_parent(monkeypatch):
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+    from apps.live_control_server.services import native_statement_answer_context as answers
+
+    digest = "f" * 64
+    child = record_revision_id(digest)
+    header = {"parent_revision_id": "parent", "revision_id": child, "record_header_sha256": digest}
+    receipt = dict(
+        schema_version="dm_knowledge_publication_receipt_v2", status="published",
+        space_id="world", publication_id="pub", command_sha256="a" * 64,
+        expected_parent_revision_id="parent", published_revision_id=child,
+        header_sha256=digest, change_sha256="b" * 64,
+    )
+    monkeypatch.setattr(answers, "publication_path", lambda *_: [header])
+    assert answers._ancestry(None, "world", child, receipt) == [header]
+    for change in (
+        {"graph_payload_sha256": digest}, {"header_sha256": "a" * 64},
+        {"expected_parent_revision_id": "other"}, {"space_id": "other"},
+        {"schema_version": "dm_knowledge_publication_receipt_v1"},
+    ):
+        with pytest.raises(ValueError):
+            answers._ancestry(None, "world", child, {**receipt, **change})
