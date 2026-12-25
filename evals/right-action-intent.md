@@ -715,3 +715,22 @@ output tokens, $0.000731220 reported cost and median 179 ms. The corresponding
 retained controls used 18,298 and 2,062 tokens, $0.000768516 and 182 ms.
 Other ballots were unchanged. These single observations measure routing only.
 They cannot demonstrate latency improvement, correct retrieval or execution.
+
+### Saving an existing draft as a new document
+
+Decision to adopt document_v4 for World openings offering write_document.
+OverMind #407 (5183864e1f46), receipt 568fc78f3d1362b3fba63fec,
+compared with 48a376105bd4. The retained Elderwyld Right Action
+positions stayed 27/27. Five additional Elderwyld authoring positions
+stayed 5/5 on raw choice and improved from 4 to 5 on majority.
+Two separately reconstructed Home positions improved from 1/2 to 2/2.
+Saving the draft moved from Run / Discuss to Make / write_document.
+No new incorrect write selection. These are routing scores only.
+
+The comparison reused identical Action requests and one repeated Domain
+input. The 40 new Jev decisions used 36,735 input and 2,999 output tokens
+(estimated USD 0.00154287). Across 31 distinct Elderwyld Domain requests
+median provider time was 176.86 ms historically and 166.86 ms for the
+candidate. These single observations cannot establish a speedup.
+Offline validation reproduced all 34 pairs of Domain inputs and every
+Action branch. No document was written by this benchmark.

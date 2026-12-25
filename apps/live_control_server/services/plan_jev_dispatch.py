@@ -174,7 +174,7 @@ def verify_initial_input(view, request, work, parent):
         from application_state.agent_conversation.domain_link import _opening
         from application_state.agent_conversation.help_domain import prepare_domain_v1
         from application_state.agent_conversation.jev_retrieval_contract import validate_choice_wire
-        validate_choice_wire(prepare_domain_v1(_opening(parent)), raw, descriptions=True, ordered_state=True)
+        validate_choice_wire(prepare_domain_v1(_opening(parent), menu=parent.domain_menu), raw, descriptions=True, ordered_state=True)
     else:
         (validate_requested_work_wire if isinstance(parent, PlanRequestedWorkInputV1) else validate_wire_body)(parent, raw)
 
@@ -461,9 +461,11 @@ class PlanJevDispatch:
         ballot = copy(self)
         ballot._sdk_preparation = ExitStack()
         policy = "segmented_v1" if self.session_opening else "change_v3"
+        if not self.session_opening and "write_document" in self.parent.capabilities:
+            policy = "document_v4"
         ballot.parent = self.parent.model_copy(update={"domain_menu": policy})
         ballot.domain_step = "domain_v1"
-        ballot._world_request = prepare_domain_v1(self._world_request)
+        ballot._world_request = prepare_domain_v1(self._world_request, menu=policy)
         return ballot
 
     def follow_domain(self, ballot):

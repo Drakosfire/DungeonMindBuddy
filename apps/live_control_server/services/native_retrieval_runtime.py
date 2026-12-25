@@ -256,7 +256,8 @@ class RetrievalRounds:
         from .conversation_opening import Opening
         # A retained answer may travel to a workspace with no new actions.
         parent = self.current.parent
-        opening = (Opening(adapter, calls, self.current.claim_opening)
+        # A pending reply can claim the forked Domain ballot before Action.
+        opening = (Opening(adapter, calls, lambda prepared: self.current.claim_opening(prepared))
                    if getattr(parent, "capabilities", ()) or getattr(parent, "world_opening_version", None) else None)
         self.pending_answer = bool(opening and opening.pending())
         self.client = decision_client(authorize=authorize, record=record, select_context=select_context, opening=opening,
