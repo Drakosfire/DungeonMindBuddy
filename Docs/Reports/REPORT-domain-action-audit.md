@@ -281,3 +281,24 @@ Three calls each. Trace windows and uncached list estimates are single observati
 Four pre-fix selection failures passed after the change. Serving passed 19 selection and 185 patch and conversation cases, including clarification, replay and Undo. Offline replay of the retained Elderwyld #394 B04 writer input and response on both branches reproduced all anchors, IDs 1–6 and the exact edited body. No fresh Elderwyld inference or new grade.
 
 **Separate Action failure.** The shorter first request “Edit Lantern Check 8973. Replace only the second occurrence of ‘The’ with ‘That’. Leave everything else unchanged.” chose Change → revise_passage (53%, edit_document 32%) in 0.7 s, two Jev calls, 2215/360 tokens, no edit. The fresh Action menu lacks the follow-up distinction between a named destination and discovering an original account. Compare both with corrections, previews and deferrals before changing guidance. No downstream override.
+
+## First-message document destination
+
+#8995 and #8996 shipped as 9fd9e5f6a28. For a fresh eligible opening with both destinations, Jev sees the distinction between an identified document and an original account that must be discovered. Only four Action descriptions changed in the retained Elderwyld request reconstruction. The Domain request stayed byte-identical. Seven of 122 retained Right Action requests had both options and no prior dialogue. This is coverage context only. No new Elderwyld grade.
+
+Signed-in Build in the isolated test World, first message each time. Costs use the same uncached list estimates as above. One observation per row.
+
+| Request | Action | Trace | Jev in/out | Luna in/out | Est. USD | Observed outcome |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Short edit above, earlier serving | revise_passage | 0.7 s | 2215/360 | — | 0.000093 | No edit |
+| Same edit on 9fd9e5f6a28 | edit_document | 3.9 s | 2224/358 | 724/64 | 0.000198 | Second occurrence changed, Undo restored original |
+| Would “That” improve rhythm? Discuss only | discuss | 2.8 s | 2236/360 | 425/204 | 0.000238 | No edit. Generic advice without reading the named line |
+| Preview the replacement without saving | preview_revise_passage | 0.8 s | 2230/361 | — | 0.000094 | No edit. Asked which page despite the supplied title |
+
+The edit probability moved from 32% to 88%. The longer successful trace includes argument resolution and a write. It cannot isolate routing overhead. The discussion selected exclude for source scope. The preview stopped before Luna. See EDIT_DOCUMENT and PASSAGE in src/application_state/agent_conversation/surface_action_catalog.py and discovery_required in apps/live_control_server/services/conversation_passage.py. A named edit has no corresponding preview choice. Preserve read-only intent and resolve the named target directly. Never use the save action as a fallback.
+
+#8997 and #8998 address the separate browser conflict. Opening the same clean revision now checks the stored bytes under the existing lock without rewriting them. Changed drafts still prevent refresh. A new Markdown recovery requirement still updates the stored copy. Both branches passed 186 workspace tests and TypeScript checks.
+
+A subsequent two-tab check exposed a second problem. Both editors subscribe to watchDocumentReceipts in BuildSurfaceShell.tsx. When one stored a refresh the other could treat that same receipt as a competing draft. The hook test reproduced the stale follower on a7d24bf0e86. #8999 and #9000 now compare recovery identity under the existing document lock. Only timestamps may differ. Tests alternate which tab processes the edit and Undo first. Both branches passed 187 workspace tests and typechecking.
+
+[Release 893e581f100](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51708359534) passed activation. In signed-in production both fresh tabs showed the changed second sentence without reload. The initiating tab became unavailable during trace inspection. The second tab recovered the saved receipt and a new peer opened on the changed text. Undo from the second tab restored the exact original in both remaining editors without a conflict warning. The saved trace showed edit_document and 3.4 s. No complete export was verified for this last check. Real unsaved draft protection was tested locally.
