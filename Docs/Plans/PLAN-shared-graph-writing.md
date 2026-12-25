@@ -45,6 +45,28 @@ Exercise create and connect separately, cancellation, double-click, denied
 access, stale selection and reload. No model call. Never show success on timeout
 until receipt recovery confirms the result.
 
+#### Managed change receipts
+
+A managed client may send `X-Buddy-Graph-Response: change-v1` to
+`/api/live/native-graph-explorer/confirm` or `/api/live/native-graph-explorer/operations/read`.
+The default response still includes the canvas on commit. Snapshot commits
+retain their original response. Preparation, rejected, unknown and missing
+operations keep their existing response schemas and recovery instructions.
+
+A verified record commit returns `dmb_native_graph_change_v1` with the
+operation ID, managed and native World IDs, binding version, committed
+status and a nullable `change`. Match those identities before using it.
+A null change confirms the save but grants no IDs or details. Do not
+repeat the write. Discard stale display data and recheck access.
+
+For visible changes, `kind` identifies the operation. Creation returns
+`created_node_id`, a link returns `assertion_id`, and combined creation
+returns both together. The original request used `expected_revision_id`.
+The operation published `committed_revision_id`. Core checked visibility
+at `verified_revision_id`, which may have advanced. These IDs permit
+targeted readback. They do not certify the contents of an older canvas.
+Recover a lost reply through the same operation ID.
+
 ### G4 — Create a missing endpoint inline
 
 From object details, search permitted objects. Offer explicit creation beside

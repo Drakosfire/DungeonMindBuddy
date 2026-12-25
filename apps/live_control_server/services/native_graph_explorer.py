@@ -1373,6 +1373,13 @@ def _record_review(record):
 
 
 @dataclass(frozen=True)
+class AdmittedGraphRevisions:
+    expected_revision_id: str
+    committed_revision_id: str
+    verified_revision_id: str
+
+
+@dataclass(frozen=True)
 class AdmittedGraphCreation:
     """Internal conversation result. Only the verified, visible creation."""
 

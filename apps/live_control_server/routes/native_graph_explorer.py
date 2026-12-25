@@ -6,7 +6,7 @@ from hashlib import sha256
 from time import perf_counter
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from apps.live_control_server.models.native_graph_explorer import (
@@ -184,14 +184,64 @@ def prepare(
     return _call(service.prepare, body, principal)
 
 
+def _operation_response(operation, body, principal, representation):
+    if representation != "change-v1":
+        return _call(operation, body, principal)
+
+    def change(request, actor):
+        result = operation(request, actor, receipt_only=True)
+        # Snapshots keep the existing canvas. Nonterminal and rejected replies
+        # carry the established recovery instructions for the same operation ID.
+        if result["status"] != "committed" or "graph" in result:
+            return result
+        return _change_receipt(result)
+
+    return _call(change, body, principal)
+
+
+def _change_receipt(result):
+    # Do not serialize internal conversation receipts, names or journal data.
+    receipt = {
+        "schema": "dmb_native_graph_change_v1", "status": "committed",
+        **{key: result[key] for key in (
+            "managed_world_id", "native_world_id", "binding_version", "operation_id",
+        )},
+        "change": None,
+    }
+    pins = result.get("admitted_revisions")
+    if pins is None:
+        return receipt
+    creation = result.get("creation")
+    link = result.get("connection")
+    connected = result.get("connected_creation")
+    if isinstance(creation, service.AdmittedGraphCreation):
+        ids = {"kind": "create_object", "created_node_id": creation.node_id}
+    elif isinstance(link, service.AdmittedGraphConnection):
+        ids = {"kind": "connect", "assertion_id": link.assertion_id}
+    elif isinstance(connected, service.AdmittedGraphConnectedCreation):
+        ids = {
+            "kind": "create_and_connect", "created_node_id": connected.node_id,
+            "assertion_id": connected.assertion_id,
+        }
+    else:
+        raise ValueError("Missing admitted Graph change")
+    receipt["change"] = {
+        **ids, "expected_revision_id": pins.expected_revision_id,
+        "committed_revision_id": pins.committed_revision_id,
+        "verified_revision_id": pins.verified_revision_id,
+    }
+    return receipt
+
+
 @router.post("/confirm")
 def confirm(
     body: NativeGraphExplorerOperationRequest,
     principal: Annotated[
         NativeGraphPrincipal, Depends(native_graph_explorer_dependency)
     ],
+    representation: Annotated[str | None, Header(alias="X-Buddy-Graph-Response")] = None,
 ):
-    return _call(service.confirm, body, principal)
+    return _operation_response(service.confirm, body, principal, representation)
 
 
 @router.post("/operations/read")
@@ -200,5 +250,6 @@ def read_operation(
     principal: Annotated[
         NativeGraphPrincipal, Depends(native_graph_explorer_dependency)
     ],
+    representation: Annotated[str | None, Header(alias="X-Buddy-Graph-Response")] = None,
 ):
-    return _call(service.operation, body, principal)
+    return _operation_response(service.operation, body, principal, representation)

@@ -375,6 +375,11 @@ def _committed(
     ):
         raise ValueError("unexpected admitted revision")
     payload = record["request"]
+    if receipt_only:
+        # The saved child and the current admission pin can differ on replay.
+        result["admitted_revisions"] = graph.AdmittedGraphRevisions(
+            payload["expected_revision_id"], saved.child_revision_id, visible.current_revision_id
+        )
     if payload["kind"] == "connect":
         edge = visible.assertion
         if (

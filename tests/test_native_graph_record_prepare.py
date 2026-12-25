@@ -1878,3 +1878,77 @@ def test_dependent_request_requires_verified_pair_and_uses_its_exact_child(
     with pytest.raises(graph.NativeGraphExplorerError, match="receipt unavailable"):
         follow()
     assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("fixture", ["reviewed", "reviewed_link"])
+def test_managed_change_response_as_of_verification(request, fixture, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes import native_graph_explorer as routes
+
+    case = request.getfixturevalue(fixture)
+    case.narrow = True
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: (
+        case.principal
+    )
+    prefix = "/api/live/native-graph-explorer/"
+    body = case.identity.model_dump()
+    with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
+        ready = client.post(prefix + "operations/read", json=body)
+        assert ready.json()["status"] == "prepared" and "change" not in ready.json()
+        saved = client.post(prefix + "confirm", json=body)
+        assert saved.status_code == 200, saved.text
+        result = saved.json()
+        assert set(result) == {
+            "operation_id",
+            "managed_world_id",
+            "native_world_id",
+            "binding_version",
+            "schema",
+            "status",
+            "change",
+        }
+        assert result["schema"] == "dmb_native_graph_change_v1"
+        assert result["status"] == "committed"
+        assert result["operation_id"] == case.identity.operation_id
+        ids = (
+            {"created_node_id": "ent:1"}
+            if fixture == "reviewed"
+            else {"assertion_id": case.edge.assertion_id}
+        )
+        assert result["change"] == {
+            **ids,
+            "kind": case.request.kind,
+            "expected_revision_id": case.request.expected_revision_id,
+            "committed_revision_id": case.published.child_revision_id,
+            "verified_revision_id": "current" if fixture == "reviewed" else "later",
+        }
+        for path in ("operations/read", "confirm"):
+            assert client.post(prefix + path, json=body).json() == result
+        from fastapi import HTTPException
+
+        checks = []
+
+        def deny_after_read(actor, world):
+            checks.append(world)
+            if len(checks) == 2:
+                raise HTTPException(status_code=403, detail="lost access")
+
+        with monkeypatch.context() as guard:
+            guard.setattr(routes, "require_explorer_access", deny_after_read)
+            denied = client.post(prefix + "operations/read", json=body)
+            assert denied.status_code == 403 and "change" not in denied.json()
+        case.visible = False
+        assert client.post(prefix + "operations/read", json=body).json() == dict(
+            result, change=None
+        )
+        assert case.seen.count("commit") == 1
+        case.current["binding_version"] += 1
+        conflict = client.post(prefix + "operations/read", json=body).json()
+        assert conflict["status"] == "unknown" and "change" not in conflict
