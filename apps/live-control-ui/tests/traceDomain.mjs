@@ -135,4 +135,26 @@ try {
  assert.ok((await display.innerText()).includes(outcome))
  await page.selectOption('#view',{label:'Full flow'})
  assert.equal(await display.getByText(outcome,{exact:true}).count(),1)
+ for(const phase of ['known_not_sent','outcome_unknown','prepared']){
+  const local={...calls[0],phase,response:undefined,elapsed_ms:129}
+  await page.locator('#load').click()
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls:[local],
+   trace:{schema:'dmb_turn_context_trace_v1',observations:[]},gaps:[]}))
+  await page.locator('#parse').click()
+  await page.selectOption('#view',{label:'Step through'})
+  await page.locator('#flow').getByText(/Domain ·/).click()
+  if(phase==='known_not_sent'){
+   assert.match(await display.innerText(),/provider never received it/)
+   assert.match(await display.innerText(),/129 ms local preparation/)
+   assert.doesNotMatch(await display.innerText(),/Response unavailable|Available domains/)
+   assert.equal(await display.getByText('Exact serialized request').count(),1)
+   for(const label of ['History','Models','Performance','Full flow']){
+    await page.selectOption('#view',{label})
+    assert.match(await display.innerText(),/Not sent/)
+   }
+  }else{
+   assert.doesNotMatch(await display.innerText(),/Not sent/)
+   assert.match(await display.innerText(),/Response unavailable/)
+  }
+ }
 }finally{await browser.close()}
