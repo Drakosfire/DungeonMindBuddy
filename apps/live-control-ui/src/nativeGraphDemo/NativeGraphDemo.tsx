@@ -507,7 +507,7 @@ function NativeGraphDemoContext({
           <div className="native-demo-context__menu-actions">
             <SurfaceContextAction disabled={!canRefresh || loading || refreshing || hasPendingOperation} onClick={() => { dismissMenu(); onRefresh(); }}>Refresh</SurfaceContextAction>
             <SurfaceContextAction disabled={!graph || hasPendingOperation} onClick={() => { dismissMenu(); onPanelChange(activePanel === "info" ? null : "info"); }}>Info</SurfaceContextAction>
-            <SurfaceContextAction disabled={!graph || (graph.graph_sha256 === null && hasPendingOperation)} onClick={() => { dismissMenu(); onExport(); }}>Export snapshot</SurfaceContextAction>
+            <SurfaceContextAction disabled={!graph || refreshing || (graph.graph_sha256 === null && hasPendingOperation)} onClick={() => { dismissMenu(); onExport(); }}>Export snapshot</SurfaceContextAction>
           </div>
         </SurfaceContextPopover>
       </div>
@@ -1709,9 +1709,11 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     if (!graph) return;
     let full = graph;
     if (graph.graph_sha256 === null) {
-      if (pendingRef.current) return;
+      if (pendingRef.current || refreshControllerRef.current) return;
       const owner = mountedOwnerRef.current;
+      const request = ++graphRequestGenerationRef.current;
       const current = () => owner !== null && owner === mountedOwnerRef.current
+        && request === graphRequestGenerationRef.current && !refreshControllerRef.current
         && graphRef.current === graph && !pendingRef.current;
       try {
         setNotice({ kind: "info", text: "Checking the saved revision for export…" });

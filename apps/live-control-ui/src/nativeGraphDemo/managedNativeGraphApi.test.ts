@@ -762,7 +762,7 @@ describe("managed change receipts", () => {
     display: { token: "c".repeat(64), node: null, edge },
   };
 
-  async function displayClient(initial: unknown = update, link: unknown = linked, full = nativeGraph) {
+  async function displayClient(initial: unknown = update, link: unknown = linked, full: unknown = nativeGraph) {
     const headers = { "X-Buddy-Graph-Projection": "d".repeat(64), "X-Buddy-Graph-Display": key };
     const fetcher = vi.fn()
       .mockResolvedValueOnce(Response.json(envelope({ graph: full }), { headers }))
@@ -808,6 +808,45 @@ describe("managed change receipts", () => {
     const { api, base } = await displayClient(value);
     expect(await api.confirmChange!(create)).toEqual({ operation_id: create.operation_id, status: "verified_change", change: value.change });
     expect(base.nodes).toHaveLength(1);
+  });
+
+  it.each([
+    ["Straße", "STRASSE", "entity:z"], ["ẞ", "St", "entity:a"],
+    ["ı", "İ", "entity:a"], ["\uE000", "😀", "entity:a"],
+  ])("keeps Python casefold and code point order for %s", async (name, prior, id) => {
+    const full = { ...nativeGraph, nodes: [{ ...node, name: prior, id }] };
+    const addition = { ...node, name, presentation: { ...node.presentation, recorded_names: [name] } };
+    const { api } = await displayClient({ ...update, display: { ...update.display, node: addition } }, undefined, full);
+    const saved = await api.confirmChange!({ ...create, name });
+    if (saved.status !== "verified_change" || !saved.display) throw new Error("Missing node");
+    expect(saved.display.next.nodes.map(item => item.name)).toEqual(name === "ı" ? [prior, name] : [name, prior]);
+  });
+
+  it.each(["source", "target"] as const)("inserts a connected creation in server order with the new %s", async end => {
+    const operation = { ...create, name: "Ada", kind: "create_and_connect", new_object_end: end,
+      existing_id: "entity:lina", predicate: "knows" } as const;
+    const [source_id, target_id] = end === "source" ? [node.id, operation.existing_id] : [operation.existing_id, node.id];
+    const newEdge = { ...edge, source_id, target_id };
+    const newNode = { ...node, name: "Ada", presentation: { ...node.presentation, recorded_names: ["Ada"] } };
+    const both = {
+      ...update, change: { ...update.change, kind: operation.kind, assertion_id: newEdge.id },
+      display: { ...update.display, node: newNode, edge: newEdge },
+    };
+    const full = {
+      ...nativeGraph, nodes: [...nativeGraph.nodes, { ...node, id: "entity:other" }],
+      edges: [{ ...edge, id: "edge:2", source_id: "entity:other" }],
+      completeness: { ...nativeGraph.completeness, listed_entities: 2, listed_assertions: 3 },
+    };
+    const { api, base } = await displayClient(both, undefined, full);
+    const result = await api.confirmChange!(operation);
+    if (result.status !== "verified_change" || !result.display) throw new Error("Missing pair");
+    expect(result.display.next.nodes).toEqual([newNode, ...base.nodes]);
+    expect(result.display.next.edges).toEqual([newEdge, ...base.edges]);
+    expect(result.display.next.completeness).toMatchObject({ listed_entities: 3, listed_assertions: 6 });
+    const wrong = { ...newEdge, target_id: source_id, source_id: target_id };
+    const rejected = await displayClient({ ...both, display: { ...both.display, edge: wrong } }, undefined, full);
+    expect(await rejected.api.confirmChange!(operation)).not.toHaveProperty("display");
+    expect(rejected.base.nodes).toHaveLength(2);
   });
 
   it("withholds the display on a reversed link and never submits the operation again", async () => {

@@ -10,6 +10,44 @@ function token(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
+// Match the server's (name.casefold(), id) and edge ID order. Fold one
+// scalar at a time to avoid context-sensitive lowercasing (final sigma).
+function folded(name: string): string {
+  return Array.from(name, char => {
+    if (char === "ı") return char;
+    if (char === "ẞ") return "ss";
+    if (/\p{Script=Cherokee}/u.test(char)) return char.toUpperCase();
+    return char.toUpperCase().toLowerCase();
+  }).join("");
+}
+
+function compareText(left: string, right: string): number {
+  // Python compares Unicode code points, while JS compares UTF-16 units.
+  const a = Array.from(left), b = Array.from(right);
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const difference = a[i].codePointAt(0)! - b[i].codePointAt(0)!;
+    if (difference) return difference;
+  }
+  return a.length - b.length;
+}
+
+function insert<T>(rows: readonly T[], item: T, compare: (existing: T) => number): readonly T[] {
+  let low = 0, high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (compare(rows[mid]) < 0) low = mid + 1;
+    else high = mid;
+  }
+  const result = rows.slice();
+  result.splice(low, 0, item);
+  return result;
+}
+
+function insertNode(nodes: readonly NativeGraphNode[], node: NativeGraphNode) {
+  const name = folded(node.name);
+  return insert(nodes, node, other => compareText(folded(other.name), name) || compareText(other.id, node.id));
+}
+
 // A client owns just one advancing display. Keep the lookup sets private
 // so adding a node never changes an earlier immutable inspection snapshot.
 export function openDisplay(graph: NativeGraph, key: unknown) {
@@ -66,8 +104,8 @@ export function advanceDisplay(
   }
   const next: NativeGraph = {
     ...graph, revision_id: change.committed_revision_id, graph_sha256: null,
-    nodes: node ? [...graph.nodes, node] : graph.nodes,
-    edges: edge ? [...graph.edges, edge] : graph.edges,
+    nodes: node ? insertNode(graph.nodes, node) : graph.nodes,
+    edges: edge ? insert(graph.edges, edge, other => compareText(other.id, edge.id)) : graph.edges,
     completeness: {
       ...graph.completeness,
       listed_entities: graph.nodes.length + (node ? 1 : 0),

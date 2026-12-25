@@ -1685,6 +1685,32 @@ describe("NativeGraphDemo", () => {
     expect(api.readGraph).toHaveBeenCalledTimes(2);
   });
 
+  it("does not export or install an older read after a newer refresh starts", async () => {
+    const user = userEvent.setup();
+    const next = { ...createdGraph, graph_sha256: null };
+    const exporting = deferred<NativeGraph>();
+    const refresh = deferred<NativeGraph>();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:test") });
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockReturnValueOnce(exporting.promise).mockReturnValueOnce(refresh.promise),
+      confirmChange: vi.fn(async operation => ({ ...savedCreate(operation), display: { base: graph, next } })),
+    });
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Graph tools" }));
+    await user.click(screen.getByRole("button", { name: "Add object" }));
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    await user.click(graphAction("Export snapshot"));
+    await user.click(graphAction("Refresh"));
+    expect(api.readGraph).toHaveBeenCalledTimes(3);
+    await act(async () => exporting.resolve(createdGraph));
+    expect(click).not.toHaveBeenCalled();
+    await act(async () => refresh.resolve({ ...createdGraph, revision_id: "revision-003" }));
+    expect(await screen.findByText(/Latest graph revision loaded/)).toBeVisible();
+  });
+
   it("announces a verified save before readback and retries only the display after failure", async () => {
     const user = userEvent.setup();
     const refresh = deferred<NativeGraph>();
