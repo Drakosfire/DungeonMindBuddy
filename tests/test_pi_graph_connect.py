@@ -1804,7 +1804,7 @@ def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, i
     confirm, prepare = graph.confirm, graph.prepare
 
     def save(identity, principal, **options):
-        assert bool(options.get("receipt_only")) == (identity.operation_id == connect.dependent_id(root))
+        assert options.get("receipt_only") is True
         confirms.append(identity.operation_id)
         result = confirm(identity, principal, **options)
         if (interruption, len(confirms)) in (("first", 1), ("second", 2)):
@@ -1813,7 +1813,7 @@ def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, i
         return result
 
     def stage(operation, principal, **options):
-        assert bool(options.get("receipt_only")) == (operation.kind == "connect")
+        assert options.get("receipt_only") is True
         if operation.kind == "connect" and interruption == "stale":
             raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
         return prepare(operation, principal, **options)

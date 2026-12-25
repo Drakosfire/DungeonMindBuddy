@@ -15,7 +15,7 @@ from apps.live_control_server.integrations.worldkeeper.record_graph_review impor
 from . import native_graph_explorer as graph
 
 
-def _check_followup(request, identity):
+def checked_followup(request, identity):
     """Validate the frozen second instruction before deriving its source reference."""
     from .pi_graph_connect import dependent_id
 
@@ -44,6 +44,7 @@ def _check_followup(request, identity):
         and request.predicate == target.predicate
     ):
         raise ValueError("duplicate dependent Graph instruction")
+    return target
 
 
 def _reservation(record, identity, principal, bound):
@@ -101,7 +102,7 @@ def _reservation(record, identity, principal, bound):
         created_at=created.astimezone(UTC),
     )
     if type(request) is graph.ChainedCreation:
-        _check_followup(request, identity)
+        checked_followup(request, identity)
         # Keep the admission ID stable. A changed instruction must conflict
         # with the original source even if the local checksum was recomputed.
         source = source.model_copy(

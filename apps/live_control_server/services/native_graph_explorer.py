@@ -1647,6 +1647,7 @@ def prepare(
                 NativeGraphExplorerCreateRequest,
                 NativeGraphExplorerConnectRequest,
                 NativeGraphExplorerCreateAndConnectRequest,
+                ChainedCreation,
             ) and (
                 record is None or (record["prepared"] is None and record["status"] in ("reserved", "unknown"))
             ):
@@ -2071,8 +2072,16 @@ def connection_from_receipt(identity, principal, *, created, assertion):
                 raise NativeGraphExplorerError("binding_changed", "Original Graph save unavailable.", 409)
             request = ChainedCreation.model_validate(record["request"])
             result = record["committed"]
-            if (request.operation_id != identity.operation_id or request.managed_world_id != identity.managed_world_id
-                    or result["created_node_id"] != created or result["assertion_id"] != assertion):
+            if request.operation_id != identity.operation_id or request.managed_world_id != identity.managed_world_id:
+                raise NativeGraphExplorerError("receipt_changed", "Original Graph receipt unavailable.", 409)
+            if _record_review(record):
+                # Reopen the sealed source and verify both committed results.
+                # The next target stays bound to the journal, never a new lookup.
+                original = _operation_lookup(record, bound, principal, store, receipt_only=True)
+                pair = original.get("connected_creation")
+                if pair is None or (pair.node_id, pair.assertion_id) != (created, assertion):
+                    raise NativeGraphExplorerError("receipt_changed", "Original Graph receipt unavailable.", 409)
+            elif result["created_node_id"] != created or result["assertion_id"] != assertion:
                 raise NativeGraphExplorerError("receipt_changed", "Original Graph receipt unavailable.", 409)
             return NativeGraphExplorerConnectRequest(
                 managed_world_id=identity.managed_world_id, native_world_id=bound["native_world_id"],

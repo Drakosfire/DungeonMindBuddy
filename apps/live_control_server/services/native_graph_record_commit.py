@@ -572,7 +572,11 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
     if link:
         model = graph.NativeGraphExplorerConnectRequest
     elif record["request"]["kind"] == "create_and_connect":
-        model = graph.NativeGraphExplorerCreateAndConnectRequest
+        model = (
+            graph.ChainedCreation
+            if "next_operation_id" in record["request"]
+            else graph.NativeGraphExplorerCreateAndConnectRequest
+        )
     else:
         model = graph.NativeGraphExplorerCreateRequest
     has_endpoint = model is not graph.NativeGraphExplorerCreateRequest

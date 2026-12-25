@@ -132,7 +132,8 @@ def link_available(request, parent, principal, bound, database):
     """Verify current admission at the exact revision produced by the source."""
     inspect = (
         admission.inspect_record_connected
-        if type(request) is graph.NativeGraphExplorerCreateAndConnectRequest
+        if type(request)
+        in (graph.NativeGraphExplorerCreateAndConnectRequest, graph.ChainedCreation)
         else admission.inspect_record_link
     )
     try:
@@ -173,11 +174,14 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
         inspect = admission.inspect_record_create
     elif type(request) is graph.NativeGraphExplorerConnectRequest:
         inspect = admission.inspect_record_link
-    elif type(request) is graph.NativeGraphExplorerCreateAndConnectRequest:
+    elif type(request) in (
+        graph.NativeGraphExplorerCreateAndConnectRequest,
+        graph.ChainedCreation,
+    ):
         inspect = admission.inspect_record_connected
     else:
         raise ValueError(
-            "expected a standalone Graph Add or Connect or a single connected creation"
+            "expected a standalone Graph Add or Connect or a connected creation"
         )
     bound = dict(bound)
     graph._require_access(principal, request.managed_world_id)

@@ -152,9 +152,9 @@ For a single combined creation, the internal service validates the new
 object kind and checks the existing endpoint before reservation and again
 at the source revision. Only that endpoint and the new evidence may be
 requested by WorldKeeper. The direction is part of the saved request.
-A chained creation needs its own recovery binding and cannot use this
-path. The managed service selects this path for a single combined request
-on a registered record World.
+When conversation binds a second relationship, Buddy checks both
+existing targets before reservation and at the source revision. The
+first WorldKeeper review still requests only the first target.
 
 Buddy saves the request and any worker recovery pointer together, then
 checkpoints the uncertain outcome before source dispatch. On retry,
@@ -176,7 +176,14 @@ journal request. This binds the second instruction without representing
 the second relationship as a saved fact. The source admission ID stays
 stable across retries. A different target or predicate changes the source
 command and cannot reuse the original admission. Single requests retain
-their original source format. This does not enable chained routing.
+their original source format.
+
+The second instruction starts only after Buddy reopens the original
+source and verifies both saved IDs and their current visibility. The
+verified child revision is the expected parent of the separate Connect.
+An intervening edit can leave just the first pair saved. Keep that
+receipt and report the remaining connection separately. A retry checks
+the original operation IDs without resolving names again.
 
 ## Confirming a record-backed Add or Connect
 
@@ -271,7 +278,7 @@ names use the same placeholders as the current canvas. The saved node ID
 always identifies the new object, including when it is the target. If the
 creation or edge is hidden, the conversation shows neither result ID.
 Preparation, confirmation and recovery reuse the same operation ID.
-Chained creation still uses its original recovery path.
+Each step of a chained creation uses its own verified receipt.
 
 The internal receipt carries no canvas. The managed HTTP endpoints keep
 their usual graph responses. Clients cannot select this internal response

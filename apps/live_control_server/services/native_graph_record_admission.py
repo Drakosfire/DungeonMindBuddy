@@ -197,18 +197,25 @@ def inspect_record_connected(
     database,
     resuming: bool = False,
 ) -> RecordConnectedContext:
-    """Check the object kind and the visible endpoint of a single creation."""
+    """Check the object kind and the existing endpoints of the requested changes."""
     graph._require_gm(principal)
-    if type(request) is not graph.NativeGraphExplorerCreateAndConnectRequest:
-        raise ValueError("single connected creation required")
-    head, domain, profile, _, _ = _inspect_endpoints(
-        request,
-        principal,
-        bound,
-        database,
-        resuming=resuming,
-        ids=frozenset((request.existing_id,)),
+    ids = {request.existing_id}
+    followup = None
+    if type(request) is graph.ChainedCreation:
+        from .native_graph_record_recovery import checked_followup
+
+        identity = graph.NativeGraphExplorerOperationRequest(
+            managed_world_id=request.managed_world_id, operation_id=request.operation_id
+        )
+        followup = checked_followup(request, identity)
+        ids.add(followup.existing_id)
+    elif type(request) is not graph.NativeGraphExplorerCreateAndConnectRequest:
+        raise ValueError("connected creation required")
+    head, domain, profile, _, value = _inspect_endpoints(
+        request, principal, bound, database, resuming=resuming, ids=frozenset(ids)
     )
+    if followup is not None:
+        graph._validate_write_capability(graph._normalize_request(followup), value)
     return RecordConnectedContext(head, domain, profile)
 
 

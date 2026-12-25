@@ -1553,14 +1553,14 @@ def test_connected_rechecks_visibility_at_source_revision(connected, monkeypatch
     assert connected.seen.count("publish") == 1
 
 
-def test_connected_rejects_chained_operations_before_reservation(connected):
+def test_connected_rejects_unbound_followup_before_reservation(connected):
     chained = graph.ChainedCreation(
         **connected.request.model_dump(),
         next_operation_id=str(uuid4()),
         next_target_id="entity:B",
         next_predicate="knows",
     )
-    with pytest.raises(ValueError, match="single connected creation"):
+    with pytest.raises(ValueError, match="unexpected dependent Graph operation"):
         connected.run(chained)
     assert connected.saved() is None and "publish" not in connected.seen
 
@@ -1783,4 +1783,98 @@ def test_connected_conversation_uses_current_strings_without_canvas(
     assert isinstance(
         chat.committed_reply(raw, "graph_create_and_connect"), chat.HiddenCommit
     )
+    assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("hidden", [True, False])
+def test_chained_checks_both_existing_endpoints_before_first_review(
+    connected, monkeypatch, hidden
+):
+    from apps.live_control_server.services.pi_graph_connect import dependent_id
+
+    identity = graph.NativeGraphExplorerOperationRequest(
+        managed_world_id=connected.request.managed_world_id,
+        operation_id=connected.request.operation_id,
+    )
+    request = graph.ChainedCreation(
+        **connected.request.model_dump(),
+        next_operation_id=dependent_id(identity),
+        next_target_id="entity:B",
+        next_predicate="knows",
+    )
+    selected = []
+
+    def inspect(db, *, request, entity_ids, authorize, **kwargs):
+        assert entity_ids == {"entity:A", "entity:B"}
+        assert authorize(None, entity_ids, request)
+        selected.append(request.revision_id)
+        if not hidden:
+            connected.endpoints.entity_ids = entity_ids
+        return connected.endpoints
+
+    monkeypatch.setattr(service.admission, "_read_endpoints", inspect)
+    if hidden:
+        with pytest.raises(graph.NativeGraphExplorerError) as exc:
+            connected.run(request)
+        assert exc.value.code == "unknown_endpoint"
+        assert connected.saved() is None and "publish" not in connected.seen
+    else:
+        assert connected.run(request)["status"] == "prepared"
+        assert selected == ["rev:1", "rev:source"]
+        assert connected.saved()["request"]["next_target_id"] == "entity:B"
+
+
+def test_dependent_request_requires_verified_pair_and_uses_its_exact_child(
+    connected, monkeypatch
+):
+    from apps.live_control_server.services import native_graph_record_commit as commit
+    from apps.live_control_server.services.pi_graph_connect import dependent_id
+
+    identity = graph.NativeGraphExplorerOperationRequest(
+        managed_world_id=connected.request.managed_world_id,
+        operation_id=connected.request.operation_id,
+    )
+    connected.request = graph.ChainedCreation(
+        **connected.request.model_dump(),
+        next_operation_id=dependent_id(identity),
+        next_target_id="entity:A",
+        next_predicate="knows",
+    )
+    case = _connected_canvas(connected, monkeypatch)
+    case.narrow = True
+    visible = commit.read_admitted_connected_creation
+
+    def strings(db, *, predicate, authorize, **kwargs):
+        result = visible(
+            db, authorize=lambda c, s, p: authorize(c, s, predicate, p), **kwargs
+        )
+        if result is not None:
+            return SimpleNamespace(
+                result=result, created_values=("Scout",), existing_values=("Harbor",)
+            )
+
+    monkeypatch.setattr(commit, "read_admitted_connected_strings", strings)
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    saved = graph.confirm(case.identity, case.principal, receipt_only=True)[
+        "connected_creation"
+    ]
+
+    def follow(created=saved.node_id, assertion=saved.assertion_id):
+        return graph.connection_from_receipt(
+            case.identity, case.principal, created=created, assertion=assertion
+        )
+
+    next_request = follow()
+    assert next_request.operation_id == dependent_id(identity)
+    assert next_request.expected_revision_id == case.child_id
+    assert next_request.source_id == saved.node_id
+    assert next_request.target_id == "entity:A" and next_request.predicate == "knows"
+    for edits in ({"created": "other"}, {"assertion": "other"}):
+        with pytest.raises(graph.NativeGraphExplorerError, match="receipt unavailable"):
+            follow(**edits)
+    case.visible = False
+    with pytest.raises(graph.NativeGraphExplorerError, match="receipt unavailable"):
+        follow()
     assert case.seen.count("commit") == 1
