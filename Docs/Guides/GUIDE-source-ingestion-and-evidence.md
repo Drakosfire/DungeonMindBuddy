@@ -83,6 +83,16 @@ Earlier ingestion designs are useful context, but check their status and date
 before relying on a statement about “today.” Current code, the applicable
 contract and fresh evidence govern the particular path being changed.
 
+## Resolving descriptors on an existing revision
+
+After authorizing the World and revision, use the [native descriptor helper](../../apps/live_control_server/integrations/dungeonmind/native_registry_source.py)
+to resolve the domain and semantic profile by their stored digests.
+For record-backed Worlds the helper reads only publication metadata.
+A later edit leaves an older retained pin usable. A retired or missing
+revision fails closed. Fact admission and write authorization still run
+separately. A source context that requests the full graph can still
+require an export.
+
 ## Checking a new Graph Add
 
 For a World already known to use records, first check the scoped App

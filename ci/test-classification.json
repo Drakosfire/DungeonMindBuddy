@@ -860,6 +860,7 @@
       "tests/test_native_graph_demo.py",
       "tests/test_native_graph_demo_http.py",
       "tests/test_native_graph_demo_storage.py",
+      "tests/test_native_graph_descriptors.py",
       "tests/test_native_graph_explorer.py",
       "tests/test_native_graph_explorer_storage.py",
       "tests/test_native_graph_inspection.py",

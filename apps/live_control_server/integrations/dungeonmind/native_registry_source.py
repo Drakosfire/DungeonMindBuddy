@@ -13,6 +13,7 @@ from time import perf_counter
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from fastapi.encoders import jsonable_encoder
 from pydantic_core import to_jsonable_python
+from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.provenance import validate_provenance_snapshot_integrity
 from dungeonmind.contracts.vnext.domain import Assertion
 
@@ -21,6 +22,7 @@ from dungeonmind.application.vnext import (
     open_native_text_source_access_context,
 )
 from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
 from apps.live_control_server import config
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
@@ -73,8 +75,16 @@ def record_database() -> PostgresDatabase:
     return PostgresDatabase(config.world_graph_authority_database_url())
 
 
+class _GraphRepository(PostgresNativeSourceEvidenceRepository):
+    """Use this repository's own connection settings for descriptor checks."""
+
+    def __init__(self, database, **kwargs):
+        super().__init__(database, **kwargs)
+        self.record_database = database
+
+
 def repository(*, verification_cache=None):
-    return PostgresNativeSourceEvidenceRepository(
+    return _GraphRepository(
         PostgresDatabase(config.world_graph_authority_database_url()),
         verification_cache=verification_cache,
         source_read_projection=project_current_document_sources,
@@ -113,12 +123,31 @@ def withdraw_support(source, *, expected_head, authorize):
 
 
 def descriptors(repo, space_id, revision_id):
-    snapshot = repo.get_revision(space_id, revision_id)
-    if snapshot is None:
-        raise ValueError("Selected native World revision is missing")
+    # Hosts authorize the selection. Never bypass a wrapper's get_revision
+    # policy or substitute the current head for an older prepared change.
+    revision = None
+    if type(repo) in (_GraphRepository, GraphReadRepository):
+        try:
+            revision = read_retained_record_metadata_if_active(
+                repo.record_database,
+                space_id=space_id,
+                revision_id=revision_id,
+                authorize=lambda _conn, space, pin: space == space_id and pin == revision_id,
+            )
+        except KnowledgeReadContextIntegrityError as exc:
+            raise ValueError("Selected native World revision is missing") from exc
+        if revision is not None and (
+            revision.space_id != space_id or revision.revision_id != revision_id
+        ):
+            raise ValueError("Selected native World revision does not match")
+    if revision is None:
+        snapshot = repo.get_revision(space_id, revision_id)
+        if snapshot is None:
+            raise ValueError("Selected native World revision is missing")
+        revision = snapshot.revision
     return resolve_dungeonbuddy_descriptors(
-        domain_ref=snapshot.revision.domain_contract_ref,
-        profile_ref=snapshot.revision.semantic_profile_ref,
+        domain_ref=revision.domain_contract_ref,
+        profile_ref=revision.semantic_profile_ref,
     )
 
 
@@ -178,12 +207,8 @@ class _TimedReadDatabase(PostgresDatabase):
             self._measure("core_db_connect", perf_counter() - start)
 
 
-class GraphReadRepository(PostgresNativeSourceEvidenceRepository):
+class GraphReadRepository(_GraphRepository):
     """Keep bounded Graph lookups on the same read-only connection configuration."""
-
-    def __init__(self, database, **kwargs):
-        super().__init__(database, **kwargs)
-        self.record_database = database
 
 
 def read_repository(*, verification_cache=None, measure=None):
