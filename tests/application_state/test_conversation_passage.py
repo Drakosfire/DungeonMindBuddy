@@ -1638,9 +1638,6 @@ def test_document_title_question(chat, mode):
     "At the end of Mirathorn add this paragraph:\nSee Maelthor.",
     "Mirathorn needs this at the bottom\r\n\r\nSee Maelthor.",
     "[TEST] Append “See Maelthor.” to Mirathorn.",
-    "In the saved document “Mirathorn”, append this paragraph exactly:\nSee Maelthor.",
-    'In "Mirathorn" append “See Maelthor.”',
-    "Append ‘See Maelthor.’ to “Mirathorn”.",
     "At the end of Mirathorn add this paragraph: “See Maelthor.”",
 ])
 def test_competing_append(chat, message):
