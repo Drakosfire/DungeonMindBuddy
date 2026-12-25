@@ -144,7 +144,8 @@ function read(text){
   const routing=questions?.domain?'domain':questions?.requested_work?'requested_work':null
   const model=call.model||'Provider'
   const name=routing?(routing==='domain'?'Domain':'Action')+' · '+model:model
-  sequence.push({group:'model',name,routing,call,body,output,usage,time,snapshot})
+  const unsent=call.phase==='known_not_sent'
+  sequence.push({group:unsent?'preparation':'model',name:unsent?name+' · Not sent':name,routing,call,body,output,usage,time,snapshot})
   for(const step of list(call.application)){
    if(!obj(step)||typeof step.operation!=='string'||typeof step.outcome!=='string')throw Error()
    if(routing==='requested_work'&&step.operation==='Action resolution')continue
@@ -600,6 +601,17 @@ function renderStep(s,mode,parent=$('display')){
  if(s.proposal)fold(box,'Writer’s proposed answer · before validation',node=>explainCheckpoint(node,s.proposal))
  if(s.call){
   const c=s.call,u=s.usage
+  if(s.group==='preparation'){
+   element(box,'p','Buddy prepared this request locally. The provider never received it.')
+   element(box,'p',[Number.isFinite(c.elapsed_ms)?Math.round(c.elapsed_ms)+' ms local preparation':null,c.provider_attempt_id].filter(Boolean).join(' · '),'note')
+   if(mode==='Performance')return
+   if(s.body?.state?.user_utterance)element(box,'blockquote',s.body.state.user_utterance)
+   if(mode==='History')history(box,s.body,c)
+   else if(s.body)detail(box,'Prepared input · not sent',s.body)
+   if(c.request)detail(box,'Exact serialized request',c.request)
+   detail(box,'Lifecycle and usage',c.events)
+   return
+  }
   function explainResolution(){
    if(mode!=='Performance'&&mode!=='History'&&s.routing==='requested_work')for(const step of list(c.application)){
     if(step.operation==='Action resolution')element(box,'p',step.outcome)
@@ -732,7 +744,7 @@ function render(){
  else if(mode==='Timeline')timeline()
  else {
   const groups={'Models':'model','History':'model','Performance':'model','Decisions':'decision','Tools & effects':'tool','Evidence':'evidence'}
-  for(const s of (mode==='Step through'?steps:allSteps))if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode]||(s.route&&['Decisions','Tools & effects'].includes(mode))||(mode==='Decisions'&&s.routing))renderStep(s,mode)
+  for(const s of (mode==='Step through'?steps:allSteps))if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode]||(['History','Performance','Models'].includes(mode)&&s.group==='preparation')||(s.route&&['Decisions','Tools & effects'].includes(mode))||(mode==='Decisions'&&s.routing))renderStep(s,mode)
   if(mode==='Evidence')detail($('display'),'Resolved historical passages',bundle.historical_passages??[],true)
   if(mode==='Tools & effects'||mode==='Full flow'){
    detail($('display'),'Application decisions',trace.decision_actions??[],true)
