@@ -26,6 +26,14 @@ def root():
     return managed_world_data_root(repo_root())
 
 
+def _readable_class(record, *, plain=True):
+    # Plain Build pages defer processing until requested. Their saved text
+    # is authored evidence even before enrollment in a processing workflow.
+    return bool(record.document_class) or (
+        plain and record.document_class is None and record.require_processing_intent
+    )
+
+
 def discover(request):
     """Use the admitted World and exclude a primary document only where one is required."""
     world_id = request.owner_scope.world_id
@@ -47,7 +55,7 @@ def discover(request):
         and r.status == "active"
         and r.content_status == "committed"
         and r.source_domain == "worldbuilding"
-        and r.document_class
+        and _readable_class(r, plain=getattr(request, "world_question", False))
         and r.authority_state in {"draft", "reviewed", "canonical"}
         and r.visibility_state in {"internal", "player_safe"}
     ]
@@ -105,7 +113,7 @@ def materialize(pointer):
         or r.title != page.title
         or r.visibility_state != page.visibility
         or r.source_domain != "worldbuilding"
-        or not r.document_class
+        or not _readable_class(r)
         or r.authority_state not in {"draft", "reviewed", "canonical"}
         or snapshot.content_sha256 != sha256(snapshot.markdown.encode()).hexdigest()
     ):
