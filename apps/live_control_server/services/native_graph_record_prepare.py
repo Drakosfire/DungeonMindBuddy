@@ -1,4 +1,4 @@
-"""Prepare one named object on a registered record World under the App journal lock."""
+"""Prepare a named object or a directed link on a registered record World under the App journal lock."""
 
 from __future__ import annotations
 
@@ -74,8 +74,13 @@ def _review(database, source, pin, receipt, payload, principal, bound, context):
     (binding,) = receipt.bindings
     parent = receipt.publication_receipt.published_revision_id
     space = bound["native_world_id"]
+    endpoints = (
+        frozenset((payload["source_id"], payload["target_id"]))
+        if payload["kind"] == "connect"
+        else frozenset()
+    )
     lookup = AddLookup(
-        space, parent, frozenset(), frozenset(), frozenset({binding.evidence_ref_id})
+        space, parent, endpoints, frozenset(), frozenset({binding.evidence_ref_id})
     )
 
     def authorize(connection, selected):
@@ -122,15 +127,29 @@ def _review(database, source, pin, receipt, payload, principal, bound, context):
     return packet
 
 
-def prepare_record_create(request, principal, *, store, database, bound, dispatch=None):
+def _stale(store, operation):
+    store.mark_rejected(
+        operation,
+        code="stale_revision",
+        error="The graph changed. Refresh and prepare again.",
+        updated_at=graph._now(),
+    )
+    return graph._rejected(store.get_operation(operation))
+
+
+def prepare_record_change(request, principal, *, store, database, bound, dispatch=None):
     """Handle a new request or an exact pre-review retry. Caller owns store.atomic().
 
     Completed reviews and terminal operations go through operation lookup instead.
     Only source evidence can be published here. Confirmation is a separate step.
     """
     graph._require_gm(principal)
-    if type(request) is not graph.NativeGraphExplorerCreateRequest:
-        raise ValueError("expected a standalone Graph Add")
+    if type(request) is graph.NativeGraphExplorerCreateRequest:
+        inspect = admission.inspect_record_create
+    elif type(request) is graph.NativeGraphExplorerConnectRequest:
+        inspect = admission.inspect_record_link
+    else:
+        raise ValueError("expected a standalone Graph Add or Connect")
     bound = dict(bound)
     graph._require_access(principal, request.managed_world_id)
     if (store.principal_subject, store.managed_world_id) != (
@@ -163,13 +182,26 @@ def prepare_record_create(request, principal, *, store, database, bound, dispatc
         ):
             raise ValueError("expected an intact pre-review reservation")
         recovery._reservation(record, identity, principal, bound)
-    context = admission.inspect_record_create(
+    context = inspect(
         request,
         principal=principal,
         bound=bound,
         database=database,
         resuming=record is not None,
     )
+    if isinstance(context, admission.RecordLinkContext) and context.already_connected:
+        if record is None:
+            return graph._status_response(
+                payload,
+                "already_exists",
+                message=(
+                    "That directed native relationship already exists. "
+                    "Existing independent assertions were left unchanged."
+                ),
+            )
+        # This reservation has no prepared change. A concurrent link is
+        # never proof of our own success, even after our source was saved.
+        return _stale(store, operation)
     if record is None:
         record = graph._reserve_operation(store, payload, request_json, bound, dispatch)
 
@@ -184,13 +216,7 @@ def prepare_record_create(request, principal, *, store, database, bound, dispatc
             database, source, pin, receipt, payload, principal, bound, context
         )
     except KnowledgeStaleParentRevisionError:
-        store.mark_rejected(
-            operation,
-            code="stale_revision",
-            error="The graph changed. Refresh and prepare again.",
-            updated_at=graph._now(),
-        )
-        return graph._rejected(store.get_operation(operation))
+        return _stale(store, operation)
     finally:
         graph._assert_binding(bound, principal, authorize_after_read=True)
 

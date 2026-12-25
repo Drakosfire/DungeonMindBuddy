@@ -156,13 +156,16 @@ def inspect_record_link(
     principal: graph.NativeGraphPrincipal,
     bound: dict,
     database,
+    resuming: bool = False,
 ) -> RecordLinkContext:
     """Admit only the two endpoints and check the exact direction and label."""
     graph._require_gm(principal)
     if not isinstance(request, graph.NativeGraphExplorerConnectRequest):
         raise ValueError("standalone Graph link required")
     bound = dict(bound)
-    payload, head, domain, profile = _inspect_head(request, principal, bound, database)
+    payload, head, domain, profile = _inspect_head(
+        request, principal, bound, database, resuming=resuming
+    )
     ids = frozenset((request.source_id, request.target_id))
     projection = build_dungeonbuddy_projection_request(
         DungeonBuddyVNextProjectionInput(

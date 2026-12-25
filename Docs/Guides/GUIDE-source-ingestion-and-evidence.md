@@ -120,28 +120,34 @@ displayed predicate in the requested direction, using the same label as
 the full Graph catalogue. The result reports whether that link already
 exists. It cannot confirm a pending save or authorize a new one.
 
-## Preparing a standalone Add on records
+## Preparing a standalone Add or Connect on records
 
 The internal [preparation service](../../apps/live_control_server/services/native_graph_record_prepare.py)
 runs inside the actor and World's locked App journal transaction. Call it
-only on a registered record World for a new person or location or an exact
-retry before review. Route existing reviews and terminal rows to operation
-lookup. The Graph service chooses the writer from the authorized World
-after checking the operation ID. A selection failure stops the request.
+only on a registered record World for a standalone creation, a directed
+link or an exact retry before review. Route existing reviews and terminal
+rows to operation lookup. After checking the operation ID, Buddy chooses
+the writer for the authorized World. A selection failure stops the request.
 Existing snapshot reviews keep their original codec.
 
 For a new request, Buddy checks the expected revision and object kind
-before reserving anything. It saves the request and any worker recovery
-pointer together, then checkpoints the uncertain outcome before source
-dispatch. An interrupted retry checks the original source first. Its
-publication can itself have advanced the head. If the source is absent,
+or both visible endpoints before reserving anything. A duplicate link
+returns `already_exists` without a reservation. If the link appears
+during an interrupted preparation, the original operation is stale.
+Recheck both endpoints on recovery, even when the original source
+advanced the head. The internal link preparation path is available for
+isolated tests. The public service still routes only standalone Add to it.
+
+Buddy saves the request and any worker recovery pointer together, then
+checkpoints the uncertain outcome before source dispatch. On retry,
+Buddy looks up the original source before dispatch. If it is absent,
 only the original parent permits dispatch of that exact command.
 
-WorldKeeper may request just the evidence bound to that source. The
-review must name the verified source revision as parent and match the
-submitted operations. Buddy checks the journal readback before returning
-a review. A prepared response confirms no person or location has been
-published by this step. Confirmation and verified readback are separate.
+WorldKeeper may request only the evidence bound to that source and,
+for a link, the two selected endpoint IDs. The review must name the
+verified source revision as parent and match the submitted operations.
+Buddy checks the journal readback before returning a review. Preparation
+only publishes evidence. Confirmation and verified readback are separate.
 
 ## Confirming a record-backed Add
 
