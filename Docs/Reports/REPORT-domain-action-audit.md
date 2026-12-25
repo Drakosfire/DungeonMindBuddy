@@ -526,3 +526,19 @@ insertion against the request, separates title occurrences inside and
 outside it, and rechecks the same identities at commit. A title in the
 insertion alone cannot authorize a write. Other edits with competing
 titles still require clarification. Undo uses the existing page receipt.
+
+After [#9089](https://github.com/Drakosfire/DungeonMindBuddy/pull/9089)
+and [#9091 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51764496495),
+the identical two-title request in a fresh conversation in the same active
+Adventure session at 390 × 844 completed in one turn. Change → Edit
+document led to one Luna call and one edit. The trace window was 4.2 s.
+Luna took 2.942 s with 377 input and 341 output tokens. Writer cost was
+unavailable. This removed one exchange. The earlier two windows totaled
+3.2 s excluding the human reply delay, so this does not show faster inference.
+
+Both pages were opened by their original links. The referenced page kept
+its text and save time. The recap gained one paragraph. Undo from Build
+and reload restored its original text and preserved campaign and session.
+The serving branch passed 175 contract and selection tests and 31 focused
+database tests. This single signed-in example does not cover unquoted
+or nested inserts, other edit operations or populated Elderwyld.
