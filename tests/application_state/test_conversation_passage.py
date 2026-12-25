@@ -101,6 +101,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         if kwargs.get("name") == "edit_document":
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
+            if "destination_source" in kwargs["schema"]["properties"]:
+                fields["destination_source"] = "instruction" if edit.get("campaign") or edit.get("session") else "receipt"
             reply = {**fields, **edit}
             if "original" in reply:
                 quote = reply.pop("original")
@@ -1760,3 +1762,31 @@ def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
     assert chat.read().markdown == (OTHER if change == "competing_save" else NEW)
     original = library.read_active_messages(WORLD)["messages"][0]["saved_document"]["change"]
     assert not original.get("undo")
+
+
+@pytest.mark.parametrize("campaign,session,literal,source,accepted", [
+    ("C20", 32, "32", "receipt", True), ("C2", 32, "32", "receipt", False),
+    (None, 32, "32", "instruction", False),
+    (None, None, None, "instruction", False),
+    (None, None, None, "receipt", True),
+    ("C20", 31, "31", "receipt", False), ("C20", 32, "31", "receipt", False),
+])
+def test_previous_recap_metadata_echo(chat, monkeypatch, campaign, session, literal, source, accepted):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32,
+                         session_literal="32", background_campaigns=[], campaign="C20", markdown=OLD)
+    saved = chat.post("workspace", "Create a recap for Session 32 in C20. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    prior = chat.discuss(saved, "Actually dawn, not dusk. Keep that correction in chat for now.")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Crossing", operation="replace", original="dusk",
+                     replacement="dawn", requires_recap=False, campaign=campaign,
+                     session=session, session_literal=literal, destination_source=source)
+    request = ("Apply that correction to the Session 31 recap." if source == "instruction"
+               else "Apply that correction to the recap.")
+    result = chat.post("workspace", request, previous=prior)
+    assert ("saved_document" in result) is accepted, result["assistant_text"]
+    if accepted:
+        assert result["saved_document"]["document_id"] == doc
+    assert chat.read(doc).markdown == (NEW if accepted else OLD)
