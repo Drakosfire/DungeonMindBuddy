@@ -41,7 +41,7 @@ def campaign(application_state_dsn, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("case", ["direct", "title", "prose", "same_page", "competing", "mention", "split",
-                                  "moved", "another", "no_access", "revoked", "dirty", "overflow"])
+                                  "moved", "another", "no_access", "revoked", "dirty", "overflow", "narrowed"])
 def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
     scope, doc = campaign.world, campaign.target
     message = "Correct the Mirathorn founding account. " + REQUEST if case == "direct" else REQUEST
@@ -102,6 +102,10 @@ def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
         ("A city", "Which city?"),
         ("What do we know about Mirathorn's founding?", "History."),
     ]
+    if case == "narrowed":
+        # Overflow the initial term set. The latest plain title still resolves.
+        history.insert(0, (" ".join(f"term{i}" for i in range(1025)), "Earlier reply"))
+        message = "Correct Mirathorn. " + REQUEST
     dialogue = [dict(role=role, content=value) for user, reply in history
                 for role, value in (("user", user), ("assistant", reply))]
     action = SimpleNamespace(renew=lambda: authorize(scope), transport=Wire(), calls=[], trace=None, observe=None)
