@@ -1149,7 +1149,13 @@ def test_successive_document_undo(chat, mode, monkeypatch):
     for index in (2, 1, 0):
         if mode == "stale" and index == 1:
             chat.save(OTHER)
-        previous = chat.post("play", "Undo that." if index == 2 else "Undo one more.", previous=previous)
+        request = {2: "Undo that.", 1: "Undo the previous change to that same page too.", 0: "Undo one more."}[index]
+        previous = chat.post("play", request, previous=previous)
+        if index == 1:
+            assert chat.input["user_utterance"] == request
+            assert "Mirathorn" in chat.input["completed_exchanges"][-1]["earlier_reply"]
+            assert "Use previous with title null" in chat.instructions
+            assert "Never copy a title from history" in chat.instructions
         assert chat.post(repeat=True)["turn_id"] == previous["turn_id"]
         if mode == "stale" and index == 1:
             assert not previous.get("document_reversal") and chat.read().markdown == OTHER
