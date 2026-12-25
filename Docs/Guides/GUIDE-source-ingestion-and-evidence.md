@@ -277,3 +277,17 @@ current visibility separately before displaying any recovered facts.
 The adapter accepts ordinary create, connect and create-and-connect
 requests. Internally chained requests and the shipping snapshot route
 retain their existing recovery path.
+
+### Verifying a reviewed statement with older evidence
+
+A statement can cite one span of an earlier admission. The
+[statement review verifier](../../apps/live_control_server/integrations/worldkeeper/record_statement_review.py)
+checks the separately pinned parent, the exact source publication, the
+selected evidence and the operations derived from the validated statement.
+The ordinary Graph verifier still requires a single binding on the source
+child itself.
+
+The caller must first authenticate the review, validate the statement
+payload and admit its passage at the reviewed parent. Restoring a packet
+does not grant access or prove a save. Only WorldKeeper and Core can
+authorize the publication and verify its committed result.

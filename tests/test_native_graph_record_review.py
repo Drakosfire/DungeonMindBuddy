@@ -242,3 +242,103 @@ def test_create_and_connect_requires_matching_evidence_on_each_claim(record):
     changed = replace(intent, operations=(obj, wrong))
     with pytest.raises(ValueError, match="source evidence"):
         review.decode_record_review(packet(changed), **(context | {"intent": changed}))
+
+
+@pytest.fixture
+def statement(record):
+    from dataclasses import asdict
+
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+    from dungeonmind.application.vnext.records import ParsedEvidenceRef
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
+    from apps.live_control_server.integrations.worldkeeper import source_statements as mapping
+
+    prepared, _, context = record
+    source = context["source_receipt"]
+    source.origin = NativeTextSourceOriginV1(namespace="test.document", object_id="source", revision_id="1")
+    selected, = source.bindings
+    source.bindings.insert(0, selected.model_copy(update={
+        "client_ref": "other", "span_id": "other", "evidence_ref_id": "ev:other",
+    }))
+    audience = isinstance(prepared.prepared_operations[0].facts[0].metadata, wk.AudienceAssertionMetadata)
+    clause = {
+        "world": prepared.space_id, "campaign": "campaign",
+        "logical_source": {"namespace": "test.document", "object_id": "source"},
+    }
+    payload = {
+        "clause": clause, "referents": ["ent:target"], "reporter": "ent:reporter",
+        "proof": {"source_admission_id": source.publication_receipt.publication_id,
+                  "evidence_ref_id": selected.evidence_ref_id},
+        "meaning": "Reported departure",
+    }
+    intent = mapping.intent(prepared.space_id, payload, selected.evidence_ref_id,
+                            audience_schema=audience)
+    operation = mapping.publication_id(clause)
+    header = "e" * 64
+    parent = record_revision_id(header)
+    evidence = ParsedEvidenceRef(
+        **asdict(prepared.evidence_witnesses[0]),
+        can_open_source=True, can_highlight_span=True, domain_metadata=(),
+    )
+    plan = replace(
+        prepared, prepared_change_id=operation, dungeonmind_publication_id=operation,
+        prepared_operations=intent.operations, producer=intent.producer,
+        expected_parent_revision_id=parent,
+        record_parent=replace(prepared.record_parent, header_sha256=header),
+        prospective_handles=(wk.ProspectiveHandle("statement"),),
+    )
+    plan = replace(plan, compiled_plan_digest=compute_prepared_plan_digest(plan))
+    packet = json.loads(snapshot.canonical(review.encode_record_review(plan)))
+    options = dict(
+        payload=payload, parent_revision_id=parent, parent_header_sha256=header,
+        evidence=evidence, audience_schema=audience, source_receipt=source,
+        domain_contract=context["domain_contract"], semantic_profile=context["semantic_profile"],
+    )
+    return plan, packet, options, intent
+
+
+def test_statement_review_reopens_the_selected_span_after_another_edit(statement):
+    from apps.live_control_server.integrations.worldkeeper.record_statement_review import (
+        decode_statement_review,
+    )
+
+    plan, packet, options, intent = statement
+    assert decode_statement_review(packet, **options) == plan
+    with pytest.raises(ValueError):
+        review.decode_record_review(
+            packet, publication_id=plan.prepared_change_id, intent=intent,
+            source_receipt=options["source_receipt"], domain_contract=options["domain_contract"],
+            semantic_profile=options["semantic_profile"],
+        )
+
+
+@pytest.mark.parametrize("field", [
+    "parent_revision_id", "parent_header_sha256", "evidence_ref_id", "source_revision_id",
+    "source_artifact_id", "source_span_ref_id", "evidence_role", "can_open_source",
+    "can_highlight_span", "locator", "meaning", "reporter", "referents", "origin",
+    "bindings", "command_sha256", "audience_schema",
+])
+def test_statement_review_refuses_changed_authority_or_intent(statement, field):
+    from apps.live_control_server.integrations.worldkeeper.record_statement_review import (
+        decode_statement_review,
+    )
+
+    _, packet, options, _ = statement
+    receipt = options["source_receipt"]
+    if field in {"parent_revision_id", "parent_header_sha256"}:
+        options[field] = "f" * 64
+    elif field == "audience_schema":
+        options[field] = not options[field]
+    elif field in {"meaning", "reporter", "referents"}:
+        options["payload"][field] = ["ent:other"] if field == "referents" else "changed"
+    elif field == "bindings":
+        receipt.bindings.pop()
+    elif field == "origin":
+        receipt.origin.object_id = "other"
+    elif field == "command_sha256":
+        receipt.publication_receipt.command_sha256 = "1" * 64
+    else:
+        value = False if field.startswith("can_") else "other"
+        options["evidence"] = replace(options["evidence"], **{field: value})
+    with pytest.raises(ValueError):
+        decode_statement_review(packet, **options)
