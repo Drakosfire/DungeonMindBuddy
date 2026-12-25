@@ -2310,7 +2310,7 @@ it.each(routes)("scopes hosted Graph display negotiation to %s", async (name, pa
   const token = "c".repeat(64);
   const saved = name === "confirm" || name === "operations-read";
 
-  async function sent(headers: Record<string, string>) {
+  async function sent(headers: HeadersInit) {
     await api.authenticatedApiFetch(path, { method: "POST", body: JSON.stringify(body), headers });
     const forwarded = new Headers(fetch.mock.calls.at(-1)?.[1]?.headers);
     expect(forwarded.has("Authorization")).toBe(false);
@@ -2327,4 +2327,8 @@ it.each(routes)("scopes hosted Graph display negotiation to %s", async (name, pa
   expect(await sent({ [display]: token, [response]: "change-v1", [response.toLowerCase()]: "other" }))
     .toEqual([null, null]);
   expect(await sent({ [display]: "1", [display.toLowerCase()]: token })).toEqual([null, null]);
+  expect(await sent([[response, "unknown"], [response, "change-v1"], [display, token]])).toEqual([null, null]);
+  expect(await sent([[display, "bad"], [display, "1"]])).toEqual([null, null]);
+  expect(await sent([[display, token], [display, token], [response, "change-v1"]]))
+    .toEqual([null, saved ? "change-v1" : null]);
 });
