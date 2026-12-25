@@ -1676,3 +1676,35 @@ def test_segmented_domain_keeps_scope_and_rejects_unoffered_actions(surface):
         else:
             with pytest.raises(ValueError, match="outside"):
                 check_segment(action, link, actual)
+
+
+@pytest.mark.parametrize("domain", ["make", "imagine", "change"])
+@pytest.mark.parametrize("available", [True, False])
+def test_make_instruction_version_binds_only_when_document_offered(domain, available):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+
+    parent, request, _ = _domain_pair()
+    keys = request["questions"]["domain"]["criteria"]
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in keys})
+    response = result(answers={"domain": vote}).model_dump_json()
+
+    def ballot(version):
+        original = parent.model_copy(update={
+            "domain_menu": version, "capabilities": ("write_document",) if available else (),
+        })
+        original = type(parent).model_validate_json(original.model_dump_json(by_alias=True))
+        link = bind_domain_v1(original, json.dumps(request).encode(), response)
+        action = original.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return prepare_action_v1(action, link), link, action
+
+    old, old_link, _ = ballot("segmented_v1")
+    new, _, action = ballot("make_v2")
+    assert old.questions[1:] == new.questions[1:] and old.state == new.state
+    assert old.questions[0].options == new.questions[0].options
+    if available and domain == "make":
+        assert "Identify the user's instruction" in new.questions[0].question
+        assert "Identify the user's instruction" not in old.questions[0].question
+    else:
+        assert old.questions == new.questions
+    with pytest.raises(ValueError, match="original Domain"):
+        prepare_action_v1(action, old_link)

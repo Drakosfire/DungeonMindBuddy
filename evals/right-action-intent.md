@@ -602,3 +602,14 @@ Pending answers keep their original target.
 Score the Session 33 scaffold request as creation of a saved prep document.
 Its additional request for brainstorming questions is a separate delivery
 requirement. A correct routing vote alone does not establish either effect.
+
+### Make instructions and supplied material
+
+Fresh World menus use `make_v2`. Only Make ballots already offering
+`write_document` change the work question and option wording. Distinguish a
+request for a named document from material supplied without an outstanding
+creation request. Keep the user's chosen destination, including chat-only.
+The Domain question, available options, other questions and downstream
+execution remain unchanged. Play keeps `segmented_v1`. Preserve both readers
+and the unversioned path. To stop new v2 writes retain the readers and use
+`segmented_v1` for new ballots.
