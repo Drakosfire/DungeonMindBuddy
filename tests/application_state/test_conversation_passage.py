@@ -1784,6 +1784,40 @@ def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
     assert not original.get("undo")
 
 
+@pytest.mark.parametrize("case", ["matching", "different_campaign", "different_session",
+                                  "label_conflict", "current_conflict", "body_only"])
+def test_competing_recap_append_metadata(chat, monkeypatch, case):
+    _bind_campaigns(monkeypatch)
+    title = "Session 31 - Crossing"
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title=title, kind="recap", session=31,
+                         session_literal="31", background_campaigns=[], campaign="C20", markdown=OLD)
+    saved = chat.post("workspace", f"Create a recap for Session 31 in C20 titled {title}. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    other = chat.read(chat.unrelated)
+    chat.vote = "edit_document"
+    line = "See Maelthor."
+    label = "Session 31"
+    if case == "body_only":
+        line = "See Maelthor, thirty-one."
+        label = "thirty-one"
+    chat.edit = dict(target="named", title=title, operation="append", original="", replacement=line,
+                     campaign="C2" if case == "different_campaign" else "C20",
+                     session=32 if case == "different_session" else 31,
+                     session_literal="Session 32" if case == "label_conflict" else label)
+    qualifier = " in C2" if case == "current_conflict" else ""
+    result = chat.post("plan", f"In “{title}”{qualifier}, append this paragraph exactly:\n{line}", previous=saved)
+    assert "document" not in chat.input
+    assert chat.read(chat.unrelated) == other
+    if case == "matching":
+        assert result["saved_document"]["document_id"] == doc
+        assert chat.read(doc).markdown == OLD.rstrip() + "\n\n" + line
+        chat.undo(result)
+    else:
+        assert "saved_document" not in result
+    assert chat.read(doc).markdown == OLD
+
+
 @pytest.mark.parametrize("campaign,session,literal,source,accepted", [
     ("C20", 32, "32", "document", True), ("C2", 32, "32", "document", False),
     (None, 32, "32", "instruction", False),
@@ -1841,3 +1875,19 @@ def test_named_recap_metadata_echo(chat, monkeypatch, mode):
     else:
         assert result["saved_document"]["document_id"] == doc
         assert chat.read(doc).markdown == NEW
+
+
+@pytest.mark.parametrize("prior,accepted", [("Use C20", True), ("Use this campaign", False)])
+def test_append_campaign_requires_gm_provenance(prior, accepted):
+    from apps.live_control_server.services import conversation_document_edit as edit
+
+    title, text = "Session 31 - Crossing", "See Maelthor in C20."
+    page = SimpleNamespace(title=title, metadata=SimpleNamespace(recap_campaign_id="C20", recap_session=31))
+    patch = edit.EditArguments(target="named", title=title, operation="append", replacement=text,
+                               first_id=None, last_id=None, requires_recap=False, campaign="C20",
+                               session=31, session_literal="Session 31", background_campaigns=[])
+    literal = edit.LiteralAppend({uuid4(): title, uuid4(): "Maelthor"}, title, text)
+    assert edit._matches_destination(
+        patch, page, True, [f"In “{title}”, append exactly:\n{text}"], ["C20", "C2"],
+        literal=literal, exchanges=[dict(earlier_request=prior, earlier_reply="C20")],
+    ) is accepted
