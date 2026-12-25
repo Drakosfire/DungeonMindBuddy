@@ -456,6 +456,9 @@ and partial quoted passages must leave both pages unchanged.
 On a bound recap, verify the exact campaign in admitted GM dialogue and the
 session label in the selected title against saved metadata. An insertion alone
 cannot corroborate destination qualifiers. Check mismatches before any write.
+Repeat with a single named recap and a correction from an earlier discussion.
+Check both the number and the exact session label in the title. A previous-page
+reference alone must not supply a missing instruction qualifier.
 
 **Regression only.** These frozen cases start from a genuine prior suggestion or requested preview. Preserve voluntary acceptance and its recovery. Never require this exchange on the direct path or teach Buddy to ask for the words “Do it.” Score the historical sequence independently of [ACT-1 through ACT-7](#act-show-and-undo).
 
