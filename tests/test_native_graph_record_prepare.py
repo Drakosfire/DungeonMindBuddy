@@ -212,6 +212,27 @@ def test_binding_changed_inside_source_transaction(flow, monkeypatch):
     assert "review" not in flow.seen
 
 
+def _public_record_route(flow, monkeypatch):
+    from contextlib import nullcontext
+
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    def select(db, *, space_id, expected_revision_id, authorize):
+        assert authorize(None, flow.head.space_id, None) and not authorize(
+            None, "foreign", None
+        )
+        return flow.head
+
+    monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
+    monkeypatch.setattr(
+        graph.native,
+        "read_repository",
+        lambda: graph.native.GraphReadRepository("database"),
+    )
+    monkeypatch.setattr(graph.native, "record_database", lambda: "database")
+    monkeypatch.setattr(commit, "read_record_head_if_active", select)
+
+
 def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
     from dungeonmind.application.vnext.native_source_admission import (
         plan_source_record_revision,
@@ -318,24 +339,7 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
         managed_world_id="example", operation_id=request.operation_id
     )
     principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
-    from contextlib import nullcontext
-
-    from apps.live_control_server.services import native_graph_record_commit as commit
-
-    def select(db, *, space_id, expected_revision_id, authorize):
-        assert authorize(None, case.space, None) and not authorize(
-            None, "foreign", None
-        )
-        return flow.head
-
-    monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
-    monkeypatch.setattr(
-        graph.native,
-        "read_repository",
-        lambda: graph.native.GraphReadRepository("database"),
-    )
-    monkeypatch.setattr(graph.native, "record_database", lambda: "database")
-    monkeypatch.setattr(commit, "read_record_head_if_active", select)
+    _public_record_route(flow, monkeypatch)
     result = graph.prepare(request, principal)
     assert result["status"] == "prepared"
     review = service.recovery.reopen_record_review(
@@ -867,6 +871,36 @@ def test_duplicate_or_hidden_link_does_not_reserve_or_publish(link):
     assert error.value.code == "unknown_endpoint"
     assert link.saved() is None
     assert "turn" not in link.seen and "pin" not in link.seen
+
+
+@pytest.mark.parametrize("state", ["same", "advanced", "missing", "reversed"])
+def test_public_duplicate_rechecks_revision_and_direction(link, monkeypatch, state):
+    _public_record_route(link, monkeypatch)
+    link.endpoints.links = (link.edge,)
+    request = link.link
+    principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
+    source, target = request.source_id, request.target_id
+    if state == "reversed":
+        source, target = target, source
+    edge = {"source_id": source, "target_id": target, "predicate": "visited"}
+    canvas = {
+        "graph": {
+            "revision_id": "later"
+            if state == "advanced"
+            else request.expected_revision_id,
+            "edges": [] if state == "missing" else [edge],
+        }
+    }
+    monkeypatch.setattr(graph, "_graph_envelope", lambda *_: canvas)
+    if state == "same":
+        result = graph.prepare(request, principal, dispatch="turn")
+        assert result["status"] == "already_exists" and result["graph"] == canvas
+    else:
+        with pytest.raises(graph.NativeGraphExplorerError) as error:
+            graph.prepare(request, principal, dispatch="turn")
+        assert (error.value.status, error.value.code) == (409, "stale_revision")
+    assert link.saved() is None
+    assert {"turn", "checkpoint", "pin", "publish"}.isdisjoint(link.seen)
 
 
 @pytest.mark.parametrize("later", ["visible", "hidden", "duplicate"])
