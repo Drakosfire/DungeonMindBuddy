@@ -241,3 +241,30 @@ def open_pinned_object(repo, bound, pin, principal, entity_id, projection_input)
                 if not result.found:
                     raise InspectionUnavailable("native_inspection_entity_unavailable")
         yield selected
+
+
+@contextmanager
+def open_compact_object(bound, pin, principal, entity_id):
+    """Use one source authority for the subject and its admitted incident links."""
+    repo = native.read_repository()
+    if type(repo) is not native.GraphReadRepository:
+        yield None
+        return
+    with open_record_object_if_active(
+        repo.record_database,
+        entity_id=entity_id,
+        expand_related=False,
+        **_options(bound, pin, principal, entity_id),
+    ) as selected:
+        if selected is not None:
+            _check_entity(pin, entity_id, selected.complete)
+            if (
+                selected.subject is None
+                or selected.subject.found != selected.complete.found
+                or selected.related
+                or (selected.support.space_id, selected.support.revision_id)
+                != (pin.native_world_id, pin.revision_id)
+            ):
+                raise InspectionUnavailable("native_inspection_entity_unavailable")
+            _check_entity(pin, entity_id, selected.subject)
+        yield selected

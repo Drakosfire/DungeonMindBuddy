@@ -796,6 +796,14 @@ def shared_exact_object(request, principal):
 
 def shared_neighborhood(request, principal, *, object_id=None):
     bound, head, pin = _shared_retrieval_pin(request, principal)
+    if object_id is not None:
+        from .native_graph_record_assertion import open_compact_object
+
+        with open_compact_object(bound, pin, principal, object_id) as compact:
+            if compact is not None:
+                return _shared_retrieval_projection(
+                    request, bound, head, pin, None, object_id=object_id, compact=compact,
+                )
     _, read, _, _, _ = _pinned(
         pin, principal, reuse_revision=True,
     )
@@ -824,13 +832,15 @@ def _selected_supporters(selected_entities):
     return supporters
 
 
-def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=None, search_entities=None):
+def _shared_retrieval_projection(
+    request, bound, head, pin, read, *, object_id=None, search_entities=None, compact=None,
+):
     from graph_memory.retrieval.models import (
         WorldGraphRetrievalCoverage, WorldGraphRetrievalResult,
         WorldGraphRetrievalSnapshot, WorldGraphSourceAnchor,
     )
     from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
-        map_nodes, map_relationships, read_neighborhood, native_anchor_id,
+        map_nodes, map_relationships_from_sources, read_neighborhood, native_anchor_id,
     )
     attributes = []
     selected_entities = {}
@@ -866,7 +876,10 @@ def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=N
         from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import BoundedNeighborhood, map_entity_result
         from dungeonmind.application.vnext.records import ParsedEntityRefValue
 
-        result = EntityReadService().get_complete_entity(read, object_id)
+        result = (
+            compact.complete if compact is not None
+            else EntityReadService().get_complete_entity(read, object_id)
+        )
         relationships = sorted(
             (row for row in result.assertions if isinstance(row.value, ParsedEntityRefValue)),
             key=lambda row: row.assertion_id,
@@ -881,7 +894,12 @@ def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=N
             nodes_truncated=False,
             relationships_truncated=len(relationships) > cap,
         )
-        selected = EntityReadService().get_entity(read, object_id) if visible else None
+        selected = None
+        if visible:
+            selected = (
+                compact.subject if compact is not None
+                else EntityReadService().get_entity(read, object_id)
+            )
         nodes = [map_entity_result(
             selected, object_id, attributes=attributes, allow_multiple=True,
         )] if selected else []
@@ -890,7 +908,8 @@ def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=N
     else:
         result, bounded = read_neighborhood(read, request.seed_node_ids, request.max_depth, request.bounds)
         nodes = map_nodes(read, bounded, attributes=attributes, allow_multiple=True)
-    edges = map_relationships(read, result, bounded)
+    sources = compact.support.source_view if compact is not None else read.source_reader
+    edges = map_relationships_from_sources(sources, result, bounded)
     evidence = {row.evidence_ref_id: row for row in result.evidence}
     artifacts = {row.source_artifact_id: row for row in result.source_artifacts}
     from apps.live_control_server.integrations.dungeonmind.vnext_complete_object import _source_domain

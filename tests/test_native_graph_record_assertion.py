@@ -573,3 +573,85 @@ def test_complete_object_preserves_focus_and_checks_all_results(
         with pytest.raises(error):
             inspection_service.complete_object(request, gm)
     assert not inside
+
+
+@pytest.mark.parametrize("fault", ["none", "subject", "support", "binding", "missing"])
+def test_compact_read_keeps_incoming_links_separate_from_subject(
+    inspection, monkeypatch, fault
+):
+    from contextlib import contextmanager
+
+    from graph_memory.retrieval.models import WorldGraphObjectRequest
+
+    campaign = inspection.lane.run.campaign_id
+    target = inspection.objects["endpoint"]
+    pin = inspection_service.InspectionPin(
+        **catalog(inspection, scope_mode="campaign", campaign_id=campaign)["scope"]
+    )
+    request = WorldGraphObjectRequest.model_validate(
+        dict(
+            schema="dmb_world_graph_object_request_v1",
+            worldId=pin.managed_world_id,
+            campaignId=campaign,
+            nodeId=target,
+            revisionPin=pin.revision_id,
+            bounds=dict(maxRelationships=1, maxSourceAnchors=1),
+        )
+    )
+    expected = inspection_service.shared_exact_object(request, gm)
+    assert not expected.nodes[0].evidence_ref_ids and expected.source_anchors
+    repo = native.read_repository()
+    read, access, _, _ = native.read_context(
+        repo, pin.native_world_id, pin.revision_id, campaign
+    )
+    service = records.EntityReadService()
+    complete = service.get_complete_entity(read, target)
+    subject = service.get_entity(read, target)
+    reader = native.GraphReadRepository(
+        object(), source_read_projection=records.project_current_document_sources
+    )
+    monkeypatch.setattr(reader, "get_head", repo.get_head)
+    monkeypatch.setattr(native, "read_repository", lambda: reader)
+    monkeypatch.setattr(
+        native, "read_context", lambda *a, **k: pytest.fail("full read")
+    )
+
+    @contextmanager
+    def select(
+        database,
+        *,
+        space_id,
+        revision_id,
+        entity_id,
+        authorize,
+        project,
+        source_projection,
+        expand_related,
+    ):
+        assert database is reader.record_database
+        assert source_projection is records.project_current_document_sources
+        assert entity_id == target and authorize(None, space_id, revision_id, target)
+        assert not authorize(None, space_id, revision_id, "other")
+        assert project(read.parsed).request == read.request
+        assert expand_related is False
+        selected = SimpleNamespace(
+            complete=complete, related=(), subject=subject, support=access
+        )
+        if fault == "subject":
+            selected.subject = replace(
+                subject, identity=replace(subject.identity, entity_id="other")
+            )
+        if fault == "support":
+            selected.support = replace(access, revision_id="other")
+        if fault == "binding":
+            inspection.bound["binding_version"] += 1
+        if fault == "missing":
+            selected.subject = None
+        yield selected
+
+    monkeypatch.setattr(records, "open_record_object_if_active", select)
+    if fault == "none":
+        assert inspection_service.shared_exact_object(request, gm) == expected
+    else:
+        with pytest.raises(inspection_service.InspectionUnavailable):
+            inspection_service.shared_exact_object(request, gm)
