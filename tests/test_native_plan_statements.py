@@ -88,7 +88,8 @@ def test_query_records_only_the_about_link_used_to_read_a_statement(lane, monkey
     context, _ = query(lane)
     monkeypatch.setattr(native_graph_reads, "prepare_query", lambda *args, **kwargs: (context, result))
     _, reopened = _plan_context_resolver(
-        SimpleNamespace(message=result.question, surface=SimpleNamespace(surface_id="plan"), authored_references=None),
+        SimpleNamespace(message=result.question, surface=SimpleNamespace(surface_id="plan"),
+            world_question=False, authored_references=None),
         {"kind": "world", "id": lane.world.world_id}, SimpleNamespace(world_id=lane.world.world_id),
         SimpleNamespace(native_query=saved), native_query_mode=True, native_principal=GM,
     )
