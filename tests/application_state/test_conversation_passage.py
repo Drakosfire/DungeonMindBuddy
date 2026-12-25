@@ -1632,9 +1632,15 @@ def test_document_title_question(chat, mode):
 
 @pytest.mark.parametrize("message", [
     "Append ‘See Maelthor.’ to Mirathorn.",
+    "In the saved document “Mirathorn”, append this paragraph exactly:\nSee Maelthor.",
+    'In "Mirathorn" append “See Maelthor.”',
+    "Append ‘See Maelthor.’ to “Mirathorn”.",
     "At the end of Mirathorn add this paragraph:\nSee Maelthor.",
     "Mirathorn needs this at the bottom\r\n\r\nSee Maelthor.",
     "[TEST] Append “See Maelthor.” to Mirathorn.",
+    "In the saved document “Mirathorn”, append this paragraph exactly:\nSee Maelthor.",
+    'In "Mirathorn" append “See Maelthor.”',
+    "Append ‘See Maelthor.’ to “Mirathorn”.",
     "At the end of Mirathorn add this paragraph: “See Maelthor.”",
 ])
 def test_competing_append(chat, message):
@@ -1653,7 +1659,7 @@ def test_competing_append(chat, message):
 
 
 @pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated",
-                                  "bare", "unquoted_conflict", "partial_block", "indent", "swapped_clause",
+                                  "bare", "unquoted_conflict", "partial_block", "indent", "quoted_fragment", "other_wrapper", "swapped_clause",
                                   "swapped", "swapped_period", "quoted_target", "fragment", "nested", "alternatives", "outer_single", "corner"])
 def test_competing_append_refuses(chat, case):
     chat.vote = "edit_document"
@@ -1666,6 +1672,10 @@ def test_competing_append_refuses(chat, case):
         message += " See Maelthor."
     if case == "unquoted_conflict":
         message = "Append See Maelthor. to Mirathorn or Maelthor."
+    if case == "quoted_fragment":
+        message = "To “Mirathorn” append “See Maelthor. Keep going.”"
+    if case == "other_wrapper":
+        message = "To Mirathorn append “one more thing” or this:\nSee Maelthor."
     if case == "indent":
         message = "Append this to Mirathorn.\n    See Maelthor."
     if case == "partial_block":

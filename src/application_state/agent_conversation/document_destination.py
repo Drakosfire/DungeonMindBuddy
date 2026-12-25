@@ -252,16 +252,26 @@ class LiteralAppend:
         delimiters = (("“", "”"), ("‘", "’"), ('"', '"'), ("'", "'"))
         pair = (before[-1:], after[:1])
         if pair in delimiters:
-            fragments = (before[:-1], self.text, after[1:])
+            prefix, suffix = before[:-1], after[1:]
         else:
             # Compare the typed value to the complete supplied block. An
             # arbitrary substring could be part of the destination clause.
             _, separator, block = message.partition("\n")
             if not separator or block.strip("\r\n") != self.text:
                 raise Conflict("No complete literal append block")
-            fragments = (message,)
+            prefix, suffix = before, after
+        # Permit a wrapper around the already supplied title in the
+        # instruction. Keep body delimiters and all title checks intact.
+        for left, right in delimiters:
+            wrapped = left + self.title + right
+            if wrapped in prefix:
+                prefix = prefix.replace(wrapped, self.title, 1)
+                break
+            if wrapped in suffix:
+                suffix = suffix.replace(wrapped, self.title, 1)
+                break
         content = _literal_content(self.text)
-        if (any(map(_additional_delimiter, fragments)) or not content
+        if (any(map(_additional_delimiter, (prefix, self.text, suffix))) or not content
                 or content in map(_literal_content, self.candidates.values())):
             raise Conflict("No independent literal append evidence")
         outside = mentioned_pages(before, titles) | mentioned_pages(after, titles)

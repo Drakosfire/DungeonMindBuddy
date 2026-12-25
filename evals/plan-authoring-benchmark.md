@@ -504,7 +504,8 @@ Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 O
 record whether the World menu offered and selected `write_document` for a new
 page and `edit_document` for an immediate correction by title or last saved result.
 For an append that mentions another page in the body, bind the named destination
-and exact replacement separately. Exercise quoted text and a separate unquoted block, check
+and exact replacement separately. Exercise quoted text and a separate unquoted block with both plain and quoted
+destination titles. Check
 the referenced page stays untouched and reverse the append. Competing targets
 and partial quoted passages must leave both pages unchanged.
 
