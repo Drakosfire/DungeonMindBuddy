@@ -1792,7 +1792,7 @@ def test_previous_quoted_save_recovers_root_without_dispatch(monkeypatch):
 
 
 
-@pytest.mark.parametrize("interruption", ["none", "first", "second", "stale"])
+@pytest.mark.parametrize("interruption", ["none", "first", "second", "stale", "binding", "denied"])
 def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, interruption):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     ids = _seed_objects(explorer, person="Elira Vale", location="Old Mill")
@@ -1807,6 +1807,10 @@ def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, i
         assert options.get("receipt_only") is True
         confirms.append(identity.operation_id)
         result = confirm(identity, principal, **options)
+        if len(confirms) == 2 and interruption in {"binding", "denied"}:
+            assert result["status"] == "committed"
+            status = 409 if interruption == "binding" else 403
+            raise graph.NativeGraphOutcomeUnverified(interruption, "Unverified after dispatch", status)
         if (interruption, len(confirms)) in (("first", 1), ("second", 2)):
             assert result["status"] == "committed"
             raise graph.NativeGraphExplorerError("lost", "lost", 503)
@@ -1820,7 +1824,7 @@ def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, i
 
     monkeypatch.setattr(graph, "confirm", save)
     monkeypatch.setattr(graph, "prepare", stage)
-    if interruption in {"first", "second"}:
+    if interruption in {"first", "second", "binding", "denied"}:
         with pytest.raises(chat.GraphWriteUnverified):
             chat.execute(request, **turn, **context)
         recovery = connect.CreationRecovery(request.tool, request.kind, request.step)

@@ -1075,7 +1075,8 @@ class DependentConnection(GraphAction):
         try:
             status, reply = await super().invoke(call)
         except explorer.NativeGraphExplorerError as exc:
-            if exc.status >= 500 or exc.status in (408, 429):
+            # A binding change or access denial can follow the actual commit.
+            if isinstance(exc, explorer.NativeGraphOutcomeUnverified) or exc.status >= 500 or exc.status in (408, 429):
                 from .conversation_graph_write import GraphWriteUnverified
                 record_action(self.observe, self.identity, "unknown", tool=self.name)
                 raise GraphWriteUnverified("The additional connection needs verification.") from exc

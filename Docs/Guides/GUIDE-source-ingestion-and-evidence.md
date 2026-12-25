@@ -183,7 +183,9 @@ source and verifies both saved IDs and their current visibility. The
 verified child revision is the expected parent of the separate Connect.
 An intervening edit can leave just the first pair saved. Keep that
 receipt and report the remaining connection separately. A retry checks
-the original operation IDs without resolving names again.
+the original operation IDs without resolving names again. Access denial
+or a changed binding after dispatch can leave a committed second link.
+Keep the outcome uncertain until the same operation can be verified.
 
 ## Confirming a record-backed Add or Connect
 
