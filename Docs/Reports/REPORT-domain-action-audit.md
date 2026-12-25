@@ -136,9 +136,25 @@ Checked main `ec4e57ae820` against [serving source](https://github.com/Drakosfir
 
 [Main #9142](https://github.com/Drakosfire/DungeonMindBuddy/pull/9142) and [serving #9144](https://github.com/Drakosfire/DungeonMindBuddy/pull/9144) retain the selected correction. [Comparison](../../apps/live_control_server/services/direct_passage.py) asks which account is original and whether a single paragraph matches. [Wording](../../apps/live_control_server/services/passage_wording.py) can supply one replacement paragraph. [The owner](../../apps/live_control_server/services/conversation_passage.py) handles ambiguous targets, preview and commit.
 
-The first divergence occurred before selection. An incomplete search retried with narrower title terms. The GM named a page whose stored title included a link and image. The retry lost that title and returned no candidates. Buddy incorrectly reported that it could not find the account. It now asks which page to search. Successful narrowing still passes the complete dialogue to comparison. Matching formatted titles by their visible names remains open.
+The first divergence occurred before selection. An incomplete search retried with narrower title terms. The GM named a page whose stored title included a link and image. The retry lost that title and returned no candidates. Buddy incorrectly reported that it could not find the account. It now asks which page to search. Successful narrowing still passes the complete dialogue to comparison. The next release addressed visible title matching.
 
 On #9137 ten controlled failures came from a test transport enforcing retired dialogue limits. After checking exact paired messages instead, one separate overflow test failed. Both corrected trees passed 68 tests in disposable PostgreSQL, including empty and successful narrowing, preview, competing originals, changed revisions and authorization loss. [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51793103757) passed readiness and signed-out authentication. No signed-in or live model result for this fallback yet.
+
+### Formatted titles and tied Domain votes
+
+[Visible titles #9146](https://github.com/Drakosfire/DungeonMindBuddy/pull/9146) [deployed as #9147](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51794648476). Discovery and narrowing use readable inline text. The previous code missed a formatted title on narrowing and accepted four link or image metadata terms as leads. The plain control passed. Both updated trees passed 169 controlled tests, including distinct IDs for matching labels.
+
+Signed-in Home in an isolated test World used a saved page titled `Riv**er**glass` with no title terms in the body. Each request started a fresh conversation. The desired result was a preview changing three herons to five, with no save.
+
+| Release and wording | Observed path | Trace seconds | Input/output tokens | Estimated Jev USD |
+| --- | --- | ---: | ---: | ---: |
+| #9147 find the original and preview a correction | Remember 38%, tied with Run. Delivery interrupted before Action | 0.717 | 647/69 | 0.000027 |
+| #9147 preview a correction to the original | Change → preview_document. Correct preview | 6.071 | 8020/1603 | 0.000258 |
+| #9150 exact first prompt | Remember 43%, Run 33% → read_source 90%. Correct preview | 6.171 | 10377/2169 | 0.000356 |
+
+Tokens include all calls. Costs sum rounded Jev event estimates. Luna cost unavailable. The page retained three after each preview. The final reply reopened in Build.
+
+[Domain #9148](https://github.com/Drakosfire/DungeonMindBuddy/pull/9148) [deployed as #9150](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51796086290). The previous validator rejected Jev’s explicit primary on a joint maximum. Replaying the observed distribution and reversing the primary failed before and passed after, with separate Action menus. The live vote changed, so only offline replay proves the tie correction. Neither completed trace exercised preview_revise_passage. Preserve that signed-in gap and the incomplete-search fallback separately.
 
 ### Original findings and verification requirements
 
