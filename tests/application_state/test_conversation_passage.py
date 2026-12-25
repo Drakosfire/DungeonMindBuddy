@@ -1700,3 +1700,15 @@ def test_competing_append_after_discussion(chat):
     assert saved["saved_document"]["document_id"] == chat.doc
     chat.undo(saved)
     assert chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("name", ["O'Neil", "O’Neil"])
+def test_competing_append_apostrophe(chat, name):
+    other = chat.add(name, "Untouched")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="append", original="", replacement=f"See {name}.")
+    saved = chat.post("play", f"Append “See {name}.” to Mirathorn.")
+    assert saved["saved_document"]["document_id"] == chat.doc
+    assert chat.read().markdown.endswith(f"See {name}.")
+    assert chat.read(other).markdown == "Untouched"
+    chat.undo(saved)

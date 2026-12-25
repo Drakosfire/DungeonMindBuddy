@@ -219,6 +219,16 @@ class CompetingPages(Conflict):
         self.candidates = candidates
 
 
+def _additional_delimiter(fragment):
+    for index, char in enumerate(fragment):
+        if (char in ("'", "’") and 0 < index < len(fragment) - 1
+                and fragment[index - 1].isalnum() and fragment[index + 1].isalnum()):
+            continue
+        if char in ("'", '"', "`") or category(char) in ("Pi", "Pf"):
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class LiteralAppend:
     candidates: dict[UUID, str]
@@ -235,9 +245,8 @@ class LiteralAppend:
         # infer a destination from quoting or use a title alone as content.
         delimiters = (("“", "”"), ("‘", "’"), ('"', '"'), ("'", "'"))
         pair = (before[-1:], after[:1])
-        remainder = before[:-1] + self.text + after[1:]
         if (pair not in delimiters
-                or any(c in ("'", '"', "`") or category(c) in ("Pi", "Pf") for c in remainder)
+                or any(map(_additional_delimiter, (before[:-1], self.text, after[1:])))
                 or any(self.text.strip().casefold() == title.strip().casefold()
                        for title in self.candidates.values())):
             raise Conflict("No independent literal append evidence")
