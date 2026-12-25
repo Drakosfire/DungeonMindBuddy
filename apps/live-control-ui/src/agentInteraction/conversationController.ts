@@ -74,6 +74,7 @@ export type Row = Readonly<Message & {
   preview?: string;
   memoryOnly?: boolean;
   lookupOnly?: boolean;
+  unseenLookup?: boolean;
   recovery?: "paused" | "timeout" | "unseen" | "inaccessible";
 }>;
 // A registration is specific to one mounted revision. It must retire even
@@ -343,7 +344,12 @@ export function createConversation(
     },
     note(key: string, patch: Pick<Row, "recovery" | "memoryOnly">) {
       const row = rows.find(item => item.key === key);
-      if (!disposed && row && row.observation !== "settled") replace({...row,...patch});
+      if (disposed || !row || row.observation === "settled") return;
+      // Scheduling updates don't change the last actual lookup result.
+      const result = patch.recovery;
+      if (row.lookupOnly && (result === "unseen" || result === "inaccessible" || result === "timeout")) {
+        replace({...row,...patch,unseenLookup:result === "unseen"});
+      } else replace({...row,...patch});
     },
     dispose() {
       if (disposed) return;

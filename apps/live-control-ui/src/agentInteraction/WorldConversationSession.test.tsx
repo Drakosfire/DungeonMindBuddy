@@ -1459,3 +1459,30 @@ it("keeps the exact recovered reply as the baseline after finding it again in sc
   await screen.findByText("Answer 3");
   expect(post.mock.calls[1][0].conversation_baseline.observed_reply_id).toBe(receipt.turn_id);
 });
+
+it("keeps an unseen restored key out of the transcript and recovers a late reply without reposting", async () => {
+  post.mockImplementationOnce(() => new Promise(()=>{}));
+  const first=render(host("build"));
+  send("Recovered question");
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  const reply=response(post.mock.calls[0][0],1);
+  first.unmount();
+  const lookup=vi.mocked(getWorldTurnOutcome);
+  lookup.mockResolvedValue({status:"unseen"});
+  render(host("build"));
+  fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
+  await waitFor(()=>expect(screen.queryByRole("button",{name:"Check reply"})).toBeNull());
+  expect(screen.queryByText(/No saved reply yet/)).toBeNull();
+  expect(document.querySelector('[data-conversation-state="local"]')).toBeNull();
+  lookup.mockRejectedValue(new Error("offline"));
+  fireEvent.focus(window);
+  await screen.findByText("Buddy couldn’t check the saved reply.");
+  lookup.mockResolvedValue({status:"found",saved_turn:reply.saved_turn});
+  fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+
+  await screen.findByText("Answer 1");
+  expect(post).toHaveBeenCalledOnce();
+  send("Next question");
+  await screen.findByText("Answer 2");
+  expect(post).toHaveBeenCalledTimes(2);
+});
