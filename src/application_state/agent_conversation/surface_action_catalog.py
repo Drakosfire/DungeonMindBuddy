@@ -192,6 +192,7 @@ PASSAGE = Capability(
 
 from . import document_journal
 from .document_question import DocumentQuestion, DocumentReply
+from .document_edit_question import EditTitleQuestion, EditTitleReply
 
 
 DOCUMENT = Capability(
@@ -211,7 +212,7 @@ EDIT_DOCUMENT = Capability(
     "document in this conversation. Includes correcting, adding or revising its contents. Do not "
     "choose for conversation-only corrections, examples, questions, a preview, creating a new page, "
     "editing an Adventure card or finding an unspecified original passage.",
-    None, "Update the identified document without changing its properties.", None, None,
+    None, "Update the identified document without changing its properties.", EditTitleQuestion, EditTitleReply,
     document_journal.verified_edit, DOCUMENT.surfaces, atomic=DOCUMENT.atomic,
 )
 

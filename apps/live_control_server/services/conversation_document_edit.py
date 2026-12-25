@@ -18,6 +18,7 @@ from application_state.unit_of_work import checked_unit_of_work
 
 from . import conversation_document as create, conversation_passage as owner
 from .conversation_opening import Binding
+from application_state.agent_conversation.document_edit_question import EditTitleQuestion, EditTitleReply
 
 _UNAVAILABLE = "I couldn’t safely apply that edit. The document was left unchanged."
 
@@ -160,27 +161,73 @@ def _pending_requests(conn, turn, observed, pairs):
     return pending
 
 
+async def _resolve_title(adapter, calls, transport, pending, instruction):
+    """An exact answer fills the missing title. Leave other conversation to Jev."""
+    turn = adapter.fence.turn
+    answer = adapter.request.conversation_baseline.question_answer
+    bound = answer is not None
+    observed = answer.question_turn if bound else adapter.request._admission.observed_reply_id
+    if instruction != pending.instruction or observed != pending.question_turn:
+        if bound:
+            raise ApplicationStateConflictError("The title question changed")
+        return None
+    if not getattr(adapter.request, "authored_references", None):
+        with checked_unit_of_work() as conn:
+            rows = conn.execute("""SELECT work_object_id,title FROM content.work_object
+                WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
+                (turn.world_id,)).fetchall()
+        matches = [key for key, title in rows if title.strip().casefold() == turn.user_text.strip().casefold()]
+        if len(matches) == 1 and turn.user_text != instruction:
+            return EditTitleReply(question_turn=observed, turn_id=turn.turn_id, change="select",
+                                  document_id=matches[0])
+    if bound:
+        return EditTitleReply(question_turn=observed, turn_id=turn.turn_id, change="unresolved")
+    return None
+
+
 async def _prepare(adapter, turn, decision, state, dialogue, action):
-    if decision or state[2] or getattr(adapter.request, "authored_references", None):
+    if state[2] or getattr(adapter.request, "authored_references", None):
         return _UNAVAILABLE, None
+    if decision is not None:
+        decision.validate_for(state[0], turn.turn_id)
+        if decision.change != "select":
+            return "I still need one exact document title.", state[0].successor(turn, decision, None)
+
+    def ask_title(prompt):
+        if decision is not None:
+            return prompt.value, None
+        return prompt.value, EditTitleQuestion(origin_turn=turn.turn_id, question_turn=turn.turn_id,
+            revision_id=str(turn.turn_id), instruction=turn.user_text)
+
     context = create._context(dialogue, turn.user_text)
-    observed = adapter.request._admission.observed_reply_id
+    observed = decision.question_turn if decision is not None else adapter.request._admission.observed_reply_id
     with checked_unit_of_work() as conn:
         try:
             kind, page, history = resolve_edit(conn, turn, actor_key(adapter.native_principal.subject), observed)
         except ApplicationStateConflictError:
-            return _EditQuestion.TARGET.value, None
+            return ask_title(_EditQuestion.TARGET)
         # A quoted title may be part of the patch rather than the destination.
         # Establish any previous-result alternative before sending the writer input.
-        if kind == "named" and observed:
+        if decision is not None:
+            if (kind != "named" or page.document_id != decision.document_id
+                    or page.title.strip().casefold() != turn.user_text.strip().casefold()):
+                return _UNAVAILABLE, None
+        elif kind == "named" and observed:
             try:
                 _, _, history = resolve_edit(conn, turn, actor_key(adapter.native_principal.subject),
                                              observed, selector="previous")
             except ApplicationStateConflictError:
                 pass  # Only the independent named destination remains available.
-        pending = _pending_requests(conn, turn, observed, context["completed_exchanges"])
-        if pending is None:
-            return _UNAVAILABLE, None
+        if decision is not None:
+            # An explicit answer may refer to an older, still-open card.
+            # The claimed question owns the instruction, not the latest exchange.
+            pending = [state[0].instruction]
+            if not any(pair["earlier_request"] == pending[0] for pair in context["completed_exchanges"]):
+                return _UNAVAILABLE, None
+        else:
+            pending = _pending_requests(conn, turn, observed, context["completed_exchanges"])
+            if pending is None:
+                return _UNAVAILABLE, None
         token = campaign(conn, page)
         pending_binding = pending and not token and conn.execute("""SELECT 1 FROM workspace.world_native_binding
             WHERE world_id=%s AND status='active'""", (turn.world_id,)).fetchone()
@@ -202,7 +249,14 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         context["document"].update(campaign=page.metadata.recap_campaign_id, session=page.metadata.recap_session)
     owner._authorize(adapter, turn.world_id)
     instructions = _INSTRUCTIONS
-    if pending:
+    if decision is not None:
+        context["pending_edit"] = state[0].instruction
+        instructions += (
+            " The user supplied the exact destination title for pending_edit. Apply that original edit to "
+            "the supplied page. The title is the answer to the destination question, not replacement text. "
+            "Retain the original campaign and session requirements."
+        )
+    elif pending:
         instructions += (
             f" The last {len(pending)} completed exchanges are unresolved edit questions. "
             "Retain the original destination qualifiers through a title-only answer."
@@ -219,7 +273,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         schema=_schema(), name="edit_document", effort="low",
         validate=lambda raw: (_resolve_edit(raw, source.markdown, spans), {}))
     if patch.target == "unresolved":
-        return _EditQuestion.TARGET.value, None
+        return ask_title(_EditQuestion.TARGET)
     # A previous-result claim must pass the journal's full receipt check.
     if patch.title != page.title:
         return _UNAVAILABLE, None
@@ -235,12 +289,12 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     # The writer can name the supplied page, but cannot replace the proof
     # that located it. Keep the stricter previous-result check at commit.
     selector = "previous" if kind == "previous" else patch.target
-    if selector == "named":
+    if selector == "named" and decision is None:
         # A title inside patch content needs independent saved-result proof.
         if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement)):
             selector = "previous"
     if selector == "previous" and not history:
-        return _EditQuestion.SEPARATE_TITLE.value, None
+        return ask_title(_EditQuestion.SEPARATE_TITLE)
     body, presentation = patch.apply(source.markdown, layout)
     if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
         return _UNAVAILABLE, None
@@ -256,5 +310,5 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
                               capability=EDIT_DOCUMENT, prepare=_prepare, command_for=_command, unavailable=_UNAVAILABLE)
 
 
-EDIT_BINDING = Binding(EDIT_DOCUMENT, owner._allows, None, _execute, owner._no_journal, journal.undo,
+EDIT_BINDING = Binding(EDIT_DOCUMENT, owner._allows, _resolve_title, _execute, owner._no_journal, journal.undo,
                        can_start=owner._can_start)
