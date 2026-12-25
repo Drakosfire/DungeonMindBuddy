@@ -2158,12 +2158,17 @@ it.each([false,true])("refreshes only the confirmed card and keeps its historica
 
 it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo across navigation and reload",async kind=>{
   effect=kind;
+  const matching=vi.fn(), other=vi.fn();
+  onTestFinished(watchDocumentReceipts("world",thread,matching));
+  onTestFinished(watchDocumentReceipts("world",choiceKey,other));
+  onTestFinished(watchDocumentReceipts("other",thread,other));
   loseTerminal=kind==="graph";
   const view=render(shell("build"));
   send("Record the change.");
   await screen.findByText("Reply saved.");
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(kind==="graph"?1:0);
   const turn=String(saved[0].turn_id);
+  expect(matching).toHaveBeenCalledTimes(kind==="passage"?1:0);
   const link=kind==="graph"?"Open saved relationship":"Open saved passage in Watch ↗";
   expect(screen.getByRole("link",{name:link})).toHaveAttribute("href",kind==="graph"
     ? "/graph?world=world&edge=fact" : "/build?world=world&documentId="+thread+"&savedPassage="+turn);
@@ -2180,6 +2185,8 @@ it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo ac
   expect(history).toHaveBeenCalledWith("/api/live/agent/worlds/world/conversations/"+thread+"/turns/"+turn+"/undo",
     expect.objectContaining({method:"POST"}));
   expect(screen.queryByRole("button",{name:"Undo"})).toBeNull();
+  expect(matching).toHaveBeenCalledTimes(kind==="passage"?2:0);
+  expect(other).not.toHaveBeenCalled();
   effect=undefined;
   send("What happens next?",true);
   await screen.findByText("Reply 2");

@@ -22,7 +22,7 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const busy = useRef(false);
   const undone = Boolean(change?.undo) || state === "done";
   const hasGraph = Boolean(graph);
-  const documentId = documentLink?.document_id;
+  const documentId = documentLink?.document_id ?? passage?.document_id;
   useEffect(() => {
     if (documentId) observeDocumentReceipt({world, documentId, turn, undone});
   }, [world, documentId, turn, undone]);
