@@ -46,3 +46,17 @@ def test_edit_title_binding(mode):
     else:
         with pytest.raises((ApplicationStateConflictError, ValueError)):
             verify_edit_title(*args)
+
+
+def test_edit_title_card_only_accepts_bound_text_or_cancel():
+    from application_state.agent_conversation.types import QuestionAnswer
+
+    key = uuid4()
+    question = EditTitleQuestion(origin_turn=key, question_turn=key, revision_id=str(key),
+                                 instruction="Append the paragraph.")
+    answer = QuestionAnswer(question_turn=key, action="text")
+    assert question.accepts(answer, "Lantern Check")
+    assert question.accepts(QuestionAnswer(question_turn=key, action="cancel"), "Cancel request")
+    assert not question.accepts(answer, " ")
+    assert not question.accepts(QuestionAnswer(question_turn=uuid4(), action="text"), "Lantern Check")
+    assert not question.accepts(QuestionAnswer(question_turn=key, action="search"), "Lantern Check")
