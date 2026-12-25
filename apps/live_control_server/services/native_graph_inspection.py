@@ -993,7 +993,15 @@ def shared_evidence(request, principal):
             bound, pin, principal, target.id, complete=False, parsed_cache=_shared_parsed_cache,
         )
         object_ids = [target.id]
-        if result.found:
+        # Membership requires an admitted claim. Incoming-only endpoints remain
+        # visible, but their neighbors' evidence does not belong in this packet.
+        visible = result.found and bool(result.assertions)
+        if result.found and not visible:
+            touching = read_pinned_entity(
+                bound, pin, principal, target.id, complete=True, parsed_cache=_shared_parsed_cache,
+            )
+            visible = touching.found and bool(touching.assertions)
+        if visible:
             nodes.append(map_entity_result(result, target.id))
             for assertion in result.assertions:
                 for ref_id in assertion.metadata.evidence_ref_ids:

@@ -421,3 +421,29 @@ def test_record_entity_uses_exact_selection_without_snapshot(
         with pytest.raises(inspection_service.InspectionUnavailable):
             retrieve()
     assert calls == [key]
+
+
+def test_node_evidence_hides_unadmitted_ids_but_retains_incoming_endpoints(inspection):
+    from graph_memory.retrieval.models import WorldGraphEvidenceRequest
+
+    def retrieve(key):
+        request = WorldGraphEvidenceRequest.model_validate(
+            dict(
+                schema="dmb_world_graph_evidence_request_v1",
+                worldId="managed",
+                campaignId=inspection.lane.run.campaign_id,
+                target=dict(kind="node", id=key),
+            )
+        )
+        result = inspection_service.shared_evidence(request, gm)
+        assert result.request_summary["target_id"] == key
+        return result.model_dump(exclude={"request_summary"})
+
+    missing = retrieve("unknown")
+    assert missing["outcome"] == "empty" and not missing["nodes"]
+    assert retrieve(inspection.objects["other-campaign"]) == missing
+    assert retrieve(inspection.objects["isolated"]) == missing
+    visible = retrieve(inspection.objects["endpoint"])
+    assert [node["node_id"] for node in visible["nodes"]] == [
+        inspection.objects["endpoint"]
+    ]
