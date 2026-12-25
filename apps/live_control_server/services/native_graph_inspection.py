@@ -40,10 +40,7 @@ class InspectionUnavailable(ValueError):
 
 
 
-def _pinned(
-    scope, principal, *, parsed_cache=None, reuse_revision=False,
-    reuse_graph_proof=False, mark=None, measure=None,
-):
+def _checked_binding(scope, principal):
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
     space = bound["native_world_id"]
@@ -53,6 +50,15 @@ def _pinned(
             bound["binding_version"],
         ):
             raise InspectionUnavailable("native_inspection_binding_changed")
+    return bound
+
+
+def _pinned(
+    scope, principal, *, parsed_cache=None, reuse_revision=False,
+    reuse_graph_proof=False, mark=None, measure=None,
+):
+    bound = _checked_binding(scope, principal)
+    space = bound["native_world_id"]
     verification_cache = None
     if reuse_revision:
         parsed_cache = _shared_parsed_cache
@@ -296,8 +302,10 @@ def related_recaps(scope, principal, assertion_id):
 
 
 def read_assertion(pin: InspectionPin, principal, assertion_id: str):
-    bound, read, _, checked_pin, _ = _pinned(pin, principal)
-    result = EvidenceReadService().get_assertion_evidence(read, assertion_id)
+    from .native_graph_record_assertion import read_pinned_assertion
+
+    bound = _checked_binding(pin, principal)
+    result = read_pinned_assertion(native.read_repository(), bound, pin, principal, assertion_id)
     if (
         not result.available or result.completeness.status != "complete"
         or result.assertion is None or result.assertion.assertion_id != assertion_id
@@ -305,7 +313,7 @@ def read_assertion(pin: InspectionPin, principal, assertion_id: str):
         != (pin.native_world_id, pin.revision_id)
     ):
         raise InspectionUnavailable("native_inspection_assertion_unavailable")
-    return _response(bound, checked_pin, assertion=_wire_assertion(result.assertion))
+    return _response(bound, pin, assertion=_wire_assertion(result.assertion))
 
 
 def _current_entity_context(pin, selection, principal):
