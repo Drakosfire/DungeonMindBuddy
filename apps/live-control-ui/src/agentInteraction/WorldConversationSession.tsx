@@ -570,8 +570,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
           <WorldReplyTrace key={id} worldId={world}
             conversationId={item.conversation} turnId={id} lifecycle={item.status}/>}
       </li>)}
-      {rows.map(row => row.saved ? null : <li key={row.key} data-conversation-state="local">
-        {!row.retryDiscussion && <p data-conversation-request="">{row.text}</p>}
+      {rows.map(row => row.saved || (row.lookupOnly && row.unseenLookup && thread) ? null : <li key={row.key} data-conversation-state="local">
+        {!row.retryDiscussion && !row.lookupOnly && <p data-conversation-request="">{row.text}</p>}
         {!!row.references?.length &&
           <MessageReferences worldId={world} label="Message references" readOnly
             value={[...row.references]} onChange={()=>{}}/>}
