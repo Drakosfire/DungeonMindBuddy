@@ -277,6 +277,15 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     # A previous-result claim must pass the journal's full receipt check.
     if patch.title != page.title:
         return _UNAVAILABLE, None
+    # The writer can name the supplied page, but cannot replace the proof
+    # that located it. Keep the stricter previous-result check at commit.
+    selector = "previous" if kind == "previous" else patch.target
+    if selector == "named" and decision is None and patch.operation not in ("clarify", "unsupported"):
+        # A title inside patch content needs independent saved-result proof.
+        if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement)):
+            if not history:
+                return ask_title(_EditQuestion.SEPARATE_TITLE)
+            selector = "previous"
     requests = [turn.user_text, *pending]
     if not _matches_destination(args, page, token, requests, campaigns):
         if not token:
@@ -286,13 +295,6 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         return _EditQuestion.PASSAGE.value, None
     if patch.operation == "unsupported":
         return "I can edit the saved document’s text here. Its metadata and unsaved draft are unchanged.", None
-    # The writer can name the supplied page, but cannot replace the proof
-    # that located it. Keep the stricter previous-result check at commit.
-    selector = "previous" if kind == "previous" else patch.target
-    if selector == "named" and decision is None:
-        # A title inside patch content needs independent saved-result proof.
-        if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement)):
-            selector = "previous"
     if selector == "previous" and not history:
         return ask_title(_EditQuestion.SEPARATE_TITLE)
     body, presentation = patch.apply(source.markdown, layout)
