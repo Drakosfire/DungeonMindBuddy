@@ -13,7 +13,8 @@ function isDefinitivePrecommitRejection(error:unknown,operation:Operation|undefi
   if(!(error instanceof LiveApiError)||error.status!==409)return false;
   if(operation?.stage==='confirmation')return ['candidate_parent_stale','candidate_source_authority_stale',
     'candidate_review_expired','native_recap_commit_stale'].includes(error.code??'');
-  return operation?.stage==='extension'&&error.code==='knowledge_stale_parent_revision';
+  return operation?.stage==='extension'&&
+    (error.code==='knowledge_stale_parent_revision'||error.code==='knowledge_stale_source_epoch');
 }
 
 /** Recovery is mounted before any fresh-source or mutable-context read. */
