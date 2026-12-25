@@ -1,0 +1,39 @@
+import pytest
+from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
+from application_state.agent_conversation import surface_action_catalog as catalog
+from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER
+from evals.right_action_intent.segment import segment_action, DEFINITIONS
+
+
+def ballot(domain, keys):
+    def question(name, choices):
+        return ChoiceDecisionQuestion(name=name, question=f"Requested help: {domain.title()}. Choose.",
+                                      options=tuple(choices), option_descriptions={k:k for k in choices})
+    return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
+        state={"surface":"world","user_utterance":"Please help."},
+        questions=(question("requested_work",keys),question("source_scope",["include","exclude"])))
+
+
+@pytest.mark.parametrize("domain", DEFINITIONS)
+def test_subset(domain):
+    offers = catalog.opening_action_menu("world", capabilities=tuple(catalog.CAPABILITIES),
+        draft_origin="build", saved_origin="build", suggestion_origin="build",
+        editable_chat=True, accent_previews=True, document_read="named_v2")
+    parent = ballot(domain, offers)
+    snapshot = parent.model_dump()
+    narrow = segment_action(parent,domain)
+    work,scope = narrow.questions
+    assert parent.model_dump() == snapshot and scope == parent.questions[1] and narrow.state == parent.state
+    assert tuple(k for k in offers if k in work.options) == work.options == tuple(work.option_descriptions)
+    assert {"discuss","read_source"} <= set(work.options) < set(offers)
+    assert ("write_document" in work.options) == (domain=="make")
+    assert ("edit_document" in work.options) == (domain=="change")
+    assert ("undo_document" in work.options) == (domain in ("change","run"))
+    assert segment_action(ballot(domain,["discuss","read_source"]),domain).questions[0].options == ("discuss","read_source")
+
+
+def test_reject_drift():
+    with pytest.raises(ValueError):
+        segment_action(ballot("change",["discuss","write_document"]),"make")
+    with pytest.raises(ValueError):
+        segment_action(ballot("make",["discuss","unknown"]),"make")
