@@ -1,15 +1,17 @@
 """Review and confirm one statement over an existing record admission."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+from dungeonmind.application.vnext.converted_passage import ConvertedPassageIntent
 from dungeonmind.application.vnext.record_add import AddLookup, RecordLinkAdmissionDenied
 from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
 from dungeonmind.application.vnext.record_revision import RecordRevision
 from dungeonmind.application.vnext.records import ParsedEvidenceRef
-from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
+from dungeonmind.contracts.vnext.knowledge import KnowledgeRevision
+from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV1, NativeSourceAdmissionReceiptV2
 from dungeonmind.contracts.vnext.publication import KnowledgePublicationReceiptV2
 from dungeonmind.domain.errors import DungeonMindError, PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
@@ -18,6 +20,7 @@ from dungeonmind.infrastructure.postgres.record_allocation import (
     RecordAllocationSelection, read_record_allocation_if_active,
 )
 from dungeonmind.infrastructure.postgres.record_assertion import RecordAssertionProjection
+from dungeonmind.infrastructure.postgres.record_converted_passage import ConvertedPassage
 from dungeonmind.infrastructure.postgres.record_entity import open_record_object_if_active
 from dungeonmind.infrastructure.postgres.record_neighborhood import RecordTargetAdmission
 from dungeonmind.infrastructure.postgres.record_passage import open_record_passage_if_active
@@ -79,11 +82,12 @@ class _Scope:
 class _Review:
     scope: _Scope
     payload: dict
-    receipt: NativeSourceAdmissionReceiptV2
+    receipt: NativeSourceAdmissionReceiptV1 | NativeSourceAdmissionReceiptV2
     evidence: ParsedEvidenceRef
-    parent: RecordRevision
+    parent: KnowledgeRevision | RecordRevision
     projection: RecordAssertionProjection
     epoch: int
+    converted: ConvertedPassageIntent | None = None
 
     @property
     def operation(self):
@@ -91,13 +95,26 @@ class _Review:
 
     @property
     def context(self):
-        return dict(space_id=self.scope.native_world_id, revision_id=self.scope.revision_id,
-                    record_header_sha256=self.parent.header_sha256, source_epoch=self.epoch)
+        context = dict(space_id=self.scope.native_world_id, revision_id=self.scope.revision_id,
+                       source_epoch=self.epoch)
+        if self.converted is not None:
+            context["converted_parent_sha256"] = self.converted.parent_envelope_sha256
+        else:
+            context["record_header_sha256"] = self.parent.header_sha256
+        return context
 
-    def decode(self, packet):
+    def decode(self, packet, *, reviewed_epoch=None):
+        intent = self.converted
+        if intent is not None and reviewed_epoch is not None:
+            # A prior commit can be recovered after an unrelated epoch advance.
+            # Dispatch below still requires equality with today's entire context.
+            if type(reviewed_epoch) is not int or not self.receipt.source_authority_epoch <= reviewed_epoch <= self.epoch:
+                service._refuse("statement_review_invalid", "Invalid review epoch")
+            intent = replace(intent, source_epoch=reviewed_epoch)
         return decode_statement_review(
             packet, payload=self.payload, parent_revision_id=self.scope.revision_id,
-            parent_header_sha256=self.parent.header_sha256, evidence=self.evidence,
+            parent_header_sha256=self.context.get("record_header_sha256"), evidence=self.evidence,
+            converted_intent=intent,
             source_receipt=self.receipt, domain_contract=self.projection.domain_contract,
             semantic_profile=self.projection.semantic_profile,
             audience_schema=self.parent.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
@@ -145,21 +162,21 @@ def _review(repo, bound, request, principal):
         access = selected.access
         proof = dict(source_admission_id=request.source_admission_id, evidence_ref_id=key)
         receipt = native.statement_admission(
-            repo, scope.native_world_id, access, proof, request.source_sha256
+            repo, scope.native_world_id, access, proof, request.source_sha256, converted_access=scope.allowed,
         )
-        if receipt is None:
-            # A converted v1 admission retains its original proof format.
-            return None
         parent = access.parsed.identity
-        if not isinstance(parent, RecordRevision):
+        converted = receipt if isinstance(receipt, ConvertedPassage) else None
+        if converted is None and (receipt is None or not isinstance(parent, RecordRevision)):
             service._refuse("statement_parent_stale", "Record parent required")
         payload = service._payload(
-            request, repo, scope.native_world_id, access, record_receipt=receipt
+            request, repo, scope.native_world_id, access,
+            record_receipt=None if converted else receipt,
         )
         service._validate_payload(payload)
         return _Review(
-            scope, payload, receipt, access.parsed.get_evidence(key), parent,
+            scope, payload, converted.receipt if converted else receipt, access.parsed.get_evidence(key), parent,
             _project(scope, principal, selected.head), selected.head.source_epoch,
+            converted.intent if converted else None,
         )
 
 
@@ -195,7 +212,7 @@ def _recover(repo, review, saved=None):
     if aggregate is None:
         return None
     receipt = aggregate.publication_receipt
-    if not isinstance(receipt, KnowledgePublicationReceiptV2):
+    if not isinstance(receipt, KnowledgePublicationReceiptV2) and (saved is not None or review.converted is None):
         service._refuse("statement_receipt_invalid", "Statement receipt format differs")
     if saved is not None and (
         saved.record_child is None
@@ -255,7 +272,9 @@ def _prepare(repo, review):
         return True
 
     pub = review.receipt.publication_receipt
-    source = RecordPublicationIntent(pub.space_id, pub.publication_id, pub.command_sha256, pub.header_sha256)
+    source = review.converted or RecordPublicationIntent(
+        pub.space_id, pub.publication_id, pub.command_sha256, pub.header_sha256
+    )
     reader = partial(read_record_preparation, repo.record_database, source=review.source(), authorize=allow)
     now = datetime.now(UTC)
     preparer = WorldChangePreparer(
@@ -267,7 +286,7 @@ def _prepare(repo, review):
         scope.native_world_id, review.payload, key,
         audience_schema=review.parent.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
     )
-    encoded = encode_record_review(preparer.prepare_change(intent))
+    encoded = encode_record_review(preparer.prepare_change(intent), converted=review.converted is not None)
     review.decode(encoded)
     envelope = dict(
         schema=service.PURPOSE, purpose=service.PURPOSE, principal=scope.principal.subject,
@@ -295,6 +314,33 @@ def prepare_if_active(repo, bound, request, principal):
         raise service.StatementError("statement_source_invalid", "Selected passage unavailable") from exc
 
 
+def recover_snapshot_review_if_converted(repo, bound, envelope, principal, selection):
+    """Old packets can recover the reviewed operation, never authorize a new writer."""
+    context = envelope["parent_context"]
+    selection = selection.model_copy(update={"expected_parent_revision_id": context["revision_id"]})
+    try:
+        review = _review(repo, bound, selection, principal)
+        if review is None:
+            return None
+        if (
+            review.converted is None
+            or not isinstance(review.parent, KnowledgeRevision)
+            or review.parent.graph_payload_sha256 != context["graph_sha256"]
+            or review.payload != envelope["payload"]
+        ):
+            service._refuse("statement_review_invalid", "Reviewed statement changed")
+        result = _recover(repo, review)
+        if result is None:
+            service._refuse("statement_parent_stale", "Refresh the statement review after conversion")
+        return result
+    except PersistenceUnavailableError as exc:
+        raise _unknown() from exc
+    except service.StatementError:
+        raise
+    except (PermissionError, DungeonMindError, ValueError) as exc:
+        raise service.StatementError("statement_source_invalid", "Selected passage unavailable") from exc
+
+
 def confirm_record(repo, bound, request, principal, selection):
     """The caller already authenticated the principal, binding, packet and payload."""
     if type(repo) is not native._GraphRepository:
@@ -306,9 +352,9 @@ def confirm_record(repo, bound, request, principal, selection):
         review = _review(repo, bound, selection, principal)
         if review is None or review.payload != envelope["payload"]:
             service._refuse("statement_review_invalid", "Reviewed passage changed")
-        if context["record_header_sha256"] != review.parent.header_sha256:
+        if {**context, "source_epoch": review.epoch} != review.context:
             service._refuse("statement_review_invalid", "Reviewed record parent changed")
-        prepared = review.decode(request.prepared)
+        prepared = review.decode(request.prepared, reviewed_epoch=context["source_epoch"])
         recovered = _recover(repo, review)
         if recovered is not None:
             return recovered

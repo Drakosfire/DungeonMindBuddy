@@ -27,13 +27,21 @@ CONFIRM = "/api/live/source-statements/confirm"
 
 
 @pytest.fixture
-def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch):
+def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, request):
+    scenario = getattr(request, "param", "native")
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
     repo = native.repository()
     db = repo.record_database
     lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True)
     space = lane.world.world_id
     parent = lane.selection.expected_parent_revision_id
+    if scenario == "pending":
+        from tests.test_source_statements import packet
+        lane.before = packet(lane)
+    if scenario == "saved":
+        from tests.test_source_statements import commit
+        lane.before, lane.saved = commit(lane)
+        parent = lane.saved["result"]["receipt"]["published_revision_id"]
     pin = dict(space_id=space, expected_head_revision_id=parent)
     with db.transaction() as conn:
         # Only the function-scoped synthetic database created by native_core_dsn.
@@ -57,9 +65,6 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch):
     )
     source = RecordSourceCommand(request, dungeonbuddy_world_domain_contract(),
                                  dungeonbuddy_dnd5e_custom_predicate_profile(), lambda *_: True)
-    intent = source.prepare(db)
-    source.dispatch(db, intent)
-    receipt = source.read(db, intent)
 
     def advance(key):
         other = request.model_copy(update=dict(
@@ -70,11 +75,18 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch):
         step.dispatch(db, step.prepare(db))
         return repo.get_head(space).head_revision_id
 
-    parent = advance("between")
-    lane.selection = lane.selection.model_copy(update={
-        "expected_parent_revision_id": parent, "source_admission_id": request.admission_id,
-        "evidence_ref_id": receipt.bindings[0].evidence_ref_id,
-    })
+    if scenario == "native":
+        intent = source.prepare(db)
+        source.dispatch(db, intent)
+        receipt = source.read(db, intent)
+        lane.selection = lane.selection.model_copy(update={
+            "expected_parent_revision_id": advance("between"), "source_admission_id": request.admission_id,
+            "evidence_ref_id": receipt.bindings[0].evidence_ref_id,
+        })
+    else:
+        receipt = repo.get_native_source_admission_receipt(space, lane.selection.source_admission_id)
+        if scenario == "later":
+            lane.selection = lane.selection.model_copy(update={"expected_parent_revision_id": advance("between")})
     monkeypatch.setattr(repo, "_read_record_graph", lambda *_: pytest.fail("whole record graph"))
     for name in ("_read_revision", "_reconstruct", "_insert_revision", "_insert_artifact"):
         monkeypatch.setattr(vnext_knowledge, name, lambda *_a, **_k: pytest.fail("snapshot path"))
@@ -248,3 +260,78 @@ def test_concurrent_winner_recovered_before_stale_refusal(converted, monkeypatch
     response = api.post(CONFIRM, json=packet)
     assert response.status_code == 200 and response.json()["recovered"], response.text
     assert winner == [response.json()["result"]]
+
+
+@pytest.mark.parametrize("converted", ["original", "later"], indirect=True)
+def test_use_original_passage_without_republishing(converted):
+    lane, receipt, api, advance = converted
+    space = lane.world.world_id
+    body = lane.selection.model_dump()
+    parent = body["expected_parent_revision_id"]
+    packet = _packet(api, body)
+    proof = packet["prepared"]["parent"]
+    assert packet["prepared"]["schema"] == "dmb_statement_converted_passage_v1"
+    assert proof["publication_id"] == receipt.admission_id
+    assert proof["parent_revision_id"] == parent
+    assert packet["envelope"]["parent_context"]["converted_parent_sha256"] == proof["parent_envelope_sha256"]
+    assert "source_header_sha256" not in proof
+    changed = deepcopy(packet)
+    changed["prepared"]["parent"]["admission_sha256"] = "0" * 64
+    assert api.post(CONFIRM, json=changed).status_code == 409
+    assert lane.repo.get_head(space).head_revision_id == parent
+    response = api.post(CONFIRM, json=packet)
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    assert not saved["recovered"]
+    result = saved["result"]
+    assert result["bundle"]["payload"] == packet["envelope"]["payload"]
+    assert result["receipt"]["expected_parent_revision_id"] == parent
+    assert result["receipt"]["schema_version"] == "dm_knowledge_publication_receipt_v2"
+    with lane.repo.record_database.transaction() as conn:
+        rows = conn.execute(
+            """SELECT kind, count(*) AS n FROM dungeonmind.knowledge_record_versions
+               WHERE space_id=%s AND start_at=(SELECT event_id FROM dungeonmind.knowledge_head_events
+               WHERE space_id=%s AND target_revision_id=%s) GROUP BY kind""",
+            (space, space, result["receipt"]["published_revision_id"]),
+        )
+        assert {row["kind"]: row["n"] for row in rows} == {"entities": 1, "assertions": 3}
+    latest = advance("latest")
+    for url, request in ((CONFIRM, packet), (PREPARE, body)):
+        replay = api.post(url, json=request)
+        assert replay.status_code == 200, replay.text
+        assert replay.json() == {**saved, "recovered": True}
+    assert lane.repo.get_head(space).head_revision_id == latest
+    assert lane.repo.get_native_source_admission_receipt(space, receipt.admission_id) == receipt
+    lane.repo.withdraw_native_source(space_id=space, source_artifact_id=receipt.source_artifact_id,
+                                     source_revision_id=receipt.source_revision_id)
+    refused = api.post(CONFIRM, json=packet)
+    assert refused.status_code == 409 and body["meaning"] not in refused.text
+
+
+@pytest.mark.parametrize("converted", ["saved"], indirect=True)
+def test_original_statement_recovered_after_conversion(converted):
+    lane, _, api, advance = converted
+    latest = advance("after")
+    response = api.post(PREPARE, json=lane.selection.model_dump())
+    assert response.status_code == 200, response.text
+    assert response.json() == {**lane.saved, "recovered": True}
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == latest
+
+    retry = api.post(CONFIRM, json=lane.before.model_dump(mode="json"))
+    assert retry.status_code == 200, retry.text
+    assert retry.json() == response.json()
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == latest
+
+
+@pytest.mark.parametrize("converted", ["pending"], indirect=True)
+def test_snapshot_packet_cannot_write_after_conversion(converted):
+    lane, _, api, _ = converted
+    refused = api.post(CONFIRM, json=lane.before.model_dump(mode="json"))
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "statement_parent_stale"
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == lane.selection.expected_parent_revision_id
+    fresh = _packet(api, lane.selection.model_dump())
+    delivered = api.post(CONFIRM, json=fresh)
+    assert delivered.status_code == 200 and not delivered.json()["recovered"], delivered.text
+    replay = api.post(CONFIRM, json=lane.before.model_dump(mode="json"))
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == {**delivered.json(), "recovered": True}

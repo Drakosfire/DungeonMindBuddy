@@ -212,13 +212,17 @@ for evidence interactions. Buddy owns pending work and review. DungeonMind
 owns durable World facts and provenance, with WorldKeeper coordinating the
 supported publication path.
 
-For a record-backed statement using a v2 admission, follow
+For a record-backed statement using an original or v2 text admission, follow
 [statement preparation and confirmation](../../apps/live_control_server/services/record_statement_write.py).
 Keep the signed packet intact on an uncertain save. Retry it to verify
 the original operation and its admitted source before displaying the
 result. A changed parent requires fresh review for an unsaved edit.
-Record headers and legacy graph digests have distinct meanings. Converted
-v1 admissions and extension proofs still use their existing verifiers.
+Record headers and legacy graph digests have distinct meanings. A converted
+v1 admission retains its original receipt. The statement review pins that
+receipt, the selected evidence and the exact parent. An old confirmation
+packet can recover an existing save after conversion. If the edit was
+never saved, prepare it again to review the record change. Evidence
+extensions have a separate verifier.
 The [HTTP regression tests](../../tests/test_record_statement_write.py)
 require a disposable Core fixture and isolated application state.
 

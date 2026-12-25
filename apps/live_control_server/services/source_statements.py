@@ -655,7 +655,7 @@ def confirm(request, principal):
     space = bound["native_world_id"]
     if payload["clause"]["world"] != space:
         _refuse("statement_review_invalid", "Statement World differs from review")
-    if "record_header_sha256" in envelope["parent_context"]:
+    if {"record_header_sha256", "converted_parent_sha256"} & envelope["parent_context"].keys():
         from .record_statement_write import confirm_record
 
         return confirm_record(native.repository(), bound, request, principal, selection)
@@ -677,6 +677,12 @@ def confirm(request, principal):
         )
     transport.verify_prepared_parent(prepared, envelope["parent_context"])
     repo = native.repository()
+    if type(repo) is native._GraphRepository and selection.source_admission_id is not None:
+        from .record_statement_write import recover_snapshot_review_if_converted
+
+        result = recover_snapshot_review_if_converted(repo, bound, envelope, principal, selection)
+        if result is not None:
+            return result
     recovered = _recover(repo, space, payload)
     if recovered is not None:
         return {"status": "committed", "recovered": True, "result": recovered}

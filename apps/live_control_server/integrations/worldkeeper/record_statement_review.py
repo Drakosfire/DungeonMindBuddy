@@ -13,12 +13,13 @@ def decode_statement_review(
     *,
     payload: dict,
     parent_revision_id: str,
-    parent_header_sha256: str,
+    parent_header_sha256: str | None,
     evidence: ParsedEvidenceRef,
     source_receipt,
     domain_contract,
     semantic_profile,
     audience_schema: bool,
+    converted_intent=None,
 ) -> wk.PreparedWorldChange:
     """Bind the review to the validated payload and independently admitted evidence.
 
@@ -45,19 +46,31 @@ def decode_statement_review(
         source_receipt=source_receipt,
         domain_contract=domain_contract,
         semantic_profile=semantic_profile,
+        converted_intent=converted_intent,
     )
     publication = source_receipt.publication_receipt
     origin = source_receipt.origin
+    if converted_intent is None:
+        if (
+            parent_header_sha256 is None
+            or prepared.record_parent.header_sha256 != parent_header_sha256
+            or record_revision_id(parent_header_sha256) != parent_revision_id
+            or record_revision_id(publication.header_sha256) != publication.published_revision_id
+            or (
+                publication.published_revision_id == parent_revision_id
+                and publication.header_sha256 != parent_header_sha256
+            )
+        ):
+            raise ValueError("statement review differs from the parent or source")
+    elif (
+        parent_header_sha256 is not None
+        or converted_intent.parent_revision_id != parent_revision_id
+        or converted_intent.evidence_ref_id != evidence.evidence_ref_id
+    ):
+        raise ValueError("statement differs from converted selection")
     if (
         prepared.expected_parent_revision_id != parent_revision_id
-        or prepared.record_parent.header_sha256 != parent_header_sha256
-        or record_revision_id(parent_header_sha256) != parent_revision_id
         or publication.publication_id != proof["source_admission_id"]
-        or record_revision_id(publication.header_sha256) != publication.published_revision_id
-        or (
-            publication.published_revision_id == parent_revision_id
-            and publication.header_sha256 != parent_header_sha256
-        )
         or origin is None
         or clause["logical_source"] != {"namespace": origin.namespace, "object_id": origin.object_id}
         or source_receipt.source_artifact_id != evidence.source_artifact_id

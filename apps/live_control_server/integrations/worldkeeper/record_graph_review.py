@@ -13,6 +13,7 @@ from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dung
 from . import registry_standing_consumer as wire
 
 CODEC = "dmb_graph_record_review_v1"
+CONVERTED_CODEC = "dmb_statement_converted_passage_v1"
 _FIELDS = (
     "prepared_change_id",
     "dungeonmind_publication_id",
@@ -45,9 +46,9 @@ def _proof_type():
     return proof
 
 
-def encode_record_review(prepared: wk.PreparedWorldChange) -> dict:
+def encode_record_review(prepared: wk.PreparedWorldChange, *, converted=False) -> dict:
     """Encode a sealed record plan. Do not reinterpret a signed snapshot packet."""
-    proof_type = _proof_type()
+    proof_type = wk.ConvertedPassageProof if converted else _proof_type()
     if (
         type(prepared) is not wk.PreparedWorldChange
         or type(prepared.record_parent) is not proof_type
@@ -70,18 +71,18 @@ def encode_record_review(prepared: wk.PreparedWorldChange) -> dict:
         raise ValueError("unexpected Graph review annotations")
     compile_prepared_change_to_dungeonmind(prepared)
     return {
-        "schema": CODEC,
+        "schema": CONVERTED_CODEC if converted else CODEC,
         "parent": asdict(prepared.record_parent),
         "fields": {key: wire._encode(getattr(prepared, key)) for key in _FIELDS},
     }
 
 
-def _restore(packet: dict) -> wk.PreparedWorldChange:
-    proof_type = _proof_type()
+def _restore(packet: dict, *, converted=False) -> wk.PreparedWorldChange:
+    proof_type = wk.ConvertedPassageProof if converted else _proof_type()
     if (
         type(packet) is not dict
         or set(packet) != {"schema", "parent", "fields"}
-        or packet["schema"] != CODEC
+        or packet["schema"] != (CONVERTED_CODEC if converted else CODEC)
         or type(packet["parent"]) is not dict
         or type(packet["fields"]) is not dict
         or set(packet["fields"]) != set(_FIELDS)
@@ -98,7 +99,7 @@ def _restore(packet: dict) -> wk.PreparedWorldChange:
             record_parent=proof_type(**packet["parent"]),
         )
         # Recompilation checks the sealed plan. Exact re-encoding catches lossy inputs.
-        if wire.canonical(encode_record_review(prepared)) != wire.canonical(packet):
+        if wire.canonical(encode_record_review(prepared, converted=converted)) != wire.canonical(packet):
             raise ValueError("lossy record review")
         return prepared
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
@@ -113,13 +114,24 @@ def _restore_bound(
     source_receipt,
     domain_contract,
     semantic_profile,
+    converted_intent=None,
 ) -> wk.PreparedWorldChange:
     """Verify the sealed operations and publication independently of parent policy."""
-    prepared = _restore(packet)
-    from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
+    from dungeonmind.contracts.vnext.native_source import (
+        NativeSourceAdmissionReceiptV1, NativeSourceAdmissionReceiptV2,
+    )
 
-    if type(source_receipt) is not NativeSourceAdmissionReceiptV2:
-        raise ValueError("record source receipt required")
+    prepared = _restore(packet, converted=converted_intent is not None)
+    if converted_intent is None:
+        if type(source_receipt) is not NativeSourceAdmissionReceiptV2:
+            raise ValueError("record source receipt required")
+    elif (
+        type(source_receipt) is not NativeSourceAdmissionReceiptV1
+        or prepared.record_parent != wk.ConvertedPassageProof(**asdict(converted_intent))
+        or converted_intent.publication_id != source_receipt.admission_id
+        or converted_intent.admission_sha256 != canonical_sha256(source_receipt.model_dump(mode="json"))
+    ):
+        raise ValueError("converted passage review differs from original admission")
     for ref, descriptor, authority_id, revision, raw in (
         (
             prepared.domain_contract_ref,
@@ -151,9 +163,11 @@ def _restore_bound(
         or prepared.producer != intent.producer
         or wire.canonical(wire._encode(prepared.prepared_operations))
         != wire.canonical(wire._encode(intent.operations))
-        or proof.source_publication_id != publication.publication_id
-        or proof.source_command_sha256 != publication.command_sha256
-        or proof.source_header_sha256 != publication.header_sha256
+        or (converted_intent is None and (
+            proof.source_publication_id != publication.publication_id
+            or proof.source_command_sha256 != publication.command_sha256
+            or proof.source_header_sha256 != publication.header_sha256
+        ))
         or len(prepared.evidence_witnesses) != 1
     ):
         raise ValueError("record review differs from requested operation or source")

@@ -203,7 +203,7 @@ def proposal_admission(repo, access, admission_id, opened):
     return receipt
 
 
-def statement_admission(repo, space, access, proof, digest):
+def statement_admission(repo, space, access, proof, digest, *, converted_access=None):
     """Verify a stored statement's source before opening its exact clause."""
     if type(repo) not in (_GraphRepository, GraphReadRepository) or set(proof) != {
         "source_admission_id", "evidence_ref_id",
@@ -230,8 +230,17 @@ def statement_admission(repo, space, access, proof, digest):
         repo.record_database, selection=pin,
         authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
     )
+    converted = None
     if receipt is None:
-        return None
+        if converted_access is None:
+            return None
+        from dungeonmind.infrastructure.postgres.record_converted_passage import read_converted_passage
+
+        converted = read_converted_passage(
+            repo.record_database, selection=pin,
+            authorize=lambda _, selected: converted_access() and selected == pin,
+        )
+        receipt = converted.receipt
     if (
         receipt.publication_receipt.space_id != space
         or receipt.publication_receipt.publication_id != pin.admission_id
@@ -241,7 +250,7 @@ def statement_admission(repo, space, access, proof, digest):
         or receipt.origin is None or receipt.origin != source.origin
     ):
         raise ValueError("Statement record source differs from selected evidence")
-    return receipt
+    return converted or receipt
 
 
 def statement_publication(repo, space_id, revision_id, publication_id, entity_id):
