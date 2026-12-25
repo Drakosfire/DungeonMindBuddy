@@ -100,7 +100,11 @@ async def compare(action, *, world_id, message, dialogue, authorize):
                 search.extend(named)
                 break
         check_access()
-        snapshot = _snapshot(world_id, search)
+        narrowed = _snapshot(world_id, search)
+        # An empty fallback cannot settle an incomplete search.
+        # Preserve the request to narrow it, including for formatted titles.
+        if narrowed != "discovery_required":
+            snapshot = narrowed
     if isinstance(snapshot, str):
         return snapshot
     leads, passages = snapshot

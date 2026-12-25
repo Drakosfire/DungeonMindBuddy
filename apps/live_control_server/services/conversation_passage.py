@@ -86,7 +86,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if isinstance(comparison, str):
             return {
                 "discovery_required": "I couldn’t find the original account. Which page tells that story?",
-                "discovery_limit": "Several passages could fit. Which page should I narrow this to?",
+                "discovery_limit": "Which page should I search for the original passage?",
                 "stale": _STALE,
                 "dirty": "A possible source has unsaved changes. I left it untouched.",
             }.get(comparison, _UNAVAILABLE), None
