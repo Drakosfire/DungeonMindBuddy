@@ -452,7 +452,8 @@ distinctions tested in [Right Action](../../evals/right-action-intent.md)
 variant D. The question receives the compiled World or active Play conversation without
 the offered action list. New operations therefore need no Domain prompt
 change. Retain the original answer including all seven weights. Require
-a unique top choice without a majority threshold.
+an explicit top choice without a majority threshold. For normalized ties
+use only the provider-selected label, preserving the original distribution.
 
 This pure contract does not schedule calls or change existing receipts.
 Activation belongs inside Pi after admission. A domain grants no read,
