@@ -697,6 +697,43 @@ def test_edit_named_document(chat, mode):
     assert chat.read().markdown == (NEW if mode == "named" else OTHER if mode == "late" else OLD)
 
 
+@pytest.mark.parametrize("clarify", [False, True])
+def test_repeated_document_selection_and_undo(chat, clarify):
+    source = "First dusk. Second dusk."
+    chat.save(source)
+    chat.vote = "edit_document"
+    selected = None if clarify else 5
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify" if clarify else "replace",
+                     first_id=selected, last_id=selected, replacement="" if clarify else "dawn")
+    which = "" if clarify else "the second "
+    saved = chat.post("play", f"Replace {which}dusk with dawn in Mirathorn.")
+    if clarify:
+        assert saved["assistant_text"].startswith("Which passage")
+        assert not saved.get("saved_document")
+    else:
+        assert saved["saved_document"]
+        assert chat.read().markdown == "First dusk. Second dawn."
+        assert chat.post(repeat=True)["turn_id"] == saved["turn_id"]
+        chat.undo(saved)
+    assert chat.read().markdown == source
+
+
+def test_repeated_selection_after_clarification(chat):
+    source = "First dusk. Second dusk."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify",
+                     first_id=None, last_id=None, replacement="")
+    question = chat.post("play", "In Mirathorn, make dusk read dawn.")
+    assert not question.get("saved_document") and chat.read().markdown == source
+    chat.edit.update(operation="replace", first_id=5, last_id=5, replacement="dawn")
+    saved = chat.post("plan", "Only the last one in Mirathorn.", previous=question)
+    assert saved["saved_document"]
+    assert chat.read().markdown == "First dusk. Second dawn."
+    chat.undo(saved)
+    assert chat.read().markdown == source
+
+
 @pytest.mark.parametrize("target,operation,reply", [
     ("unresolved", "clarify", "Which saved document"),
     ("unresolved", "replace", "Which saved document"),

@@ -1,12 +1,13 @@
 """One bounded body edit under the existing Page transaction."""
 
+from hashlib import sha256
 from unicodedata import category
 
 from application_state.agent_conversation.revision_destination import named_original
 
 from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import campaign, resolve_edit
-from application_state.agent_conversation.document_patch import Patch, PatchFields
+from application_state.agent_conversation.document_patch import Patch, PatchFields, SelectedPatch
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
 from application_state.agent_conversation.conversation_objective import actor_key
 
@@ -35,7 +36,8 @@ _INSTRUCTIONS = (
     "In background_campaigns list only campaign IDs mentioned as content or superseded, else []. "
     "Comparisons and quoted text to insert are content. For conflicting targets clarify. "
     "For replace, before or after "
-    "select a unique original span by first_id and last_id inclusive from document.anchors. "
+    "select the intended occurrence by first_id and last_id inclusive from document.anchors. "
+    "If words repeat, use the requested position or context. Clarify if the occurrence is unclear. "
     "Use the same ID for a single word. Punctuation has its own IDs. Include only the intended "
     "span. Buddy preserves all intervening whitespace. Supply only replacement or insertion text "
     "including needed whitespace. For all other operations use null for both IDs. "
@@ -77,15 +79,17 @@ def _anchors(markdown):
 def _resolve_edit(raw, markdown, spans):
     args = EditArguments.model_validate(raw)
     first, last = args.first_id, args.last_id
-    original = ""
+    fields = args.model_dump(include=set(PatchFields.model_fields))
     if args.target != "unresolved" and args.operation in ("before", "after", "replace"):
         if first is None or last is None or not 1 <= first <= last <= len(spans):
             raise ValueError("Unknown document selection")
-        original = markdown[spans[first - 1][0]:spans[last - 1][1]]
+        start = spans[first - 1][0]
+        patch = SelectedPatch(**fields, original=markdown[start:spans[last - 1][1]],
+                              source_sha256=sha256(markdown.encode()).hexdigest(), start_char=start)
     elif args.operation in ("append", "rewrite") and (first is not None or last is not None):
         raise ValueError("Unexpected document selection")
-    patch = Patch(target=args.target, title=args.title, operation=args.operation,
-                  original=original, replacement=args.replacement)
+    else:
+        patch = Patch(**fields, original="")
     return args, patch
 
 
