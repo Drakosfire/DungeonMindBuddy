@@ -136,18 +136,13 @@ def _review(result, saved_scene):
 
 
 def _execute(adapter, turn, decision, state, dialogue, calls, transport):
-    from application_state.agent_conversation.types import TurnFailure
-    from .agent_turn_service import AgentTurnServiceError
+    from .agent_turn_service import SettledAccessDenial
 
     try:
         return _prepare(adapter, turn, decision, state, calls, transport)
     except _AccessLost as exc:
         current = adapter.fence.turn
-        adapter.service.fail_turn(TurnFailure(world_id=current.world_id, conversation_id=current.conversation_id,
-            turn_id=current.turn_id, expected_revision=current.revision,
-            failure_code="conversation_access_unavailable"), interrupted=True)
-        raise AgentTurnServiceError("I couldn’t verify access to this World.",
-            code="conversation_access_unavailable", status_code=exc.args[0], provider_dispatched=bool(calls)) from exc
+        raise SettledAccessDenial.interrupt(adapter, current, status_code=exc.args[0], calls=calls) from exc
 
 
 def _saved_scene(adapter, turn, target):

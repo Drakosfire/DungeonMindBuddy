@@ -47,6 +47,7 @@ class GovernedConversationRuntime(ABC):
         from .agent_turn_http_timing import reply_projection_phase
         from .agent_turn_service import (
             AgentTurnServiceError,
+            SettledAccessDenial,
             _completed_turn_replay,
             _interrupt_policy_delivery,
         )
@@ -70,7 +71,7 @@ class GovernedConversationRuntime(ABC):
                 or re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code) is None
             ):
                 code = failure_code
-            if adapter.context_capture is not None:
+            if adapter.context_capture is not None and not isinstance(exc, SettledAccessDenial):
                 try:
                     with trace.measure_app_storage("record_guarded_delivery_failure"):
                         adapter.context_capture.observe(
