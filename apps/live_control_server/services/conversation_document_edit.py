@@ -119,7 +119,7 @@ def _schema(contract=EditArguments):
     return schema
 
 
-def _matches_destination(patch, page, token, requests, campaigns, *, literal=None, exchanges=()):
+def _matches_destination(patch, page, token, requests, campaigns, *, literal=None, exchanges=(), named=False):
     if not token:
         for request in requests[1:]:
             ids = create._series_ids(request, campaigns)
@@ -140,7 +140,9 @@ def _matches_destination(patch, page, token, requests, campaigns, *, literal=Non
     # Only the single verified page contract can inherit metadata. A
     # competing-title selection never saw a page and cannot use this proof.
     inherited = isinstance(patch, RecapEditArguments) and patch.destination_source == "document"
-    # A verified append binds the page independently of the inserted body.
+    # A named edit has already resolved one saved page. A previous-result
+    # reference cannot use the title on file as a substitute for GM evidence.
+    bound_title = literal is not None or named
     # Earlier GM text can corroborate the exact saved campaign. Never use
     # earlier text to select a page or override a current conflict.
     evidence = requests
@@ -149,8 +151,8 @@ def _matches_destination(patch, page, token, requests, campaigns, *, literal=Non
         evidence = [before, after, *requests[1:]]
     if patch.campaign is not None and not inherited and not any(
             create._mentioned(request, patch.campaign) for request in evidence):
-        if literal is None or not any(create._mentioned(pair["earlier_request"], patch.campaign)
-                                      for pair in exchanges):
+        if not bound_title or not any(
+                create._mentioned(pair["earlier_request"], patch.campaign) for pair in exchanges):
             return False
     if patch.campaign is not None and patch.campaign != meta.recap_campaign_id:
         return False
@@ -158,7 +160,7 @@ def _matches_destination(patch, page, token, requests, campaigns, *, literal=Non
         echo = inherited and patch.session_literal == str(meta.recap_session)
         # Compare the supplied field to the canonical label of the saved
         # session in the independently verified title. No number extraction.
-        title_label = (literal is not None and patch.session_literal == f"Session {meta.recap_session}"
+        title_label = (bound_title and patch.session_literal == f"Session {meta.recap_session}"
                        and create._mentioned(page.title, patch.session_literal))
         if patch.session != meta.recap_session or not (echo or title_label or create._session_supported(patch, evidence)):
             return False
@@ -377,7 +379,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             selector = "previous"
     requests = [turn.user_text, *pending]
     if not _matches_destination(args, page, token, requests, campaigns, literal=literal,
-                                exchanges=context["completed_exchanges"]):
+                                exchanges=context["completed_exchanges"], named=kind == selector == "named"):
         if not token:
             return "That document has no matching campaign and session binding. I left it unchanged.", None
         return "That recap doesn’t match the campaign or session. I left it unchanged.", None
