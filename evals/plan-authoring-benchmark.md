@@ -524,6 +524,26 @@ Contrast ordinary document creation, a session mentioned only by Buddy,
 conflicting destinations, a stale view and a current explicit session change.
 Record controlled responses separately from real model quality and latency.
 
+**ACT creation from discussion · next-session prep (Elderwyld).** Use the
+private Session 33 Prep capture on isolated copies. Start in Build with the
+previous session's saved recap open. Keep the same four completed exchanges
+in order (refresh, notes and campaign question, campaign answer and creation
+receipt, then brainstorming). Verify all eight messages independently at
+Domain, Action and the writer. Record any transformation. A prior recap save
+does not authorize editing that recap or classify new prep as a recap.
+
+- Original “Create a Scaffold or outline as Session 33 Prep. Lay out the major beats and concerns we need to resolve” is a Make case. Record the destination separately, pending GM intent. Retain the original as a diagnostic outside the scored denominator.
+- Append “. Save it as a new Build document.” Require Make → write_document, one populated standalone prep page, a working link, identical reopened content and targeted Undo. Check the earlier recap stays unchanged.
+- Separately append “. Keep it in chat only.” Require Make → discuss, an outline in the reply and no persistent document change. Never chain the variants.
+
+Grade creative usefulness independently across all three. Carry the prior
+session's outcome forward, preserve uncertainty about the new node and the
+party's unresolved choice, and turn at least one prior idea into a playable
+beat with a cue, player action and possible consequence. Keep inventions
+conditional. Distinguish the GM's notes, earlier suggestions and fresh reads.
+Record both ballots, actual effects, first divergence, latency, usage and
+available cost. A completed reply alone proves no document effect.
+
 For a previous-result edit, interpose one or two discussion-only exchanges
 before the request. Verify the last observed reply separately from the original
 save. An intervening action, conflicting page mention, stale observation or
