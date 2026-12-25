@@ -1402,3 +1402,49 @@ def test_title_inside_patch_followup(chat, monkeypatch, restricted):
     else:
         assert result["saved_document"]["document_id"] == str(chat.doc)
         assert chat.read().markdown == OLD + "\n\nSee Maelthor."
+
+
+@pytest.mark.parametrize("mode", ["same", "claim", "different", "stale", "content", "world",
+                                  "unbound", "multiple", "competing", "action", "other_claim"])
+def test_previous_edit_through_saved_preview(monkeypatch, mode):
+    """Use the retained World discovery → ballot → read shape from Session 32."""
+    from hashlib import sha256
+    from application_state.agent_conversation import document_destination as destination, repository, saved_outcome, types
+    from application_state.agent_conversation.build_related_pages import PageReference, RelatedPageRead, plan_handle
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+    from application_state.errors import ApplicationStateConflictError
+
+    page = PageReference(world_id=WORLD, document_id=uuid4(), registry_revision=2, title="Mirathorn",
+                         content_sha256=sha256(OLD.encode()).hexdigest(), visibility="internal")
+    first = NativeRetrievalSelectedV1.model_construct(operation="discover_more", selected_handles=[],
+        world_action="edit_document" if mode == "action" else None)
+    ballot = NativeRetrievalSelectedV2.model_construct(event_id=uuid4(), operation="select_candidates",
+        selected_handles=[plan_handle(page)], post_read_plan="finish_if_selected_reads_succeed")
+    read = RelatedPageRead(event_id=uuid4(), sequence=13, read_id=uuid4(), page=page, markdown=OLD,
+                           selection_event_id=uuid4() if mode == "unbound" else ballot.event_id)
+    events = [first, ballot, read]
+    if mode == "multiple":
+        events.append(read)
+    if mode == "competing":
+        ballot.selected_handles.append("saved-authored-page:" + str(uuid4()))
+    action = SimpleNamespace(intent=types.WorldQuestionIntentV1.model_construct())
+    execution = SimpleNamespace(events=events, policy=SimpleNamespace(action=action))
+    prior = types.Turn.model_construct(graph_context_execution=execution)
+    monkeypatch.setattr(repository, "get_turn", lambda *_: prior)
+    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: {"attachments": [{"kind": "completion"}]})
+    kind = {"claim": "related_page_claim", "other_claim": "session_record_claim"}.get(mode, "discussion")
+    pins = destination._discussion(None, WORLD, uuid4(), "discussion" if kind == "discussion" else "source_grounded",
+                                   [{"kind": kind}])
+    if mode in ("unbound", "multiple", "competing", "action", "other_claim"):
+        assert pins is None
+        return
+    assert pins == [page]
+    previous = SimpleNamespace(world_id="elsewhere" if mode == "world" else WORLD,
+        document_id=uuid4() if mode == "different" else page.document_id,
+        object_revision=3 if mode == "stale" else 2,
+        content_sha256="0" * 64 if mode == "content" else page.content_sha256)
+    if mode in ("same", "claim"):
+        destination._verify_reads(pins, previous)
+    else:
+        with pytest.raises(ApplicationStateConflictError):
+            destination._verify_reads(pins, previous)
