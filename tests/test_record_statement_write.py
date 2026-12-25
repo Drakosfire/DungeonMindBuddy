@@ -279,7 +279,6 @@ def test_subject_omits_unverifiable_extension_without_exposing_details(converted
     saved = api.post(CONFIRM, json=packet)
     assert saved.status_code == 200, saved.text
     revision = saved.json()["result"]["receipt"]["published_revision_id"]
-    lane.allow_catalog_reads()
     url = f"/api/live/source-statements/{lane.world.world_id}/subjects/{lane.ids['B']}"
     params = {"revision_id": revision, "campaign_id": lane.selection.campaign_id}
     opened = api.get(url, params=params)

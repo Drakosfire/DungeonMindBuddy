@@ -770,6 +770,12 @@ def read_subject(*, managed_world_id, campaign_id, revision_id, entity_id, princ
     bound = native.binding(managed_world_id)
     space = bound["native_world_id"]
     repo = native.repository()
+    from .record_statement_read import open_subject
+
+    with open_subject(repo, bound, principal, managed_world_id, revision_id, campaign_id, entity_id) as active:
+        if active is not None:
+            records, subject = active
+            return _collect_subject(space, revision_id, campaign_id, entity_id, subject, records.bundle)
     pinned = _context(repo, space, revision_id, campaign_id, principal.role)
     read = pinned[0]
     subject = EntityReadService().get_complete_entity(read, entity_id)
@@ -778,6 +784,13 @@ def read_subject(*, managed_world_id, campaign_id, revision_id, entity_id, princ
 
 def _subject_bundles(repo, space, revision_id, campaign_id, entity_id, principal, pinned, subject):
     """Use the subject and evidence view from the same admitted context."""
+    return _collect_subject(
+        space, revision_id, campaign_id, entity_id, subject,
+        lambda key: _bundle(repo, space, revision_id, campaign_id, key, principal.role, pinned=pinned),
+    )
+
+
+def _collect_subject(space, revision_id, campaign_id, entity_id, subject, read_bundle):
     gaps = [] if subject.completeness.status == "complete" else ["subject_read_partial"]
     links = [
         a
@@ -789,15 +802,7 @@ def _subject_bundles(repo, space, revision_id, campaign_id, entity_id, principal
     bundles = []
     for statement_id in sorted({a.subject_entity_id for a in links}):
         try:
-            bundle = _bundle(
-                repo,
-                space,
-                revision_id,
-                campaign_id,
-                statement_id,
-                principal.role,
-                pinned=pinned,
-            )
+            bundle = read_bundle(statement_id)
             expected_links = [
                 a.assertion_id for a in links if a.subject_entity_id == statement_id
             ]

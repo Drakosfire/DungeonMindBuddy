@@ -223,6 +223,14 @@ receipt, the selected evidence and the exact parent. An old confirmation
 packet can recover an existing save after conversion. If the edit was
 never saved, prepare it again to review the record change.
 
+For [subject discovery](../../apps/live_control_server/services/record_statement_read.py),
+read the subject's incoming links and only the statements they admit in the
+selected campaign, role and revision. A missing proof makes the result
+partial. Keep verified siblings and omit unavailable text. Check the binding,
+current document policy and shared source epoch before returning the result.
+[Subject tests](../../tests/test_record_statement_read.py) use the same isolated
+Core and application fixtures as the statement writer.
+
 For a passage added before conversion, keep the extension ID in the
 statement proof. The internal packet binds both the original source and
 the extension receipt. Only the extension owns that span. Recovery checks

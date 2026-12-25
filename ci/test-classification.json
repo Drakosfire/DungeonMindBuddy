@@ -1667,6 +1667,7 @@
       "tests/test_recap_write_mechanical_payload.py",
       "tests/test_recap_write_output_schema.py",
       "tests/test_record_proposal_admission.py",
+      "tests/test_record_statement_read.py",
       "tests/test_record_statement_write.py",
       "tests/test_registered_extraction_failure_evidence.py",
       "tests/test_registered_known_entity_context.py",

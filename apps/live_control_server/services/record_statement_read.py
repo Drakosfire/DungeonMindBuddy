@@ -1,0 +1,110 @@
+"""Discover statements from one subject's admitted links at a retained revision."""
+
+from contextlib import contextmanager
+
+from dungeonmind.domain.errors import DungeonMindError
+from dungeonmind.infrastructure.postgres.record_entity import open_record_object_if_active
+
+from application_state.errors import ApplicationStateError
+
+from ..integrations.dungeonmind import native_registry_source as native
+from ..models.native_graph_inspection import InspectionPin
+from . import source_statements as service
+from .hosted_native_graph_access import require_explorer_access
+from .native_graph_record_assertion import _options
+
+
+class RecordStatements:
+    """Keep one authorization scope across independently opened evidence views."""
+
+    def __init__(self, repo, bound, principal, pin):
+        self.repo = repo
+        self.bound = bound
+        self.principal = principal
+        self.pin = pin
+        self.epoch = None
+        self.documents = {}
+
+    def _sources(self, space, sources):
+        projected = native.project_current_document_sources(space, sources)
+        for source, result in zip(sources, projected, strict=True):
+            artifact, revision, origin = source
+            if origin is not None:
+                key = (artifact.source_artifact_id, revision.source_revision_id)
+                if self.documents.setdefault(key, (source, result)) != (source, result):
+                    raise PermissionError("Document authority changed")
+        return projected
+
+    @contextmanager
+    def open_object(self, key):
+        pin = self.pin
+        options = _options(self.bound, pin, self.principal, key)
+        options["source_projection"] = self._sources
+        with open_record_object_if_active(
+            self.repo.record_database, entity_id=key, expand_related=False, **options
+        ) as selected:
+            if selected is not None:
+                result = selected.complete
+                identity = result.identity
+                access = selected.support
+                if (
+                    (identity.space_id, identity.revision_id, identity.entity_id)
+                    != (pin.native_world_id, pin.revision_id, key)
+                    or (access.space_id, access.revision_id) != (pin.native_world_id, pin.revision_id)
+                    or result.found != (result.entity is not None)
+                    or (result.found and result.entity.entity_id != key)
+                ):
+                    raise PermissionError("Different object selected")
+                if self.epoch is None:
+                    self.epoch = access.source_view.epoch
+                if access.source_view.epoch != self.epoch:
+                    raise PermissionError("Source authority changed")
+            yield selected
+
+    def bundle(self, key):
+        with self.open_object(key) as selected:
+            if selected is None:
+                raise PermissionError("Statement storage changed")
+            return service._checked_bundle(
+                self.repo, self.pin.native_world_id, self.pin.revision_id, self.pin.campaign_id,
+                key, selected.complete, selected.support,
+            )
+
+    def check_release(self):
+        # Current host policy can change even when Core's epoch stays fixed.
+        space = self.pin.native_world_id
+        if self.documents:
+            sources, expected = zip(*self.documents.values(), strict=True)
+            if tuple(native.project_current_document_sources(space, sources)) != expected:
+                raise PermissionError("Document authority changed")
+        if self.repo.open_native_source_view(space).epoch != self.epoch:
+            raise PermissionError("Source authority changed")
+        require_explorer_access(self.principal, self.pin.managed_world_id)
+        if native.binding(self.pin.managed_world_id) != self.bound:
+            raise PermissionError("World binding changed")
+
+
+@contextmanager
+def open_subject(repo, bound, principal, managed_world_id, revision, campaign, entity_id):
+    """Only snapshot storage or an alternate repository may use the full reader."""
+    if type(repo) not in (native._GraphRepository, native.GraphReadRepository):
+        yield None
+        return
+    try:
+        if bound.get("managed_world_id") != managed_world_id:
+            raise PermissionError("World binding differs")
+        pin = InspectionPin(
+            managed_world_id=managed_world_id, native_world_id=bound["native_world_id"],
+            binding_version=bound["binding_version"], revision_id=revision,
+            scope_mode="campaign", campaign_id=campaign,
+        )
+        records = RecordStatements(repo, bound, principal, pin)
+        with records.open_object(entity_id) as selected:
+            subject = selected.complete if selected is not None else None
+        if subject is not None:
+            yield records, subject
+            records.check_release()
+            return
+    except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
+        raise service.StatementError("statement_read_unavailable", "Subject access unavailable") from exc
+    yield None
