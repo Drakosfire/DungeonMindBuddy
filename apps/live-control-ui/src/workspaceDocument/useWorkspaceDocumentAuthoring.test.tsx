@@ -374,6 +374,59 @@ describe("useWorkspaceDocumentAuthoring", () => {
     });
   }
 
+  it("records newly authoritative Markdown on a clean reopen for recovery", async () => {
+    const key = workspaceDocumentStorageKey(BUILD_DOC_ID);
+    const markdown = "```json\n{}\n```\n";
+    const readSnapshot = vi.fn().mockResolvedValue(buildSnapshot({markdown}));
+    const open = () => renderHook(() => useWorkspaceDocumentAuthoring({
+      documentId: BUILD_DOC_ID, surface: "build", kind: "worldbuilding_source", readSnapshot,
+    }));
+    const first = open();
+    await waitFor(() => expect(first.result.current.phase).toBe("ready_clean"));
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    expect(saved.exported_markdown_authoritative).toBe(true);
+    first.unmount();
+    localStorage.setItem(key, JSON.stringify({...saved, exported_markdown_authoritative: false}));
+    const peer = open();
+    await waitFor(() => expect(peer.result.current.phase).toBe("ready_clean"));
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+      exported_markdown_authoritative: true, exported_markdown: markdown,
+    });
+  });
+
+  it("allows conversation refresh after local save and clean peer open", async () => {
+    const key = workspaceDocumentStorageKey(BUILD_DOC_ID);
+    const snapshot = (revision: number, text: string) => {
+      const digest = String(revision).repeat(64);
+      const saved = verificationSnapshotForRevision(revision, digest, "fp-" + revision);
+      return {...saved, record: {...saved.record, world_id: "world"}, markdown: text,
+        committed_markdown: text, committed_content_sha256: digest};
+    };
+    const readSnapshot = vi.fn().mockResolvedValueOnce(snapshot(1, "One lamp."))
+      .mockResolvedValue(snapshot(2, "Two lamps."));
+    const receipt = commitReceiptForRevision(2, "2".repeat(64), "fp-2");
+    vi.mocked(commitTiptapMarkdownWrite).mockResolvedValue({
+      ...receipt, committed_record: {...receipt.committed_record, world_id: "world"},
+    });
+    const open = () => renderHook(() => useWorkspaceDocumentAuthoring({
+      documentId: BUILD_DOC_ID, surface: "build", kind: "worldbuilding_source", readSnapshot,
+    }));
+    const first = open();
+    await waitFor(() => expect(first.result.current.phase).toBe("ready_clean"));
+    act(() => first.result.current.setEditor(createEditor("Two lamps.")));
+    act(() => first.result.current.markDirty());
+    await act(async () => { await first.result.current.saveMarkdown(); });
+    await waitFor(() => expect(first.result.current.phase).toBe("ready_clean"));
+    const saved = localStorage.getItem(key)!;
+    expect(JSON.parse(saved).base_revision).toBe(2);
+    const peer = open();
+    await waitFor(() => expect(peer.result.current.phase).toBe("ready_clean"));
+    expect(localStorage.getItem(key)).toBe(saved);
+    readSnapshot.mockResolvedValue(snapshot(3, "Four lamps."));
+    await act(async () => { await first.result.current.refreshSavedPassage("world", () => true); });
+    expect(first.result.current.snapshot?.markdown).toBe("Four lamps.");
+  });
+
   async function runOverlappingSaveVerificationProof(resolveOrder: "AB" | "BA") {
     type PendingVerification = {
       resolve: (snapshot: WorkspaceDocumentSnapshot) => void;
@@ -1591,6 +1644,28 @@ describe("saved passage refresh", () => {
       loaded_revision:revision, markdown:text, committed_markdown:text,
       content_sha256:digest, committed_content_sha256:digest});
   };
+
+  it.each([false, true])("preserves a conversation refresh across a clean peer open (peer edit %s)", async edited => {
+    localStorage.clear();
+    const key = workspaceDocumentStorageKey(BUILD_DOC_ID);
+    const readSnapshot = vi.fn().mockResolvedValueOnce(committed(1)).mockResolvedValueOnce(committed(1))
+      .mockResolvedValueOnce(committed(2));
+    const open = () => renderHook(() => useWorkspaceDocumentAuthoring({
+      documentId: BUILD_DOC_ID, surface: "build", kind: "worldbuilding_source", readSnapshot,
+    }));
+    const first = open();
+    await waitFor(() => expect(first.result.current.phase).toBe("ready_clean"));
+    const original = localStorage.getItem(key)!;
+    const peer = open();
+    await waitFor(() => expect(peer.result.current.phase).toBe("ready_clean"));
+    expect(localStorage.getItem(key)).toEqual(original);
+    const dirty = JSON.stringify({...JSON.parse(original), dirty: true, exported_markdown: "Unsaved lamps."});
+    if (edited) localStorage.setItem(key, dirty);
+    await act(async () => { await first.result.current.refreshSavedPassage("world", () => true); });
+    expect(first.result.current.snapshot?.markdown).toBe(edited ? "Two lamps." : "Four lamps.");
+    if (edited) expect(localStorage.getItem(key)).toBe(dirty);
+    else expect(JSON.parse(localStorage.getItem(key)!).base_revision).toBe(2);
+  });
 
   it.each(["clean", "already dirty", "edited during read", "switched", "older", "unavailable"] as const)(
     "accepts only a newer snapshot for the same clean editor (%s)", async scenario => {

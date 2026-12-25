@@ -34,7 +34,7 @@ import {
 } from "../tiptap/state/tiptapLocalState";
 import { assertPersistedDraft, readDraftRecovery, writeVerifiedLocalState, type WorkspaceDraftRecoveryReview, appendDraftRecoveryCopies, readDraftRecoveryCopies, draftRecoveryJournalKey, type WorkspaceDraftRestoreReview } from "./workspaceDocumentRecovery";
 import { openWorkspaceDocumentAuthoringState } from "./openWorkspaceDocumentAuthoringState";
-import type { ReconcileLocalDraftResult } from "./reconcileLocalDraft";
+import { baseMatchesSnapshot, type ReconcileLocalDraftResult } from "./reconcileLocalDraft";
 import { verifyCommitReceiptAgainstSnapshot } from "./verifyCommitReceiptAgainstSnapshot";
 import {
   initialAuthoringMachineState,
@@ -367,14 +367,28 @@ export function useWorkspaceDocumentAuthoring(
       expectedRevisionRef.current = nextSnapshot.loaded_revision;
       setSnapshot(nextSnapshot);
       snapshotRef.current = nextSnapshot;
-      await draftWriter.write(opened.localState,()=>openGeneration===openGenerationRef.current && requestedDocument.current===args.documentId,admittedRaw);
+      const initial = opened.localState;
+      const guard = () => openGeneration === openGenerationRef.current && requestedDocument.current === args.documentId;
+      // Opening the same clean revision is a read. Re-serializing it can
+      // change timestamps or Markdown formatting and invalidate a peer's save.
+      if (opened.reconciliation.kind === "clean-match" && stored && !stored.dirty && !initial.dirty
+          && stored.schema_version === initial.schema_version && stored.surface === initial.surface
+          && baseMatchesSnapshot(stored, nextSnapshot)
+          && (initial.exported_markdown_authoritative || stored.exported_markdown_authoritative
+            ? JSON.stringify({...initial, created_at: stored.created_at, updated_at: stored.updated_at,
+                last_local_save_at: stored.last_local_save_at}) === admittedRaw
+            : true)) {
+        await draftWriter.run(() => {}, {expectedRaw: admittedRaw, guard});
+      } else {
+        await draftWriter.write(initial, guard, admittedRaw);
+      }
       if(openGeneration!==openGenerationRef.current || requestedDocument.current!==args.documentId)return;
-      localStateRef.current = opened.localState;
-      setLocalState(opened.localState);
+      localStateRef.current = initial;
+      setLocalState(initial);
       setDocumentKey(
-        `${args.documentId}:${nextSnapshot.loaded_revision}:${opened.localState.dirty ? "dirty" : "clean"}`,
+        `${args.documentId}:${nextSnapshot.loaded_revision}:${initial.dirty ? "dirty" : "clean"}`,
       );
-      dispatch({ type: "OPEN_READY", dirty: opened.localState.dirty });
+      dispatch({ type: "OPEN_READY", dirty: initial.dirty });
       return true;
     } catch (loadError) {
       if (openGeneration !== openGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
