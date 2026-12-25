@@ -318,6 +318,7 @@ def conversation_work(choice, probabilities):
 
 
 _DRAFT_LABELS = {"build": "page", "plan": "adventure plan", "play": "scene", "workspace": "document"}
+DOCUMENT_PREVIEW = "preview_document"
 SAVED_ONLY = "read_saved_work"
 SAVED_WITH_SOURCE = "read_saved_work_and_source"
 DRAFT_ONLY = "read_current_draft"
@@ -378,7 +379,7 @@ SUGGESTIONS_WITH_SOURCE = frozenset((ADVENTURE_EDIT_WITH_SOURCE, BUILD_EDIT_WITH
 
 
 def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None,
-                        suggestion_origin=None, editable_chat=False, accent_previews=False):
+                        suggestion_origin=None, editable_chat=False, accent_previews=False, document_read=None):
     """Project the offered intent labels and definitions from the owning contract."""
     if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
         raise ValueError("Draft context belongs to a World opening")
@@ -443,6 +444,13 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
         menu.update(SUGGESTIONS_BY_ORIGIN[suggestion_origin])
     if capabilities and plan_operation is None:
         menu.update(capability_choices(capabilities))
+    if document_read == "named_v2":
+        if surface != "world" or EDIT_DOCUMENT.key not in menu or PASSAGE.key not in menu:
+            raise ValueError("Document preview requires both World edit destinations")
+        menu[DOCUMENT_PREVIEW] = (
+            "Show how a saved document would look with a proposed change, without saving. "
+            "Read the document named by the author or identified in dialogue and show the revised text in chat."
+        )
     return menu
 
 
@@ -465,7 +473,7 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
     menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities,
                                draft_origin=draft_origin, saved_origin=saved_origin, suggestion_origin=suggestion_origin,
                                editable_chat=world_opening_version in ("v3", "v4"),
-                               accent_previews=world_opening_version == "v4")
+                               accent_previews=world_opening_version == "v4", document_read=document_read)
     # V2 changes only the meaning presented to Jev. The same optional reads
     # and actions are admitted and decoded for both versions.
     if world_opening_version in ("v2", "v3", "v4"):
@@ -528,6 +536,16 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
         menu[PASSAGE.preview_key] = (
             "Preview a correction to an original account that must first be discovered. "
             "For a preview of wording in a document identified by title, choose read_source."
+        )
+    elif document_read == "named_v2":
+        menu["read_source"] += " Read a named saved document for advice or critique about its actual wording."
+        menu["discuss"] += (
+            " Use conversation alone when the material is supplied or lookup is forbidden. "
+            "For advice needing text from a named page choose read_source."
+        )
+        menu[PASSAGE.preview_key] = (
+            "Find which original account recorded a fact and preview correcting that source. "
+            "For a known document or a wording change use preview_document."
         )
     if surface == "world" and state.get("attached_references"):
         menu["read_source"] += (
