@@ -867,6 +867,7 @@
       "tests/test_native_graph_record_prepare.py",
       "tests/test_native_graph_record_recovery.py",
       "tests/test_native_graph_record_review.py",
+      "tests/test_native_graph_record_undo.py",
       "tests/test_vnext_neighborhood_bounds.py",
       "tests/test_native_ingest_review_context.py",
       "tests/test_native_object_retrieval.py",
