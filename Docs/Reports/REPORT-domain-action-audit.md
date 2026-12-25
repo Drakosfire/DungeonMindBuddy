@@ -150,6 +150,16 @@ Signed-in Home smoke test in the isolated 8921 World. The same request asked for
 
 These observations cover one signed-in workflow. Incomplete search and Elderwyld benchmark outcomes remain separate.
 
+### A page title after a passage clarification
+
+**Open · pending work and original passage discovery.** In the signed-in test World, Home had asked which page contained the original account. After the discovery fix, the GM resumed that same thread in Build and answered with just the visible title. The prior instruction explicitly requested a preview before saving.
+
+Both Jev calls included the entire previous exchange. The first divergent vote was Remember (0.68, Change 0.18), followed by read_source (0.68). Retrieval reported gaps. Luna returned an unbound sentence in discussion, omitting the location from the original. No passage preview, Apply control or write. Trace 0a369fd4-4091-42f6-80a8-4ecf0e68c3ce on #9156, 4.323 s, three Jev calls (4,774 input, 822 output, estimated $0.000201) and one Luna call (1,085 input, 393 output, cost unknown).
+
+The earlier question predates #9153. The same state gap remains in [conversation_passage.py](../../apps/live_control_server/services/conversation_passage.py). When comparison returns discovery_required or discovery_limit, _prepare returns prose and None. execute_page closes a rejected transition. This differs from PendingPassage, which retains concrete candidates. #9158 fixes the test votes to Change and preview_revise_passage, proving the writer can receive the original instruction and passage if routed correctly. That test cannot demonstrate a real title-only vote.
+
+Verify a typed request for missing page identity, preserving the original preview or edit, GM correction, World and authorization. Resolve the answer against current pages, permit a new topic or cancellation, and check stale or ambiguous targets. A title alone cannot convert preview into permission to save. Keep historical outcomes unchanged.
+
 ### Formatted titles and tied Domain votes
 
 [Visible titles #9146](https://github.com/Drakosfire/DungeonMindBuddy/pull/9146) [deployed as #9147](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51794648476). Discovery and narrowing use readable inline text. The previous code missed a formatted title on narrowing and accepted four link or image metadata terms as leads. The plain control passed. Both updated trees passed 169 controlled tests, including distinct IDs for matching labels.
