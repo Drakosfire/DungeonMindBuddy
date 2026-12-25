@@ -122,4 +122,17 @@ try {
    await display.getByText(/finish_retrieval · Timing/).waitFor({timeout:2000})
   }
  }
+ const narrowed=call('requested_work',['propose_build_edit','discuss'])
+ const outcome='The result vote selected a chat reply. Continue in chat without an editor suggestion.'
+ narrowed.application=[{operation:'Action resolution',outcome,dispatch_ms:3}]
+ await page.locator('#load').click()
+ await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls:[calls[0],narrowed],
+  trace:{schema:'dmb_turn_context_trace_v1',observations:[]},gaps:[]}))
+ await page.locator('#parse').click()
+ assert.equal(await page.locator('#flow button').count(),4)
+ await page.locator('#flow').getByText(/Action ·/).click()
+ assert.match(await display.innerText(),/Propose build edit/i)
+ assert.ok((await display.innerText()).includes(outcome))
+ await page.selectOption('#view',{label:'Full flow'})
+ assert.equal(await display.getByText(outcome,{exact:true}).count(),1)
 }finally{await browser.close()}

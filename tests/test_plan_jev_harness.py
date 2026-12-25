@@ -2527,6 +2527,17 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             service.open_conversation_draft(*scope, draft_number=3 if expected else 1)
         return
     if placement:
+        from apps.live_control_server.services.provider_transcript import read_transcript
+        trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+        resolutions = [(call, step) for call in read_transcript(trace)["calls"]
+                       for step in call.get("application", []) if step["operation"] == "Action resolution"]
+        if placement in ("split_source", "correct_source", "correct"):
+            (call, step), = resolutions
+            assert "requested_work" in json.loads(call["request"])["questions"]
+            assert ("Action vote" if placement == "split_source" else "chat reply") in step["outcome"]
+            assert ("Source lookup" if source else "Continue in chat") in step["outcome"]
+        else:
+            assert not resolutions
         assert len(service.list_turns(world, wire.adapter.turn.conversation_id)) == 1
         assert result["saved_turn"] == replay["saved_turn"] == saved
         assert saved["provenance"]["primary_work"]["resolution"] == "absent"
