@@ -29,14 +29,19 @@ def _discussion(conn, world, key, context, segments):
         return None
     reads = records(execution)
     kinds = {s.get("kind") for s in segments}
+    # A hypothetical suggestion is reply prose. Actual proposals carry a
+    # capability or action attachment and remain boundaries below.
+    chat_only = (context == ("creative_proposal" if "proposal" in kinds else "discussion")
+                 and kinds and kinds <= {"discussion", "proposal"})
     if not reads:
         if (len(choices) != 1 or choices[0].operation != "finish_retrieval"
-                or context != "discussion" or kinds != {"discussion"}):
+                or not chat_only):
             return None
     else:
-        if (len(reads) != 1 or not kinds <= {"discussion", "related_page_claim"}
-                or context not in ("discussion", "source_grounded", "authored_grounded")
-                or (context == "authored_grounded" and "related_page_claim" not in kinds)
+        cited = (context == "authored_grounded" and "related_page_claim" in kinds
+                 and kinds <= {"discussion", "proposal", "related_page_claim"})
+        legacy = context == "source_grounded" and kinds <= {"discussion", "related_page_claim"}
+        if (len(reads) != 1 or not (chat_only or cited or legacy)
                 or choices[0].operation != "discover_more"):
             return None
         read, = reads
