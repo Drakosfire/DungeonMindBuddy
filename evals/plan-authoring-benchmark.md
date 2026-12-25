@@ -449,7 +449,8 @@ on replay. A changed campaign or stale page must prevent the edit. Controlled
 action tests do not establish model choice or signed-in coverage.
 
 For an append that mentions another page in the body, bind the named destination
-and exact replacement separately. Exercise quoted text and a separate unquoted block, check
+and exact replacement separately. Exercise quoted text and a separate unquoted block with both plain and quoted
+destination titles. Check
 the referenced page stays untouched and reverse the append. Competing targets
 and partial quoted passages must leave both pages unchanged.
 
