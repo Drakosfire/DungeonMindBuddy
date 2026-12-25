@@ -230,6 +230,14 @@ class LiteralAppend:
                 or message.find(self.text) != message.rfind(self.text)):
             raise Conflict("Unverified append content")
         before, _, after = message.partition(self.text)
+        # Verify the complete verbatim field supplied by the writer. Never
+        # infer a destination from quoting or use a title alone as content.
+        if (not any(before.endswith(left) and after.startswith(right)
+                    and left not in self.text and right not in self.text
+                    for left, right in (("“", "”"), ("‘", "’"), ('"', '"')))
+                or any(self.text.strip().casefold() == title.strip().casefold()
+                       for title in self.candidates.values())):
+            raise Conflict("No independent literal append evidence")
         outside = mentioned_pages(before, titles) | mentioned_pages(after, titles)
         inside = mentioned_pages(self.text, titles)
         if len(outside) != 1 or inside != mentions - outside:

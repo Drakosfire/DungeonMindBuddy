@@ -1630,7 +1630,7 @@ def test_document_title_question(chat, mode):
 
 @pytest.mark.parametrize("message", [
     "Append ‘See Maelthor.’ to Mirathorn.",
-    "At the end of Mirathorn add this paragraph: See Maelthor.",
+    "At the end of Mirathorn add this paragraph: “See Maelthor.”",
 ])
 def test_competing_append(chat, message):
     chat.vote = "edit_document"
@@ -1647,7 +1647,8 @@ def test_competing_append(chat, message):
     assert chat.read().markdown == OLD
 
 
-@pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated"])
+@pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated",
+                                  "swapped", "bare", "quoted_target", "fragment"])
 def test_competing_append_refuses(chat, case):
     chat.vote = "edit_document"
     message = "Append ‘See Maelthor.’ to Mirathorn."
@@ -1657,9 +1658,16 @@ def test_competing_append_refuses(chat, case):
         message += " Or Maelthor?"
     if case == "repeated":
         message += " See Maelthor."
-    chat.edit = dict(target="named", title="Maelthor" if case == "reversed" else "Mirathorn",
+    if case == "bare":
+        message = "Append See Maelthor. to Mirathorn."
+    if case == "quoted_target":
+        message = "Append See Maelthor. to “Mirathorn”"
+    if case == "fragment":
+        message = "Append ‘See Maelthor. Or wait.’ to Mirathorn."
+    swapped = case in ("swapped", "quoted_target")
+    chat.edit = dict(target="named", title="Maelthor" if swapped or case == "reversed" else "Mirathorn",
                      operation="append", original="", requires_recap=case == "campaign",
-                     replacement="See Maelthor!" if case == "invented" else "See Maelthor.")
+                     replacement="Mirathorn" if swapped else "See Maelthor!" if case == "invented" else "See Maelthor.")
     other = chat.read(chat.unrelated)
     saved = chat.post("plan", message)
     assert "saved_document" not in saved and chat.read().markdown == OLD

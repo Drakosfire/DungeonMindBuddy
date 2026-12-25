@@ -521,7 +521,7 @@ These are hosted observations before the fix, separate from Elderwyld.
 
 When multiple page titles match, the edit writer receives the mentioned
 titles and admitted dialogue without page bodies. It can supply a named
-destination and verbatim append or clarify. The service checks the exact
+destination and a complete quoted append or clarify. The service checks the exact
 insertion against the request, separates title occurrences inside and
 outside it, and rechecks the same identities at commit. A title in the
 insertion alone cannot authorize a write. Other edits with competing
