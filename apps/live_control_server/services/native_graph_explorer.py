@@ -1437,6 +1437,35 @@ def _committed_response(
     return response
 
 
+def _reserve_operation(store, payload, request_json, bound, dispatch):
+    """Reserve the exact input and worker recovery pointer under one journal lock."""
+    operation_id = payload["operation_id"]
+    if store.operation_count() >= store.max_operations:
+        raise NativeGraphExplorerError(
+            "operation_limit_reached",
+            "This World has reached its retained native graph operation limit.",
+            409,
+        )
+    store.reserve_operation(
+        operation_id=operation_id,
+        native_world_id=bound["native_world_id"],
+        binding_version=bound["binding_version"],
+        expected_revision_id=payload["expected_revision_id"],
+        request_json=request_json,
+        updated_at=_now(),
+    )
+    if dispatch is not None:
+        store.bind_turn(dispatch)
+    record = store.get_operation(operation_id)
+    if record is None:
+        raise NativeGraphExplorerError(
+            "operation_journal_unavailable",
+            "The operation reservation could not be read back.",
+            503,
+        )
+    return record
+
+
 def prepare(
     request: NativeGraphExplorerPrepareRequest,
     principal: NativeGraphPrincipal,
@@ -1512,29 +1541,7 @@ def prepare(
                         "message": "That directed native relationship already exists. Existing independent assertions were left unchanged.",
                         "graph": graph_value,
                     }
-                if store.operation_count() >= store.max_operations:
-                    raise NativeGraphExplorerError(
-                        "operation_limit_reached",
-                        "This World has reached its retained native graph operation limit.",
-                        409,
-                    )
-                store.reserve_operation(
-                    operation_id=operation_id,
-                    native_world_id=bound["native_world_id"],
-                    binding_version=bound["binding_version"],
-                    expected_revision_id=payload["expected_revision_id"],
-                    request_json=request_json,
-                    updated_at=_now(),
-                )
-                if dispatch is not None:
-                    store.bind_turn(dispatch)
-                record = store.get_operation(operation_id)
-                if record is None:
-                    raise NativeGraphExplorerError(
-                        "operation_journal_unavailable",
-                        "The operation reservation could not be read back.",
-                        503,
-                    )
+                record = _reserve_operation(store, payload, request_json, bound, dispatch)
 
             if record["prepared"] is not None and record["status"] == "unknown":
                 return _status_response(
