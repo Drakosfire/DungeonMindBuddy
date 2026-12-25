@@ -188,7 +188,10 @@ def _owner_resolver(body: AgentTurnRequest) -> Mapping[str, Any] | None:
     return {"kind": "world", "id": record.world_id, "name": record.name}
 
 
-def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None) -> AgentTurnResolvedWork:
+def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None, *,
+                         discussion_read: bool = False) -> AgentTurnResolvedWork:
+    from apps.live_control_server.services.build_related_pages import readable_page_class
+
     locator = body.origin_work.work if body.origin_work else body.primary_work
     if (locator is None or locator.kind != "build" or body.surface.surface_id != "build"
         or owner is None or owner.get("kind") != "world" or not owner.get("id")):
@@ -204,7 +207,8 @@ def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None
         or record.document_id != locator.object_id or record.revision != locator.expected_revision
         or snapshot.loaded_revision != record.revision
         or digest != snapshot.content_sha256 or digest != locator.expected_content_sha256
-        or record.source_domain != "worldbuilding" or not record.document_class
+        or record.source_domain != "worldbuilding"
+        or not readable_page_class(record, plain=bool(discussion_read and body.origin_work and body.world_question))
         or record.authority_state not in {"draft", "reviewed", "canonical"}
         or record.visibility_state not in {"internal", "player_safe"}):
         raise AgentTurnServiceError("The saved Build source changed or is not available in this World", code="build_source_unavailable", status_code=409)
@@ -2769,6 +2773,7 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
             pointer_store=HermesSessionPointerStore(session_dir()),
             owner_resolver=_owner_resolver,
             work_resolver=_work_resolver,
+            build_discussion_resolver=lambda body, owner: _build_work_resolver(body, owner, discussion_read=True),
             historical_work_resolver=_historical_work_resolver,
             graph_resolver=_graph_resolver,
             plan_graph_resolver=lambda turn, owner, work, receipt, parent_span_id, frozen_source_scope=None: _plan_context_resolver(

@@ -422,6 +422,27 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
         saved_origin=origin, saved_markdown=markdown)
 
 
+@pytest.mark.parametrize("stale", [False, True])
+def test_focused_plain_build_page(application_state_dsn, monkeypatch, tmp_path, request, stale):
+    from hashlib import sha256
+    from tests.page_fixtures import create_page_fixture, save_page
+    from tests.hosted_world_discussion import hosted_discussion
+
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Bell",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    body = "A secret lantern flickers. ![Sky](dmb-media:private-locator)"
+    saved = save_page(tmp_path, page.document_id, body)
+    origin = dict(work=dict(kind="build", object_id=str(page.document_id),
+        expected_revision=saved.revision, expected_content_sha256=sha256(body.encode()).hexdigest()))
+    if stale:
+        save_page(tmp_path, page.document_id, "Changed before reading.")
+    with hosted_discussion(monkeypatch) as boundary:
+        _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build",
+            "saved_stale" if stale else "saved_read", request, saved_origin=origin,
+            message_override="What happens here?", hosted=boundary, real_saved_page=True)
+
+
 def test_world_discussion_preview_without_proposal(application_state_dsn, monkeypatch, tmp_path, request):
     from hashlib import sha256
     from application_state.engine import connect
@@ -1169,7 +1190,7 @@ def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, requ
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
-                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
+                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
                       inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
@@ -1889,8 +1910,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                                 placement == "stale", decisions, forbidden)
     if wants_saved:
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
-        saved_reader = _install_saved_read(monkeypatch, agent, world, surface, saved_origin, saved_markdown,
-                                           evidence == "saved_stale", decisions, forbidden)
+        if real_saved_page:
+            from unittest.mock import Mock as ReaderMock
+            saved_reader = ReaderMock(wraps=agent.get_committed_page_snapshot)
+            monkeypatch.setattr(agent, "get_committed_page_snapshot", saved_reader)
+        else:
+            saved_reader = _install_saved_read(monkeypatch, agent, world, surface, saved_origin, saved_markdown,
+                                               evidence == "saved_stale", decisions, forbidden)
     from apps.live_control_server.routes import conversation_library
     if hosted:
         app, owner_headers = hosted
