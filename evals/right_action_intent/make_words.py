@@ -44,3 +44,23 @@ def make_words(action, domain):
         "option_descriptions": {key: DESCRIPTIONS[key] for key in work.options},
     })
     return action.model_copy(update={"questions": (rewritten, *rest)})
+
+
+REQUEST_FIRST = (
+    "Requested help: Make. Identify the user's instruction separately from the material they supplied. "
+    "If they only provide material, choose discuss unless an earlier user instruction is still waiting "
+    "for that material. A completed task, a request for information or an assistant suggestion is not "
+    "a request to create a document. "
+    "When asked to create a named document, choose write_document even without the word save. "
+    "Questions and ideas requested inside it are content. Respect chat-only requests, corrections and cancellations."
+)
+
+
+def request_first(action, domain):
+    """Second comparison. Hold the first experiment's descriptions fixed."""
+    if domain != "make":
+        return action
+    work, *rest = make_words(action, domain).questions
+    return action.model_copy(update={
+        "questions": (work.model_copy(update={"question": REQUEST_FIRST}), *rest),
+    })

@@ -66,3 +66,20 @@ def test_make_preserves_restricted_menu():
     keys = ("discuss", "read_source")
     work = make_words(ballot("make", keys), "make").questions[0]
     assert work.options == tuple(work.option_descriptions) == keys
+
+
+@pytest.mark.parametrize("domain", DEFINITIONS)
+def test_request_first_only_changes_make_instructions(domain):
+    from evals.right_action_intent.make_words import make_words, request_first, REQUEST_FIRST
+
+    original = ballot(domain, ("discuss", "write_document"))
+    changed = request_first(original, domain)
+    if domain != "make":
+        assert changed is original
+        return
+    prior = make_words(original, domain)
+    first, *rest = changed.questions
+    assert first.question == REQUEST_FIRST != prior.questions[0].question
+    assert changed.model_copy(update={"questions": (
+        first.model_copy(update={"question": prior.questions[0].question}), *rest
+    )}) == prior
