@@ -122,14 +122,14 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
     with hosted_discussion(monkeypatch) as (app, headers):
         app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Wire(), decision_api_key="synthetic")
 
-        async def send(method, path, **kwargs):
+        async def send(method, path, *, status=200, **kwargs):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["Origin"],
                                          headers=headers) as client:
                 response = await client.request(method, path, **kwargs)
-                assert response.status_code == 200, (calls, response.text[:480])
+                assert response.status_code == status, (calls, response.text[:480])
                 return response.json()
 
-        def post(surface="workspace", message=MESSAGE, *, previous=None, answer=None, repeat=False):
+        def post(surface="workspace", message=MESSAGE, *, previous=None, answer=None, repeat=False, status=200):
             if not repeat:
                 key = str(uuid4())
                 pointer = service.get_world_pointer(WORLD)
@@ -146,9 +146,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                                        focus=dict(kind="none", campaign_id=None, session_id=None)))
                 if hasattr(scenario, "selection"):
                     scenario.payload["authored_references"] = scenario.selection
-            data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload,
+            data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload, status=status,
                                     headers={"Prefer": "return=saved-turn"}))
-            return data["saved_turn"]
+            return data["saved_turn"] if status == 200 else data["detail"]
 
         def undo(turn):
             return asyncio.run(send("POST", f"{URL}/{turn['conversation_id']}/turns/{turn['turn_id']}/undo"))
@@ -1715,3 +1715,42 @@ def test_competing_append_apostrophe(chat, name):
     assert chat.read().markdown.endswith(f"See {name}.")
     assert chat.read(other).markdown == "Untouched"
     chat.undo(saved)
+
+
+@pytest.mark.parametrize("change", ["ownership", "competing_save", "same_text_new_revision"])
+def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
+    from apps.live_control_server.services import conversation_document_undo, hosted_native_graph_access
+
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    saved = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    assert chat.read().markdown == NEW
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="previous", title=None)
+    command = conversation_document_undo._command
+    expected = []
+
+    def intervene(*args, **kwargs):
+        result = command(*args, **kwargs)
+        if change == "ownership":
+            monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner", lambda world: "peer")
+        else:
+            chat.save(OTHER)
+            if change == "same_text_new_revision":
+                chat.save(NEW)
+        expected.append(chat.read().object_revision)
+        return result
+
+    monkeypatch.setattr(conversation_document_undo, "_command", intervene)
+    revoked = change == "ownership"
+    reply = chat.post("workspace", "Undo that.", previous=saved, status=403 if revoked else 200)
+    if revoked:
+        assert reply["code"] == "conversation_access_unavailable"
+    else:
+        assert "left the documents unchanged" in reply["assistant_text"]
+        assert chat.post(repeat=True)["turn_id"] == reply["turn_id"]
+    assert not reply.get("document_reversal")
+    assert expected == [chat.read().object_revision]
+    assert chat.read().markdown == (OTHER if change == "competing_save" else NEW)
+    original = library.read_active_messages(WORLD)["messages"][0]["saved_document"]["change"]
+    assert not original.get("undo")
