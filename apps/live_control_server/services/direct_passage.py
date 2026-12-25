@@ -60,9 +60,9 @@ def _snapshot(world_id, search, leads=None):
                 leads = revision_discovery.direct_page_leads(conn, world_id, search)
                 if not isinstance(leads, RevisionLeads):
                     return leads
-            elif pages.prose_catalog_digest(conn, world_id) != leads.page_catalog_sha256:
+            elif pages.prose_catalog_digest(conn, world_id, direct=True) != leads.page_catalog_sha256:
                 return "stale"
-            passages = revision_selection.current_passages(conn, world_id, leads)
+            passages = revision_selection.current_passages(conn, world_id, leads, direct=True)
             if isinstance(passages, str):
                 return passages
             # The host keeps exact locators in leads. Subsequent choices and wording
@@ -89,7 +89,7 @@ async def compare(action, *, world_id, message, dialogue, authorize):
         # overflows. Keep every exchange for selection and wording.
         check_access()
         with pages.page_read_snapshot() as conn:
-            titles = pages.saved_prose_titles(conn, world_id)
+            titles = pages.saved_prose_titles(conn, world_id, direct=True)
         # A title nominates candidates only. Keep co-mentioned titles together.
         names = revision_discovery.title_labels(titles).values()
         search = [message]

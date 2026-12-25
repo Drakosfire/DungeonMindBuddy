@@ -1106,7 +1106,7 @@ def commit_verified_paragraph(conn, *, world_id, target, replacement, authorize_
     from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
 
     saved = pages.lock_saved_page(conn, target.document_id, world_id=world_id)
-    current = pages.saved_prose_snapshot(conn, target.document_id, world_id=world_id)
+    current = pages.saved_prose_snapshot(conn, target.document_id, world_id=world_id, direct=True)
     if (current is None or current.dirty or current.recap_session is not None
             or current.object_revision != target.object_revision
             or current.work_revision_id != target.work_revision_id
