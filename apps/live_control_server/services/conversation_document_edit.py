@@ -1,6 +1,5 @@
 """One bounded body edit under the existing Page transaction."""
 
-from typing import Literal
 from unicodedata import category
 
 from application_state.agent_conversation.revision_destination import named_original
