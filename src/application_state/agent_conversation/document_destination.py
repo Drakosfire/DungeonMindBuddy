@@ -254,8 +254,11 @@ class LiteralAppend:
         if pair in delimiters:
             fragments = (before[:-1], self.text, after[1:])
         else:
-            # No wrapper is required. If quotation syntax is present we
-            # must still prove the whole quoted field, never a fragment.
+            # Compare the typed value to the complete supplied block. An
+            # arbitrary substring could be part of the destination clause.
+            _, separator, block = message.partition("\n")
+            if not separator or block.strip() != self.text:
+                raise Conflict("No complete literal append block")
             fragments = (message,)
         content = _literal_content(self.text)
         if (any(map(_additional_delimiter, fragments)) or not content
