@@ -374,6 +374,26 @@ describe("useWorkspaceDocumentAuthoring", () => {
     });
   }
 
+  it("records newly authoritative Markdown on a clean reopen for recovery", async () => {
+    const key = workspaceDocumentStorageKey(BUILD_DOC_ID);
+    const markdown = "```json\n{}\n```\n";
+    const readSnapshot = vi.fn().mockResolvedValue(buildSnapshot({markdown}));
+    const open = () => renderHook(() => useWorkspaceDocumentAuthoring({
+      documentId: BUILD_DOC_ID, surface: "build", kind: "worldbuilding_source", readSnapshot,
+    }));
+    const first = open();
+    await waitFor(() => expect(first.result.current.phase).toBe("ready_clean"));
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    expect(saved.exported_markdown_authoritative).toBe(true);
+    first.unmount();
+    localStorage.setItem(key, JSON.stringify({...saved, exported_markdown_authoritative: false}));
+    const peer = open();
+    await waitFor(() => expect(peer.result.current.phase).toBe("ready_clean"));
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+      exported_markdown_authoritative: true, exported_markdown: markdown,
+    });
+  });
+
   it("allows conversation refresh after local save and clean peer open", async () => {
     const key = workspaceDocumentStorageKey(BUILD_DOC_ID);
     const snapshot = (revision: number, text: string) => {

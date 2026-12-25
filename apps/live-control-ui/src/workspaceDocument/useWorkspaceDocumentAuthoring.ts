@@ -373,7 +373,11 @@ export function useWorkspaceDocumentAuthoring(
       // change timestamps or Markdown formatting and invalidate a peer's save.
       if (opened.reconciliation.kind === "clean-match" && stored && !stored.dirty && !initial.dirty
           && stored.schema_version === initial.schema_version && stored.surface === initial.surface
-          && baseMatchesSnapshot(stored, nextSnapshot)) {
+          && baseMatchesSnapshot(stored, nextSnapshot)
+          && (initial.exported_markdown_authoritative || stored.exported_markdown_authoritative
+            ? JSON.stringify({...initial, created_at: stored.created_at, updated_at: stored.updated_at,
+                last_local_save_at: stored.last_local_save_at}) === admittedRaw
+            : true)) {
         await draftWriter.run(() => {}, {expectedRaw: admittedRaw, guard});
       } else {
         await draftWriter.write(initial, guard, admittedRaw);
