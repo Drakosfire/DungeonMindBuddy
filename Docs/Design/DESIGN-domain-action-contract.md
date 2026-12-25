@@ -50,3 +50,18 @@ Before retiring a duplicate decision, prove both positive execution and negative
 ## Typed arguments
 
 After Jev chooses a capability, resolve arguments from the current request and complete admitted conversation using one typed contract for all phrasings. A host may verify literal provenance, supported values, permissions, identity, revision, and receipts. Do not parse English command syntax or use punctuation to reroute the request. Report ambiguity against the selected operation and never silently save a subset. See the [tool audit](../Reports/REPORT-typed-arguments.md).
+
+### Answering an edit destination question
+
+When Edit needs the destination, retain the original instruction as a typed
+question. On the immediately following Send, a whole, unique title can fill
+that argument. An explicit answer on the current question card also works
+after intervening chat. A different ordinary request gets a fresh opening.
+A bare title after intervening conversation cannot silently resume an older edit.
+
+The prior selection owns the edit. Do not run a new Domain or Action election
+for a bound answer. Give the edit writer the original instruction and admitted
+conversation, retaining campaign and session requirements. Recheck the exact
+question, actor, title, document identity, revision and permissions at commit.
+A missing or competing destination confers no permission to choose a page.
+Keep historical rejected questions readable without synthesizing pending claims.

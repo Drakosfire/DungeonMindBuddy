@@ -19,7 +19,7 @@ class EditTitleQuestion(ObjectiveGap):
         return self
 
     def card(self, *, preview=False):
-        return dict(question_turn=str(self.question_turn), mode="search",
+        return dict(question_turn=str(self.question_turn), mode="edit_title",
                     prompt="Which saved document should I edit?",
                     preview="Enter the exact page title to apply your requested edit.",
                     consequence="", choices=[])
