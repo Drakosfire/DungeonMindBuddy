@@ -96,6 +96,22 @@ def test_undo_recovers_one_verified_epoch(saved, lost):
     else:
         assert saved.undo() == 8
     assert saved.undo() == saved.undo() == 8
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    result = graph.operation(saved.identity, saved.principal, receipt_only=True)
+    assert result["status"] == "committed"
+    assert {"connection", "connection_at_commit", "graph", "assertion_id"}.isdisjoint(
+        result
+    )
+    for value in (
+        saved.edge.source_id,
+        saved.edge.target_id,
+        saved.edge.assertion_id,
+        *saved.source_names,
+        *saved.target_names,
+    ):
+        assert value not in str(result)
+    assert isinstance(chat.committed_reply(result, "graph_connect"), chat.HiddenCommit)
     assert saved.seen.count("withdraw") == 1 and saved.seen.count("commit") == 1
     assert saved.saved()["status"] == "committed"
 
