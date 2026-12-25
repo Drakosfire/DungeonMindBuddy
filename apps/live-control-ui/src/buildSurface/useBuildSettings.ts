@@ -152,7 +152,25 @@ export function useBuildSettings(canvas: Canvas) {
   }, [ready, pending, changed, busy, offline, failed, canvas.phase, key, draft, flush, basis]);
 
   if (!ready || !fields || revision === undefined) return undefined;
-  return { fields, pending, needsBinding: draft.mode === "recap" && !draft.binding, failed, storageError:storageError || unreadable, offline, invalid, setFlush,
+  // Registration is a one-shot owner action. Never persist it in recovered autosave fields.
+  const canRegister = recap && !fields.campaign && validSession(fields.session) &&
+    !busy && !failed && !offline && !changed && !unreadable && !storageError &&
+    draft.title === undefined && canvas.phase === "ready_clean";
+  async function registerCampaign(id:string, binding:string) {
+    if (!canRegister || latest.current.record?.revision !== revision || activeKey.current !== key) return false;
+    const result = await latest.current.updateDocumentMetadata({
+      recap_campaign_id:id, recap_session:Number(fields!.session), recap_binding:binding,
+      register_recap_campaign:true,
+    });
+    if (!result.ok || activeKey.current !== key) return false;
+    setBasis(result.value.revision);
+    setDraft(next => {
+      if (next.mode !== "recap" || next.campaign || next.session !== draft.session) return next;
+      return next.title === undefined ? {} : {title:next.title};
+    });
+    return true;
+  }
+  return { canRegister, registerCampaign, fields, pending, needsBinding: draft.mode === "recap" && !draft.binding, failed, storageError:storageError || unreadable, offline, invalid, setFlush,
     change: (change: Draft) => {
       if (!pending) setBasis(revision);
       setDraft(previous => ({...previous, ...change}));
