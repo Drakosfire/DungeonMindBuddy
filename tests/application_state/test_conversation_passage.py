@@ -1408,22 +1408,26 @@ def test_repeated_patch_title_cannot_identify_destination(chat):
     assert "saved_document" not in reply and chat.read().markdown == OLD
 
 
-@pytest.mark.parametrize("restricted", [True, False])
-def test_title_inside_patch_followup(chat, monkeypatch, restricted):
+@pytest.mark.parametrize("restricted,returned_binding", [(True, True), (True, False), (False, False)])
+def test_title_inside_patch_followup(chat, monkeypatch, restricted, returned_binding):
     _bind_campaigns(monkeypatch)
     chat.vote = "edit_document"
     chat.edit = dict(target="named", title="Maelthor", operation="append",
                      original="", replacement="See Maelthor.")
+    # Hosted Home returned the recap qualifiers alongside the title from the insertion.
+    if returned_binding:
+        chat.edit.update(requires_recap=True, campaign="C20")
     destination = "the recap in C20" if restricted else "the page"
     asked = chat.post("workspace", f"Append ‘See Maelthor.’ to {destination}.")
     assert "Which document should I edit?" in asked["assistant_text"]
     assert not asked.get("saved_document")
     # The writer omitted any campaign qualifier in the title-only answer.
-    chat.edit = dict(chat.edit, title="Mirathorn")
+    chat.edit = dict(chat.edit, title="Mirathorn", requires_recap=False, campaign=None)
     chat.calls.clear()
     result = chat.post("plan", "Mirathorn", previous=asked)
     assert chat.calls == [("writer",)]
     if restricted:
+        assert "no matching campaign" in result["assistant_text"]
         assert not result.get("saved_document")
         assert chat.read().markdown == OLD
     else:
