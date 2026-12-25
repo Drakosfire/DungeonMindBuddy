@@ -58,7 +58,7 @@ def bind_domain_v1(parent, request: bytes, response: str) -> DomainLinkV1:
 
 
 def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
-    """Only the two per-call identities may change. Preserve every offered choice."""
+    """Rebuild from the original authorized menu and its recorded policy."""
     if parent.parent_attempt_id == link.provider_attempt_id or parent.request_id == link.decision_request_id:
         raise ValueError("Action requires a distinct provider attempt and decision request")
     prior = parent.model_copy(update={
@@ -72,7 +72,11 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
         if question.name == "requested_work" else question
         for question in opening.questions
     )
-    return opening.model_copy(update={"questions": questions})
+    action = opening.model_copy(update={"questions": questions})
+    if parent.domain_menu == "segmented_v1":
+        from .domain_menu import segment_action
+        return segment_action(action, link.selected)
+    return action
 
 
 def verify_action_v1(parent, link: DomainLinkV1, *, domain_request: bytes, domain_response: str,

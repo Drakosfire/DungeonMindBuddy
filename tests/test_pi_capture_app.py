@@ -193,9 +193,9 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     summary = pc.verify(path, *args, **options)
     assert summary["events"][:2] == ["domain", "world"]
     assert summary["domain_provider_attempt_id"] != summary["opening_provider_attempt_id"]
-    assert summary["domain"] == "imagine"
+    assert summary["domain"] == ("change" if placement else "imagine")
     assert len(summary["domain_probabilities"]) == 7
-    assert summary["domain_probabilities"]["imagine"] == 1
+    assert summary["domain_probabilities"][summary["domain"]] == 1
     if evidence == "direct":
         from copy import deepcopy
         data = json.loads((path / "pi-capture.json").read_bytes())
@@ -214,11 +214,13 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
         next(e for e in changed if e.get("domain_step") == "domain_v1")["envelope_sha256"] = "0" * 64
         with pytest.raises(ValueError):
             check_ledger(summary, changed)
-        for label in ("digest", "identity", "link", "votes", "missing_action"):
+        for label in ("digest", "identity", "link", "votes", "missing_action", "worker_menu"):
             altered = deepcopy(data)
             if label == "missing_action":
                 altered["openings"].clear()
                 altered["events"] = altered["events"][:1]
+            elif label == "worker_menu":
+                altered["events"][0]["menu"].append("write_document")
             elif label == "link":
                 owner = altered["openings"][0]
                 owner["link"] = json.dumps(dict(json.loads(owner["link"]), selected="run"))

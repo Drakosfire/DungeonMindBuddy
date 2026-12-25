@@ -1082,12 +1082,14 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 if set(body["questions"]) == {"domain"}:
                     self.domain_request = body
                     keys = body["questions"]["domain"]["criteria"]
-                    vote = dict(type="choice", choice="remember", confidence=1.,
-                                probabilities={k:float(k=="remember") for k in keys})
+                    domain = "change" if mode == "scene_edit" else "remember"
+                    vote = dict(type="choice", choice=domain, confidence=1.,
+                                probabilities={k:float(k==domain) for k in keys})
                     return httpx2.Response(200,request=request,json=dict(model="jev-1.14.0",
                         answers={"domain":vote},usage=dict(input_tokens=31,output_tokens=7)))
                 assert self.domain_request["state"] == body["state"]
-                assert body["questions"]["requested_work"]["instructions"].startswith("Requested help: Remember.")
+                domain = "change" if mode == "scene_edit" else "remember"
+                assert body["questions"]["requested_work"]["instructions"].startswith(f"Requested help: {domain.title()}.")
             if not opening and mode not in {'automatic','rules','graph'}:
                 return await super().handle_async_request(request)
             self.calls.append(request)
@@ -1229,7 +1231,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
 
         async def change_after_vote(self, *args, **options):
             result = await run(self, *args, **options)
-            self.parent = self.parent.model_copy(update={"question": "Changed after authorization"})
+            if self.domain_step != "domain_v1":
+                self.parent = self.parent.model_copy(update={"question": "Changed after authorization"})
             return result
 
         monkeypatch.setattr(PlanJevDispatch, "run", change_after_vote)
@@ -1367,7 +1370,10 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert set(openings[0]['questions'])=={'requested_work'}
         from application_state.agent_conversation.surface_action_catalog import opening_action_menu
         assert openings[0]["state"]["surface"] == "play"
-        assert openings[0]["questions"]["requested_work"]["criteria"] == opening_action_menu("play")
+        expected_menu = dict(opening_action_menu("play"))
+        if mode != "scene_edit":
+            expected_menu.pop("play_edit")
+        assert openings[0]["questions"]["requested_work"]["criteria"] == expected_menu
         assert 'candidates' not in openings[0]['state']
         if mode in {'work', 'automatic'}:
             assert openings[0]['state']['user_utterance'] == request.message
