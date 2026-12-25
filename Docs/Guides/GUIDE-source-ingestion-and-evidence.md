@@ -82,3 +82,20 @@ routes to further experiments and their inputs.
 Earlier ingestion designs are useful context, but check their status and date
 before relying on a statement about “today.” Current code, the applicable
 contract and fresh evidence govern the particular path being changed.
+
+## Reopening Graph reviews
+
+The [record review codec](../../apps/live_control_server/integrations/worldkeeper/record_graph_review.py)
+handles Graph operations prepared directly on their single authored source.
+The host must recheck the actor and World binding, derive the publication
+ID from that scope, reconcile the original source with Core, and rebuild
+the intent from the journal request and pinned descriptors. Supply those
+independent values to the decoder. It checks the full source and parent
+proofs, evidence binding and requested operations, then returns a prepared
+WorldKeeper change. Only verified commit readback establishes a save.
+
+The shipping Graph route still uses the snapshot codec. Its signed packets
+keep their original format. A missing record dependency or a damaged
+review cannot trigger a new publication. Keep the operation ID for recovery.
+The [codec tests](../../tests/test_native_graph_record_review.py) exercise
+the record path when the installed WorldKeeper exposes record proofs.
