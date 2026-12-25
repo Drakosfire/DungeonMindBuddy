@@ -12,7 +12,7 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Document editing.** [Typed qualifiers and Undo](../Reports/REPORT-typed-arguments.md#typed-document-edit) passed the isolated Elderwyld follow-up. The writer was slower on this sample. [Elderwyld citation verification](../Reports/REPORT-typed-arguments.md#evidence-selection-and-the-multi-record-refresh) confirmed exact passage reproduction after reload. Claim coverage and the interrupted transport record remain open. [Signed-in edit and Undo](../Reports/REPORT-domain-action-audit.md#document-edit-by-selection) verified body selection by ID in #8973. [Elderwyld B04](../Reports/REPORT-domain-action-audit.md#elderwyld-b04-heading-replacement) reproduced both saved bodies and both reversals. The edit took 1.045 s longer in this whole-release comparison.
 
-**Saved page lookup.** [Signed-in verification](../Reports/REPORT-domain-action-audit.md#plain-page-discovery) reopened an unprocessed plain page after reload. A named request from a different open page still chose the focused page. Keep that Action distinction open.
+**Saved page lookup.** [Signed-in verification](../Reports/REPORT-domain-action-audit.md#named-records-and-the-open-page) confirmed the named record and exact citation after reload. Explicit focus chose the correct Action but failed to answer. Verify saved Build text reaches the writer.
 
 **Editor suggestions.** [Action resolution](../Reports/REPORT-domain-action-audit.md#editor-suggestion-resolution) now explains declined proposals in the trace. Routing rules are unchanged.
 
