@@ -1654,7 +1654,7 @@ def test_competing_append(chat, message):
 
 
 @pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated",
-                                  "swapped", "unquoted_conflict", "quoted_target", "fragment", "nested", "alternatives", "outer_single", "corner"])
+                                  "swapped", "swapped_period", "unquoted_conflict", "quoted_target", "fragment", "nested", "alternatives", "outer_single", "corner"])
 def test_competing_append_refuses(chat, case):
     chat.vote = "edit_document"
     message = "Append ‘See Maelthor.’ to Mirathorn."
@@ -1666,6 +1666,8 @@ def test_competing_append_refuses(chat, case):
         message += " See Maelthor."
     if case == "unquoted_conflict":
         message = "Append See Maelthor. to Mirathorn or Maelthor."
+    if case == "swapped_period":
+        message = "Append See Maelthor. to Mirathorn."
     if case == "quoted_target":
         message = "Append See Maelthor. to “Mirathorn”"
     if case == "fragment":
@@ -1678,10 +1680,12 @@ def test_competing_append_refuses(chat, case):
         message = """Append 'He said "See Maelthor." and left.' to Mirathorn."""
     if case == "alternatives":
         message = "Append ‘See Maelthor.’ or ‘See the courier.’ to Mirathorn."
-    swapped = case in ("swapped", "quoted_target")
+    swapped = case in ("swapped", "swapped_period", "quoted_target")
     chat.edit = dict(target="named", title="Maelthor" if swapped or case == "reversed" else "Mirathorn",
                      operation="append", original="", requires_recap=case == "campaign",
                      replacement="Mirathorn" if swapped else "See Maelthor!" if case == "invented" else "See Maelthor.")
+    if case == "swapped_period":
+        chat.edit["replacement"] = "Mirathorn."
     other = chat.read(chat.unrelated)
     saved = chat.post("plan", message)
     assert "saved_document" not in saved and chat.read().markdown == OLD

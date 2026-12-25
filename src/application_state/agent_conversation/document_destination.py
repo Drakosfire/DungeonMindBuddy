@@ -230,6 +230,11 @@ def _additional_delimiter(fragment):
     return False
 
 
+def _literal_content(value):
+    # Formatting alone cannot make a page title independent body evidence.
+    return "".join(char for char in value.casefold() if char.isalnum())
+
+
 @dataclass(frozen=True)
 class LiteralAppend:
     candidates: dict[UUID, str]
@@ -252,9 +257,9 @@ class LiteralAppend:
             # No wrapper is required. If quotation syntax is present we
             # must still prove the whole quoted field, never a fragment.
             fragments = (message,)
-        if (any(map(_additional_delimiter, fragments))
-                or any(self.text.strip().casefold() == title.strip().casefold()
-                       for title in self.candidates.values())):
+        content = _literal_content(self.text)
+        if (any(map(_additional_delimiter, fragments)) or not content
+                or content in map(_literal_content, self.candidates.values())):
             raise Conflict("No independent literal append evidence")
         outside = mentioned_pages(before, titles) | mentioned_pages(after, titles)
         inside = mentioned_pages(self.text, titles)
