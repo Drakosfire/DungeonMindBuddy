@@ -1449,6 +1449,88 @@ def test_original_proposal_review_with_extension_proof(
         assert retained["raw_output"] == original_raw and len(wire.requests) == 1
 
 
+def test_recovered_review_requires_exact_proof_on_replay(extension_lane, monkeypatch):
+    from tests.test_source_statements import commit, extension_request, extension_selection
+
+    lane = extension_lane
+    wire = Wire()
+    with client(monkeypatch, wire) as api:
+        req, record = produce(api, lane)
+        extra = source_statements.extend_source_evidence(extension_request(lane), GM)["receipt"]
+        lane.selection = extension_selection(lane, extra)
+        _, saved = commit(lane)
+        body = review_body(lane, record)
+        response = api.post(review_url(req), json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["prepared_packet"] == {**saved, "recovered": True}
+        assert api.post(review_url(req), json=body).json() == response.json()
+
+        # A decision from a prior implementation may have valid individual
+        # digests but disagree about which evidence was actually confirmed.
+        stored = service.store.read(req.operation_id, GM.subject, req.managed_world_id)
+        review, = stored["reviews"]
+        packet = review["prepared_packet"]
+        packet["result"]["bundle"]["payload"]["proof"]["evidence_ref_id"] = "other"
+        review["packet_digest"] = service.digest(packet)
+        monkeypatch.setattr(service.store, "read", lambda *_: stored)
+        for refused in (api.get(url(req)), api.post(review_url(req), json=body)):
+            assert refused.status_code == 409 and "another evidence proof" in refused.text
+            assert lane.selection.meaning not in refused.text
+        assert len(wire.requests) == 1
+
+
+def test_recovery_cannot_store_another_admission_for_the_same_document(
+    extension_lane, application_state_dsn, monkeypatch
+):
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from graph_memory.vnext.domain_runtime import (
+        GM_LABEL, dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_world_domain_contract,
+    )
+    from tests.test_source_statements import commit, extension_request, extension_selection
+
+    lane = extension_lane
+    space = lane.world.world_id
+    first = lane.selection
+    root = lane.repo.get_native_source_admission_receipt(space, first.source_admission_id)
+    extra = source_statements.extend_source_evidence(extension_request(lane), GM)["receipt"]
+    lane.selection = extension_selection(lane, extra)
+    _, saved = commit(lane)
+
+    # A second admission preserves the document identity, bytes and meaning.
+    # A different source revision and span still require their own proof.
+    other = publish_native_text_source_evidence(
+        repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
+        semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
+        request=NativeTextSourceAdmissionV1(
+            space_id=space, admission_id="other-root",
+            expected_parent_revision_id=saved["result"]["receipt"]["published_revision_id"],
+            created_at=NOW, body_text=BODY, expected_body_sha256=first.source_sha256,
+            source_classification="dungeonbuddy.source:worldbuilding",
+            authority="primary", visibility={"kind": "labels_any", "labels": [GM_LABEL]},
+            origin=root.origin.model_copy(update={"revision_id": "2"}),
+            spans=[{"client_ref": "first", "evidence_role": "support", "start_byte": 0,
+                    "end_byte": first.end_byte, "expected_slice_sha256": first.clause_sha256}],
+        ),
+    )
+    lane.selection = first.model_copy(update={
+        "expected_parent_revision_id": other.published_revision_id,
+        "source_admission_id": other.admission_id, "evidence_ref_id": other.bindings[0].evidence_ref_id,
+    })
+    wire = Wire()
+    with client(monkeypatch, wire) as api:
+        req, record = produce(api, lane)
+        request = extension_request(lane).model_copy(update={"extension_id": "extension:other"})
+        added = source_statements.extend_source_evidence(request, GM)["receipt"]
+        lane.selection = extension_selection(lane, added)
+        head = lane.repo.get_head(space)
+        response = api.post(review_url(req), json=review_body(lane, record))
+        assert response.status_code == 409, response.text
+        assert "another evidence proof" in response.text
+        assert api.get(url(req)).json()["reviews"] == []
+        assert lane.repo.get_head(space) == head and len(wire.requests) == 1
+
+
 def test_original_review_identity_omits_absent_extension_field(lane, application_state_dsn, monkeypatch):
     with client(monkeypatch, Wire()) as c:
         req, record = produce(c, lane)

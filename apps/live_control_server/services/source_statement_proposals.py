@@ -221,6 +221,19 @@ def _view(record, extents):
     return {**record, "review_eligibility": eligibility}
 
 
+def _check_recovered_proof(selection, packet):
+    if packet["status"] != "committed":
+        return
+    # The snapshot operation ID identifies a logical clause. Two admissions
+    # can share that clause, but a review binds one exact evidence selection.
+    expected = {
+        key: selection[key] for key in ("source_admission_id", "source_evidence_extension_id", "evidence_ref_id")
+        if selection.get(key) is not None
+    }
+    if packet["result"]["bundle"]["payload"]["proof"] != expected:
+        raise ValueError("Recovered statement uses another evidence proof")
+
+
 def _load_proposal(operation_id, world, principal):
     require_native_graph_gm(principal)
     record = store.read(operation_id, principal.subject, world)
@@ -265,6 +278,11 @@ def _load_proposal(operation_id, world, principal):
         and parse(record["raw_output"], saved["source_catalog"]) != record["result"]
     ):
         raise ValueError("Retained proposal output changed")
+    try:
+        for decision in record["reviews"]:
+            _check_recovered_proof(decision["intent"]["selection"], decision["prepared_packet"])
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("Stored proposal evidence is invalid") from exc
     return _view(record, extent), repo, space, material
 
 
@@ -546,6 +564,7 @@ def review(operation_id, world, request, principal):
     else:
         prepared = statements.prepare(selected, principal, extension_root=extraction.source_admission_id)
     packet = jsonable_encoder(prepared)
+    _check_recovered_proof(intent["selection"], packet)
     decision = {
         "decision_id": key,
         "intent": intent,
