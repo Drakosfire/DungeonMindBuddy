@@ -2095,8 +2095,13 @@ def withdraw_connection(identity, principal, *, source_id: str, assertion_id: st
                 or record["native_world_id"] != space or record["binding_version"] != bound["binding_version"]
                 or record["request"]["kind"] != "connect"
                 or record["request"]["operation_id"] != identity.operation_id
-                or record["request"]["source_id"] != source_id
-                or record["committed"]["assertion_id"] != assertion_id):
+                or record["request"]["source_id"] != source_id):
+            raise conflict
+        if _record_review(record):
+            from .native_graph_record_undo import withdraw_link
+
+            return withdraw_link(record, identity, bound, principal, assertion_id)
+        if record["committed"]["assertion_id"] != assertion_id:
             raise conflict
         repo = native.repository()
         prepared = _decode_prepared(record, bound)

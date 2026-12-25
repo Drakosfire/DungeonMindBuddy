@@ -135,9 +135,7 @@ def _projection(review, context, principal, revision):
     )
 
 
-def _visible(
-    database, context, source, review, saved, principal, bound, revision, payload
-):
+def _selection(context, review, saved, payload):
     proof = saved.record_child
     pin = RecordPublicationIntent(
         review.space_id,
@@ -151,40 +149,53 @@ def _visible(
         (edge,) = saved.assertion_results
         if saved.object_results or edge.semantic_role != "relationship":
             raise ValueError("unexpected connection results")
-        selection = RecordRelationshipSelection(
+        return RecordRelationshipSelection(
             pin,
             edge.durable_assertion_id,
             payload["source_id"],
             graph._native_predicate(payload["predicate"], context.profile),
             payload["target_id"],
         )
-        lookup = read_admitted_record_relationship
     else:
         (created,) = saved.object_results
-        selection = RecordObjectSelection(
+        return RecordObjectSelection(
             pin,
             created.durable_object_id,
             frozenset(row.durable_assertion_id for row in saved.assertion_results),
         )
-        lookup = read_admitted_record_object
+
+
+def _source_intent(review):
+    parent = review.record_parent
+    return RecordPublicationIntent(
+        review.space_id,
+        parent.source_publication_id,
+        parent.source_command_sha256,
+        parent.source_header_sha256,
+    )
+
+
+def _visible(
+    database, context, source, review, saved, principal, bound, revision, payload
+):
+    selection = _selection(context, review, saved, payload)
+    lookup = (
+        read_admitted_record_relationship
+        if payload["kind"] == "connect"
+        else read_admitted_record_object
+    )
     projection = _projection(review, context, principal, revision)
 
     def authorize(connection, selected, scope):
         graph._assert_binding(bound, principal)
         return selected == selection and scope == projection
 
-    parent = review.record_parent
     return lookup(
         database,
         selection=selection,
         request=projection,
         source=source,
-        source_intent=RecordPublicationIntent(
-            review.space_id,
-            parent.source_publication_id,
-            parent.source_command_sha256,
-            parent.source_header_sha256,
-        ),
+        source_intent=_source_intent(review),
         domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
         authorize=authorize,
     )
@@ -295,9 +306,7 @@ def _checkpoint_commit(record, saved, store, bound, principal):
     return record
 
 
-def _withdrawn(
-    record, identity, source, context, database, bound, principal, store, receipt_only
-):
+def _historical(record, identity, source, context, database, bound, principal):
     # Match the journal before asking Core to prove its contents. This
     # candidate can only enter historical readback, never confirmation.
     receipt = NativeSourceAdmissionReceiptV2.model_validate(record["source_receipt"])
@@ -316,6 +325,13 @@ def _withdrawn(
     graph._assert_binding(bound, principal, authorize_after_read=True)
     if record["status"] == "committed":
         recovery.verify_saved_commit(record, past.committed if past else None)
+    return past
+
+
+def _withdrawn(
+    record, identity, source, context, database, bound, principal, store, receipt_only
+):
+    past = _historical(record, identity, source, context, database, bound, principal)
     if past is None:
         if record["status"] == "prepared":
             store.mark_rejected(

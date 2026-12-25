@@ -181,8 +181,22 @@ verification failures alone cannot establish a rejection.
 Buddy verifies the exact committed assertion against the reviewed source,
 target and native predicate. It returns an assertion ID only when Core
 admits that edge at the original child and current head. This internal
-receipt omits names and the canvas. Public Connect and Undo routing is
-unchanged.
+receipt omits names and the canvas. Public Connect preparation remains unchanged.
+
+### Undo of a record connection
+
+Under the operation lock, match the requested source object, committed
+operation and assertion ID. The service checks the original change and
+current binding before requesting withdrawal. Core verifies an unchanged
+edge, a dedicated single-span source and exclusive support at the current
+head and source epoch. A changed link or shared source prevents withdrawal.
+A final authorization failure inside the transaction rolls back the change.
+
+Buddy accepts the result only after independent historical verification
+returns the same commit and withdrawal epoch. If the reply is lost, retry
+Undo with the original identifiers. A verified prior withdrawal returns
+its original epoch without another write. A missing source alone cannot
+confirm Undo. The operation journal keeps the original committed change.
 
 ### Conversation receipts
 
