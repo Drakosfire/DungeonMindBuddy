@@ -1,4 +1,4 @@
-"""Standalone Graph Add dispatch and reconciliation for registered record Worlds."""
+"""Standalone Graph Add and link dispatch and reconciliation for registered record Worlds."""
 
 from __future__ import annotations
 
@@ -8,15 +8,19 @@ from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
+from dungeonmind.infrastructure.postgres.record_neighborhood import RecordLinkAdmission
 from dungeonmind.infrastructure.postgres.record_object import (
     RecordObjectSelection,
+    RecordRelationshipSelection,
     read_admitted_record_object,
+    read_admitted_record_relationship,
 )
 from fastapi import HTTPException
 from worldkeeper.application.commit import WorldChangeCommitter
 from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
 from worldkeeper.integrations.dungeonmind.record_commit import (
     DungeonMindRecordCommitAuthority,
+    RecordLinkRefused,
 )
 
 from graph_memory.vnext.domain_runtime import (
@@ -73,7 +77,35 @@ def try_prepare_create(request, bound, principal, store, dispatch):
         graph._assert_binding(bound, principal, authorize_after_read=True)
 
 
-def _writer(database, source, review, bound, principal):
+def _link_admission(payload, review, context, bound, principal):
+    ids = frozenset((payload["source_id"], payload["target_id"]))
+    projection = _projection(
+        review, context, principal, review.expected_parent_revision_id
+    )
+
+    def authorize(connection, selected, scope):
+        graph._require_gm(principal)
+        graph._assert_binding(bound, principal)
+        return selected == ids and scope == projection
+
+    def allow_links(links):
+        return not any(
+            row.source_id == payload["source_id"]
+            and row.target_id == payload["target_id"]
+            and graph._edge_label(row.predicate) == payload["predicate"]
+            for row in links
+        )
+
+    return RecordLinkAdmission(
+        request=projection,
+        domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+        source_projection=admission.project_current_document_sources,
+        authorize=authorize,
+        allow_links=allow_links,
+    )
+
+
+def _writer(database, source, review, bound, principal, *, link_admission=None):
     # Only authorize the exact contribution compiled from the reopened review.
     plan = compile_prepared_change_to_dungeonmind(review)
     expected = plan.prospective_contribution.model_dump_json()
@@ -86,26 +118,13 @@ def _writer(database, source, review, bound, principal):
             and contribution.model_dump_json() == expected
         )
 
-    return DungeonMindRecordCommitAuthority(database, source, authorize)
+    return DungeonMindRecordCommitAuthority(
+        database, source, authorize, link_admission=link_admission
+    )
 
 
-def _visible(database, context, source, review, saved, principal, bound, revision):
-    (created,) = saved.object_results
-    proof = saved.record_child
-    pin = RecordPublicationIntent(
-        review.space_id,
-        saved.dungeonmind_publication_id,
-        proof.command_sha256,
-        proof.header_sha256,
-    )
-    if pin.expected_published_revision_id != saved.child_revision_id:
-        raise ValueError("unexpected record child")
-    selection = RecordObjectSelection(
-        pin,
-        created.durable_object_id,
-        frozenset(row.durable_assertion_id for row in saved.assertion_results),
-    )
-    projection = build_dungeonbuddy_projection_request(
+def _projection(review, context, principal, revision):
+    return build_dungeonbuddy_projection_request(
         DungeonBuddyVNextProjectionInput(
             world_id=review.space_id,
             scope_mode="world",
@@ -115,12 +134,47 @@ def _visible(database, context, source, review, saved, principal, bound, revisio
         graph_schema=context.head.graph_schema,
     )
 
+
+def _visible(
+    database, context, source, review, saved, principal, bound, revision, payload
+):
+    proof = saved.record_child
+    pin = RecordPublicationIntent(
+        review.space_id,
+        saved.dungeonmind_publication_id,
+        proof.command_sha256,
+        proof.header_sha256,
+    )
+    if pin.expected_published_revision_id != saved.child_revision_id:
+        raise ValueError("unexpected record child")
+    if payload["kind"] == "connect":
+        (edge,) = saved.assertion_results
+        if saved.object_results or edge.semantic_role != "relationship":
+            raise ValueError("unexpected connection results")
+        selection = RecordRelationshipSelection(
+            pin,
+            edge.durable_assertion_id,
+            payload["source_id"],
+            graph._native_predicate(payload["predicate"], context.profile),
+            payload["target_id"],
+        )
+        lookup = read_admitted_record_relationship
+    else:
+        (created,) = saved.object_results
+        selection = RecordObjectSelection(
+            pin,
+            created.durable_object_id,
+            frozenset(row.durable_assertion_id for row in saved.assertion_results),
+        )
+        lookup = read_admitted_record_object
+    projection = _projection(review, context, principal, revision)
+
     def authorize(connection, selected, scope):
         graph._assert_binding(bound, principal)
         return selected == selection and scope == projection
 
     parent = review.record_parent
-    return read_admitted_record_object(
+    return lookup(
         database,
         selection=selection,
         request=projection,
@@ -184,18 +238,37 @@ def _committed(
         principal,
         bound,
         revision,
+        record["request"],
     )
     result = graph._status_response(record, "committed", graph_value=current)
     if visible is None:
-        result["message"] = "The change is committed, but its object isn't visible."
+        result["message"] = (
+            "The connection is committed but is no longer visible."
+            if record["request"]["kind"] == "connect"
+            else "The change is committed, but its object isn't visible."
+        )
         return result
     if (
         visible.space_id != bound["native_world_id"]
         or not visible.current_revision_id
         or (revision is not None and visible.current_revision_id != revision)
         or visible.child_revision_id != saved.child_revision_id
-        or visible.entity_id != saved.object_results[0].durable_object_id
     ):
+        raise ValueError("unexpected admitted revision")
+    payload = record["request"]
+    if payload["kind"] == "connect":
+        edge = visible.assertion
+        if (
+            edge.assertion_id != saved.assertion_results[0].durable_assertion_id
+            or edge.subject_entity_id != payload["source_id"]
+            or edge.value.entity_id != payload["target_id"]
+            or edge.predicate
+            != graph._native_predicate(payload["predicate"], context.profile)
+        ):
+            raise ValueError("unexpected admitted relationship")
+        result["assertion_id"] = edge.assertion_id
+        return result
+    if visible.entity_id != saved.object_results[0].durable_object_id:
         raise ValueError("unexpected admitted object")
     if receipt_only:
         result["creation"] = _creation(visible, record, saved)
@@ -265,12 +338,23 @@ def _withdrawn(
     )
 
 
-def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
+def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, link):
     operation = record["operation_id"]
     identity = graph.NativeGraphExplorerOperationRequest(
         managed_world_id=bound["managed_world_id"], operation_id=operation
     )
-    request = graph.NativeGraphExplorerCreateRequest.model_validate(record["request"])
+    graph._require_gm(principal)
+    model = (
+        graph.NativeGraphExplorerConnectRequest
+        if link
+        else graph.NativeGraphExplorerCreateRequest
+    )
+    request = model.model_validate(record["request"])
+    if (store.principal_subject, store.managed_world_id) != (
+        principal.subject,
+        identity.managed_world_id,
+    ):
+        raise ValueError("wrong Graph journal scope")
     status = record["status"]
     if record["rejected"] is not None or (
         status != "committed"
@@ -285,9 +369,16 @@ def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
         if confirm and status != "committed"
         else graph.native.read_repository().record_database
     )
-    context = admission.inspect_record_create(
-        request, principal=principal, bound=bound, database=database, resuming=True
-    )
+    if link:
+        # Do not require current endpoint visibility to reconcile a past save.
+        _, head, domain, profile = admission._inspect_head(
+            request, principal, bound, database, resuming=True
+        )
+        context = admission.RecordWriteContext(head, domain, profile)
+    else:
+        context = admission.inspect_record_create(
+            request, principal=principal, bound=bound, database=database, resuming=True
+        )
     if context.domain.admission_policy_id != DUNGEONBUDDY_POLICY_ID:
         raise ValueError("unexpected admission policy")
     source = preparation._source(record, identity, principal, bound, context)
@@ -320,7 +411,12 @@ def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
             record, "prepared", review={"summary": graph._summary(record["request"])}
         )
 
-    writer = _writer(database, source, review, bound, principal)
+    gate = (
+        _link_admission(record["request"], review, context, bound, principal)
+        if link
+        else None
+    )
+    writer = _writer(database, source, review, bound, principal, link_admission=gate)
     saved = None
     if status in ("unknown", "committed"):
         saved = writer.read_prepared_change(review)
@@ -344,6 +440,16 @@ def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
             saved = WorldChangeCommitter(writer).commit_prepared_change(
                 review, principal.subject
             )
+        except RecordLinkRefused:
+            if not link:
+                raise
+            store.mark_rejected(
+                operation,
+                code="connection_changed",
+                error="Connection unavailable. Refresh the graph and prepare again.",
+                updated_at=graph._now(),
+            )
+            return graph._rejected(store.get_operation(operation))
         except graph.PreparedChangeStale:
             store.mark_rejected(
                 operation,
@@ -361,12 +467,37 @@ def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
 def resolve_create(
     record, bound, principal, store, *, confirm, resume=False, receipt_only=False
 ):
+    return _resolve_checked(
+        record,
+        bound,
+        principal,
+        store,
+        confirm=confirm,
+        resume=resume,
+        receipt_only=receipt_only,
+        link=False,
+    )
+
+
+def resolve_link(record, bound, principal, store, *, confirm, resume=False):
+    """Internal receipt lookup for a reviewed Connect. The caller holds the journal lock."""
+    return _resolve_checked(
+        record,
+        bound,
+        principal,
+        store,
+        confirm=confirm,
+        resume=resume,
+        receipt_only=True,
+        link=True,
+    )
+
+
+def _resolve_checked(record, bound, principal, store, **options):
     """Only an explicit confirmation can dispatch. Lookup may repair an interrupted journal."""
     try:
         try:
-            return _resolve(
-                record, bound, principal, store, confirm, resume, receipt_only
-            )
+            return _resolve(record, bound, principal, store, **options)
         finally:
             graph._assert_binding(bound, principal, authorize_after_read=True)
     except HTTPException:

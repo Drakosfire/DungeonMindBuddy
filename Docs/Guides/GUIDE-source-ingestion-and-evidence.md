@@ -165,8 +165,24 @@ canvas. Failure to render does not erase the save. The existing managed
 Graph endpoints return the current canvas. Buddy includes the created ID
 only if Core admits the exact saved object both at its child and at the
 canvas revision and the ID occurs on the canvas. A committed response can
-therefore omit the ID. The record writer handles standalone people and
+therefore omit the ID. The public record writer handles standalone people and
 locations only. Database activation constraints remain in place.
+
+### Internal connection confirmation
+
+For an already prepared Connect, call `resolve_link` with the scoped
+operation inside the journal lock. A lookup can reconcile a lost reply.
+Only an explicit confirmation can send the reviewed link. The journal
+checkpoints uncertainty first. Core checks both endpoints and the exact
+direction and displayed predicate of existing links under the publication
+locks. A refusal at that point returns `connection_changed`. Access or
+verification failures alone cannot establish a rejection.
+
+Buddy verifies the exact committed assertion against the reviewed source,
+target and native predicate. It returns an assertion ID only when Core
+admits that edge at the original child and current head. This internal
+receipt omits names and the canvas. Public Connect and Undo routing is
+unchanged.
 
 ### Conversation receipts
 
