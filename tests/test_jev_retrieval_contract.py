@@ -1708,3 +1708,40 @@ def test_make_instruction_version_binds_only_when_document_offered(domain, avail
         assert old.questions == new.questions
     with pytest.raises(ValueError, match="original Domain"):
         prepare_action_v1(action, old_link)
+
+
+@pytest.mark.parametrize("domain", ["make", "imagine", "change"])
+@pytest.mark.parametrize("available", [True, False])
+def test_change_wording_keeps_authorized_menu_and_replays_previous_versions(domain, available):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+
+    parent, request, _ = _domain_pair()
+    keys = request["questions"]["domain"]["criteria"]
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in keys})
+    response = result(answers={"domain": vote}).model_dump_json()
+
+    def ballot(version):
+        original = parent.model_copy(update={
+            "domain_menu": version, "capabilities": ("write_document", "edit_document") if available else (),
+        })
+        original = type(parent).model_validate_json(original.model_dump_json(by_alias=True))
+        link = bind_domain_v1(original, json.dumps(request).encode(), response)
+        action = original.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return prepare_action_v1(action, link), link, action
+
+    old, old_link, _ = ballot("make_v2")
+    new, _, action = ballot("change_v3")
+    assert old.state == new.state and old.questions[1:] == new.questions[1:]
+    before, after = old.questions[0], new.questions[0]
+    assert before.options == after.options
+    if available and domain == "change":
+        assert "change of mind" in after.question and "change of mind" not in before.question
+        assert "outstanding edit" in after.question
+        assert "apply" in after.option_descriptions["discuss"]
+        assert "now" in after.option_descriptions["edit_document"]
+        for key in set(before.options) - {"discuss", "edit_document", "preview_document"}:
+            assert before.option_descriptions[key] == after.option_descriptions[key]
+    else:
+        assert old.questions == new.questions
+    with pytest.raises(ValueError, match="original Domain"):
+        prepare_action_v1(action, old_link)

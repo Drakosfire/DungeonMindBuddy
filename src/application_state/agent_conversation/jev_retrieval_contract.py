@@ -133,7 +133,7 @@ class OpeningPresentation(_Frozen):
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
     # Omitted on historical decisions. Replay must rebuild the original question bytes.
-    domain_menu: Literal["segmented_v1", "make_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    domain_menu: Literal["segmented_v1", "make_v2", "change_v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     world_opening_version: Literal["v1", "v2", "v3", "v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
     reference_kinds: tuple[Literal["object", "section", "full_document"], ...] = Field(
         default=(), exclude_if=lambda values: not values)

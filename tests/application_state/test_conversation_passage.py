@@ -70,6 +70,15 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                     vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
                 elif name == "source_scope":
                     vote = "exclude"
+                elif name == "operation":
+                    vote = "finish_retrieval"
+                elif name == "post_read_plan":
+                    vote = "finish_if_selected_reads_succeed"
+                elif name.startswith("candidate_"):
+                    label = wire["state"]["candidates"][int(name.split("_")[1])]["label"]
+                    vote = "include" if label == scenario.preview_title else "exclude"
+                    if vote == "include":
+                        scenario.included.append(label)
                 elif name == "response":
                     vote = scenario.answer
                 elif name == "intended_passage":
@@ -151,7 +160,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                 async def handle_async_request(self, request):
                     questions = json.loads(request.content)["questions"]
                     scenario.discussion_calls.append(tuple(questions))
-                    if getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
+                    if hasattr(scenario, "preview_title") or getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
                         return await Wire().handle_async_request(request)
                     return await super().handle_async_request(request)
 
@@ -1402,3 +1411,79 @@ def test_title_inside_patch_followup(chat, monkeypatch, restricted):
     else:
         assert result["saved_document"]["document_id"] == str(chat.doc)
         assert chat.read().markdown == OLD + "\n\nSee Maelthor."
+
+
+@pytest.mark.parametrize("mode", ["same", "claim", "different", "stale", "content", "world",
+                                  "unbound", "multiple", "competing", "action", "other_claim"])
+def test_previous_edit_through_saved_preview(monkeypatch, mode):
+    """Use the retained World discovery → ballot → read shape from Session 32."""
+    from hashlib import sha256
+    from application_state.agent_conversation import document_destination as destination, repository, saved_outcome, types
+    from application_state.agent_conversation.build_related_pages import PageReference, RelatedPageRead, plan_handle
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+    from application_state.errors import ApplicationStateConflictError
+
+    page = PageReference(world_id=WORLD, document_id=uuid4(), registry_revision=2, title="Mirathorn",
+                         content_sha256=sha256(OLD.encode()).hexdigest(), visibility="internal")
+    first = NativeRetrievalSelectedV1.model_construct(operation="discover_more", selected_handles=[],
+        world_action="edit_document" if mode == "action" else None)
+    ballot = NativeRetrievalSelectedV2.model_construct(event_id=uuid4(), operation="select_candidates",
+        selected_handles=[plan_handle(page)], post_read_plan="finish_if_selected_reads_succeed")
+    read = RelatedPageRead(event_id=uuid4(), sequence=13, read_id=uuid4(), page=page, markdown=OLD,
+                           selection_event_id=uuid4() if mode == "unbound" else ballot.event_id)
+    events = [first, ballot, read]
+    if mode == "multiple":
+        events.append(read)
+    if mode == "competing":
+        ballot.selected_handles.append("saved-authored-page:" + str(uuid4()))
+    action = SimpleNamespace(intent=types.WorldQuestionIntentV1.model_construct())
+    execution = SimpleNamespace(events=events, policy=SimpleNamespace(action=action))
+    prior = types.Turn.model_construct(graph_context_execution=execution)
+    monkeypatch.setattr(repository, "get_turn", lambda *_: prior)
+    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: {"attachments": [{"kind": "completion"}]})
+    kind = {"claim": "related_page_claim", "other_claim": "session_record_claim"}.get(mode, "discussion")
+    pins = destination._discussion(None, WORLD, uuid4(), "discussion" if kind == "discussion" else "source_grounded",
+                                   [{"kind": kind}])
+    if mode in ("unbound", "multiple", "competing", "action", "other_claim"):
+        assert pins is None
+        return
+    assert pins == [page]
+    previous = SimpleNamespace(world_id="elsewhere" if mode == "world" else WORLD,
+        document_id=uuid4() if mode == "different" else page.document_id,
+        object_revision=3 if mode == "stale" else 2,
+        content_sha256="0" * 64 if mode == "content" else page.content_sha256)
+    if mode in ("same", "claim"):
+        destination._verify_reads(pins, previous)
+    else:
+        with pytest.raises(ApplicationStateConflictError):
+            destination._verify_reads(pins, previous)
+
+
+@pytest.mark.parametrize("preview_title", ["Mirathorn", "Maelthor"])
+def test_edit_after_world_page_preview(chat, preview_title, monkeypatch):
+    from application_state.agent_conversation.types import NativeCorpusUnavailableV1
+
+    def pages_only(world_id, *args, **kwargs):
+        return None, NativeCorpusUnavailableV1(managed_world_id=world_id, failure_code="native_source_head_unavailable")
+
+    monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", pages_only)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    saved = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    assert saved["saved_document"]
+    chat.vote = "preview_document"
+    chat.preview_title = preview_title
+    chat.included = []
+    preview = chat.discuss(saved, "What if we cut the opening?")
+    assert chat.included == [preview_title]
+    assert chat.read().markdown == NEW
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title="Mirathorn", operation="replace", original="dawn", replacement="noon")
+    changed = chat.post("workspace", "Actually, use noon in that document.", previous=preview)
+    if preview_title == "Mirathorn":
+        assert changed["saved_document"]["document_id"] == saved["saved_document"]["document_id"]
+        assert chat.read().markdown == NEW.replace("dawn", "noon")
+        chat.undo(changed)
+    else:
+        assert not changed.get("saved_document")
+    assert chat.read().markdown == NEW
