@@ -258,3 +258,11 @@ The second reply reopened revision 4 before and after reload with the exact sent
 Signed-in isolated Build, two fresh conversations on the same unrelated page. The identical named question moved from focused work (90%) to World lookup (87%). Buddy answered dawn and reopened the exact revision 4 sentence before and after reload. Trace 4.2s versus 3.0s for the earlier miss. Four Jev calls used 8066 input and 1592 output tokens, Luna 1054 and 112. Estimated uncached list cost $0.000500 versus $0.000223. Single observations only.
 
 The explicit open-page question correctly selected Remember → Read saved work but returned an inability to verify the bell count in 2.1s despite “twice” on screen. Clipboard export failed on that turn. Inspect saved origin resolution and writer delivery separately before assigning cause. Keep both chats.
+
+## Focused plain page delivery
+
+#8989 and serving #8990 (d82893479bd) close the bell-count failure. The Build resolver required a document class even for saved plain pages awaiting processing. With a real committed plain page the mounted test reproduced the missing writer text before the fix. Discussion now shares the World eligibility predicate while placement retains the strict resolver. A stale version, foreign World and non-discussion read remained unavailable.
+
+Signed-in isolated Build, identical question in a fresh conversation. Remember → Read saved work remained unchanged. The exported Luna request contained the exact saved sentence including punctuation. Buddy answered twice at dusk and the door stayed shut. The reply survived reload. Trace 2.6s versus 2.1s for the earlier miss. Jev used 2205 input and 360 output tokens across two calls, Luna 789 and 120. Estimated uncached list cost $0.000232. No change to the existing Elderwyld scores.
+
+Main 82 passed with six identical legacy Build submission failures reproduced on the parent before resolution. Serving 60 passed. All five PR checks passed. Publication 51701888688 stopped before activation on a registry digest supplied instead of the rollback image ID. Deployment 51702374886 activated the same published image with the verified predecessor ID and passed readiness.
