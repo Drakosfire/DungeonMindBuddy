@@ -719,7 +719,7 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
                                allowed_operations=("discover_more", "finish_retrieval"))
     assert dispatch.parent.authoring_intent == expected
     both = {"edit_document", "revise_passage"}.issubset(menu)
-    assert dispatch.parent.document_read == ("named_v1" if both else None)
+    assert dispatch.parent.document_read == ("named_v2" if both else None)
 
 @pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "unadmitted"])
 def test_workspace_graph_creation_requires_authorized_world(access):

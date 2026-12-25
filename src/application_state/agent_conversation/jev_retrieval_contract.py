@@ -140,7 +140,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     presentation: OpeningPresentation | None = Field(default=None, exclude_if=lambda value: value is None)
     # Stored separately from the menu version so registrations never determine how history is read.
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    document_read: Literal["named_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     authoring_intent: Literal["destination_v1", "request_v1", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -758,7 +758,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         raise ValueError("Unknown reply to a revision offer")
     if world_opening:
         from .surface_action_catalog import (
-            SUGGESTIONS_WITH_SOURCE, DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_WITH_SOURCE, WORLD_RESULTS, opening_action_menu,
+            DOCUMENT_PREVIEW, SUGGESTIONS_WITH_SOURCE, DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_WITH_SOURCE, WORLD_RESULTS, opening_action_menu,
         )
 
         if request.source_scope and choices["source_scope"] not in ("include", "exclude"):
@@ -770,11 +770,12 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
                                            draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                            suggestion_origin=request.suggestion_origin,
                                            editable_chat=request.world_opening_version in ("v3", "v4"),
-                                           accent_previews=request.world_opening_version == "v4"):
+                                           accent_previews=request.world_opening_version == "v4",
+                                           document_read=request.document_read):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
             operation="discover_more" if work in (
-                "read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE, *SUGGESTIONS_WITH_SOURCE,
+                "read_source", DOCUMENT_PREVIEW, GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE, *SUGGESTIONS_WITH_SOURCE,
             ) else "finish_retrieval",
             selected_handles=(),
         )
