@@ -1579,6 +1579,12 @@ class ToolArgumentOwnership(unittest.TestCase):
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
 
+    def test_document_positions_are_resolved_by_buddy(self):
+        from apps.live_control_server.services.conversation_document_edit import _schema
+        fields = _schema()["properties"]
+        self.assertTrue({"first_id", "last_id"} <= fields.keys())
+        self.assertFalse({"original", "source_sha256", "start_char"} & fields.keys())
+
     def test_graph_creation_defers_prose_to_the_selected_argument_contract(self):
         from types import SimpleNamespace
         from unittest.mock import patch
