@@ -1645,6 +1645,9 @@ class ToolArgumentOwnership(unittest.TestCase):
     def test_competing_titles_use_literal_append_arguments(self):
         from apps.live_control_server.services.conversation_document_edit import _MULTIPLE, _literal_schema
         self.assertIn("copy the entire block after the first line", _MULTIPLE)
+        # Multi-title edits can corroborate qualifiers without the page body.
+        self.assertTrue({"campaign", "session", "session_literal"} <= _literal_schema()["properties"].keys())
+        self.assertNotIn("destination_source", _literal_schema()["properties"])
         fields = _literal_schema()["properties"]
         self.assertEqual(fields["operation"]["enum"], ["append", "clarify"])
         self.assertEqual(fields["target"]["enum"], ["named", "unresolved"])
