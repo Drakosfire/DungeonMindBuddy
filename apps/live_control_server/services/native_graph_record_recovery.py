@@ -6,6 +6,7 @@ path. Readback never dispatches a source or declares a commit.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import (
@@ -100,6 +101,14 @@ def reopen_record_review(
         profile=profile,
         authorize=authorize,
     )
+    return _review_from_source(
+        record, command, identity, principal, bound, database, domain, profile, graph_schema
+    )
+
+
+def _review_from_source(
+    record, command, identity, principal, bound, database, domain, profile, graph_schema
+):
     if (
         graph_schema not in ("dm_vnext_graph_v1", graph.NATIVE_AUDIENCE_GRAPH_SCHEMA)
         or record["source_admission_id"] != command.request.admission_id
@@ -107,8 +116,10 @@ def reopen_record_review(
         or record["status"] not in ("prepared", "unknown", "committed")
     ):
         raise ValueError("Graph record review unavailable")
-    receipt = command.read(database, command.prepare(database))
-    graph._assert_binding(bound, principal, authorize_after_read=True)
+    try:
+        receipt = command.read(database, command.prepare(database))
+    finally:
+        graph._assert_binding(bound, principal, authorize_after_read=True)
     if (
         receipt is None
         or receipt.publication_receipt.published_revision_id
@@ -135,3 +146,67 @@ def reopen_record_review(
         domain_contract=domain,
         semantic_profile=profile,
     )
+
+
+def _read_commit(database, command, authorize_change, review):
+    try:
+        from worldkeeper.integrations.dungeonmind.record_commit import (
+            DungeonMindRecordCommitAuthority,
+        )
+    except ModuleNotFoundError as exc:
+        if exc.name != "worldkeeper.integrations.dungeonmind.record_commit":
+            raise
+        raise ValueError("record commit support required") from exc
+    authority = DungeonMindRecordCommitAuthority(database, command, authorize_change)
+    return authority.read_prepared_change(review)
+
+
+def reconcile_record_commit(
+    record,
+    *,
+    identity,
+    principal,
+    bound,
+    database,
+    domain,
+    profile,
+    graph_schema,
+    authorize,
+    authorize_change,
+):
+    """Read the original commit. Absence leaves an interrupted save unresolved."""
+    command = reserved_source(
+        record,
+        identity=identity,
+        principal=principal,
+        bound=bound,
+        domain=domain,
+        profile=profile,
+        authorize=authorize,
+    )
+    status = record["status"]
+    if status not in ("unknown", "committed") or record["rejected"] is not None:
+        raise ValueError("Graph operation is not awaiting commit reconciliation")
+    if status == "unknown" and any(
+        record[key] is not None
+        for key in ("committed", "committed_json", "committed_sha256")
+    ):
+        raise ValueError("unexpected Graph commit in unresolved operation")
+    review = _review_from_source(
+        record, command, identity, principal, bound, database, domain, profile, graph_schema
+    )
+    try:
+        verified = _read_commit(database, command, authorize_change, review)
+    finally:
+        graph._assert_binding(bound, principal, authorize_after_read=True)
+    if status == "committed":
+        if verified is None:
+            raise ValueError("Graph commit missing from authority")
+        expected = graph.canonical_json(asdict(verified))
+        if (
+            record["committed_json"] != expected
+            or graph.canonical_json(record["committed"]) != expected
+            or record["committed_sha256"] != graph.sha256_text(expected)
+        ):
+            raise ValueError("Graph commit readback differs from journal")
+    return verified
