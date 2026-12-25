@@ -1257,6 +1257,42 @@ def test_local_history_is_a_bounded_projection(representation, order):
             c.NativeRetrievalDecisionInputV2(**(args | change), presentation=presentation)
 
 
+@pytest.mark.parametrize("question", [
+    "Edit Lantern Check 8973. Replace only the second occurrence of The with That.",
+    "Find the original account and correct the arrival time.",
+    "Preview the original source correction before saving.",
+    "For later, the door was open. Do not change the page yet.",
+])
+def test_initial_destination_uses_shared_edit_criteria_only(question):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question=question, dialogue=(), candidates=(), source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v4", source_scope="optional_v1",
+        capabilities=("revise_passage", "edit_document"), saved_origin="build", draft_origin="build",
+        focus_scope="reference_v1", suggestion_origin="build", result_format="proposal_v1")
+    old = c.NativeRetrievalDecisionInputV2(**args)
+    current = c.NativeRetrievalDecisionInputV2(**args, authoring_intent="initial_destination_v1")
+    assert old.digest != current.digest and "authoring_intent" not in old.model_dump()
+    before, after = map(prepare_decision, (old, current))
+    assert prepare_domain_v1(before) == prepare_domain_v1(after)
+    assert before.state == after.state and before.questions[1:] == after.questions[1:]
+    a, b = before.questions[0], after.questions[0]
+    assert a.options == b.options and a.question == b.question
+    assert {k for k in a.options if a.option_descriptions[k] != b.option_descriptions[k]} == {
+        "edit_document", "revise_passage", "preview_revise_passage", "discuss"}
+    history = [dict(role="user", content="Earlier"), dict(role="assistant", content="OK")]
+    follow = c.NativeRetrievalDecisionInputV2(**(args | dict(dialogue=history, history_format="complete_v2")),
+                                            authoring_intent="destination_v1")
+    assert b.option_descriptions == prepare_decision(follow).questions[0].option_descriptions
+    for change in (dict(capabilities=("edit_document",)), dict(capabilities=("revise_passage",)),
+                   dict(source_scope=None), dict(dialogue=history, history_format="complete_v2")):
+        with pytest.raises(ValidationError):
+            c.NativeRetrievalDecisionInputV2(**(args | change), authoring_intent="initial_destination_v1")
+
+
 def test_authoring_criteria_change_only_existing_options():
     from application_state.agent_conversation import jev_retrieval_contract as c
 
