@@ -695,6 +695,8 @@ def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
     (("write_document",), True, "request_v1"),
     (("edit_document",), True, "destination_v1"),
     (("write_document", "edit_document"), False, None),
+    (("revise_passage", "edit_document"), False, "initial_destination_v1"),
+    (("revise_passage",), False, None),
     ((), True, None),
 ])
 def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, followup, expected):
