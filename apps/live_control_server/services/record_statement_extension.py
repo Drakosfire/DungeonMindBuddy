@@ -6,12 +6,15 @@ from dungeonmind.application.vnext.errors import (
     KnowledgePublicationIdempotencyConflictError,
     KnowledgePublicationOutcomeUnknownError,
     KnowledgeStaleParentRevisionError,
+    NativeTextSourceAdmissionIntegrityError,
 )
 from dungeonmind.application.vnext.record_extension_receipt import RecordExtensionReceipt
 from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionReceiptV1
 from dungeonmind.domain.errors import DungeonMindError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.record_extension import RecordExtensionCommand
 from dungeonmind.infrastructure.postgres.record_extension_routing import resolve_record_extension_if_active
+
+from application_state.errors import ApplicationStateError
 
 from ..integrations.dungeonmind import native_registry_source as native
 from ..integrations.dungeonmind.native_document_support import document_support_restrictions
@@ -67,7 +70,7 @@ def _reconcile(scope, repo, request, command, intent):
         return _release(scope, repo, request, receipt, epoch)
     except KnowledgePublicationOutcomeUnknownError:
         raise
-    except (PermissionError, DungeonMindError, ValueError) as exc:
+    except (ApplicationStateError, PermissionError, DungeonMindError, ValueError) as exc:
         raise _unknown(intent) from exc
 
 
@@ -75,8 +78,8 @@ def extend_if_active(repo, bound, principal, request, *, accept_record):
     """Only an explicit snapshot resolution may delegate to the older writer."""
     scope = _Scope(bound, principal, None, request.expected_parent_revision_id, scope_mode="world")
     db = repo.record_database
-    scope.allowed()
     try:
+        scope.allowed()
         epoch = repo.open_native_source_view(request.space_id).epoch
         resolved = resolve_record_extension_if_active(
             db, request=request, authorize=lambda _, selected: selected == request and scope.allowed(),
@@ -91,21 +94,27 @@ def extend_if_active(repo, bound, principal, request, *, accept_record):
             raise ValueError("Extension resolution differs")
         if accept_record is not True:
             raise StatementError("statement_extension_profile_required", "Refresh to save a new passage")
-        intent = resolved.prepare(db)
-        # Each publication advances the epoch. A historical request that
-        # prepared successfully at a later epoch already has its own receipt.
-        if epoch <= request.expected_source_authority_epoch:
-            try:
-                resolved.dispatch(db, intent)
-            except (PersistenceUnavailableError, KnowledgePublicationOutcomeUnknownError):
-                # A lost acknowledgement may still have a durable publication.
-                pass
+        try:
+            intent = resolved.prepare(db)
+            # Each publication advances the epoch. A historical request that
+            # prepared successfully at a later epoch already has its own receipt.
+            if epoch <= request.expected_source_authority_epoch:
+                try:
+                    resolved.dispatch(db, intent)
+                except (PersistenceUnavailableError, KnowledgePublicationOutcomeUnknownError):
+                    # A lost acknowledgement may still have a durable publication.
+                    pass
+        except NativeTextSourceAdmissionIntegrityError as exc:
+            # Only the command's refusal before append is safe to archive.
+            if exc.reason == "extension_source_epoch_stale":
+                raise StatementError("knowledge_stale_source_epoch", "Review the current source again") from exc
+            raise
         return _reconcile(scope, repo, request, resolved, intent)
     except (StatementError, KnowledgePublicationOutcomeUnknownError, KnowledgePublicationIdempotencyConflictError):
         raise
     except KnowledgeStaleParentRevisionError as exc:
         raise StatementError(exc.code, "Refresh the selected World revision") from exc
-    except PersistenceUnavailableError as exc:
+    except (PersistenceUnavailableError, ApplicationStateError) as exc:
         raise StatementError("statement_source_unavailable", "Retry the original evidence request",
                              retry_original_packet=True) from exc
     except (PermissionError, DungeonMindError, ValueError) as exc:

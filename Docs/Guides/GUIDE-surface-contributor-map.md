@@ -247,7 +247,10 @@ Only this explicit opt-in permits a record write. Keep the persisted request
 body and operation ID intact. A converted v1 save returns its original
 receipt even without opt-in. A new record save requires independent readback.
 On an unknown outcome, retry the identical request with the same header.
-Refresh the parent and source if the proposed change conflicted.
+A verified precommit conflict can be archived explicitly. Refresh the
+parent and source even if only the shared source authority changed
+(`knowledge_stale_source_epoch`). Keep the original request if the final
+access check failed after publication.
 The [HTTP regression tests](../../tests/test_record_statement_write.py)
 require a disposable Core fixture and isolated application state.
 

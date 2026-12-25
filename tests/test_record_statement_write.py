@@ -35,6 +35,13 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
     repo = native.repository()
     db = repo.record_database
     lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True)
+    if scenario == "unrelated-epoch":
+        with monkeypatch.context() as other_patch:
+            other = make_lane(tmp_path, other_patch, repo=repo, narrow=True)
+            lane.other_root = repo.get_native_source_admission_receipt(
+                other.world.world_id, other.selection.source_admission_id,
+            )
+        scenario = "writer-v1"
     space = lane.world.world_id
     admission = lane.selection.source_admission_id
     original = lane.selection
@@ -623,8 +630,33 @@ def test_extension_retry_across_conversion_returns_the_original_v1_receipt(conve
     assert lane.repo.get_head(lane.world.world_id) == head
 
 
+@pytest.mark.parametrize("converted", ["unrelated-epoch"], indirect=True)
+def test_extension_conflict_when_an_unrelated_world_advances_epoch(converted):
+    lane, _, api, _ = converted
+    body = lane.extension_request
+    space = lane.world.world_id
+    head = lane.repo.get_head(space)
+    other = lane.other_root
+    assert other.space_id != space
+    lane.repo.withdraw_native_source(space_id=other.space_id, source_artifact_id=other.source_artifact_id,
+                                     source_revision_id=other.source_revision_id)
+    epoch = lane.repo.open_native_source_view(space).epoch
+    assert epoch > body["expected_source_authority_epoch"]
+    refused = api.post(EXTEND, json=body, headers=RECORD)
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    assert detail["code"] == "knowledge_stale_source_epoch"
+    assert detail["retry_original_packet"] is False and "recovery" not in detail
+    assert lane.repo.get_head(space) == head
+    assert lane.repo.open_native_source_view(space).epoch == epoch
+    fresh = dict(body, expected_source_authority_epoch=epoch, extension_id="extension:reviewed")
+    saved = api.post(EXTEND, json=fresh, headers=RECORD)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["receipt"]["extension_id"] == fresh["extension_id"]
+
+
 @pytest.mark.parametrize("converted", ["writer-v1"], indirect=True)
-@pytest.mark.parametrize("failure", ["lost", "offline", "mismatch", "withdrawn"])
+@pytest.mark.parametrize("failure", ["lost", "offline", "mismatch", "withdrawn", "app_unavailable"])
 def test_extension_verifies_independent_readback_after_lost_reply(converted, monkeypatch, failure):
     from dungeonmind.domain.errors import PersistenceUnavailableError
     from dungeonmind.infrastructure.postgres.record_extension import RecordExtensionCommand
@@ -647,6 +679,14 @@ def test_extension_verifies_independent_readback_after_lost_reply(converted, mon
         result = read(command, database, intent)
         if failure == "mismatch":
             return result.model_copy(update={"extension_id": "other"})
+        if failure == "app_unavailable":
+            from application_state.errors import ApplicationStateUnavailableError
+            from apps.live_control_server.services import record_statement_extension as adapter
+
+            def unavailable(*_):
+                raise ApplicationStateUnavailableError("internal access details")
+
+            patch.setattr(adapter, "document_support_restrictions", unavailable)
         if failure == "withdrawn":
             lane.repo.withdraw_native_source(space_id=space, source_artifact_id=root.source_artifact_id,
                                              source_revision_id=root.source_revision_id)
