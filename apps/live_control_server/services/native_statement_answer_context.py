@@ -73,7 +73,7 @@ def build_frame(selection, principal):
             supports.append(build_support(repo, space, selection.revision_id, bundle, pinned))
         except (PersistenceIntegrityError, PermissionError) as exc:
             raise ValueError("Native statement publication proof unavailable") from exc
-        except (ValueError, TypeError, KeyError, AttributeError):
+        except statements.StatementUnavailableError:
             gaps.append("statement_correspondence_unavailable")
     if statements.native.binding(selection.managed_world_id) != bound:
         raise ValueError("Native binding changed during context composition")

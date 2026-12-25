@@ -819,7 +819,7 @@ def test_converted_receipt_is_scoped_to_the_admitted_statement(monkeypatch):
         native.converted_publication(repo, "world", "pin", "pub", "statement")
 
 
-@pytest.mark.parametrize("failure", ["receipt", "lineage", "binding"])
+@pytest.mark.parametrize("failure", ["receipt", "lineage", "binding", "entity", "digest"])
 def test_statement_rejects_unverified_proof_before_dispatch(
     lane, application_state_dsn, monkeypatch, tmp_path, failure
 ):
@@ -841,14 +841,45 @@ def test_statement_rejects_unverified_proof_before_dispatch(
             raise PersistenceIntegrityError("invalid receipt")
         if failure == "lineage":
             raise PermissionError("denied")
+        if failure in {"entity", "digest"}:
+            _, space, _, publication, _ = args
+            aggregate = lane.repo.get_prospective_publication(space, publication)
+            if failure == "digest":
+                receipt = aggregate.publication_receipt.model_copy(
+                    update={"graph_payload_sha256": "0" * 64}
+                )
+                return aggregate.model_copy(update={"publication_receipt": receipt})
+            result = aggregate.prospective_result
+            bindings = [
+                item.model_copy(update={"durable_id": lane.ids["B"]})
+                if item.client_op_id == "statement" else item
+                for item in result.results
+            ]
+            return aggregate.model_copy(update={
+                "prospective_result": result.model_copy(update={"results": bindings})
+            })
         original = statements.native.binding
         monkeypatch.setattr(statements.native, "binding",
                             lambda world: {**original(world), "binding_version": 2})
         return None
 
-    lookup = "converted_publication" if failure == "receipt" else "retained_lineage"
+    lookup = "converted_publication" if failure in {"receipt", "entity", "digest"} else "retained_lineage"
     monkeypatch.setattr(statements.native, lookup, unavailable)
     response = client.post("/api/live/agent/turn", json=request)
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "native_statement_context_unavailable"
     assert wire.requests == []
+
+
+def test_statement_unavailable_original_passage_remains_a_gap(lane, monkeypatch):
+    from apps.live_control_server.services import source_statements as statements
+
+    commit(lane)
+
+    def unavailable(*args, **kwargs):
+        raise statements.StatementUnavailableError("statement_source_unavailable", "Unavailable")
+
+    monkeypatch.setattr(statements, "_recover", unavailable)
+    frame = build_frame(selection_for(lane), GM)
+    assert frame.status == "partial" and not frame.supports
+    assert frame.gap_codes == ["statement_correspondence_unavailable"]
