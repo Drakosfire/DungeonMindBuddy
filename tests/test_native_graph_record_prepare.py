@@ -1712,3 +1712,75 @@ def test_connected_creation_allows_unrelated_non_graph_omissions(
     assert (
         result["created_node_id"] == "ent:1" and result["assertion_id"] == "asrt:edge"
     )
+
+
+@pytest.mark.parametrize("end", ["source", "target"])
+def test_connected_conversation_uses_current_strings_without_canvas(
+    connected, monkeypatch, end
+):
+    from apps.live_control_server.services import (
+        conversation_graph_write as chat,
+        native_graph_record_commit as commit,
+        pi_graph_connect as actions,
+    )
+
+    case = _connected_canvas(connected, monkeypatch, end)
+    case.narrow = True
+    verify = commit.read_admitted_connected_creation
+
+    def strings(db, *, predicate, selection, request, authorize, **kwargs):
+        assert predicate == "dnd5e:name" and request.revision_id is None
+        assert not authorize(None, selection, "other", request)
+        result = verify(
+            db,
+            selection=selection,
+            request=request,
+            authorize=lambda c, s, p: authorize(c, s, predicate, p),
+            **kwargs,
+        )
+        if result is None:
+            return None
+        return SimpleNamespace(
+            result=result, created_values=("New name",), existing_values=case.names
+        )
+
+    monkeypatch.setattr(commit, "read_admitted_connected_strings", strings)
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    case.names = ("Current harbor",)
+    status, saved = actions.finish(
+        {"status": "prepared"},
+        case.identity,
+        case.principal,
+        lambda: None,
+        None,
+        "graph_create_and_connect",
+    )
+    assert status == "committed"
+    assert (saved.receipt.node_id, saved.receipt.assertion_id) == ("ent:1", "asrt:edge")
+    phrase = (
+        "New name → visited → Current harbor"
+        if end == "source"
+        else "Current harbor → visited → New name"
+    )
+    assert phrase in str(saved)
+    case.names = ()
+    status, hidden_name = actions.reconcile(
+        case.identity,
+        case.principal,
+        "create_and_connect",
+        "graph_create_and_connect",
+        lambda: None,
+        None,
+    )
+    assert status == "committed" and "Unnamed object" in str(hidden_name)
+    assert "Current harbor" not in str(hidden_name)
+    case.visible = False
+    raw = graph.operation(case.identity, case.principal, receipt_only=True)
+    assert "graph" not in raw and "connected_creation" not in raw
+    assert "ent:1" not in str(raw) and "asrt:edge" not in str(raw)
+    assert isinstance(
+        chat.committed_reply(raw, "graph_create_and_connect"), chat.HiddenCommit
+    )
+    assert case.seen.count("commit") == 1

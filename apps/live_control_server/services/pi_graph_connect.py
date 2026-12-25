@@ -444,10 +444,11 @@ class GraphAction:
         command = getattr(self, "command", None)
         dispatch = getattr(command, "dispatch", None)
         options = {"dispatch": dispatch} if dispatch else {}
-        if self.name in (ADD.key, CONNECT.key):
-            options["receipt_only"] = True
+        chained = isinstance(request, explorer.ChainedCreation)
+        options.update(_receipt_options(self.name, chained))
         prepared = explorer.prepare(request, self.principal, **options)
-        status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name)
+        status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name,
+                               chained=chained)
         record_action(self.observe, self.identity, status, reply, tool=self.name)
         return status, reply
 
@@ -1133,9 +1134,15 @@ class RejectedWrite(str):
     """Terminal journal rejection, distinct from a commit with hidden links."""
 
 
-def finish(result, identity, principal, renew, observe, tool):
+def _receipt_options(tool, chained=False):
+    if tool in (ADD.key, CONNECT.key) or (tool == CREATE_CONNECTED.key and not chained):
+        return {"receipt_only": True}
+    return {}
+
+
+def finish(result, identity, principal, renew, observe, tool, *, chained=False):
     from .conversation_graph_write import GraphWriteUnverified, committed_reply
-    options = {"receipt_only": True} if tool in (ADD.key, CONNECT.key) else {}
+    options = _receipt_options(tool, chained)
     if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
         renew()
         result = explorer.confirm(identity, principal, **options)
@@ -1156,15 +1163,15 @@ def finish(result, identity, principal, renew, observe, tool):
 
 def reconcile(identity, principal, kind, tool, renew, observe, **checks):
     """Every step resumes from its own journal. Only a missing step may start."""
-    options = {"receipt_only": True} if tool in (ADD.key, CONNECT.key) else {}
+    options = _receipt_options(tool)
     result = explorer.operation(identity, principal, resume=True, **options, **checks)
     chained = result.get("has_dependent_connection") is True
     if result.get("recovery_action") == "retry_prepare":
         renew()
-        result = explorer.retry_prepare(identity, principal, kind=kind, **options)
+        result = explorer.retry_prepare(identity, principal, kind=kind, **_receipt_options(tool, chained))
     if result["status"] == "not_found":
         return None
-    status, reply = finish(result, identity, principal, renew, observe, tool)
+    status, reply = finish(result, identity, principal, renew, observe, tool, chained=chained)
     if chained and status == "committed" and getattr(reply, "receipt", None):
         reply = replace(reply, has_dependent_connection=True)
     record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply, tool=tool)

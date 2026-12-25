@@ -1391,6 +1391,17 @@ class AdmittedGraphConnection:
     target_name: str
 
 
+@dataclass(frozen=True)
+class AdmittedGraphConnectedCreation:
+    """Conversation result for both visible records with their current display names."""
+
+    node_id: str
+    assertion_id: str
+    source_name: str
+    predicate: str
+    target_name: str
+
+
 def _operation_lookup(
     record: dict[str, Any],
     bound: dict[str, Any],
