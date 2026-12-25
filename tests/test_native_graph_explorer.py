@@ -986,9 +986,10 @@ def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
     )
 
 
+@pytest.mark.parametrize("headers", [{}, {"X-Buddy-Graph-Response": "change-v1"}])
 @pytest.mark.parametrize("journal_status", ["unknown", "committed"])
 def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
-    explorer, journal_status
+    explorer, journal_status, headers
 ):
     x = explorer
     graph = _read(x).json()["graph"]
@@ -1005,7 +1006,9 @@ def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
     prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
     assert prepared.status_code == 200 and prepared.json()["status"] == "prepared"
     body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
-    committed = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
+    committed = x.client.post(
+        "/api/live/native-graph-explorer/confirm", json=body, headers=headers
+    )
     assert committed.status_code == 200 and committed.json()["status"] == "committed"
     expected_head = committed.json()["graph"]["graph"]["revision_id"]
     row = InMemoryExplorerStore.rows[
@@ -1029,7 +1032,7 @@ def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
         changed_result.model_dump(mode="json")
     )
     recovered = x.client.post(
-        "/api/live/native-graph-explorer/operations/read", json=body
+        "/api/live/native-graph-explorer/operations/read", json=body, headers=headers
     )
     assert recovered.status_code == 200
     assert recovered.json()["status"] == "unknown"

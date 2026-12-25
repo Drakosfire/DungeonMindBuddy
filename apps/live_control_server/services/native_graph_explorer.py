@@ -1857,7 +1857,7 @@ def prepare(
 def confirm(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
-    *, receipt_only: bool = False,
+    *, receipt_only: bool = False, record_receipt_only: bool = False,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1892,7 +1892,10 @@ def confirm(
             if _record_review(record):
                 from .native_graph_record_commit import resolve_change
 
-                return resolve_change(record, bound, principal, store, confirm=True, receipt_only=receipt_only)
+                return resolve_change(
+                    record, bound, principal, store, confirm=True,
+                    receipt_only=receipt_only or record_receipt_only,
+                )
             prepared = _decode_prepared(record, bound)
             repo = native.repository()
             state, aggregate = _publication_state(repo, bound, prepared)
@@ -2132,6 +2135,7 @@ def operation(
     principal: NativeGraphPrincipal,
     *, receipt_only: bool = False, resume: bool = False, expected_kind: str | None = None,
     expected_request: NativeGraphExplorerPrepareRequest | None = None,
+    record_receipt_only: bool = False,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -2162,7 +2166,10 @@ def operation(
                     "unknown",
                     message="The selected World binding changed after this operation was saved. Its record is retained and no action was sent to the new binding.",
                 )
-            result = _operation_lookup(record, bound, principal, store, receipt_only=receipt_only, resume=resume)
+            result = _operation_lookup(
+                record, bound, principal, store, resume=resume,
+                receipt_only=receipt_only or (record_receipt_only and _record_review(record)),
+            )
             if expected_kind == "create_and_connect" and "next_operation_id" in record["request"]:
                 # Internal recovery only. Arguments stay in the journal.
                 return {**result, "has_dependent_connection": True}

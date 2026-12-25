@@ -189,7 +189,7 @@ def _operation_response(operation, body, principal, representation):
         return _call(operation, body, principal)
 
     def change(request, actor):
-        result = operation(request, actor, receipt_only=True)
+        result = operation(request, actor, record_receipt_only=True)
         # Snapshots keep the existing canvas. Nonterminal and rejected replies
         # carry the established recovery instructions for the same operation ID.
         if result["status"] != "committed" or "graph" in result:
