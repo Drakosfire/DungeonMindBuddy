@@ -1630,6 +1630,7 @@ def test_document_title_question(chat, mode):
 
 @pytest.mark.parametrize("message", [
     "Append ‘See Maelthor.’ to Mirathorn.",
+    "[TEST] Append “See Maelthor.” to Mirathorn.",
     "At the end of Mirathorn add this paragraph: “See Maelthor.”",
 ])
 def test_competing_append(chat, message):

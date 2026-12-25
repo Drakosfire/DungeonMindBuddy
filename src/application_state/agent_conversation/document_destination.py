@@ -1,6 +1,6 @@
 """Resolve only a unique named Page or a recent saved result through discussion and verified same-page reads."""
 from dataclasses import dataclass
-from unicodedata import category
+from unicodedata import category, name
 from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError as Conflict
@@ -224,7 +224,8 @@ def _additional_delimiter(fragment):
         if (char in ("'", "’") and 0 < index < len(fragment) - 1
                 and fragment[index - 1].isalnum() and fragment[index + 1].isalnum()):
             continue
-        if char in ("'", '"', "`") or category(char) in ("Pi", "Pf", "Ps", "Pe"):
+        if (char in ("'", '"', "`") or category(char) in ("Pi", "Pf")
+                or "CORNER BRACKET" in name(char, "") or "QUOTATION MARK" in name(char, "")):
             return True
     return False
 
