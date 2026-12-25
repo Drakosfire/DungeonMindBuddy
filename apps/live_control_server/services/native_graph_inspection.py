@@ -280,12 +280,13 @@ SESSION_RECAP_SOURCE = "dungeonbuddy.source:session_recap"
 
 def related_recaps(scope, principal, assertion_id):
     """Discover readable recap spans attached as support to the pinned assertion."""
-    bound, read, access, pin, _ = _pinned(scope, principal)
-    result = EvidenceReadService().get_assertion_evidence(read, assertion_id)
-    if not result.available or result.completeness.status != "complete":
-        raise InspectionUnavailable("native_inspection_assertion_unavailable")
-    support = tuple(e.evidence_ref_id for e in result.evidence if e.evidence_role == "support")
-    sources = list_admitted_native_text_sources(access, evidence_ref_ids=support)
+    from .native_graph_record_assertion import open_pinned_support
+
+    pin = scope
+    bound = _checked_binding(pin, principal)
+    with open_pinned_support(bound, pin, principal, assertion_id) as (result, access):
+        support = tuple(e.evidence_ref_id for e in result.evidence if e.evidence_role == "support")
+        sources = list_admitted_native_text_sources(access, evidence_ref_ids=support)
     if not sources.complete:
         raise InspectionUnavailable("native_inspection_source_unavailable")
     targets = [
@@ -348,6 +349,18 @@ def inspect(
     _reuse_revision=False,
 ):
     selection = request.selection
+    if selection.kind == "source":
+        from .native_graph_record_assertion import open_pinned_support
+
+        pin = request.scope
+        bound = _checked_binding(pin, principal)
+        with open_pinned_support(
+            bound, pin, principal, selection.assertion_id,
+            parsed_cache=_shared_parsed_cache if _reuse_revision else None,
+        ) as (result, access):
+            return _source_response(
+                bound, pin, selection, result, access, include_source_span, source_classification,
+            )
     if selection.kind == "chronology":
         bound, pin, listing, admitted, _ = presentation_records(
             request.scope, principal, reuse_graph_proof=True,
@@ -421,9 +434,10 @@ def inspect(
             entity=entity,
             **related_context,
         )
-    result = EvidenceReadService().get_assertion_evidence(read, selection.assertion_id)
-    if not result.available or result.completeness.status != "complete":
-        raise InspectionUnavailable("native_inspection_assertion_unavailable")
+    raise InspectionUnavailable("native_inspection_selection_unavailable")
+
+
+def _source_response(bound, pin, selection, result, access, include_source_span, source_classification):
     if not any(
         e.evidence_ref_id == selection.evidence_ref_id and e.evidence_role == "support"
         for e in result.evidence

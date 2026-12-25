@@ -167,3 +167,92 @@ def test_player_and_unscoped_hosted_owner_denied(lookup, monkeypatch):
             lookup.pin, replace(gm, auth_method="hosted_owner"), lookup.aid
         )
     assert owner.value.status_code in (403, 404)
+
+
+@pytest.fixture
+def citation(lookup, monkeypatch):
+    from contextlib import contextmanager
+    from apps.live_control_server.models.native_graph_inspection import InspectionRead
+
+    ref = lookup.inspection.lane.support_ids["first"]
+    request = InspectionRead(
+        scope=lookup.pin,
+        selection=dict(kind="source", assertion_id=lookup.aid, evidence_ref_id=ref),
+    )
+    selected = SimpleNamespace(result=lookup.result, support=lookup.access)
+    states = []
+
+    @contextmanager
+    def open_support(
+        database, *, space_id, revision_id, assertion_id, authorize, **options
+    ):
+        assert database is lookup.db
+        assert authorize(None, space_id, revision_id, assertion_id)
+        states.append("opened")
+        try:
+            yield selected
+        finally:
+            states.append("closed")
+
+    monkeypatch.setattr(records, "open_record_assertion_if_active", open_support)
+    return SimpleNamespace(**locals())
+
+
+def test_open_verified_citation_inside_authorized_scope(citation, monkeypatch):
+    x = citation.lookup
+    original = inspection_service.open_admitted_native_text
+
+    def open_text(access, ref):
+        assert citation.states[-1] == "opened"
+        assert access is x.access and ref == citation.ref
+        return original(access, ref)
+
+    monkeypatch.setattr(inspection_service, "open_admitted_native_text", open_text)
+    packet = inspection_service.inspect(citation.request, gm, include_source_span=True)
+    assert citation.states == ["opened", "closed"]
+    assert packet["scope"] == x.pin.model_dump(mode="json")
+    assert (
+        packet["source"]["text"] == x.inspection.lane.text.splitlines(keepends=True)[0]
+    )
+    assert (
+        packet["source"]["source_span_ref_id"]
+        == x.access.parsed.get_evidence(citation.ref).source_span_ref_id
+    )
+    assert "body_text" not in packet["source"]
+    targets = inspection_service.related_recaps(x.pin, gm, x.aid)
+    assert citation.states == ["opened", "closed"] * 2
+    assert targets["scope"] == packet["scope"]
+
+
+@pytest.mark.parametrize(
+    "fault", ["missing", "withdrawn", "wrong_pin", "other_claim", "binding"]
+)
+def test_citation_failure_closes_scope_without_disclosure(citation, monkeypatch, fault):
+    x = citation.lookup
+    if fault == "missing":
+        citation.request = citation.request.model_copy(
+            update={
+                "selection": citation.request.selection.model_copy(
+                    update={"evidence_ref_id": "other"}
+                )
+            }
+        )
+    elif fault == "withdrawn":
+        citation.selected.result = replace(x.result, available=False)
+    elif fault == "wrong_pin":
+        citation.selected.support = replace(x.access, revision_id="other")
+    elif fault == "other_claim":
+        citation.selected.result = replace(
+            x.result, assertion=replace(x.result.assertion, assertion_id="other")
+        )
+
+    def guarded(access, ref):
+        assert fault == "binding"
+        x.inspection.bound["binding_version"] += 1
+        return original(access, ref)
+
+    original = inspection_service.open_admitted_native_text
+    monkeypatch.setattr(inspection_service, "open_admitted_native_text", guarded)
+    with pytest.raises(inspection_service.InspectionUnavailable):
+        inspection_service.inspect(citation.request, gm)
+    assert citation.states == ["opened", "closed"]
