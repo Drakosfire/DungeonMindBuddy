@@ -814,6 +814,41 @@ def _source_body(payload: dict[str, Any]) -> str:
     )
 
 
+def _source_request(
+    payload: dict[str, Any], source_id: str, *, created_at: datetime
+) -> NativeTextSourceAdmissionV1:
+    operation_id = payload["operation_id"]
+    body = _source_body(payload)
+    encoded = body.encode("utf-8")
+    body_digest = hashlib.sha256(encoded).hexdigest()
+    origin = NativeTextSourceOriginV1(
+        namespace=SOURCE_NAMESPACE,
+        object_id=operation_id,
+        revision_id=payload["expected_revision_id"],
+    )
+    return NativeTextSourceAdmissionV1(
+        space_id=payload["native_world_id"],
+        admission_id=source_id,
+        expected_parent_revision_id=payload["expected_revision_id"],
+        created_at=created_at,
+        body_text=body,
+        expected_body_sha256=body_digest,
+        source_classification=SOURCE_CLASSIFICATION,
+        authority="primary",
+        visibility=LabelsAnyVisibility(labels=[GM_LABEL]),
+        origin=origin,
+        spans=(
+            NativeTextEvidenceSpanRequestV1(
+                client_ref=operation_id,
+                evidence_role="support",
+                start_byte=0,
+                end_byte=len(encoded),
+                expected_slice_sha256=body_digest,
+            ),
+        ),
+    )
+
+
 def _receipt_payload(receipt: Any, body_digest: str) -> dict[str, Any]:
     return {
         "space_id": receipt.space_id,
@@ -1533,35 +1568,7 @@ def prepare(
                     domain, profile = native.descriptors(
                         repo, bound["native_world_id"], payload["expected_revision_id"]
                     )
-                    body = _source_body(payload)
-                    encoded = body.encode("utf-8")
-                    body_digest = hashlib.sha256(encoded).hexdigest()
-                    origin = NativeTextSourceOriginV1(
-                        namespace=SOURCE_NAMESPACE,
-                        object_id=operation_id,
-                        revision_id=payload["expected_revision_id"],
-                    )
-                    source_request = NativeTextSourceAdmissionV1(
-                        space_id=bound["native_world_id"],
-                        admission_id=source_id,
-                        expected_parent_revision_id=payload["expected_revision_id"],
-                        created_at=_now(),
-                        body_text=body,
-                        expected_body_sha256=body_digest,
-                        source_classification=SOURCE_CLASSIFICATION,
-                        authority="primary",
-                        visibility=LabelsAnyVisibility(labels=[GM_LABEL]),
-                        origin=origin,
-                        spans=(
-                            NativeTextEvidenceSpanRequestV1(
-                                client_ref=operation_id,
-                                evidence_role="support",
-                                start_byte=0,
-                                end_byte=len(encoded),
-                                expected_slice_sha256=body_digest,
-                            ),
-                        ),
-                    )
+                    source_request = _source_request(payload, source_id, created_at=_now())
                     _assert_binding(bound, principal)
                     try:
                         receipt = publish_native_text_source_evidence(
