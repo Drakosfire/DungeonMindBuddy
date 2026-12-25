@@ -1401,11 +1401,18 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
     const matches = Object.entries(headers).filter(([key]) => key.toLowerCase() === name);
     return matches.length === 1 && matches[0]?.[1] === value;
   };
+  const change = (path === "/api/live/native-graph-explorer/confirm"
+    || path === "/api/live/native-graph-explorer/operations/read")
+    && exact("x-buddy-graph-response", "change-v1");
   // Do not allow local bearer/session credentials or caller identity headers into
   // this cookie-authenticated request. Ownership comes only from the server.
   return Object.fromEntries(Object.entries(headers).filter(([key, value]) =>
     ["accept", "content-type"].includes(key.toLowerCase())
       || (key.toLowerCase() === "if-match" && mediaAssetPath.test(path) && mediaVersion.test(value))
+      || (key.toLowerCase() === "x-buddy-graph-response" && change)
+      || (key.toLowerCase() === "x-buddy-graph-display" && exact("x-buddy-graph-display", value)
+        && ((path === "/api/live/native-graph-explorer/graph" && value === "1")
+          || (change && /^[a-f0-9]{64}$/.test(value))))
       || (key.toLowerCase() === "x-buddy-graph-projection" && /^(?:1|[a-f0-9]{64})$/.test(value)
         && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-buddy-graph-timing" && value === "1" && path === "/api/live/native-graph-explorer/graph")
