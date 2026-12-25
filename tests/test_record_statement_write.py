@@ -128,10 +128,11 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
         lane.selection = extension_selection(lane, lane.extra)
         if scenario == "record-v2":
             lane.selection = lane.selection.model_copy(update={"expected_parent_revision_id": advance("after-extension")})
-    monkeypatch.setattr(repo, "_read_record_graph", lambda *_: pytest.fail("whole record graph"))
-    for name in ("_read_revision", "_reconstruct", "_insert_revision", "_insert_artifact"):
-        monkeypatch.setattr(vnext_knowledge, name, lambda *_a, **_k: pytest.fail("snapshot path"))
-    with extension_client() as api:
+    with monkeypatch.context() as guard, extension_client() as api:
+        guard.setattr(repo, "_read_record_graph", lambda *_: pytest.fail("whole record graph"))
+        for name in ("_read_revision", "_reconstruct", "_insert_revision", "_insert_artifact"):
+            guard.setattr(vnext_knowledge, name, lambda *_a, **_k: pytest.fail("snapshot path"))
+        lane.allow_catalog_reads = guard.undo
         yield lane, receipt, api, advance
 
 
@@ -255,6 +256,37 @@ def test_epoch_change_between_dispatch_and_worldkeeper_readback(converted, monke
     recovered = api.post(CONFIRM, json=packet)
     assert recovered.status_code == 200 and recovered.json()["recovered"], recovered.text
     assert committed == [recovered.json()["result"]["receipt"]["published_revision_id"]]
+
+
+@pytest.mark.parametrize("converted", ["record-v1", "record-v2"], indirect=True)
+def test_subject_omits_unverifiable_extension_without_exposing_details(converted, monkeypatch):
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+    from dungeonmind.infrastructure.postgres import record_extension_passage
+
+    lane, _, api, _ = converted
+    packet = _packet(api, lane.selection.model_dump())
+    saved = api.post(CONFIRM, json=packet)
+    assert saved.status_code == 200, saved.text
+    revision = saved.json()["result"]["receipt"]["published_revision_id"]
+    lane.allow_catalog_reads()
+    url = f"/api/live/source-statements/{lane.world.world_id}/subjects/{lane.ids['B']}"
+    params = {"revision_id": revision, "campaign_id": lane.selection.campaign_id}
+    opened = api.get(url, params=params)
+    assert opened.status_code == 200 and opened.json()["status"] == "complete"
+    assert opened.json()["statements"][0]["payload"] == packet["envelope"]["payload"]
+
+    for error in (PermissionError, PersistenceIntegrityError):
+        def refuse(*args, failure=error, **kwargs):
+            raise failure("private extension proof details")
+
+        monkeypatch.setattr(record_extension_passage, "read_record_extension_passage", refuse)
+        response = api.get(url, params=params)
+        assert response.status_code == 200 and response.json()["status"] == "partial"
+        assert response.json()["gap_codes"] == ["statement_bundle_unavailable"]
+        assert response.json()["statements"] == []
+        assert "private extension proof details" not in response.text
+        assert lane.selection.meaning not in response.text
+        assert packet["envelope"]["payload"]["quote"] not in response.text
 
 
 def test_integrity_details_do_not_escape_routes(converted, monkeypatch):

@@ -21,6 +21,7 @@ from dungeonmind.contracts.vnext.native_source import (
     NativeTextSpanPin,
 )
 from dungeonmind.domain.canonical import canonical_sha256
+from dungeonmind.domain.errors import DungeonMindError
 from dungeonmind.infrastructure.postgres.record_converted_passage import ConvertedPassage
 from dungeonmind.infrastructure.postgres.record_extension_passage import RecordExtensionPassage
 from fastapi.encoders import jsonable_encoder
@@ -452,9 +453,16 @@ def _checked_bundle(repo, space, revision, campaign, statement_id, statement, ac
                 "statement_bundle_unavailable",
                 "Statement qualification metadata differs",
             )
-    record_receipt = native.statement_admission(
-        repo, space, access, payload["proof"], clause["source_sha256"]
-    )
+    try:
+        record_receipt = native.statement_admission(
+            repo, space, access, payload["proof"], clause["source_sha256"]
+        )
+    except (PermissionError, DungeonMindError) as exc:
+        # The source can change after the subject was admitted. Keep this
+        # bundle out of results and never expose internal proof errors.
+        raise StatementUnavailableError(
+            "statement_bundle_unavailable", "Selected statement evidence is unavailable"
+        ) from exc
     logical, quote = _source(
         repo,
         space,
