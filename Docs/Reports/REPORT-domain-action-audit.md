@@ -577,5 +577,22 @@ only the heading on that same page through Change → Edit document
 (4.2 s). Build retained the edit after reload and showed the original
 heading after receipt Undo. The draft inspector labeled the writer
 interrupted despite the completed turn, accepted answer and saved draft.
-That discrepancy remains open. This check covers visible text and
+This check covers visible text and
 metadata. It does not establish byte identity or creation reversal.
+
+### Draft stream status
+
+The original signed-in draft recorded response.completed at sequence 68,
+status completed and 809 input and 133 output tokens. The HTTP capture
+phase was interrupted. The inspector had displayed only that phase.
+[Viewer #9102](https://github.com/Drakosfire/DungeonMindBuddy/pull/9102)
+and [serving #9103](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51769881782)
+now present both facts in the warning and model step. Reopening the
+same saved attempt showed both labels and the same parsed terminal event
+without another inference. This does not identify why capture stopped.
+
+Focused Chromium checks for inspector, Domain and direct history passed
+on both heads. No PR checks triggered. At 895 px in signed-in Buddy the
+amber warning and secondary text remained readable. At 390 px in the
+local inspector test, both messages wrapped inside the viewer and Back
+and Next remained visible. The hosted viewport stayed at 895 px.
