@@ -1,9 +1,11 @@
 """Resolve only a unique named Page or a recent saved result through discussion and verified same-page reads."""
+from dataclasses import dataclass
+from unicodedata import category, name
 from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError as Conflict
 from .offer_lineage import WORLD_HISTORY_LIMIT
-from .revision_destination import named_original
+from .revision_destination import mentioned_pages, named_original
 
 
 
@@ -211,14 +213,62 @@ def _recent_save(conn, turn, observed, *, undo):
     raise Conflict("No recent document receipt")
 
 
-def locate(conn, turn, actor, observed: UUID | None, *, selector=None):
-    kind, page, _ = resolve_edit(conn, turn, actor, observed, selector=selector)
+class CompetingPages(Conflict):
+    def __init__(self, candidates):
+        super().__init__("Multiple named pages")
+        self.candidates = candidates
+
+
+def _additional_delimiter(fragment):
+    for index, char in enumerate(fragment):
+        if (char in ("'", "’") and 0 < index < len(fragment) - 1
+                and fragment[index - 1].isalnum() and fragment[index + 1].isalnum()):
+            continue
+        if (char in ("'", '"', "`") or category(char) in ("Pi", "Pf")
+                or "CORNER BRACKET" in name(char, "") or "QUOTATION MARK" in name(char, "")):
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class LiteralAppend:
+    candidates: dict[UUID, str]
+    title: str
+    text: str
+
+    def destination(self, message, titles, mentions):
+        if ({key: titles[key] for key in mentions} != self.candidates or len(mentions) < 2
+                or not self.text.strip() or message.find(self.text) < 0
+                or message.find(self.text) != message.rfind(self.text)):
+            raise Conflict("Unverified append content")
+        before, _, after = message.partition(self.text)
+        # Verify the complete verbatim field supplied by the writer. Never
+        # infer a destination from quoting or use a title alone as content.
+        delimiters = (("“", "”"), ("‘", "’"), ('"', '"'), ("'", "'"))
+        pair = (before[-1:], after[:1])
+        if (pair not in delimiters
+                or any(map(_additional_delimiter, (before[:-1], self.text, after[1:])))
+                or any(self.text.strip().casefold() == title.strip().casefold()
+                       for title in self.candidates.values())):
+            raise Conflict("No independent literal append evidence")
+        outside = mentioned_pages(before, titles) | mentioned_pages(after, titles)
+        inside = mentioned_pages(self.text, titles)
+        if len(outside) != 1 or inside != mentions - outside:
+            raise Conflict("Unresolved document roles")
+        key = next(iter(outside))
+        if key not in mentions or titles[key] != self.title:
+            raise Conflict("Unverified append destination")
+        return key
+
+
+def locate(conn, turn, actor, observed: UUID | None, *, selector=None, literal=None):
+    kind, page, _ = resolve_edit(conn, turn, actor, observed, selector=selector, literal=literal)
     return kind, page
 
 
-def resolve_edit(conn, turn, actor, observed, *, selector=None):
+def resolve_edit(conn, turn, actor, observed, *, selector=None, literal=None):
     """Return the destination and the contiguous save-to-present exchange proof."""
-    return _resolve(conn, turn, actor, observed, selector=selector, undo=False)
+    return _resolve(conn, turn, actor, observed, selector=selector, undo=False, literal=literal)
 
 
 def resolve_undo(conn, turn, actor, observed, *, target, title):
@@ -230,14 +280,21 @@ def resolve_undo(conn, turn, actor, observed, *, target, title):
     return _resolve(conn, turn, actor, observed, selector="previous", undo=True, title_hint=title)
 
 
-def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None):
+def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, literal=None):
     from .document_journal import _intervening, _records
     from .document_receipt import Version, prove_restored
 
     titles = dict(conn.execute("""SELECT work_object_id,title FROM content.work_object
         WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
         (turn.world_id,)).fetchall())
-    named = named_original(turn.user_text, titles)
+    mentions = mentioned_pages(turn.user_text, titles)
+    named = next(iter(mentions)) if len(mentions) == 1 else None
+    if literal is not None:
+        if undo or selector != "named":
+            raise Conflict("Unexpected literal append")
+        named = literal.destination(turn.user_text, titles, mentions)
+    elif not undo and selector is None and len(mentions) > 1:
+        raise CompetingPages({key: titles[key] for key in mentions})
     if title_hint is not None and (named is None or titles[named].casefold() != title_hint.strip().casefold()):
         raise Conflict("Unknown Undo destination")
     # A quoted title in the requested change can also identify the last

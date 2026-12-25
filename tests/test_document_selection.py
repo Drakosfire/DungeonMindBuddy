@@ -68,3 +68,12 @@ def test_adjacent_punctuation(operation, expected):
 def test_combining_marks_stay_with_the_word(word):
     source = f"At {word}."
     assert select(source).apply(source, None)[0] == "At dawn."
+
+
+def test_competing_titles_use_literal_append_arguments():
+    from apps.live_control_server.services.conversation_document_edit import _literal_schema
+    fields = _literal_schema()["properties"]
+    assert fields["operation"]["enum"] == ["append", "clarify"]
+    assert fields["target"]["enum"] == ["named", "unresolved"]
+    assert fields["first_id"]["type"] == "null"
+    assert fields["last_id"]["type"] == "null"
