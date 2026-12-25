@@ -55,6 +55,7 @@ def inspection(sibling_span_lane, monkeypatch):
     _, _, expected, extents = service.source(req, GM, include_extent=True)
     pinned = source_statements._context(lane.repo, req.managed_world_id, req.read_revision_id, "c1")
     repo = native.GraphReadRepository(object())
+    monkeypatch.setattr(repo, "open_native_source_view", lane.repo.open_native_source_view)
     monkeypatch.setattr(native, "repository", lambda: repo)
     monkeypatch.setattr(source_statements, "_context", lambda *_: pinned)
     monkeypatch.setattr(repo, "get_native_source_admission_receipt",
@@ -139,5 +140,36 @@ def test_invalid_record_source_never_claims_or_dispatches(inspection, monkeypatc
         response = c.post("/api/live/source-statements/proposals", json=req.model_dump(mode="json"))
     assert response.status_code == 409, response.text
     assert "sensitive proof details" not in response.text
+    assert not wire.requests
+    assert service.store.read(req.operation_id, GM.subject, req.managed_world_id) is None
+
+
+@pytest.mark.parametrize("fault", ["seed_epoch", "sibling_epoch", "withdraw_during_read"])
+def test_source_epoch_change_cannot_reach_writer(inspection, sibling_span_lane, monkeypatch, fault):
+    req, receipt, _, _, _, _ = inspection
+    monkeypatch.setattr(native, "read_record_admission_if_active", lambda *a, **kw: receipt)
+    seed = service.open_admitted_native_text
+    batch = service.open_admitted_native_text_batch
+
+    def wrong_epoch(opened):
+        return opened.model_copy(update={"source_authority_epoch": receipt.source_authority_epoch + 1})
+
+    def siblings(*args):
+        result, = batch(*args)
+        if fault == "withdraw_during_read":
+            sibling_span_lane.repo.withdraw_native_source(
+                space_id=req.managed_world_id,
+                source_artifact_id=receipt.source_artifact_id,
+                source_revision_id=receipt.source_revision_id,
+            )
+        return (wrong_epoch(result) if fault == "sibling_epoch" else result,)
+
+    if fault == "seed_epoch":
+        monkeypatch.setattr(service, "open_admitted_native_text", lambda *args: wrong_epoch(seed(*args)))
+    monkeypatch.setattr(service, "open_admitted_native_text_batch", siblings)
+    wire = Wire()
+    with client(monkeypatch, wire) as c:
+        response = c.post("/api/live/source-statements/proposals", json=req.model_dump(mode="json"))
+    assert response.status_code == 409, response.text
     assert not wire.requests
     assert service.store.read(req.operation_id, GM.subject, req.managed_world_id) is None

@@ -91,6 +91,7 @@ def _proposal_evidence(repo, access, request):
             or sibling.source_artifact_id != opened.source_artifact_id
             or sibling.source_revision_id != opened.source_revision_id
             or sibling.body_sha256 != request.source_sha256
+            or sibling.source_authority_epoch != receipt.source_authority_epoch
             or evidence is None
             or evidence.source_span_ref_id != binding.span_id
         ):
@@ -174,6 +175,8 @@ def _acquire(request, principal):
     }
     if canonical(statements.native.binding(request.managed_world_id)) != canonical(bound):
         raise ValueError("World binding changed while reading proposal evidence")
+    if repo.open_native_source_view(space).epoch != access.source_view.epoch:
+        raise ValueError("Source authority changed during proposal inspection")
     return repo, space, packet, extents
 
 
