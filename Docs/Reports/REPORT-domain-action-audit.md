@@ -644,3 +644,41 @@ Checked the 51 neighboring versions after each turn, reopened conversation text,
 | Another World opened the same document ID during refresh | The second editor kept Elsewhere. The first World’s Undo triggered no read there. |
 
 These checks cover editor synchronization. Signed-in verification on a populated copy still requires independent confirmation of campaign bindings, document versions and isolation from the original. The [guest demo copy](../../apps/live_control_server/native_graph_demo/service.py#L682) establishes a Core graph binding only for that demo. It provides no proof of signed-in Build document coverage.
+
+### Quoted titles and separate append blocks
+
+[Main #9124](https://github.com/Drakosfire/DungeonMindBuddy/pull/9124) and
+[serving #9125](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51780676525)
+accepted a complete block after the instruction line when that block mentioned
+a second page. A quoted destination still caused clarification. The typed
+arguments were correct. The first divergence was the literal evidence check
+in [LiteralAppend.destination](../../src/application_state/agent_conversation/document_destination.py).
+It treated quotation marks around the title as evidence of incomplete content.
+
+[Main #9127](https://github.com/Drakosfire/DungeonMindBuddy/pull/9127) and
+[serving #9128](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51782416159)
+allow one wrapper around the exact supplied title outside the insertion.
+The original request still supplies the title and body identity checks.
+Keep the clarification for ambiguous inline fragments, competing destinations
+and incomplete quotations. The final mounted selection passed 39 cases.
+
+**Controlled Elderwyld replay.** The existing switch journey gained a separate
+append block mentioning Session 32 under the quoted Session 31 destination.
+The first six provider requests and responses matched across both products.
+The prior release asked for the target. The new release committed the edit,
+applied a correction by reference and reversed each edit in order. Session 32
+and the other 50 page versions stayed unchanged. Undo of setup creation
+restored the original page set. Checked 21 exported calls against the offline
+transport. This comparison used controlled arguments and historical replies.
+The [earlier second Undo failure](REPORT-conversation-authoring.md#same-page-undo-after-switching-recaps)
+remains recorded. The candidate used the two later #401 Undo replies.
+No fresh inference score or latency comparison follows from this replay.
+
+**Signed-in Home, isolated test World.** The plain title on #9125 took 4.7 s.
+The quoted title on #9128 completed in one attempt in 4.2 s. Wording differed.
+The latter recorded Change (1,143 ms, 633 input and 69 output tokens),
+Edit document (392 ms, 1,056 and 157), and Luna (2,263 ms, 409 and 66).
+Writer cost was unavailable. Each time Build showed one added paragraph
+in the intended Session 33 recap and the original text on the referenced
+page. Receipt Undo and reopening the recap restored the original text,
+type, campaign and session. This test World is separate from Elderwyld.
