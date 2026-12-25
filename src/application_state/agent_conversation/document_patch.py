@@ -1,4 +1,5 @@
 """Apply one exact edit to the body of an already identified Page."""
+from hashlib import sha256
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -16,6 +17,13 @@ class PatchFields(BaseModel):
 
 class Patch(PatchFields):
     original: str
+
+    def _position(self, markdown, envelope):
+        body = markdown[len(envelope):]
+        left = body.find(self.original)
+        if left < 0 or left != body.rfind(self.original):
+            raise ValueError("Expected one unambiguous original span")
+        return left
 
     def apply(self, markdown, layout):
         envelope = presentation.leading_yaml(markdown)
@@ -36,9 +44,9 @@ class Patch(PatchFields):
             updated = envelope + text
             start, end = 0, 0
         else:
-            left = body.find(quote)
-            if not quote.strip() or left < 0 or left != body.rfind(quote):
-                raise ValueError("Expected one unambiguous original span")
+            if not quote.strip():
+                raise ValueError("Empty original span")
+            left = self._position(markdown, envelope)
             if self.operation == "before":
                 text += quote
             elif self.operation == "after":
@@ -51,3 +59,17 @@ class Patch(PatchFields):
             raise ValueError("Empty, unchanged or altered document envelope")
         return updated, presentation.rebind_paragraph(
             layout, updated, start, end, len(updated.encode()) - len(markdown.encode()))
+
+
+class SelectedPatch(Patch):
+    """Local selection on the exact saved source. Never part of the writer schema."""
+
+    source_sha256: str
+    start_char: int
+
+    def _position(self, markdown, envelope):
+        if (sha256(markdown.encode()).hexdigest() != self.source_sha256
+                or self.start_char < len(envelope)
+                or not markdown.startswith(self.original, self.start_char)):
+            raise ValueError("Document selection changed")
+        return self.start_char - len(envelope)
