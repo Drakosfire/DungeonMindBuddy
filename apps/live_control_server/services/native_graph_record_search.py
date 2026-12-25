@@ -14,6 +14,7 @@ from dungeonmind.application.vnext.search import SearchHit
 from dungeonmind.application.vnext.search_normalize import normalize_search_query
 from dungeonmind.infrastructure.postgres.record_search_display import (
     open_record_search_if_active,
+    read_record_search_subjects_if_active,
 )
 
 from apps.live_control_server.integrations.dungeonmind import (
@@ -110,6 +111,22 @@ def _snapshot_rows(bound, pin, principal, request):
     )
 
 
+def _check_matches(matches, pin, query, seeds):
+    identity = matches.identity
+    keys = [hit.entity.entity_id for hit in matches.hits]
+    if (
+        (identity.space_id, identity.revision_id)
+        != (pin.native_world_id, pin.revision_id)
+        or matches.normalized_query != normalize_search_query(query)
+        or matches.limit != _LIMIT
+        or len(keys) > _LIMIT
+        or len(keys) != len(set(keys))
+        or matches.visible_seeds
+        != tuple(sorted(set(seeds).intersection(matches.visible_seeds)))
+    ):
+        raise InspectionUnavailable("native_inspection_search_unavailable")
+
+
 @contextmanager
 def open_search(bound, pin, principal, request):
     repo = native.read_repository()
@@ -123,19 +140,7 @@ def open_search(bound, pin, principal, request):
             return check(conn, space, revision, (text, limit, keys))
 
         def select(matches):
-            identity = matches.identity
-            keys = [hit.entity.entity_id for hit in matches.hits]
-            if (
-                (identity.space_id, identity.revision_id)
-                != (pin.native_world_id, pin.revision_id)
-                or matches.normalized_query != normalize_search_query(query)
-                or matches.limit != _LIMIT
-                or len(keys) > _LIMIT
-                or len(keys) != len(set(keys))
-                or matches.visible_seeds
-                != tuple(sorted(set(seeds).intersection(matches.visible_seeds)))
-            ):
-                raise InspectionUnavailable("native_inspection_search_unavailable")
+            _check_matches(matches, pin, query, seeds)
             return _selection(request, matches, matches.visible_seeds, matches.hits)
 
         with open_record_search_if_active(
@@ -178,3 +183,48 @@ def open_search(bound, pin, principal, request):
                 )
                 return
     yield _snapshot_rows(bound, pin, principal, request)
+
+
+def navigation_subjects(bound, pin, principal, request):
+    """Only matched subject claims can contribute a navigation label."""
+    repo = native.read_repository()
+    query = request.query_text
+    cap = request.bounds.max_nodes
+    if type(repo) is native.GraphReadRepository:
+        options = _options(bound, pin, principal, (query, _LIMIT, cap))
+        check = options.pop("authorize")
+
+        def authorize(conn, space, revision, text, limit, subject_limit):
+            return check(conn, space, revision, (text, limit, subject_limit))
+
+        result = read_record_search_subjects_if_active(
+            repo.record_database,
+            query=query,
+            limit=_LIMIT,
+            subject_limit=cap,
+            authorize=authorize,
+            **options,
+        )
+        if result is not None:
+            matches = result.matches
+            _check_matches(matches, pin, query, ())
+            if len(result.subjects) != min(cap, len(matches.hits)) or any(
+                not hit.admitted_match_assertions for hit in matches.hits
+            ):
+                raise InspectionUnavailable("native_inspection_search_unavailable")
+            subjects = {}
+            for hit, row in zip(matches.hits[:cap], result.subjects, strict=True):
+                key = hit.entity.entity_id
+                _check_entity(pin, key, row)
+                if not row.found or not row.assertions:
+                    raise InspectionUnavailable("native_inspection_search_unavailable")
+                subjects[key] = row
+            return matches.hits, matches.completeness, subjects
+
+    current, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
+    if current != bound:
+        raise InspectionUnavailable("native_inspection_binding_changed")
+    search = SearchReadService().search_entities(read, query, limit=_LIMIT)
+    hits = tuple(hit for hit in search.hits if hit.admitted_match_assertions)
+    ids = tuple(hit.entity.entity_id for hit in hits[:cap])
+    return hits, search.completeness, _search_subjects(read, ids)

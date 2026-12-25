@@ -911,3 +911,115 @@ def test_search_visible_seeds_and_source_pins(inspection, monkeypatch, fault):
     else:
         with pytest.raises(inspection_service.InspectionUnavailable):
             retrieve()
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "revision", "unproven", "missing", "binding"]
+)
+def test_navigation_uses_only_admitted_search_subjects(inspection, monkeypatch, fault):
+    from dungeonmind.application.vnext import SearchReadService
+    from dungeonmind.infrastructure.postgres.record_search_display import (
+        RecordSearchSubjects,
+        RecordSearchMatches,
+    )
+    from graph_memory.retrieval.models import WorldGraphSearchRequest
+
+    from apps.live_control_server.services import native_graph_record_search as search
+
+    campaign = inspection.lane.run.campaign_id
+    pin = inspection_service.InspectionPin(
+        **catalog(inspection, scope_mode="campaign", campaign_id=campaign)["scope"]
+    )
+    request = WorldGraphSearchRequest.model_validate(
+        dict(
+            schema="dmb_world_graph_search_request_v1",
+            worldId=pin.managed_world_id,
+            campaignId=campaign,
+            revisionPin=pin.revision_id,
+            queryText="Object",
+            bounds=dict(maxNodes=2),
+        )
+    )
+
+    def retrieve():
+        return inspection_service.plan_subject_search(request, gm)
+
+    expected = retrieve()
+    assert len(expected.nodes) == 2 and expected.coverage.truncated_fields == ["nodes"]
+    assert not expected.source_anchors and not expected.relationships
+    repo = native.read_repository()
+    read, _, _, _ = native.read_context(
+        repo, pin.native_world_id, pin.revision_id, campaign
+    )
+    ranked = SearchReadService().search_entities(read, request.query_text, limit=20)
+    hits = tuple(hit for hit in ranked.hits if hit.admitted_match_assertions)
+    matches = RecordSearchMatches(
+        ranked.identity,
+        ranked.normalized_query,
+        ranked.limit,
+        hits,
+        ranked.completeness,
+        (),
+    )
+    subjects = records.EntityReadService().get_entities(read, expected.matched_node_ids)
+    reader = native.GraphReadRepository(
+        object(), source_read_projection=records.project_current_document_sources
+    )
+    monkeypatch.setattr(reader, "get_head", repo.get_head)
+    monkeypatch.setattr(native, "read_repository", lambda: reader)
+    monkeypatch.setattr(
+        native, "read_context", lambda *a, **k: pytest.fail("full read")
+    )
+    monkeypatch.setattr(
+        search,
+        "open_record_search_if_active",
+        lambda *a, **k: pytest.fail("complete display"),
+    )
+
+    def select(
+        database,
+        *,
+        space_id,
+        revision_id,
+        query,
+        limit,
+        subject_limit,
+        authorize,
+        project,
+        source_projection,
+    ):
+        assert database is reader.record_database
+        assert (query, limit, subject_limit) == ("Object", 20, 2)
+        assert authorize(None, space_id, revision_id, query, limit, subject_limit)
+        assert not authorize(None, space_id, revision_id, query, limit, 3)
+        assert not authorize(None, space_id, "other", query, limit, 2)
+        assert project(read.parsed).request == read.request
+        assert source_projection is records.project_current_document_sources
+        result = RecordSearchSubjects(matches, subjects)
+        if fault == "revision":
+            result = replace(
+                result,
+                matches=replace(
+                    matches, identity=replace(matches.identity, revision_id="other")
+                ),
+            )
+        if fault == "unproven":
+            result = replace(
+                result,
+                matches=replace(
+                    matches,
+                    hits=(replace(hits[0], admitted_match_assertions=()), *hits[1:]),
+                ),
+            )
+        if fault == "missing":
+            result = replace(result, subjects=subjects[:1])
+        if fault == "binding":
+            inspection.bound["binding_version"] += 1
+        return result
+
+    monkeypatch.setattr(search, "read_record_search_subjects_if_active", select)
+    if fault == "none":
+        assert retrieve() == expected
+    else:
+        with pytest.raises(inspection_service.InspectionUnavailable):
+            retrieve()

@@ -1282,7 +1282,7 @@ def _search_response(request, bound, head, pin, rows, include_source_pins):
 
 def plan_subject_search(request, principal):
     """Return navigation labels from the broker's pinned native read."""
-    from dungeonmind.application.vnext import SearchReadService
+    from .native_graph_record_search import navigation_subjects
     from graph_memory.retrieval.models import (
         WorldGraphRetrievalCoverage,
         WorldGraphRetrievalNode,
@@ -1294,19 +1294,17 @@ def plan_subject_search(request, principal):
     if request.revision_pin is None or request.seed_node_ids:
         raise ValueError("Plan subject search requires a pinned query without seeds")
     bound, head, pin = _shared_retrieval_pin(request, principal)
-    _, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
-    search = SearchReadService().search_entities(read, request.query_text, limit=20)
-    hits = [hit for hit in search.hits if hit.admitted_match_assertions]
+    hits, completeness, subjects = navigation_subjects(bound, pin, principal, request)
     limit = request.bounds.max_nodes
     retained = {hit.entity.entity_id: hit for hit in hits[:limit]}
-    labels = _navigation_labels(_search_subjects(read, retained))
+    labels = _navigation_labels(subjects)
     nodes = [
         WorldGraphRetrievalNode(node_id=entity_id, label=labels[entity_id], kind="entity", role="match")
         for entity_id in retained
     ]
     reasons = {entity_id: list(hit.match_kinds) for entity_id, hit in retained.items()}
     _response(bound, pin)
-    truncated = len(hits) > limit or search.completeness.status != "complete"
+    truncated = len(hits) > limit or completeness.status != "complete"
     return WorldGraphRetrievalResult(
         operation="search",
         outcome="partial" if truncated else "enough" if nodes else "empty",
