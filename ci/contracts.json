@@ -207,6 +207,7 @@
         "tests/application_state/test_passage_action.py",
         "tests/application_state/test_direct_passage.py",
         "tests/application_state/test_conversation_passage.py",
+        "tests/application_state/test_document_edit_question.py",
         "tests/test_document_receipt.py",
         "tests/test_passage_question.py",
         "tests/test_conversation_opening.py::test_lost_owner_keeps_only_unbound_conversation",
