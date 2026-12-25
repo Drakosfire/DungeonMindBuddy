@@ -1,0 +1,51 @@
+"""Model selection binds to the offered body, including exact typography."""
+import pytest
+
+from apps.live_control_server.services.conversation_document_edit import _anchors, _resolve_edit, _schema
+
+
+def select(source, **changes):
+    args = dict(target="named", title="Crossing", operation="replace", replacement="dawn",
+                first_id=2, last_id=2, requires_recap=False, campaign=None, session=None,
+                session_literal=None, background_campaigns=[])
+    return _resolve_edit(args | changes, source, _anchors(source))[1]
+
+
+def test_body_only_exact_selection():
+    envelope = "---\ntitle: Passage\n---\n"
+    body = "At dusk,\n  O’Brien’s bell rang."
+    source = envelope + body
+    patch = select(source, last_id=8)
+    assert patch.original == "dusk,\n  O’Brien’s"
+    assert patch.apply(source, None)[0] == envelope + "At dawn bell rang."
+    assert "original" not in _schema()["properties"]
+
+
+@pytest.mark.parametrize("changes", [
+    dict(first_id=0), dict(first_id=True), dict(last_id=4), dict(last_id=1),
+    dict(first_id=None), dict(last_id=None), dict(original="dusk"),
+    dict(operation="append"), dict(operation="rewrite"),
+])
+def test_bad_selection(changes):
+    with pytest.raises(ValueError):
+        select("At dusk.", **changes)
+
+
+def test_ambiguous_text_still_needs_a_wider_selection():
+    source = "At dusk. Before dusk."
+    with pytest.raises(ValueError, match="unambiguous"):
+        select(source).apply(source, None)
+
+
+@pytest.mark.parametrize(("operation", "expected"), [
+    ("before", "At dawndusk."), ("after", "At duskdawn."), ("replace", "At dawn."),
+])
+def test_adjacent_punctuation(operation, expected):
+    source = "At dusk."
+    assert select(source, operation=operation).apply(source, None)[0] == expected
+
+
+@pytest.mark.parametrize("word", ["cafe\u0301", "re\u0301cit"])
+def test_combining_marks_stay_with_the_word(word):
+    source = f"At {word}."
+    assert select(source).apply(source, None)[0] == "At dawn."

@@ -92,7 +92,14 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         if kwargs.get("name") == "edit_document":
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
-            return validate({**fields, **edit})[0]
+            reply = {**fields, **edit}
+            if "original" in reply:
+                quote = reply.pop("original")
+                anchors = list(state["document"]["anchors"].values())
+                ids = [i for i, text in enumerate(anchors, 1) if text == quote.rstrip(".")]
+                first = ids[0] if ids else None
+                reply.update(first_id=first, last_id=first + 1 if first and quote.endswith(".") else first)
+            return validate(reply)[0]
         if kwargs.get("name") == "create_document":
             return validate(scenario.creation)[0]
         if callable(scenario.replacement):
@@ -413,8 +420,11 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
         if wire["text"]["format"]["name"] == "undo_document":
             output = dict(target="previous", title=None)
         if wire["text"]["format"]["name"] == "edit_document":
+            offered = json.loads(wire["input"][0]["content"])["document"]["anchors"]
+            first = next(int(key) for key, value in offered.items() if value == "Dawn")
+            assert offered[str(first + 1)] == "."
             output = dict(target="previous", title="River", requires_recap=False, campaign=None,
-                          session=None, session_literal=None, background_campaigns=[], operation="replace", original="Dawn.", replacement="Sunrise.")
+                          session=None, session_literal=None, background_campaigns=[], operation="replace", first_id=first, last_id=first + 1, replacement="Sunrise.")
         return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1, status="completed",
             model="gpt-6-luna" if mismatch == wire["text"]["format"]["name"] else wire["model"], output=[dict(type="message", id="msg_test", role="assistant", status="completed",
                 content=[dict(type="output_text", text=json.dumps(output), annotations=[])])],
@@ -491,7 +501,9 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     assert "Only user_utterance" not in wires[1]["instructions"]
     fields = wires[1]["text"]["format"]["schema"]["properties"]
     assert "decline" not in fields["operation"]["enum"] and "decline" not in fields["target"]["enum"]
-    assert json.loads(wires[1]["input"][0]["content"])["document"] == dict(title="River", markdown=page.markdown)
+    document = json.loads(wires[1]["input"][0]["content"])["document"]
+    assert document["title"] == "River" and document["markdown"] == page.markdown
+    assert "original" not in fields and {"first_id", "last_id"} <= fields.keys()
     updated = pages.snapshot_page(saved["saved_document"]["document_id"], world_id=WORLD)
     assert updated.markdown == page.markdown.replace("Dawn.", "Sunrise.")
     chat.vote = "undo_document"
