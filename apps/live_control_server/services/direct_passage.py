@@ -52,12 +52,13 @@ def _request(context, passages):
                            state=dict(**context, passages=passages), questions=tuple(questions))
 
 
-def _snapshot(world_id, search, leads=None):
+def _snapshot(world_id, search, leads=None, *, named=None):
     try:
         with pages.page_read_snapshot() as conn:
             conn.execute("SET LOCAL statement_timeout = '500ms'")
             if leads is None:
-                leads = revision_discovery.direct_page_leads(conn, world_id, search)
+                leads = (revision_discovery.named_original_leads(conn, world_id, *named) if named else
+                         revision_discovery.direct_page_leads(conn, world_id, search))
                 if not isinstance(leads, RevisionLeads):
                     return leads
             elif pages.prose_catalog_digest(conn, world_id, direct=True) != leads.page_catalog_sha256:
@@ -74,7 +75,7 @@ def _snapshot(world_id, search, leads=None):
         return "unavailable"
 
 
-async def compare(action, *, world_id, message, dialogue, authorize):
+async def compare(action, *, world_id, message, dialogue, authorize, named=None):
     """Require one verified original even when discovery yielded only one passage."""
     def check_access():
         if authorize(world_id) is not None:
@@ -83,8 +84,8 @@ async def compare(action, *, world_id, message, dialogue, authorize):
     context = _context(dialogue, message)
     search = [message, *(value for pair in context["completed_exchanges"] for value in pair.values())]
     check_access()
-    snapshot = _snapshot(world_id, search)
-    if snapshot == "discovery_limit" and len(search) > 1:
+    snapshot = _snapshot(world_id, search, named=named)
+    if not named and snapshot == "discovery_limit" and len(search) > 1:
         # Search title terms separately from general prose when the union
         # overflows. Keep every exchange for selection and wording.
         check_access()

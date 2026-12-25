@@ -196,6 +196,21 @@ def _require_target(conn, turn, command, actor):
     if not row:
         raise ApplicationStateConflictError("Missing original Page instruction")
     origin, previous, reply, payload, instruction, grant = row
+    if previous and payload and payload.get("awaiting_title") is True:
+        from .passage_question import PassageTitle
+        from .revision_discovery import matching_page_ids
+
+        question = PassageTitle.model_validate(payload)
+        decision = PassageReply.model_validate(reply)
+        decision.validate_for(question, turn.turn_id)
+        if (grant != "instruction" or question.origin_turn != origin or question.question_turn != previous
+                or question.correction.user_utterance != instruction or decision.change != "title"
+                or decision.key != command.target.document_id
+                or matching_page_ids(conn, turn.world_id, turn.user_text) != {decision.key}
+                or command.comparison != SelectedOriginal.capture(turn, command.catalog, command.target)
+                or pages.prose_catalog_digest(conn, turn.world_id, direct=True) != command.catalog):
+            raise ApplicationStateConflictError("The named original changed")
+        return
     if origin == turn.turn_id:
         if (reply is not None or grant != "instruction" or instruction != turn.user_text
                 or command.comparison != SelectedOriginal.capture(turn, command.catalog, command.target)):

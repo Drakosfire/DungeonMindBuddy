@@ -43,11 +43,18 @@ class Correction(Closed):
 class PassageReply(Closed):
     question_turn: UUID
     turn_id: UUID
-    change: Literal["select", "unresolved", "cancel", "reject", "apply", "amend"]
+    change: Literal["title", "select", "unresolved", "cancel", "reject", "apply", "amend"]
     key: UUID | None = None
 
     def validate_for(self, pending, turn_id):
-        if (not isinstance(pending, (PendingPassage, PassageProposal)) or turn_id != self.turn_id
+        if isinstance(pending, PassageTitle):
+            if (self.turn_id != turn_id or turn_id in (pending.origin_turn, pending.question_turn)
+                    or self.question_turn != pending.question_turn
+                    or self.change not in ("title", "cancel", "unresolved")
+                    or (self.change == "title") != (self.key is not None)):
+                raise ValueError("Unbound passage title")
+            return
+        if (self.change == "title" or not isinstance(pending, (PendingPassage, PassageProposal)) or turn_id != self.turn_id
                 or turn_id == self.question_turn or pending.question_turn != self.question_turn):
             raise ValueError("Stale passage reply")
         if self.change == "select":
@@ -56,6 +63,37 @@ class PassageReply(Closed):
         elif (self.key is not None or self.change == "apply" and not isinstance(pending, PassageProposal)
               or self.change == "reject" and not isinstance(pending, PendingPassage)):
             raise ValueError("Wrong passage response")
+
+
+class PassageTitle(ObjectiveGap):
+    """No passage was selected. The answer can identify only the missing page."""
+    awaiting_title: Literal[True] = True
+    correction: Correction
+
+    @model_validator(mode="after")
+    def check_origin(self):
+        if self.searches or self.correction.amendments or self.revision_id != str(self.origin_turn):
+            raise ValueError("Invalid passage title question")
+        return self
+
+    def card(self, *, preview=False):
+        return dict(question_turn=str(self.question_turn), mode="preview_title" if preview else "edit_title",
+                    prompt="Which page contains the original passage?",
+                    preview=("Enter the exact page title to preview the correction without saving." if preview else
+                             "Enter the exact page title to apply the correction there."),
+                    consequence="", choices=[])
+
+    def successor(self, turn, decision, pending):
+        decision.validate_for(self, turn.turn_id)
+        if isinstance(pending, PassageTitle):
+            return self.model_copy(update={"question_turn": turn.turn_id})
+        if (decision.change != "title" or pending.correction != self.correction
+                or pending.origin_turn != self.origin_turn or pending.question_turn != turn.turn_id):
+            raise ValueError("The correction changed")
+        targets = (pending.passage,) if isinstance(pending, PassageProposal) else pending.passages
+        if any(item.target.document_id != decision.key for item in targets):
+            raise ValueError("The passage is on another page")
+        return pending
 
 
 class _Question(ObjectiveGap):
