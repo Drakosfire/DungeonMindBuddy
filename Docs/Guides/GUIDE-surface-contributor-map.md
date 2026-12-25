@@ -227,6 +227,11 @@ For a passage added before conversion, keep the extension ID in the
 statement proof. The internal packet binds both the original source and
 the extension receipt. Only the extension owns that span. Recovery checks
 the same pair and current source access before showing the statement.
+For a passage added on record storage, the signed packet pins the extension
+publication separately from the reviewed parent. Core verifies the original
+admission, whether it predates conversion or was saved on record storage.
+Readback uses the extension’s evidence ID, span and epoch. An unrelated
+later edit cannot substitute a new passage or trigger another source save.
 Creating a new extension is a separate publication.
 The [HTTP regression tests](../../tests/test_record_statement_write.py)
 require a disposable Core fixture and isolated application state.

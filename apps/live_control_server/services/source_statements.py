@@ -21,6 +21,8 @@ from dungeonmind.contracts.vnext.native_source import (
     NativeTextSpanPin,
 )
 from dungeonmind.domain.canonical import canonical_sha256
+from dungeonmind.infrastructure.postgres.record_converted_passage import ConvertedPassage
+from dungeonmind.infrastructure.postgres.record_extension_passage import RecordExtensionPassage
 from fastapi.encoders import jsonable_encoder
 
 from apps.live_control_server.integrations.dungeonmind import (
@@ -147,16 +149,34 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
             *, open_passage=_open_statement_passage, record_receipt=None):
     if type(proof) is not dict:
         _refuse("statement_source_invalid", "Complete admitted source proof required")
-    if record_receipt is not None and (
-        not isinstance(record_receipt, NativeSourceAdmissionReceiptV2)
-        or record_receipt.publication_receipt.space_id != space
-        or record_receipt.publication_receipt.publication_id != proof.get("source_admission_id")
-    ):
-        _refuse("statement_source_invalid", "Record admission differs from the selected source")
-    if set(proof) == {"source_admission_id", "evidence_ref_id"}:
-        receipt = record_receipt if record_receipt is not None else (
-            repo.get_native_source_admission_receipt(space, proof["source_admission_id"])
-        )
+    extension = None
+    if isinstance(record_receipt, (ConvertedPassage, RecordExtensionPassage)):
+        receipt = record_receipt.receipt
+        extension = record_receipt.extension
+        if (
+            set(proof) != {"source_evidence_extension_id", "evidence_ref_id"}
+            or extension is None or extension.space_id != space
+            or extension.extension_id != proof["source_evidence_extension_id"]
+            or extension.original_admission_id != receipt.publication_receipt.publication_id
+            or extension.original_admission_sha256 != canonical_sha256(receipt.model_dump(mode="json"))
+            or extension.source_artifact_id != receipt.source_artifact_id
+            or extension.source_revision_id != receipt.source_revision_id
+            or extension.origin != receipt.origin
+        ):
+            _refuse("statement_source_invalid", "Extension differs from admitted source")
+        bindings = extension.bindings
+    elif record_receipt is not None:
+        if (
+            set(proof) != {"source_admission_id", "evidence_ref_id"}
+            or not isinstance(record_receipt, NativeSourceAdmissionReceiptV2)
+            or record_receipt.publication_receipt.space_id != space
+            or record_receipt.publication_receipt.publication_id != proof["source_admission_id"]
+        ):
+            _refuse("statement_source_invalid", "Record admission differs from the selected source")
+        receipt = record_receipt
+        bindings = receipt.bindings
+    elif set(proof) == {"source_admission_id", "evidence_ref_id"}:
+        receipt = repo.get_native_source_admission_receipt(space, proof["source_admission_id"])
         bindings = receipt.bindings if receipt is not None else ()
     elif set(proof) == {"source_evidence_extension_id", "evidence_ref_id"}:
         extension = repo.get_native_source_evidence_extension_receipt(
@@ -201,7 +221,7 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
         opened.pin.content_sha256 != source_sha256
         or (record_receipt is not None and (
             opened.pin.evidence_ref_id != proof["evidence_ref_id"]
-            or opened.source_authority_epoch != receipt.source_authority_epoch
+            or opened.source_authority_epoch != (extension or receipt).source_authority_epoch
             or [b.span_id for b in bindings if b.evidence_ref_id == proof["evidence_ref_id"]]
             != [opened.pin.span_id]
         ))

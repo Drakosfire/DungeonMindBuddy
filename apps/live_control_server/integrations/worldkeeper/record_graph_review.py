@@ -124,6 +124,7 @@ def _restore_bound(
     domain_contract,
     semantic_profile,
     converted_intent=None,
+    record_extension=None,
 ) -> wk.PreparedWorldChange:
     """Verify the sealed operations and publication independently of parent policy."""
     from dungeonmind.contracts.vnext.native_source import (
@@ -138,7 +139,18 @@ def _restore_bound(
     else:
         extended = False
     prepared = _restore(packet, converted=converted, extended=extended)
-    if converted_intent is None:
+    if record_extension is not None:
+        from dungeonmind.application.vnext.record_extension_receipt import RecordExtensionReceipt
+
+        if (
+            converted or type(record_extension) is not RecordExtensionReceipt
+            or type(source_receipt) not in (NativeSourceAdmissionReceiptV1, NativeSourceAdmissionReceiptV2)
+            or record_extension.original_admission_id != source_receipt.publication_receipt.publication_id
+            or record_extension.original_admission_sha256 != canonical_sha256(source_receipt.model_dump(mode="json"))
+            or record_extension.command_sha256 != record_extension.publication_receipt.command_sha256
+        ):
+            raise ValueError("record extension differs from original admission")
+    elif converted_intent is None:
         if type(source_receipt) is not NativeSourceAdmissionReceiptV2:
             raise ValueError("record source receipt required")
     elif (
@@ -169,7 +181,7 @@ def _restore_bound(
             authority_id, revision, canonical_sha256(expected)
         ) or wire.canonical(json.loads(raw)) != wire.canonical(expected):
             raise ValueError("record review differs from pinned descriptors")
-    publication = source_receipt.publication_receipt
+    publication = (record_extension or source_receipt).publication_receipt
     proof = prepared.record_parent
     if (
         prepared.prepared_change_id != publication_id

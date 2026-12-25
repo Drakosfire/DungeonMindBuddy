@@ -50,8 +50,19 @@ def decode_statement_review(
         domain_contract=domain_contract,
         semantic_profile=semantic_profile,
         converted_intent=converted_intent,
+        record_extension=extension if converted_intent is None else None,
     )
-    if extension is not None:
+    if extension is not None and converted_intent is None:
+        if (
+            extension.extension_id != proof[source_key]
+            or extension.source_artifact_id != source_receipt.source_artifact_id
+            or extension.source_revision_id != source_receipt.source_revision_id
+            or extension.origin != source_receipt.origin
+            or extension.body_sha256 != clause["source_sha256"]
+            or extension.source_authority_epoch <= source_receipt.source_authority_epoch
+        ):
+            raise ValueError("statement differs from record extension")
+    elif extension is not None:
         if (
             type(prepared.record_parent) is not wk.ConvertedExtensionProof
             or extension.extension_id != converted_intent.extension_id

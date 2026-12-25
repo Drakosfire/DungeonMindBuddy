@@ -1,12 +1,13 @@
 """Review and confirm one statement over an existing record admission."""
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext.converted_passage import ConvertedPassageIntent
 from dungeonmind.application.vnext.record_add import AddLookup, RecordLinkAdmissionDenied
+from dungeonmind.application.vnext.record_extension_receipt import RecordExtensionReceipt
 from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
 from dungeonmind.application.vnext.record_revision import RecordRevision
 from dungeonmind.application.vnext.records import ParsedEvidenceRef
@@ -24,6 +25,9 @@ from dungeonmind.infrastructure.postgres.record_allocation import (
 from dungeonmind.infrastructure.postgres.record_assertion import RecordAssertionProjection
 from dungeonmind.infrastructure.postgres.record_converted_passage import ConvertedExtensionSelection, ConvertedPassage
 from dungeonmind.infrastructure.postgres.record_entity import open_record_object_if_active
+from dungeonmind.infrastructure.postgres.record_extension_passage import (
+    RecordExtensionLookup, RecordExtensionPassage, RecordExtensionUse,
+)
 from dungeonmind.infrastructure.postgres.record_neighborhood import RecordTargetAdmission
 from dungeonmind.infrastructure.postgres.record_passage import open_record_passage_if_active
 from worldkeeper.application.authority import AuthorityIntegrityFailure, AuthorityUnavailable
@@ -90,7 +94,7 @@ class _Review:
     projection: RecordAssertionProjection
     epoch: int
     converted: ConvertedPassageIntent | None = None
-    extension: NativeSourceEvidenceExtensionReceiptV1 | None = None
+    extension: NativeSourceEvidenceExtensionReceiptV1 | RecordExtensionReceipt | None = None
 
     @property
     def operation(self):
@@ -108,13 +112,14 @@ class _Review:
 
     def decode(self, packet, *, reviewed_epoch=None):
         intent = self.converted
-        if intent is not None and reviewed_epoch is not None:
+        if reviewed_epoch is not None:
             # A prior commit can be recovered after an unrelated epoch advance.
             # Dispatch below still requires equality with today's entire context.
             introduced = (self.extension or self.receipt).source_authority_epoch
             if type(reviewed_epoch) is not int or not introduced <= reviewed_epoch <= self.epoch:
                 service._refuse("statement_review_invalid", "Invalid review epoch")
-            intent = replace(intent, source_epoch=reviewed_epoch)
+            if intent is not None:
+                intent = replace(intent, source_epoch=reviewed_epoch)
         return decode_statement_review(
             packet, payload=self.payload, parent_revision_id=self.scope.revision_id,
             parent_header_sha256=self.context.get("record_header_sha256"), evidence=self.evidence,
@@ -125,15 +130,19 @@ class _Review:
         )
 
     def source(self):
-        pin = RecordAdmissionSelection(
-            self.scope.native_world_id, self.scope.revision_id, self.epoch,
-            self.receipt.publication_receipt.publication_id, self.evidence.evidence_ref_id,
-            self.receipt.source_artifact_id, self.receipt.source_revision_id,
-            self.payload["clause"]["source_sha256"],
+        fields = dict(
+            space_id=self.scope.native_world_id, revision_id=self.scope.revision_id, source_epoch=self.epoch,
+            evidence_ref_id=self.evidence.evidence_ref_id, source_artifact_id=self.receipt.source_artifact_id,
+            source_revision_id=self.receipt.source_revision_id, body_sha256=self.payload["clause"]["source_sha256"],
         )
-
-        if self.extension is not None:
-            pin = ConvertedExtensionSelection(**asdict(pin), extension_id=self.extension.extension_id)
+        if isinstance(self.extension, RecordExtensionReceipt):
+            pin = RecordExtensionLookup(**fields, extension_id=self.extension.extension_id)
+        else:
+            fields["admission_id"] = self.receipt.publication_receipt.publication_id
+            if self.extension is not None:
+                pin = ConvertedExtensionSelection(**fields, extension_id=self.extension.extension_id)
+            else:
+                pin = RecordAdmissionSelection(**fields)
 
         def allow(conn, selected):
             if not self.scope.allowed() or selected != pin:
@@ -143,6 +152,8 @@ class _Review:
             )
             return restriction is not False
 
+        if isinstance(pin, RecordExtensionLookup):
+            return RecordExtensionUse(pin, allow)
         return RecordAdmissionUse(pin, allow)
 
     def targets(self):
@@ -176,18 +187,19 @@ def _review(repo, bound, request, principal):
         )
         parent = access.parsed.identity
         converted = receipt if isinstance(receipt, ConvertedPassage) else None
+        passage = receipt if isinstance(receipt, (ConvertedPassage, RecordExtensionPassage)) else None
         if converted is None and (receipt is None or not isinstance(parent, RecordRevision)):
             service._refuse("statement_parent_stale", "Record parent required")
         payload = service._payload(
             request, repo, scope.native_world_id, access,
-            record_receipt=None if converted else receipt,
+            record_receipt=None if converted and converted.extension is None else receipt,
         )
         service._validate_payload(payload)
         return _Review(
-            scope, payload, converted.receipt if converted else receipt, access.parsed.get_evidence(key), parent,
+            scope, payload, passage.receipt if passage else receipt, access.parsed.get_evidence(key), parent,
             _project(scope, principal, selected.head), selected.head.source_epoch,
             converted.intent if converted else None,
-            converted.extension if converted else None,
+            passage.extension if passage else None,
         )
 
 
@@ -293,7 +305,7 @@ def _prepare(repo, review):
         gate.check_selection(conn, selected, projection.domain_contract, projection.semantic_profile)
         return True
 
-    pub = review.receipt.publication_receipt
+    pub = (review.extension or review.receipt).publication_receipt
     source = review.converted or RecordPublicationIntent(
         pub.space_id, pub.publication_id, pub.command_sha256, pub.header_sha256
     )

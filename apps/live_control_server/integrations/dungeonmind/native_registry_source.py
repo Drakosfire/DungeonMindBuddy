@@ -209,7 +209,10 @@ def statement_admission(repo, space, access, proof, digest, *, converted_access=
         return None
     extended = set(proof) == {"source_evidence_extension_id", "evidence_ref_id"}
     if extended:
-        if converted_access is None:
+        if converted_access is None and read_retained_record_metadata_if_active(
+            repo.record_database, space_id=space, revision_id=access.revision_id,
+            authorize=lambda _, world, revision: world == access.space_id and revision == access.revision_id,
+        ) is None:
             return None
     elif set(proof) != {"source_admission_id", "evidence_ref_id"}:
         return None
@@ -231,24 +234,30 @@ def statement_admission(repo, space, access, proof, digest, *, converted_access=
         source_revision_id=source.source_revision.source_revision_id, body_sha256=digest,
     )
     if extended:
-        from dungeonmind.infrastructure.postgres.record_converted_passage import ConvertedExtensionSelection
-
-        if not converted_access():
-            raise PermissionError("Statement source access changed")
-        extension_id = proof["source_evidence_extension_id"]
-        # Locate the root independently. Core rechecks the pair against the selected span.
-        extra = repo.get_native_source_publication_extension_receipt(space, extension_id)
-        if extra is None:
-            raise ValueError("Extension unavailable")
-        pin = ConvertedExtensionSelection(**identity, admission_id=extra.original_admission_id,
-                                          extension_id=extension_id)
-        receipt = None
-    else:
-        pin = RecordAdmissionSelection(**identity, admission_id=proof["source_admission_id"])
-        receipt = read_record_admission_if_active(
-            repo.record_database, selection=pin,
-            authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
+        from dungeonmind.infrastructure.postgres.record_extension_passage import (
+            RecordExtensionLookup, read_record_extension_passage,
         )
+
+        pin = RecordExtensionLookup(**identity, extension_id=proof["source_evidence_extension_id"])
+        passage = read_record_extension_passage(
+            repo.record_database, selection=pin,
+            authorize=lambda _, selected: selected == pin and (converted_access is None or converted_access()),
+        )
+        if (
+            passage.extension is None or passage.extension.extension_id != pin.extension_id
+            or passage.receipt.origin is None or passage.receipt.origin != source.origin
+            or passage.receipt.publication_receipt.space_id != space
+            or passage.receipt.publication_receipt.publication_id != passage.extension.original_admission_id
+            or passage.receipt.source_artifact_id != pin.source_artifact_id
+            or passage.receipt.source_revision_id != pin.source_revision_id
+        ):
+            raise ValueError("Statement extension differs from admitted source")
+        return passage
+    pin = RecordAdmissionSelection(**identity, admission_id=proof["source_admission_id"])
+    receipt = read_record_admission_if_active(
+        repo.record_database, selection=pin,
+        authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
+    )
     converted = None
     if receipt is None:
         if converted_access is None:
