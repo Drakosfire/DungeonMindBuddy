@@ -4,7 +4,7 @@
 
 Start with the [architectural contract](../Design/DESIGN-domain-action-contract.md) and [downstream audit](../Reports/REPORT-domain-action-audit.md). The two-call opening is live. Downstream migration remains open. Before this migration the Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. That case now routes to discussion at Action.
 
-**Passage discovery.** [Visible titles and tied Domain votes](../Reports/REPORT-domain-action-audit.md#formatted-titles-and-tied-domain-votes) shipped. Two signed-in paths previewed the correction without saving. Verify the original-passage action and incomplete-search clarification independently.
+**Passage discovery.** [Visible titles and tied Domain votes](../Reports/REPORT-domain-action-audit.md#formatted-titles-and-tied-domain-votes) shipped. Two signed-in paths previewed the correction without saving. [Original passage discovery and editor refresh](../Reports/REPORT-domain-action-audit.md#original-passage-on-a-plain-build-page) shipped and passed signed-in Apply and Undo. Verify incomplete-search clarification independently.
 
 **Draft follow-up.** [Signed-in verification after #9098](../Reports/REPORT-domain-action-audit.md#draft-to-saved-document) confirmed Home can save an earlier draft as a recap without repeating campaign or session, change only its heading and undo the edit. Build preserved the paragraph and metadata. [The retained trace](../Reports/REPORT-domain-action-audit.md#draft-stream-status) now distinguishes provider completion from an interrupted stream capture.
 

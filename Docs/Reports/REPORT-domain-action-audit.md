@@ -140,6 +140,16 @@ The first divergence occurred before selection. An incomplete search retried wit
 
 On #9137 ten controlled failures came from a test transport enforcing retired dialogue limits. After checking exact paired messages instead, one separate overflow test failed. Both corrected trees passed 68 tests in disposable PostgreSQL, including empty and successful narrowing, preview, competing originals, changed revisions and authorization loss. [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51793103757) passed readiness and signed-out authentication. No signed-in or live model result for this fallback yet.
 
+### Original passage on a plain Build page
+
+Signed-in Home smoke test in the isolated 8921 World. The same request asked for a preview correcting three herons to seven without naming the page.
+
+- #9150 chose Change → preview_revise_passage correctly but asked which page after two Jev calls (1.210 s, 1,741 input and 229 output tokens, estimated $0.000073). The discovery query excluded an enrolled page lacking a document class.
+- #9152 shipped through #9153. Same route found the passage and proposed the correct replacement before saving (4.566 s, three Jev calls and one Luna call, 2,849 input and 496 output tokens, estimated $0.000108 for Jev, Luna cost unavailable). Apply and Undo persisted but the open editor remained stale until reload.
+- #9155 shipped through #9156. The matching editor refreshed after each saved receipt without manual reload. Separate reloads confirmed seven after Apply and three after Undo. The editor can briefly show its previous value while fetching the saved snapshot. Traces retained.
+
+These observations cover one signed-in workflow. Incomplete search and Elderwyld benchmark outcomes remain separate.
+
 ### Formatted titles and tied Domain votes
 
 [Visible titles #9146](https://github.com/Drakosfire/DungeonMindBuddy/pull/9146) [deployed as #9147](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51794648476). Discovery and narrowing use readable inline text. The previous code missed a formatted title on narrowing and accepted four link or image metadata terms as leads. The plain control passed. Both updated trees passed 169 controlled tests, including distinct IDs for matching labels.
