@@ -90,3 +90,15 @@ def test_request_first_does_not_direct_unavailable_creation():
 
     original = ballot("make", ("discuss", "read_source"))
     assert request_first(original, "make") is original
+
+
+def test_make_runtime_matches_reviewed_experiment():
+    from application_state.agent_conversation.make_action import describe_make
+    from evals.right_action_intent.make_words import request_first
+
+    offers = catalog.opening_action_menu("world", capabilities=tuple(catalog.CAPABILITIES),
+        draft_origin="build", saved_origin="build", suggestion_origin="build",
+        editable_chat=True, accent_previews=True, document_read="named_v2")
+    full = segment_action(ballot("make", offers), "make")
+    assert "write_document" in full.questions[0].options
+    assert describe_make(full) == request_first(full, "make")
