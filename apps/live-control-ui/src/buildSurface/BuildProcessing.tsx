@@ -203,7 +203,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
       {registrationError && <p role="alert">Couldn’t confirm campaign creation. Check the campaign list and saved page before retrying.</p>}
     </fieldset>}
     {catalog === "unavailable" && <button type="button" onClick={() => setAttempt(n => n+1)}>Refresh campaigns</button>}
-    {(settings.failed || settings.invalid || settings.storageError) && <div role="alert">
+    {(settings.failed || settings.invalid || settings.storageError || (firstCampaign && staleRegistration)) && <div role="alert">
       {settings.storageError ? "Browser recovery is unavailable." : settings.failed ? "Settings couldn’t be confirmed. Review your entries before retrying." : "Complete the page details. Prose can still save."}
       {settings.failed && <p>Loaded settings · {page.title} · {page.recap_campaign_id
         ? page.recap_campaign_id + " / Session " + page.recap_session : page.document_class ?? "No type"}</p>}

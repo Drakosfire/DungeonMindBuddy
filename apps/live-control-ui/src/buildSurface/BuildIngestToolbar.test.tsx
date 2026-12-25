@@ -301,6 +301,26 @@ describe("BuildIngestToolbar", () => {
       sessionStorage.clear();
     });
 
+    it("allows discarding a restored campaign draft after a World binding change", async () => {
+      sessionStorage.clear();
+      const user = userEvent.setup();
+      const record = {...saved.record,world_id:"eldyrwild",require_processing_intent:true,document_class:null};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved,record});
+      const first = renderToolbar();
+      await screen.findByRole("button", {name:"Worldbuilding", pressed:false});
+      await user.click(screen.getByRole("button",{name:"Recap"}));
+      await user.selectOptions(screen.getByLabelText("Campaign"),"winter-campaign");
+      await user.type(screen.getByLabelText("Session number"),"33");
+      first.unmount();
+      vi.mocked(campaigns.listBuildCampaigns).mockResolvedValueOnce({...catalog,binding:"b".repeat(64),campaign_ids:[]});
+      renderToolbar();
+      expect(await screen.findByText("Create campaign and apply details")).toBeDisabled();
+      await user.click(screen.getByText("Discard unsaved settings"));
+      expect(screen.queryByLabelText(/New campaign identifier/)).toBeNull();
+      expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      sessionStorage.clear();
+    });
+
     it("offers explicit repair of a saved campaign missing from an empty catalog", async () => {
       sessionStorage.clear();
       const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
