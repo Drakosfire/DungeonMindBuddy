@@ -972,16 +972,16 @@ def shared_evidence(request, principal):
     from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
         BoundedNeighborhood,
         map_entity_result,
-        map_relationships,
+        map_relationships_from_sources,
         native_anchor_id,
     )
 
     bound, head, pin = _shared_retrieval_pin(request, principal)
-    _, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
     target = request.target
     nodes, relationships, attributes = [], [], []
     supporters = {}
     if target.kind == "node":
+        _, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
         result = EntityReadService().get_entity(read, target.id)
         object_ids = [target.id]
         if result.found:
@@ -990,25 +990,29 @@ def shared_evidence(request, principal):
                 for ref_id in assertion.metadata.evidence_ref_ids:
                     supporters.setdefault(ref_id, set()).add(assertion.assertion_id)
     else:
-        result = EvidenceReadService().get_assertion_evidence(read, target.id)
-        assertion = result.assertion
-        object_ids = []
-        if result.available and assertion is not None:
-            is_relationship = isinstance(assertion.value, ParsedEntityRefValue)
-            if is_relationship == (target.kind == "relationship"):
-                object_ids = [assertion.subject_entity_id]
-                evidence = {row.evidence_ref_id: row for row in result.evidence}
-                if is_relationship:
-                    relationships = map_relationships(
-                        read, result, BoundedNeighborhood((), (assertion,), False, False)
-                    )
-                    object_ids = sorted({relationships[0].source_node_id, relationships[0].target_node_id})
-                else:
-                    view = _map_assertion(assertion, evidence_by_id=evidence)
-                    attributes.append(WorldGraphRetrievalAttribute(
-                        **view.model_dump(include=set(WorldGraphRetrievalAttribute.model_fields))
-                    ))
-                supporters = {ref_id: {target.id} for ref_id in evidence}
+        from .native_graph_record_assertion import open_pinned_support
+
+        with open_pinned_support(
+            bound, pin, principal, target.id, parsed_cache=_shared_parsed_cache, allow_empty=True,
+        ) as (result, access):
+            assertion = result.assertion
+            object_ids = []
+            if result.available and assertion is not None:
+                is_relationship = isinstance(assertion.value, ParsedEntityRefValue)
+                if is_relationship == (target.kind == "relationship"):
+                    object_ids = [assertion.subject_entity_id]
+                    evidence = {row.evidence_ref_id: row for row in result.evidence}
+                    if is_relationship:
+                        relationships = map_relationships_from_sources(
+                            access.source_view, result, BoundedNeighborhood((), (assertion,), False, False)
+                        )
+                        object_ids = sorted({relationships[0].source_node_id, relationships[0].target_node_id})
+                    else:
+                        view = _map_assertion(assertion, evidence_by_id=evidence)
+                        attributes.append(WorldGraphRetrievalAttribute(
+                            **view.model_dump(include=set(WorldGraphRetrievalAttribute.model_fields))
+                        ))
+                    supporters = {ref_id: {target.id} for ref_id in evidence}
 
     sources = {row.source_artifact_id: row for row in result.source_artifacts}
     anchors = []

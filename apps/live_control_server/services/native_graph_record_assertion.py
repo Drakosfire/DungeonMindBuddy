@@ -96,7 +96,9 @@ def read_pinned_assertion(repo, bound, pin, principal, assertion_id):
 
 
 @contextmanager
-def open_pinned_support(bound, pin, principal, assertion_id, *, parsed_cache=None):
+def open_pinned_support(
+    bound, pin, principal, assertion_id, *, parsed_cache=None, allow_empty=False
+):
     """Use the host's normal snapshot cache only on the full read path."""
     reuse = parsed_cache is not None
     repo = (
@@ -112,7 +114,7 @@ def open_pinned_support(bound, pin, principal, assertion_id, *, parsed_cache=Non
         ) as selected:
             if selected is not None:
                 result, access = selected.result, selected.support
-                _check_support(pin, assertion_id, result, access)
+                _check_support(pin, assertion_id, result, access, allow_empty)
                 yield result, access
                 return
 
@@ -127,18 +129,32 @@ def open_pinned_support(bound, pin, principal, assertion_id, *, parsed_cache=Non
         prefer_verified_source_rows=reuse,
     )
     result = EvidenceReadService().get_assertion_evidence(read, assertion_id)
-    _check_support(pin, assertion_id, result, access)
+    _check_support(pin, assertion_id, result, access, allow_empty)
     yield result, access
 
 
-def _check_support(pin, assertion_id, result, access):
+def _check_support(pin, assertion_id, result, access, allow_empty):
     expected = (pin.native_world_id, pin.revision_id)
     if (
-        not result.available
+        result.requested_assertion_id != assertion_id
         or result.completeness.status != "complete"
-        or result.assertion is None
-        or result.assertion.assertion_id != assertion_id
         or (result.identity.space_id, result.identity.revision_id) != expected
         or (access.space_id, access.revision_id) != expected
     ):
+        raise InspectionUnavailable("native_inspection_assertion_unavailable")
+
+    if not result.available:
+        if (
+            allow_empty
+            and result.assertion is None
+            and not (
+                result.evidence
+                or result.source_artifacts
+                or result.source_revisions
+                or result.anchors
+            )
+        ):
+            return
+        raise InspectionUnavailable("native_inspection_assertion_unavailable")
+    if result.assertion is None or result.assertion.assertion_id != assertion_id:
         raise InspectionUnavailable("native_inspection_assertion_unavailable")

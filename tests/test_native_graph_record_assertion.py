@@ -256,3 +256,78 @@ def test_citation_failure_closes_scope_without_disclosure(citation, monkeypatch,
     with pytest.raises(inspection_service.InspectionUnavailable):
         inspection_service.inspect(citation.request, gm)
     assert citation.states == ["opened", "closed"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [
+        ("attribute", "name:0"),
+        ("relationship", "relationship"),
+        ("relationship", "name:0"),
+        ("attribute", "relationship"),
+        ("attribute", "elsewhere"),
+        ("relationship", "missing"),
+    ],
+)
+def test_shared_evidence_preserves_packet_without_reopening_graph(
+    inspection, monkeypatch, kind, key
+):
+    from contextlib import contextmanager
+
+    from graph_memory.retrieval.models import WorldGraphEvidenceRequest
+
+    scope = catalog(
+        inspection, scope_mode="campaign", campaign_id=inspection.lane.run.campaign_id
+    )
+    pin = inspection_service.InspectionPin(**scope["scope"])
+    aid = inspection.assertions.get(key, key)
+    request = WorldGraphEvidenceRequest.model_validate(
+        dict(
+            schema="dmb_world_graph_evidence_request_v1",
+            worldId=pin.managed_world_id,
+            campaignId=pin.campaign_id,
+            revisionPin=pin.revision_id,
+            target=dict(kind=kind, id=aid),
+        )
+    )
+    expected = inspection_service.shared_evidence(request, gm)
+    repo = native.read_repository()
+    read, access, _, _ = native.read_context(
+        repo,
+        pin.native_world_id,
+        pin.revision_id,
+        pin.campaign_id,
+        scope_mode="campaign",
+    )
+    result = records.EvidenceReadService().get_assertion_evidence(read, aid)
+    reader = native.GraphReadRepository(
+        object(), source_read_projection=records.project_current_document_sources
+    )
+    monkeypatch.setattr(reader, "get_head", repo.get_head)
+    monkeypatch.setattr(native, "read_repository", lambda **kw: reader)
+
+    def reject(*a, **kw):
+        pytest.fail("unexpected full graph load")
+
+    seen = []
+
+    @contextmanager
+    def select(
+        database, *, space_id, revision_id, assertion_id, authorize, project, **options
+    ):
+        assert authorize(None, space_id, revision_id, assertion_id)
+        assert (space_id, revision_id, assertion_id) == (
+            pin.native_world_id,
+            pin.revision_id,
+            aid,
+        )
+        assert project(access.parsed).request == read.request
+        seen.append(assertion_id)
+        yield SimpleNamespace(result=result, support=access)
+
+    monkeypatch.setattr(native, "read_context", reject)
+    monkeypatch.setattr(records, "open_record_assertion_if_active", select)
+    actual = inspection_service.shared_evidence(request, gm)
+    assert seen == [aid] and actual == expected
+    if key in ("elsewhere", "missing"):
+        assert actual.outcome == "empty" and not actual.source_anchors
