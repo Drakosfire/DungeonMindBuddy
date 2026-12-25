@@ -1187,16 +1187,26 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
   const refreshGraph = useCallback(async () => {
     const owner = mountedOwnerRef.current;
-    if (!ownsMount(owner) || refreshControllerRef.current || pendingRef.current) return;
+    // A failed replacement can leave a pending save without a canvas.
+    // Retry that read, then reconcile by the original operation ID.
+    const interrupted = pendingRef.current;
+    if (!ownsMount(owner) || refreshControllerRef.current || (interrupted && graphRef.current)) return;
     const controller = new AbortController();
     refreshControllerRef.current = controller;
     const graphRequest = ++graphRequestGenerationRef.current;
     setRefreshing(true);
     try {
       const nextGraph = await api.readGraph(controller.signal);
-      if (!ownsMount(owner) || pendingRef.current) return;
+      if (!ownsMount(owner) || pendingRef.current !== interrupted) return;
+      if (interrupted && nextGraph.world_id !== layout.worldId) {
+        throw new Error("The selected World changed. Reopen the original World to verify this save.");
+      }
       if (!installReadGraph(nextGraph, graphRequest, owner)) return;
       setChronologyRefresh(value => value + 1);
+      if (interrupted) {
+        await recoverOperation(interrupted, null, owner);
+        return;
+      }
       if (nextGraph.world_id !== layout.worldId) {
         const pending = restoreWorldState(nextGraph);
         setPendingStatus(pending ? "checking" : "none");

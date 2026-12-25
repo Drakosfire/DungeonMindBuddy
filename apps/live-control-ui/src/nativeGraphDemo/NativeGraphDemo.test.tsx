@@ -1738,6 +1738,50 @@ describe("NativeGraphDemo", () => {
     expect(readGraph).toHaveBeenCalledTimes(1);
   });
 
+  it("retries a failed replacement read during a second save and reconciles that same operation", async () => {
+    const user = userEvent.setup();
+    const next = { ...createdGraph, graph_sha256: null };
+    const late = deferred<Awaited<ReturnType<NonNullable<NativeGraphDemoApi["confirmChange"]>>>>();
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValue(graph),
+      confirmChange: vi.fn().mockImplementationOnce(async operation => ({
+        ...savedCreate(operation), display: { base: graph, next },
+      })).mockReturnValueOnce(late.promise),
+    });
+    const view = renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Graph tools" }));
+    await user.click(screen.getByRole("button", { name: "Add object" }));
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    await user.click(graphAction("Connect"));
+    await user.selectOptions(screen.getByLabelText("From"), "entity:mira");
+    await user.selectOptions(screen.getByLabelText("To"), "entity:inn");
+    await user.type(screen.getByLabelText("Relationship"), "visits");
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    const operation = vi.mocked(api.prepare).mock.calls[1][0];
+    const linked = { ...createdGraph, revision_id: "revision-003", edges: [
+      ...graph.edges, { id: "edge:new", source_id: "entity:mira", target_id: "entity:inn", predicate: "visits" },
+    ] };
+    const readGraph = vi.fn().mockRejectedValueOnce(new Error("Replacement failed")).mockResolvedValue(linked);
+    const readChange = vi.fn().mockResolvedValue({
+      status: "verified_change", operation_id: operation.operation_id,
+      change: { kind: "connect", assertion_id: "edge:new", expected_revision_id: createdGraph.revision_id,
+        committed_revision_id: linked.revision_id, verified_revision_id: linked.revision_id },
+    });
+    view.rerender(<SurfaceContextProvider>
+      <header className="app-chrome-header"><SurfaceContextHost /></header>
+      <NativeGraphDemo api={{ ...api, readGraph, readChange }} mode="managed" stateScopeId="managed:test" embedded />
+    </SurfaceContextProvider>);
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(readChange).toHaveBeenCalledExactlyOnceWith(operation);
+    await screen.findByText("Saved. The current graph is ready.");
+    await act(async () => late.reject(new Error("Old response lost")));
+    expect(api.prepare).toHaveBeenCalledTimes(2);
+    expect(api.confirmChange).toHaveBeenCalledTimes(2);
+    expect(graphAction("Refresh")).toBeEnabled();
+  });
+
   it("announces a verified save before readback and retries only the display after failure", async () => {
     const user = userEvent.setup();
     const refresh = deferred<NativeGraph>();
