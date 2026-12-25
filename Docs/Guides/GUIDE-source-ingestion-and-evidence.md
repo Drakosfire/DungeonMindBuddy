@@ -94,8 +94,21 @@ and checks the selected object kind. This step reads no graph projection.
 
 The result is a precondition for reservation. It grants no authority to
 publish or to display facts. Repeat authorization at each subsequent
-transaction. Keep link visibility checks and any name matching separate.
-The shipping snapshot route remains unchanged.
+transaction.
+
+### Checking a resolved name
+
+After checking for a previous operation, the conversation service can
+check a standalone Add with a resolved name and object kind. Core identifies
+the current storage format on a read-only connection. For a record-backed
+World, Buddy requests only an admitted match for the name at that revision.
+The revision, source epoch and descriptors must agree across both reads.
+A visible match stops the Add. Otherwise Buddy offers the requested kind
+if the World supports it. This decision does not reserve or save anything.
+
+Snapshots, ambiguous names, missing kinds and connected actions retain
+the general lookup, including family-name clues where needed. A failed
+record read stops the request without trying a wider lookup.
 
 ### Checking a dependent link
 

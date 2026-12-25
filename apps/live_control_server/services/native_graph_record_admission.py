@@ -11,6 +11,10 @@ from typing import TYPE_CHECKING
 
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
+from dungeonmind.infrastructure.postgres.record_neighborhood import (
+    read_visible_record_literal,
+)
 from graph_memory.vnext.domain_runtime import (
     DUNGEONBUDDY_POLICY_ID,
     DungeonBuddyVNextProjectionInput,
@@ -211,3 +215,99 @@ def inspect_record_link(
     return RecordLinkContext(
         head, domain, profile, graph._existing_edge(payload, value)
     )
+
+
+@dataclass(frozen=True)
+class ResolvedNameCheck:
+    native_world_id: str
+    binding_version: int
+    revision_id: str
+    capabilities: dict
+    matched: bool
+
+
+def check_resolved_name(
+    world_id: str,
+    principal: graph.NativeGraphPrincipal,
+    name: str,
+) -> ResolvedNameCheck | None:
+    """Check a typed standalone Add. A snapshot still needs the general lookup."""
+    graph._require_gm(principal)
+    graph._require_access(principal, world_id)
+    bound = graph._resolve_binding(world_id)
+    try:
+        repo = graph.native.read_repository()
+        if not isinstance(repo, graph.native.GraphReadRepository):
+            # Other repositories only implement the catalogue interface.
+            return None
+        db = repo.record_database
+        space = bound["native_world_id"]
+
+        def allow_head(connection, selected, revision):
+            if selected != space or revision is not None:
+                return False
+            graph._assert_binding(bound, principal)
+            return True
+
+        head = read_record_head_if_active(
+            db, space_id=space, expected_revision_id=None, authorize=allow_head
+        )
+        if head is None:
+            return None
+        if head.space_id != space:
+            raise ValueError("unexpected Graph head")
+        domain, profile = resolve_dungeonbuddy_descriptors(
+            domain_ref=head.domain_contract_ref, profile_ref=head.semantic_profile_ref
+        )
+        if domain.admission_policy_id != DUNGEONBUDDY_POLICY_ID:
+            raise ValueError("unsupported Graph admission policy")
+        scope = build_dungeonbuddy_projection_request(
+            DungeonBuddyVNextProjectionInput(
+                world_id=space,
+                revision_id=head.revision_id,
+                scope_mode="world",
+                role=principal.role,
+            ),
+            graph_schema=head.graph_schema,
+        )
+
+        def allow_name(connection, predicate, value, projection):
+            if predicate != "dnd5e:name" or value != name or projection != scope:
+                return False
+            graph._assert_binding(bound, principal)
+            return True
+
+        result = read_visible_record_literal(
+            db,
+            predicate="dnd5e:name",
+            value=name,
+            request=scope,
+            domain_contract=domain,
+            semantic_profile=profile,
+            domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+            source_projection=project_current_document_sources,
+            authorize=allow_name,
+        )
+        if result.head != head or type(result.matched) is not bool:
+            raise ValueError("Graph name selection changed")
+        return ResolvedNameCheck(
+            space,
+            bound["binding_version"],
+            head.revision_id,
+            graph._profile_capabilities(profile),
+            result.matched,
+        )
+    except graph.NativeGraphExplorerError:
+        raise
+    except KnowledgeStaleParentRevisionError as exc:
+        raise graph.NativeGraphExplorerError(
+            "stale_revision",
+            "The selected World graph changed. Refresh and retry.",
+            409,
+        ) from exc
+    except Exception as exc:
+        raise graph.NativeGraphExplorerError(
+            "native_graph_unavailable", "Graph name lookup unavailable.", 503
+        ) from exc
+    finally:
+        graph._assert_binding(bound, principal, authorize_after_read=True)
