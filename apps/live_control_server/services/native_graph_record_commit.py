@@ -1,0 +1,271 @@
+"""Standalone Graph Add dispatch and reconciliation for registered record Worlds."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
+from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
+from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
+from dungeonmind.infrastructure.postgres.record_object import (
+    RecordObjectSelection,
+    read_admitted_record_object,
+)
+from worldkeeper.application.commit import WorldChangeCommitter
+from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
+from worldkeeper.integrations.dungeonmind.record_commit import (
+    DungeonMindRecordCommitAuthority,
+)
+
+from graph_memory.vnext.domain_runtime import (
+    DUNGEONBUDDY_POLICY_ID,
+    DungeonBuddyVNextProjectionInput,
+    build_dungeonbuddy_projection_request,
+)
+
+from . import native_graph_explorer as graph
+from . import native_graph_record_admission as admission
+from . import native_graph_record_prepare as preparation
+from . import native_graph_record_recovery as recovery
+
+
+def try_prepare_create(request, bound, principal, store, dispatch):
+    """None means use the snapshot route. Read errors never permit fallback."""
+    repo = graph.native.read_repository()
+    if not isinstance(repo, graph.native.GraphReadRepository):
+        return None
+    space = bound["native_world_id"]
+
+    def authorize(connection, selected, revision):
+        graph._assert_binding(bound, principal)
+        return selected == space and revision is None
+
+    try:
+        head = read_record_head_if_active(
+            repo.record_database,
+            space_id=space,
+            expected_revision_id=None,
+            authorize=authorize,
+        )
+        if head is None:
+            return None
+        if head.space_id != space:
+            raise ValueError("storage selector returned a different World")
+        return preparation.prepare_record_create(
+            request,
+            principal,
+            store=store,
+            database=graph.native.record_database(),
+            bound=bound,
+            dispatch=dispatch,
+        )
+    except graph.NativeGraphExplorerError:
+        raise
+    except Exception as exc:
+        raise graph.NativeGraphExplorerError(
+            "native_preparation_unavailable",
+            "Preparation could not be verified. Check this same operation ID.",
+            503,
+        ) from exc
+    finally:
+        graph._assert_binding(bound, principal, authorize_after_read=True)
+
+
+def _writer(database, source, review, bound, principal):
+    # Only authorize the exact contribution compiled from the reopened review.
+    plan = compile_prepared_change_to_dungeonmind(review)
+    expected = plan.prospective_contribution.model_dump_json()
+
+    def authorize(connection, contribution):
+        graph._require_gm(principal)
+        graph._assert_binding(bound, principal)
+        return (
+            contribution.space_id == bound["native_world_id"]
+            and contribution.model_dump_json() == expected
+        )
+
+    return DungeonMindRecordCommitAuthority(database, source, authorize)
+
+
+def _visible(database, context, source, review, saved, principal, bound, revision):
+    (created,) = saved.object_results
+    proof = saved.record_child
+    pin = RecordPublicationIntent(
+        review.space_id,
+        saved.dungeonmind_publication_id,
+        proof.command_sha256,
+        proof.header_sha256,
+    )
+    if pin.expected_published_revision_id != saved.child_revision_id:
+        raise ValueError("unexpected record child")
+    selection = RecordObjectSelection(
+        pin,
+        created.durable_object_id,
+        frozenset(row.durable_assertion_id for row in saved.assertion_results),
+    )
+    projection = build_dungeonbuddy_projection_request(
+        DungeonBuddyVNextProjectionInput(
+            world_id=review.space_id,
+            scope_mode="world",
+            role=principal.role,
+            revision_id=revision,
+        ),
+        graph_schema=context.head.graph_schema,
+    )
+
+    def authorize(connection, selected, scope):
+        graph._assert_binding(bound, principal)
+        return selected == selection and scope == projection
+
+    parent = review.record_parent
+    return read_admitted_record_object(
+        database,
+        selection=selection,
+        request=projection,
+        source=source,
+        source_intent=RecordPublicationIntent(
+            review.space_id,
+            parent.source_publication_id,
+            parent.source_command_sha256,
+            parent.source_header_sha256,
+        ),
+        domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+        authorize=authorize,
+    )
+
+
+def _committed(record, database, context, source, review, saved, principal, bound):
+    current = graph._graph_envelope(bound, principal)
+    canvas = current["graph"]
+    visible = _visible(
+        database,
+        context,
+        source,
+        review,
+        saved,
+        principal,
+        bound,
+        canvas["revision_id"],
+    )
+    result = graph._status_response(record, "committed", graph_value=current)
+    if visible is None:
+        result["message"] = "The change is committed, but its object isn't visible."
+        return result
+    if (
+        visible.space_id != bound["native_world_id"]
+        or visible.current_revision_id != canvas["revision_id"]
+        or visible.child_revision_id != saved.child_revision_id
+        or visible.entity_id != saved.object_results[0].durable_object_id
+    ):
+        raise ValueError("unexpected admitted object")
+    if any(row["id"] == visible.entity_id for row in canvas["nodes"]):
+        result["created_node_id"] = visible.entity_id
+    return result
+
+
+def _resolve(record, bound, principal, store, confirm, resume):
+    operation = record["operation_id"]
+    identity = graph.NativeGraphExplorerOperationRequest(
+        managed_world_id=bound["managed_world_id"], operation_id=operation
+    )
+    request = graph.NativeGraphExplorerCreateRequest.model_validate(record["request"])
+    status = record["status"]
+    if record["rejected"] is not None or (
+        status != "committed"
+        and any(
+            record[key] is not None
+            for key in ("committed", "committed_json", "committed_sha256")
+        )
+    ):
+        raise ValueError("inconsistent Graph journal")
+    database = (
+        graph.native.record_database()
+        if confirm and status != "committed"
+        else graph.native.read_repository().record_database
+    )
+    context = admission.inspect_record_create(
+        request, principal=principal, bound=bound, database=database, resuming=True
+    )
+    if context.domain.admission_policy_id != DUNGEONBUDDY_POLICY_ID:
+        raise ValueError("unexpected admission policy")
+    source = preparation._source(record, identity, principal, bound, context)
+    review = recovery._review_from_source(
+        record,
+        source,
+        identity,
+        principal,
+        bound,
+        database,
+        context.domain,
+        context.profile,
+        context.head.graph_schema,
+    )
+    if status == "prepared" and not confirm:
+        return graph._status_response(
+            record, "prepared", review={"summary": graph._summary(record["request"])}
+        )
+
+    writer = _writer(database, source, review, bound, principal)
+    saved = None
+    if status in ("unknown", "committed"):
+        saved = writer.read_prepared_change(review)
+        if status == "committed":
+            recovery.verify_saved_commit(record, saved)
+        elif saved is None and not confirm:
+            result = graph._status_response(
+                record,
+                "unknown",
+                message="No verified Graph commit yet. Keep this operation ID.",
+            )
+            if resume:
+                result["recovery_action"] = "retry_confirm"
+            return result
+    if saved is None:
+        if not confirm or status not in ("prepared", "unknown"):
+            raise ValueError("confirmation required")
+        store.mark_unknown(operation, updated_at=graph._now())
+        store.checkpoint()
+        try:
+            saved = WorldChangeCommitter(writer).commit_prepared_change(
+                review, principal.subject
+            )
+        except graph.PreparedChangeStale:
+            store.mark_rejected(
+                operation,
+                code="stale_revision",
+                error="The World changed after review. Refresh and prepare again.",
+                updated_at=graph._now(),
+            )
+            return graph._rejected(store.get_operation(operation))
+    graph._assert_binding(bound, principal, authorize_after_read=True)
+    if status != "committed":
+        store.mark_committed(
+            operation,
+            committed_json=graph.canonical_json(asdict(saved)),
+            updated_at=graph._now(),
+        )
+        record = store.get_operation(operation)
+        if record is None or record["status"] != "committed":
+            raise ValueError("missing saved operation")
+        recovery.verify_saved_commit(record, saved)
+        # A failed display must not undo the independently verified receipt.
+        store.checkpoint()
+    return _committed(
+        record, database, context, source, review, saved, principal, bound
+    )
+
+
+def resolve_create(record, bound, principal, store, *, confirm, resume=False):
+    """Only an explicit confirmation can dispatch. Lookup may repair an interrupted journal."""
+    try:
+        return _resolve(record, bound, principal, store, confirm, resume)
+    except graph.NativeGraphExplorerError:
+        raise
+    except Exception as exc:
+        raise graph.NativeGraphExplorerError(
+            "receipt_unavailable",
+            "Graph verification unavailable. Keep this operation ID.",
+            503,
+        ) from exc
+    finally:
+        graph._assert_binding(bound, principal, authorize_after_read=True)

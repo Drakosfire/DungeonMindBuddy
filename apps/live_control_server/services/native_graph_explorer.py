@@ -34,6 +34,7 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
+from apps.live_control_server.integrations.worldkeeper.record_graph_review import CODEC as RECORD_REVIEW
 from .graph_writer import ConnectObjects, CreateAndConnect, CreateNamedObject, GraphWriteBinding, compile_graph_write
 from worldkeeper.application.commit import (
     CommitAuthorityIntegrityFailure,
@@ -1282,6 +1283,11 @@ def _rejected(record: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _record_review(record):
+    packet = record.get("prepared")
+    return isinstance(packet, dict) and packet.get("schema") == RECORD_REVIEW
+
+
 def _operation_lookup(
     record: dict[str, Any],
     bound: dict[str, Any],
@@ -1313,6 +1319,10 @@ def _operation_lookup(
                 "Review preparation was interrupted before a complete review was saved. Retry the exact same request with this operation ID; confirmation is still required before publishing the graph change."
             )
         return response
+    if _record_review(record):
+        from .native_graph_record_commit import resolve_create
+
+        return resolve_create(record, bound, principal, store, confirm=False, resume=resume)
     prepared = _decode_prepared(record, bound)
     state, aggregate = _publication_state(native.read_repository(), bound, prepared)
     if state == "committed" and aggregate is not None:
@@ -1484,9 +1494,6 @@ def prepare(
             "The selected World binding changed. Reload the graph before reviewing this operation.",
             409,
         )
-    graph_value = _graph_envelope(bound, principal)
-    _validate_write_capability(payload, graph_value)
-
     request_json = canonical_json(payload)
     request_sha = sha256_text(request_json)
     operation_id = payload["operation_id"]
@@ -1512,11 +1519,27 @@ def prepare(
                         "unknown",
                         message="The World binding changed after this operation was saved. The operation remains retained and will not be sent to another World.",
                     )
+                _assert_binding(bound, principal, authorize_after_read=True)
                 if record["status"] == "rejected":
                     return _rejected(record)
-                if record["status"] == "committed":
+                if _record_review(record):
                     return _operation_lookup(record, bound, principal, store)
-                if record["prepared"] is not None:
+
+            # An earlier admission may itself have advanced the requested head.
+            # Never route an existing snapshot review to the record writer.
+            if type(request) is NativeGraphExplorerCreateRequest and (
+                record is None or (record["prepared"] is None and record["status"] in ("reserved", "unknown"))
+            ):
+                from .native_graph_record_commit import try_prepare_create
+
+                response = try_prepare_create(request, bound, principal, store, dispatch)
+                if response is not None:
+                    return response
+
+            graph_value = _graph_envelope(bound, principal)
+            _validate_write_capability(payload, graph_value)
+            if record is not None:
+                if record["status"] == "committed" or record["prepared"] is not None:
                     return _operation_lookup(record, bound, principal, store)
             else:
                 if (
@@ -1735,6 +1758,10 @@ def confirm(
                     "unknown",
                     message="This operation has no complete WorldKeeper review yet. Retry its exact prepare request with the same operation ID.",
                 )
+            if _record_review(record):
+                from .native_graph_record_commit import resolve_create
+
+                return resolve_create(record, bound, principal, store, confirm=True)
             prepared = _decode_prepared(record, bound)
             repo = native.repository()
             state, aggregate = _publication_state(repo, bound, prepared)

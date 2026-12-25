@@ -68,6 +68,11 @@ class SourceVerificationProofPool:
 source_verification_caches = SourceVerificationProofPool()
 
 
+def record_database() -> PostgresDatabase:
+    """Database for authorized record commands. Inspections use read_repository."""
+    return PostgresDatabase(config.world_graph_authority_database_url())
+
+
 def repository(*, verification_cache=None):
     return PostgresNativeSourceEvidenceRepository(
         PostgresDatabase(config.world_graph_authority_database_url()),
