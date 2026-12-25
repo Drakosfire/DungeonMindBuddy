@@ -450,3 +450,126 @@ def test_node_evidence_hides_unadmitted_ids_but_retains_incoming_endpoints(inspe
     assert not visible["nodes"][0]["evidence_ref_ids"]
     assert not visible["nodes"][0]["source_artifact_ids"]
     assert not visible["source_anchors"]
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "binding", "support", "revision", "neighbor", "missing", "denied"]
+)
+def test_complete_object_preserves_focus_and_checks_all_results(
+    inspection, monkeypatch, fault
+):
+    from contextlib import contextmanager
+
+    campaign = inspection.lane.run.campaign_id
+    pin = inspection_service.InspectionPin(
+        **catalog(inspection, scope_mode="campaign", campaign_id=campaign)["scope"]
+    )
+    key = inspection.objects["object:0"]
+    request = inspection_service.NativeCompleteObjectRead.model_validate(
+        dict(
+            scope=pin,
+            request=dict(
+                schema="dmb_world_graph_object_projection_request_v1",
+                worldId=pin.managed_world_id,
+                campaignId=campaign,
+                revisionPin=pin.revision_id,
+                nodeId=key,
+                focus=dict(kind="session", sessionId="test-focus", campaignId=campaign),
+            ),
+        )
+    )
+    expected = inspection_service.complete_object(request, gm)
+    assert expected["relatedNodes"] and expected["sourceBindings"][0]["excerpt"]
+    repo = native.read_repository()
+    read, access, _, _ = native.read_context(
+        repo, pin.native_world_id, pin.revision_id, campaign
+    )
+    service = records.EntityReadService()
+    complete = service.get_complete_entity(read, key)
+    related = tuple(
+        service.get_entity(read, row.entity_id) for row in complete.related_entities
+    )
+    reader = native.GraphReadRepository(
+        object(), source_read_projection=records.project_current_document_sources
+    )
+    monkeypatch.setattr(reader, "get_head", repo.get_head)
+    monkeypatch.setattr(native, "read_repository", lambda: reader)
+    monkeypatch.setattr(
+        inspection_service,
+        "open_native_text_source_access_context",
+        lambda **kw: pytest.fail("full object read"),
+    )
+    inside = []
+    opened = inspection_service.open_admitted_native_text
+
+    def excerpt(view, ref):
+        assert inside == [key] and view is access
+        return opened(view, ref)
+
+    @contextmanager
+    def select(
+        database,
+        *,
+        space_id,
+        revision_id,
+        entity_id,
+        authorize,
+        project,
+        source_projection,
+    ):
+        assert database is reader.record_database
+        assert source_projection is records.project_current_document_sources
+        assert entity_id == key and authorize(None, space_id, revision_id, key)
+        assert not authorize(None, space_id, revision_id, "other")
+        inputs = records.DungeonBuddyVNextProjectionInput(
+            world_id=pin.native_world_id,
+            revision_id=pin.revision_id,
+            scope_mode="campaign",
+            role="gm",
+            campaign_id=campaign,
+            session_id="test-focus",
+        )
+        assert project(
+            read.parsed
+        ).request == records.build_dungeonbuddy_projection_request(
+            inputs, graph_schema=read.parsed.graph_schema
+        )
+        selected = SimpleNamespace(complete=complete, related=related, support=access)
+        if fault == "binding":
+            inspection.bound["binding_version"] += 1
+        if fault == "support":
+            selected.support = replace(access, space_id="other")
+        if fault == "revision":
+            selected.complete = replace(
+                complete, identity=replace(complete.identity, revision_id="other")
+            )
+        if fault == "neighbor":
+            selected.related = (
+                replace(
+                    related[0], identity=replace(related[0].identity, entity_id="other")
+                ),
+                *related[1:],
+            )
+        if fault == "missing":
+            selected.related = ()
+        if fault == "denied":
+            raise PersistenceIntegrityError("access denied")
+        inside.append(key)
+        try:
+            yield selected
+        finally:
+            inside.pop()
+
+    monkeypatch.setattr(inspection_service, "open_admitted_native_text", excerpt)
+    monkeypatch.setattr(records, "open_record_object_if_active", select)
+    if fault == "none":
+        assert inspection_service.complete_object(request, gm) == expected
+    else:
+        error = (
+            PersistenceIntegrityError
+            if fault == "denied"
+            else inspection_service.InspectionUnavailable
+        )
+        with pytest.raises(error):
+            inspection_service.complete_object(request, gm)
+    assert not inside

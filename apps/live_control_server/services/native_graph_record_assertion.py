@@ -11,6 +11,7 @@ from dungeonmind.infrastructure.postgres.record_assertion import (
     read_record_assertion_if_active,
 )
 from dungeonmind.infrastructure.postgres.record_entity import (
+    open_record_object_if_active,
     read_record_entity_if_active,
 )
 from graph_memory.vnext.domain_runtime import (
@@ -31,13 +32,14 @@ from .hosted_native_graph_access import require_explorer_access
 from .native_graph_inspection import InspectionUnavailable
 
 
-def _project(pin, principal, revision):
+def _project(pin, principal, revision, projection_input=None):
     domain, profile = resolve_dungeonbuddy_descriptors(
         domain_ref=revision.domain_contract_ref,
         profile_ref=revision.semantic_profile_ref,
     )
     request = build_dungeonbuddy_projection_request(
-        DungeonBuddyVNextProjectionInput(
+        projection_input
+        or DungeonBuddyVNextProjectionInput(
             world_id=pin.native_world_id,
             revision_id=pin.revision_id,
             scope_mode=pin.scope_mode,
@@ -51,7 +53,7 @@ def _project(pin, principal, revision):
     )
 
 
-def _options(bound, pin, principal, record_id):
+def _options(bound, pin, principal, record_id, projection_input=None):
     def authorize(connection, space, revision, selected):
         require_explorer_access(principal, pin.managed_world_id)
         if native.binding(pin.managed_world_id) != bound:
@@ -66,7 +68,7 @@ def _options(bound, pin, principal, record_id):
         space_id=pin.native_world_id,
         revision_id=pin.revision_id,
         authorize=authorize,
-        project=lambda revision: _project(pin, principal, revision),
+        project=lambda revision: _project(pin, principal, revision, projection_input),
         source_projection=project_current_document_sources,
     )
 
@@ -197,6 +199,11 @@ def read_pinned_entity(bound, pin, principal, entity_id, *, complete, parsed_cac
         result = (service.get_complete_entity if complete else service.get_entity)(
             read, entity_id
         )
+    _check_entity(pin, entity_id, result)
+    return result
+
+
+def _check_entity(pin, entity_id, result):
     identity = result.identity
     if (
         (identity.space_id, identity.revision_id, identity.entity_id)
@@ -206,4 +213,31 @@ def read_pinned_entity(bound, pin, principal, entity_id, *, complete, parsed_cac
         or result.found != (result.entity is not None)
     ):
         raise InspectionUnavailable("native_inspection_entity_unavailable")
-    return result
+
+
+@contextmanager
+def open_pinned_object(repo, bound, pin, principal, entity_id, projection_input):
+    """Keep source presentation and excerpts inside the authorized Core read."""
+    if type(repo) is not native.GraphReadRepository:
+        yield None
+        return
+    with open_record_object_if_active(
+        repo.record_database,
+        entity_id=entity_id,
+        **_options(bound, pin, principal, entity_id, projection_input),
+    ) as selected:
+        if selected is not None:
+            _check_entity(pin, entity_id, selected.complete)
+            endpoints = selected.complete.related_entities
+            if (
+                (selected.support.space_id, selected.support.revision_id)
+                != (pin.native_world_id, pin.revision_id)
+                or len(selected.related) != len(endpoints)
+                or (not selected.complete.found and endpoints)
+            ):
+                raise InspectionUnavailable("native_inspection_entity_unavailable")
+            for endpoint, result in zip(endpoints, selected.related, strict=True):
+                _check_entity(pin, endpoint.entity_id, result)
+                if not result.found:
+                    raise InspectionUnavailable("native_inspection_entity_unavailable")
+        yield selected

@@ -26,7 +26,9 @@ from apps.live_control_server.models.native_graph_inspection import InspectionPi
 from apps.live_control_server.integrations.dungeonmind.vnext_complete_object import (
     DungeonBuddyVNextReadIdentity,
     VNextCompleteObjectProjectionError,
+    complete_object_projection_input,
     project_complete_world_object_vnext,
+    render_complete_world_object,
     world_object_display_values,
 )
 from apps.live_control_server.services.agent_graph_auth import require_native_graph_gm
@@ -567,6 +569,31 @@ def complete_object(body: NativeCompleteObjectRead, principal):
         scope_mode=request.scope_mode,
         campaign_id=request.campaign_id if request.scope_mode == "campaign" else None,
     )
+
+    from .native_graph_record_assertion import open_pinned_object
+
+    identity = DungeonBuddyVNextReadIdentity(
+        space_id=pin.native_world_id,
+        revision_id=pin.revision_id,
+        head_revision_id=head.head_revision_id,
+        is_head=pin.revision_id == head.head_revision_id,
+    )
+    request = request.model_copy(update={"world_id": pin.native_world_id})
+    projection_input = complete_object_projection_input(request, identity)
+    with open_pinned_object(
+        repo, bound, pin, principal, request.node_id, projection_input
+    ) as selected:
+        if selected is not None:
+            result = render_complete_world_object(
+                request=request,
+                read_identity=identity,
+                complete=selected.complete,
+                related_results={row.identity.entity_id: row for row in selected.related},
+                source_reader=selected.support.source_view,
+                allow_multiple_display_values=True,
+            )
+            return _complete_response(bound, pin, request, selected.support, result)
+
     def resolve_domain(domain_ref, profile_ref):
         domain, _ = native.resolve_dungeonbuddy_descriptors(
             domain_ref=domain_ref, profile_ref=profile_ref,
@@ -581,15 +608,14 @@ def complete_object(body: NativeCompleteObjectRead, principal):
     result = project_complete_world_object_vnext(
         parsed_revision=access.parsed,
         source_reader=access.source_view,
-        request=request.model_copy(update={"world_id": pin.native_world_id}),
+        request=request,
         allow_multiple_display_values=True,
-        read_identity=DungeonBuddyVNextReadIdentity(
-            space_id=pin.native_world_id,
-            revision_id=pin.revision_id,
-            head_revision_id=head.head_revision_id,
-            is_head=pin.revision_id == head.head_revision_id,
-        ),
+        read_identity=identity,
     )
+    return _complete_response(bound, pin, request, access, result)
+
+
+def _complete_response(bound, pin, request, access, result):
     from apps.live_control_server.models.world_graph_object_projection import (
         object_projection_semantic_fingerprint,
     )

@@ -1,4 +1,4 @@
-"""Dormant Buddy adapter from native vNext complete reads to the World-object DTO."""
+"""Buddy adapter from native vNext complete reads to the World-object DTO."""
 
 from __future__ import annotations
 
@@ -434,15 +434,41 @@ def project_complete_world_object_vnext(
         raise VNextCompleteObjectProjectionError("read identity space mismatch")
     if read_identity.revision_id != parsed_revision.revision_id:
         raise VNextCompleteObjectProjectionError("read identity revision mismatch")
-    if request.world_id != parsed_revision.space_id:
+    projection_input = complete_object_projection_input(request, read_identity)
+    context = build_dungeonbuddy_read_context(
+        parsed_revision=parsed_revision,
+        projection_input=projection_input,
+        source_reader=source_reader,
+    )
+    service = EntityReadService()
+    complete = service.get_complete_entity(context, request.node_id)
+    related_results = {
+        entity.entity_id: service.get_entity(context, entity.entity_id)
+        for entity in complete.related_entities
+    }
+    return render_complete_world_object(
+        request=request,
+        read_identity=read_identity,
+        complete=complete,
+        related_results=related_results,
+        source_reader=source_reader,
+        allow_multiple_display_values=allow_multiple_display_values,
+    )
+
+
+def complete_object_projection_input(
+    request: WorldGraphObjectProjectionRequest,
+    read_identity: DungeonBuddyVNextReadIdentity,
+) -> DungeonBuddyVNextProjectionInput:
+    if request.world_id != read_identity.space_id:
         raise VNextCompleteObjectProjectionError("request world mismatch")
-    if request.revision_pin not in {None, parsed_revision.revision_id}:
+    if request.revision_pin not in {None, read_identity.revision_id}:
         raise VNextCompleteObjectProjectionError("request revision pin mismatch")
     if request.admissibility not in {"gm", "player"}:
         raise VNextCompleteObjectProjectionError("unknown admissibility")
 
     focus_campaign = request.focus.campaign_id or request.campaign_id
-    projection_input = DungeonBuddyVNextProjectionInput(
+    return DungeonBuddyVNextProjectionInput(
         world_id=request.world_id,
         scope_mode=request.scope_mode,
         role=request.admissibility,
@@ -452,15 +478,20 @@ def project_complete_world_object_vnext(
         session_id=request.focus.session_id
         if request.focus.kind == "session"
         else None,
-        revision_id=parsed_revision.revision_id,
+        revision_id=read_identity.revision_id,
     )
-    context = build_dungeonbuddy_read_context(
-        parsed_revision=parsed_revision,
-        projection_input=projection_input,
-        source_reader=source_reader,
-    )
-    service = EntityReadService()
-    complete = service.get_complete_entity(context, request.node_id)
+
+
+def render_complete_world_object(
+    *,
+    request: WorldGraphObjectProjectionRequest,
+    read_identity: DungeonBuddyVNextReadIdentity,
+    complete,
+    related_results,
+    source_reader: KnowledgeSourceReader,
+    allow_multiple_display_values: bool,
+) -> WorldGraphObjectProjectionResult:
+    """Build the same response from admitted selections on either storage format."""
     if request.scope_mode == "campaign" and complete.found and not complete.assertions:
         raise VNextCompleteObjectProjectionError("object has no admitted campaign presence")
     snapshot = WorldGraphProjectionSnapshot(
@@ -488,10 +519,6 @@ def project_complete_world_object_vnext(
             node=None,
         )
 
-    related_results = {
-        entity.entity_id: service.get_entity(context, entity.entity_id)
-        for entity in complete.related_entities
-    }
     all_evidence = {item.evidence_ref_id: item for item in complete.evidence}
     for result in related_results.values():
         all_evidence.update({item.evidence_ref_id: item for item in result.evidence})
@@ -503,7 +530,7 @@ def project_complete_world_object_vnext(
             if item.source_revision_id is not None
         }
     )
-    presentation = context.source_reader.get_provenance_snapshot(
+    presentation = source_reader.get_provenance_snapshot(
         artifact_ids=artifact_ids,
         revision_ids=revision_ids,
     )
