@@ -75,7 +75,7 @@ def _snapshot(world_id, search, leads=None, *, named=None):
         return "unavailable"
 
 
-async def compare(action, *, world_id, message, dialogue, authorize, named=None):
+async def compare(action, *, world_id, message, dialogue, authorize, named=None, preview=False):
     """Require one verified original even when discovery yielded only one passage."""
     def check_access():
         if authorize(world_id) is not None:
@@ -109,6 +109,12 @@ async def compare(action, *, world_id, message, dialogue, authorize, named=None)
     if isinstance(snapshot, str):
         return snapshot
     leads, passages = snapshot
+
+    # A GM-supplied title and one eligible paragraph fully locate a preview.
+    # Apply still requires the exact displayed replacement and saved revision.
+    if preview and named is not None and len(leads.passages) == 1:
+        check_access()
+        return Comparison(leads, passages, leads.passages[0])
 
     selection = None
 
