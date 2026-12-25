@@ -306,6 +306,10 @@ def _native_predicate(label: str, profile: Any) -> str:
     )
 
 
+def _edge_label(predicate: str) -> str:
+    return predicate.removeprefix("dungeonbuddy.custom:").rsplit(":", 1)[-1]
+
+
 def _node_kind(terms: set[str]) -> str:
     if terms == {"dnd5e:npc"}:
         return "person"
@@ -365,9 +369,7 @@ def _project_graph(
                     and target in entity_ids
                     and isinstance(predicate, str)
                 ):
-                    label = predicate.removeprefix("dungeonbuddy.custom:")
-                    if ":" in label:
-                        label = label.rsplit(":", 1)[1]
+                    label = _edge_label(predicate)
                     edge_rows.append(
                         {
                             "id": assertion_id,

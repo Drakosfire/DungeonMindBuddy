@@ -97,6 +97,16 @@ publish or to display facts. Repeat authorization at each subsequent
 transaction. Keep link visibility checks and any name matching separate.
 The shipping snapshot route remains unchanged.
 
+### Checking a dependent link
+
+For a new standalone link, `inspect_record_link` asks Core for the
+requested endpoints and the admitted links between them. Both reads
+must agree on the World, revision, descriptors, schema and source epoch.
+A hidden endpoint has the same outcome as an unknown one. Compare the
+displayed predicate in the requested direction, using the same label as
+the full Graph catalogue. The result reports whether that link already
+exists. It cannot confirm a pending save or authorize a new one.
+
 ## Reopening Graph reviews
 
 The [record review codec](../../apps/live_control_server/integrations/worldkeeper/record_graph_review.py)
