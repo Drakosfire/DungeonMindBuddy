@@ -405,6 +405,13 @@ def reviewed(flow, monkeypatch):
     flow.authority = commit.DungeonMindRecordCommitAuthority
     flow.published = None
     flow.visible = True
+    flow.narrow = False
+    flow.name_row = SimpleNamespace(
+        subject_entity_id="ent:1",
+        assertion_id="asrt:1",
+        predicate="dnd5e:name",
+        value=SimpleNamespace(kind="literal", value="Écho"),
+    )
 
     def current(db, *, space_id, expected_revision_id, authorize):
         assert expected_revision_id is None and authorize(None, space_id, None)
@@ -432,7 +439,7 @@ def reviewed(flow, monkeypatch):
     def visible(db, *, selection, request, authorize, source_intent, **kw):
         assert selection.entity_id == "ent:1"
         assert selection.assertion_ids == {"asrt:1", "asrt:2"}
-        assert request.revision_id == "current"
+        assert request.revision_id == (None if flow.narrow else "current")
         assert source_intent.expected_published_revision_id == flow.child.revision_id
         assert authorize(None, selection, request)
         assert not authorize(None, replace(selection, entity_id="ent:other"), request)
@@ -442,6 +449,7 @@ def reviewed(flow, monkeypatch):
                 current_revision_id="current",
                 child_revision_id=child,
                 entity_id="ent:1",
+                assertions=(flow.name_row, SimpleNamespace(assertion_id="asrt:2")),
             )
 
     def canvas(*args):
@@ -706,3 +714,57 @@ def test_hosted_revocation_releases_claim_without_rejecting_save(reviewed, monke
         assert reviewed.saved()["status"] == "committed"
     assert reviewed.lookup()["created_node_id"] == "ent:1"
     assert reviewed.seen.count("commit") == 1
+
+
+def test_conversation_receipt_uses_admitted_name_without_projecting_a_canvas(
+    reviewed, monkeypatch
+):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    case = reviewed
+    case.narrow = True
+
+    def canvas(*args):
+        pytest.fail("a conversation receipt must not load the graph")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(graph, "_graph_envelope", canvas)
+        result = graph.confirm(case.identity, case.principal, receipt_only=True)
+        assert "graph" not in result
+        assert result["creation"] == graph.AdmittedGraphCreation("ent:1", "Écho")
+        assert result == graph.operation(
+            case.identity, case.principal, receipt_only=True
+        )
+        assert result == graph.prepare(case.request, case.principal, receipt_only=True)
+        reply = chat.committed_reply(result, "graph_add")
+        assert reply.receipt.node_id == "ent:1" and "Écho" in reply.text
+        case.visible = False
+        hidden = graph.operation(case.identity, case.principal, receipt_only=True)
+        assert hidden["status"] == "committed"
+        assert "creation" not in hidden and "created_node_id" not in hidden
+        assert "Écho" not in str(hidden)
+        assert isinstance(chat.committed_reply(hidden, "graph_add"), chat.HiddenCommit)
+    case.visible = True
+    case.narrow = False
+    public = case.lookup()
+    assert "creation" not in public and public["created_node_id"] == "ent:1"
+    assert public["graph"]["graph"]["revision_id"] == "current"
+    assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("mismatch", ["subject", "assertion", "value", "predicate"])
+def test_conversation_receipt_rejects_unrelated_or_changed_name(reviewed, mismatch):
+    case = reviewed
+    case.narrow = True
+    if mismatch == "subject":
+        case.name_row.subject_entity_id = "ent:other"
+    elif mismatch == "assertion":
+        case.name_row.assertion_id = "asrt:other"
+    elif mismatch == "value":
+        case.name_row.value.value = "other"
+    else:
+        case.name_row.predicate = "other"
+    with pytest.raises(graph.NativeGraphOutcomeUnverified):
+        graph.confirm(case.identity, case.principal, receipt_only=True)
+    assert case.saved()["status"] == "committed"
+    assert case.seen.count("commit") == 1

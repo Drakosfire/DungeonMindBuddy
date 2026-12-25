@@ -135,9 +135,9 @@ def _visible(database, context, source, review, saved, principal, bound, revisio
     )
 
 
-def _committed(record, database, context, source, review, saved, principal, bound):
+def _canvas(bound, principal):
     try:
-        current = graph._graph_envelope(bound, principal)
+        return graph._graph_envelope(bound, principal)
     except graph.NativeGraphExplorerError as exc:
         if exc.code != "native_graph_response_limit":
             raise
@@ -148,7 +148,32 @@ def _committed(record, database, context, source, review, saved, principal, boun
             "The saved change cannot be displayed. Keep the original operation ID.",
             503,
         ) from exc
-    canvas = current["graph"]
+
+
+def _creation(visible, record, saved):
+    (name_id,) = (
+        item.durable_assertion_id
+        for item in saved.assertion_results
+        if item.client_op_id == "new-object-name"
+    )
+    (name,) = (row for row in visible.assertions if row.assertion_id == name_id)
+    if (
+        name.subject_entity_id != visible.entity_id
+        or name.predicate != "dnd5e:name"
+        or name.value.kind != "literal"
+        or name.value.value != record["request"]["name"]
+    ):
+        raise ValueError("unexpected Graph creation name")
+    return graph.AdmittedGraphCreation(visible.entity_id, name.value.value)
+
+
+def _committed(
+    record, database, context, source, review, saved, principal, bound, receipt_only
+):
+    # None selects the current head in Core's read-only transaction. It
+    # verifies the exact historical child and present visibility together.
+    current = None if receipt_only else _canvas(bound, principal)
+    revision = None if current is None else current["graph"]["revision_id"]
     visible = _visible(
         database,
         context,
@@ -157,7 +182,7 @@ def _committed(record, database, context, source, review, saved, principal, boun
         saved,
         principal,
         bound,
-        canvas["revision_id"],
+        revision,
     )
     result = graph._status_response(record, "committed", graph_value=current)
     if visible is None:
@@ -165,17 +190,20 @@ def _committed(record, database, context, source, review, saved, principal, boun
         return result
     if (
         visible.space_id != bound["native_world_id"]
-        or visible.current_revision_id != canvas["revision_id"]
+        or not visible.current_revision_id
+        or (revision is not None and visible.current_revision_id != revision)
         or visible.child_revision_id != saved.child_revision_id
         or visible.entity_id != saved.object_results[0].durable_object_id
     ):
         raise ValueError("unexpected admitted object")
-    if any(row["id"] == visible.entity_id for row in canvas["nodes"]):
+    if receipt_only:
+        result["creation"] = _creation(visible, record, saved)
+    elif any(row["id"] == visible.entity_id for row in current["graph"]["nodes"]):
         result["created_node_id"] = visible.entity_id
     return result
 
 
-def _resolve(record, bound, principal, store, confirm, resume):
+def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
     operation = record["operation_id"]
     identity = graph.NativeGraphExplorerOperationRequest(
         managed_world_id=bound["managed_world_id"], operation_id=operation
@@ -263,15 +291,19 @@ def _resolve(record, bound, principal, store, confirm, resume):
         # A failed display must not undo the independently verified receipt.
         store.checkpoint()
     return _committed(
-        record, database, context, source, review, saved, principal, bound
+        record, database, context, source, review, saved, principal, bound, receipt_only
     )
 
 
-def resolve_create(record, bound, principal, store, *, confirm, resume=False):
+def resolve_create(
+    record, bound, principal, store, *, confirm, resume=False, receipt_only=False
+):
     """Only an explicit confirmation can dispatch. Lookup may repair an interrupted journal."""
     try:
         try:
-            return _resolve(record, bound, principal, store, confirm, resume)
+            return _resolve(
+                record, bound, principal, store, confirm, resume, receipt_only
+            )
         finally:
             graph._assert_binding(bound, principal, authorize_after_read=True)
     except HTTPException:

@@ -447,7 +447,8 @@ def test_resolved_location_preserves_scope_and_input_at_prepare(name_offer, monk
     class ReachedPrepare(Exception):
         pass
 
-    def capture(request, principal):
+    def capture(request, principal, *, receipt_only):
+        assert receipt_only is True
         assert principal == action.principal
         assert request == graph.NativeGraphExplorerCreateRequest(
             **action.identity.model_dump(),

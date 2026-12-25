@@ -273,6 +273,10 @@ def recover_committed(command, *, principal, world_id, turn_id):
 
 def committed_reply(result, tool):
     if tool == "graph_add":
+        creation = result.get("creation")
+        if isinstance(creation, explorer.AdmittedGraphCreation):
+            return CommittedGraphWrite(f"Saved in Graph — {creation.name}.",
+                ConversationGraphWriteReceipt(node_id=creation.node_id, assertion_id=None))
         node_id = result.get("created_node_id")
         node = next((n for n in result["graph"]["graph"]["nodes"] if n["id"] == node_id), None) if node_id else None
         if not node:

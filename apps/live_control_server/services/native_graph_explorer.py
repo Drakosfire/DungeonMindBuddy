@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
 import re
@@ -1292,6 +1293,14 @@ def _record_review(record):
     return isinstance(packet, dict) and packet.get("schema") == RECORD_REVIEW
 
 
+@dataclass(frozen=True)
+class AdmittedGraphCreation:
+    """Internal conversation result. Only the verified, visible creation."""
+
+    node_id: str
+    name: str
+
+
 def _operation_lookup(
     record: dict[str, Any],
     bound: dict[str, Any],
@@ -1326,7 +1335,9 @@ def _operation_lookup(
     if _record_review(record):
         from .native_graph_record_commit import resolve_create
 
-        return resolve_create(record, bound, principal, store, confirm=False, resume=resume)
+        return resolve_create(
+            record, bound, principal, store, confirm=False, resume=resume, receipt_only=receipt_only
+        )
     prepared = _decode_prepared(record, bound)
     state, aggregate = _publication_state(native.read_repository(), bound, prepared)
     if state == "committed" and aggregate is not None:
@@ -1483,7 +1494,7 @@ def _reserve_operation(store, payload, request_json, bound, dispatch):
 def prepare(
     request: NativeGraphExplorerPrepareRequest,
     principal: NativeGraphPrincipal,
-    *, dispatch=None,
+    *, dispatch=None, receipt_only: bool = False,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1527,7 +1538,7 @@ def prepare(
                 if record["status"] == "rejected":
                     return _rejected(record)
                 if _record_review(record):
-                    return _operation_lookup(record, bound, principal, store)
+                    return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only)
 
             # An earlier admission may itself have advanced the requested head.
             # Never route an existing snapshot review to the record writer.
@@ -1731,6 +1742,7 @@ def prepare(
 def confirm(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
+    *, receipt_only: bool = False,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1765,7 +1777,7 @@ def confirm(
             if _record_review(record):
                 from .native_graph_record_commit import resolve_create
 
-                return resolve_create(record, bound, principal, store, confirm=True)
+                return resolve_create(record, bound, principal, store, confirm=True, receipt_only=receipt_only)
             prepared = _decode_prepared(record, bound)
             repo = native.repository()
             state, aggregate = _publication_state(repo, bound, prepared)
@@ -1967,6 +1979,7 @@ def retry_prepare(
     principal: NativeGraphPrincipal,
     *,
     kind: str,
+    receipt_only: bool = False,
 ) -> dict[str, Any]:
     """Resume an interrupted prepare using its admitted request and parent."""
     _require_gm(principal)
@@ -1982,13 +1995,13 @@ def retry_prepare(
                 raise NativeGraphExplorerError("operation_not_found", "No matching Graph operation is available.", 404)
             if (record["native_world_id"], record["binding_version"]) != (bound["native_world_id"], bound["binding_version"]):
                 return _status_response(record, "unknown", message="The original World binding changed.")
-            status = _operation_lookup(record, bound, principal, store)
+            status = _operation_lookup(record, bound, principal, store, receipt_only=receipt_only)
             if status.get("recovery_action") != "retry_prepare":
                 return status
             if kind == "create_and_connect" and "next_operation_id" in record["request"]:
                 model = ChainedCreation
             request = model.model_validate(record["request"])
-    return prepare(request, principal)
+    return prepare(request, principal, receipt_only=True) if receipt_only else prepare(request, principal)
 
 
 def operation(

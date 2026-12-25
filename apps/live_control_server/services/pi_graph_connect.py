@@ -443,7 +443,10 @@ class GraphAction:
         record_action(self.observe, self.identity, "invoked", tool=self.name)
         command = getattr(self, "command", None)
         dispatch = getattr(command, "dispatch", None)
-        prepared = explorer.prepare(request, self.principal, **({"dispatch": dispatch} if dispatch else {}))
+        options = {"dispatch": dispatch} if dispatch else {}
+        if self.name == ADD.key:
+            options["receipt_only"] = True
+        prepared = explorer.prepare(request, self.principal, **options)
         status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name)
         record_action(self.observe, self.identity, status, reply, tool=self.name)
         return status, reply
@@ -1130,11 +1133,12 @@ class RejectedWrite(str):
 
 def finish(result, identity, principal, renew, observe, tool):
     from .conversation_graph_write import GraphWriteUnverified, committed_reply
+    options = {"receipt_only": True} if tool == ADD.key else {}
     if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
         renew()
-        result = explorer.confirm(identity, principal)
+        result = explorer.confirm(identity, principal, **options)
     if result["status"] == "unknown":
-        result = explorer.operation(identity, principal)
+        result = explorer.operation(identity, principal, **options)
     status = result["status"]
     if status == "committed":
         return status, committed_reply(result, tool)
@@ -1150,11 +1154,12 @@ def finish(result, identity, principal, renew, observe, tool):
 
 def reconcile(identity, principal, kind, tool, renew, observe, **checks):
     """Every step resumes from its own journal. Only a missing step may start."""
-    result = explorer.operation(identity, principal, resume=True, **checks)
+    options = {"receipt_only": True} if tool == ADD.key else {}
+    result = explorer.operation(identity, principal, resume=True, **options, **checks)
     chained = result.get("has_dependent_connection") is True
     if result.get("recovery_action") == "retry_prepare":
         renew()
-        result = explorer.retry_prepare(identity, principal, kind=kind)
+        result = explorer.retry_prepare(identity, principal, kind=kind, **options)
     if result["status"] == "not_found":
         return None
     status, reply = finish(result, identity, principal, renew, observe, tool)
