@@ -11,7 +11,7 @@ from dungeonmind.application.vnext.record_revision import RecordRevision
 from dungeonmind.application.vnext.records import ParsedEvidenceRef
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
 from dungeonmind.contracts.vnext.publication import KnowledgePublicationReceiptV2
-from dungeonmind.domain.errors import DungeonMindError, PersistenceUnavailableError
+from dungeonmind.domain.errors import DungeonMindError, PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
 from dungeonmind.infrastructure.postgres.record_admission import RecordAdmissionSelection, RecordAdmissionUse
 from dungeonmind.infrastructure.postgres.record_allocation import (
@@ -170,11 +170,25 @@ def _recover(repo, review, saved=None):
     head = repo.get_head(space)
     if head is None:
         service._refuse("statement_receipt_invalid", "Statement World unavailable")
-    pin = RecordAllocationSelection(space, head.head_revision_id, review.operation, "statement")
-    found = read_record_allocation_if_active(
-        repo.record_database, selection=pin,
-        authorize=lambda _, selected: scope.allowed() and selected == pin,
-    )
+
+    def lookup(current):
+        pin = RecordAllocationSelection(space, current.head_revision_id, review.operation, "statement")
+        return read_record_allocation_if_active(
+            repo.record_database, selection=pin,
+            authorize=lambda _, selected: scope.allowed() and selected == pin,
+        )
+
+    try:
+        found = lookup(head)
+    except PersistenceIntegrityError:
+        # A concurrent save can be newer than the event selected just above.
+        # Retry only at a changed head and still require a verified allocation.
+        current = repo.get_head(space)
+        if current is None or current.head_revision_id == head.head_revision_id:
+            raise
+        found = lookup(current)
+        if found is None or found.publication is None:
+            raise
     if found is None:
         service._refuse("statement_receipt_invalid", "Statement storage changed")
     aggregate = found.publication
@@ -302,7 +316,14 @@ def confirm_record(repo, bound, request, principal, selection):
             service._refuse("statement_review_invalid", "Source authority changed")
         if datetime.fromisoformat(envelope["expires_at"]) < datetime.now(UTC):
             service._refuse("statement_review_expired", "Refresh expired uncommitted review")
-        service._head_matches(repo, review.scope.native_world_id, review.scope.revision_id)
+        try:
+            service._head_matches(repo, review.scope.native_world_id, review.scope.revision_id)
+        except service.StatementError as exc:
+            if exc.code == "statement_parent_stale":
+                recovered = _recover(repo, review)
+                if recovered is not None:
+                    return recovered
+            raise
         plan = compile_prepared_change_to_dungeonmind(prepared)
         expected = plan.prospective_contribution.model_dump_json()
         authority = DungeonMindRecordCommitAuthority(

@@ -220,3 +220,31 @@ def test_integrity_details_do_not_escape_routes(converted, monkeypatch):
         assert "internal proof details" not in response.text
         assert body["meaning"] not in response.text
     assert lane.repo.get_head(lane.world.world_id).head_revision_id == body["expected_parent_revision_id"]
+
+
+@pytest.mark.parametrize("window", ["after_head", "after_lookup"])
+def test_concurrent_winner_recovered_before_stale_refusal(converted, monkeypatch, window):
+    from apps.live_control_server.services import record_statement_write as writer
+
+    lane, _, api, _ = converted
+    packet = _packet(api, lane.selection.model_dump())
+    original = writer.read_record_allocation_if_active
+    winner = []
+
+    def race(*args, **kwargs):
+        monkeypatch.setattr(writer, "read_record_allocation_if_active", original)
+        if window == "after_lookup":
+            absent = original(*args, **kwargs)
+            assert absent.publication is None
+        with extension_client() as concurrent:
+            response = concurrent.post(CONFIRM, json=packet)
+            assert response.status_code == 200, response.text
+            winner.append(response.json()["result"])
+        monkeypatch.setattr(writer.WorldChangeCommitter, "commit_prepared_change",
+                            lambda *_: pytest.fail("duplicate dispatch"))
+        return absent if window == "after_lookup" else original(*args, **kwargs)
+
+    monkeypatch.setattr(writer, "read_record_allocation_if_active", race)
+    response = api.post(CONFIRM, json=packet)
+    assert response.status_code == 200 and response.json()["recovered"], response.text
+    assert winner == [response.json()["result"]]
