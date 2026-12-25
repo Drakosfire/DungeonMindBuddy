@@ -1,0 +1,187 @@
+"""Record review replay and rejection at the Buddy/WorldKeeper boundary."""
+
+import json
+from dataclasses import replace
+
+import pytest
+from worldkeeper.application import contracts as wk
+from worldkeeper.integrations.dungeonmind import compute_prepared_plan_digest
+
+from apps.live_control_server.integrations.worldkeeper import (
+    record_graph_review as review,
+    registry_standing_consumer as snapshot,
+)
+from apps.live_control_server.services import native_graph_explorer as graph
+from tests import test_governed_native_source_publication_adoption as fixture
+
+
+def _review(audience):
+    case = fixture.setup()
+    intent = graph._intent(
+        dict(
+            kind="create_object",
+            name="Iris",
+            object_kind="person",
+            expected_revision_id=case.root.published_revision_id,
+        ),
+        case.root.bindings[0].evidence_ref_id,
+        case.space,
+        case.profile,
+        audience_schema=audience,
+        principal_subject="editor",
+    )
+    runtime = snapshot.runtime(
+        case.repo, case.domain, case.profile, now=fixture.NOW, operation_id="change:one"
+    )
+    return case, intent, runtime.prepare_change(intent)
+
+
+def test_snapshot_review_stays_separate_on_either_dependency():
+    case, intent, prepared = _review(False)
+    packet = snapshot.encode_prepared(prepared)
+    assert snapshot.decode_prepared(packet) == prepared
+    with pytest.raises(ValueError):
+        review.encode_record_review(prepared)
+    for bad in (packet, {"schema": review.CODEC}):
+        with pytest.raises(ValueError):
+            review.decode_record_review(
+                bad,
+                publication_id="change:one",
+                intent=intent,
+                verified_source=None,
+                domain_contract=case.domain,
+                semantic_profile=case.profile,
+            )
+
+
+@pytest.fixture(params=[False, True], ids=["standing", "audience"])
+def record(request):
+    if not hasattr(wk, "RecordParentProof"):
+        pytest.skip("record proof tests run with the WorldKeeper record candidate")
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+    from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
+    from dungeonmind.contracts.vnext.publication import KnowledgePublicationReceiptV2
+
+    case, intent, original = _review(request.param)
+    root = case.root
+    header = "d" * 64
+    publication = KnowledgePublicationReceiptV2(
+        schema_version="dm_knowledge_publication_receipt_v2",
+        space_id=root.space_id,
+        publication_id=root.admission_id,
+        command_sha256="b" * 64,
+        expected_parent_revision_id=root.publication_receipt.expected_parent_revision_id,
+        published_revision_id=record_revision_id(header),
+        header_sha256=header,
+        change_sha256="a" * 64,
+        status="published",
+    )
+    source = NativeSourceAdmissionReceiptV2(
+        schema_version="dm_native_source_admission_receipt_v2",
+        publication_receipt=publication,
+        source_authority_epoch=root.source_authority_epoch,
+        source_artifact_id=root.source_artifact_id,
+        source_revision_id=root.source_revision_id,
+        origin=root.origin,
+        bindings=root.bindings,
+    )
+    # Synthetic proof over a real WK preparation. The PostgreSQL probe creates
+    # the actual source, parent and typed plan through the record adapters.
+    prepared = replace(
+        original,
+        parent_graph_payload_sha256=None,
+        expected_parent_revision_id=publication.published_revision_id,
+        record_parent=wk.RecordParentProof(
+            header, root.admission_id, publication.command_sha256, header
+        ),
+    )
+    prepared = replace(
+        prepared, compiled_plan_digest=compute_prepared_plan_digest(prepared)
+    )
+    packet = json.loads(snapshot.canonical(review.encode_record_review(prepared)))
+    return (
+        prepared,
+        packet,
+        dict(
+            publication_id="change:one",
+            intent=intent,
+            verified_source=source,
+            domain_contract=case.domain,
+            semantic_profile=case.profile,
+        ),
+    )
+
+
+def test_exact_record_round_trip_and_snapshot_rejection(record):
+    prepared, packet, context = record
+    assert "parent_graph_payload_sha256" not in packet["fields"]
+    assert review.decode_record_review(packet, **context) == prepared
+    with pytest.raises(ValueError):
+        snapshot.decode_prepared(packet)
+    with pytest.raises(ValueError):
+        snapshot.encode_prepared(prepared)
+    with pytest.raises(ValueError):
+        review.encode_record_review(
+            replace(prepared, parent_graph_payload_sha256="a" * 64)
+        )
+
+
+def test_recompiled_or_unrelated_review_cannot_replace_requested_change(record):
+    prepared, packet, context = record
+    source = context["verified_source"]
+    intent = context["intent"]
+    other = replace(
+        prepared, prepared_change_id="other", dungeonmind_publication_id="other"
+    )
+    other = replace(other, compiled_plan_digest=compute_prepared_plan_digest(other))
+    with pytest.raises(ValueError, match="requested operation"):
+        review.decode_record_review(review.encode_record_review(other), **context)
+    for changes in [
+        {
+            "domain_contract": context["domain_contract"].model_copy(
+                update={"domain_id": "foreign"}
+            )
+        },
+        {"intent": replace(intent, space_id="foreign")},
+        {"intent": replace(intent, producer="other")},
+        {"intent": replace(intent, operations=())},
+        {"verified_source": source.model_copy(update={"source_revision_id": "other"})},
+        {"verified_source": source.model_copy(update={"bindings": []})},
+        {
+            "verified_source": source.model_copy(
+                update={
+                    "publication_receipt": source.publication_receipt.model_copy(
+                        update={"header_sha256": "f" * 64}
+                    )
+                }
+            )
+        },
+    ]:
+        with pytest.raises(ValueError):
+            review.decode_record_review(packet, **(context | changes))
+
+
+def test_closed_record_packet_and_compiled_digest(record):
+    _, packet, context = record
+    for key, bad in [
+        ("schema", snapshot.CODEC),
+        ("parent", dict(packet["parent"], source_command_sha256="e" * 64)),
+        ("parent", dict(packet["parent"], extra=True)),
+        ("parent", None),
+        ("fields", dict(packet["fields"], parent_graph_payload_sha256=None)),
+        (
+            "fields",
+            dict(packet["fields"], prepared_operations={"type": "unrecognized"}),
+        ),
+        ("fields", dict(packet["fields"], compiled_plan_digest="0" * 64)),
+        (
+            "fields",
+            dict(packet["fields"], prospective_handles={"type": "tuple", "items": []}),
+        ),
+        (
+            "fields",
+            dict(packet["fields"], warnings={"type": "tuple", "items": ["changed"]}),
+        ),
+    ]:
+        with pytest.raises(ValueError):
+            review.decode_record_review(packet | {key: bad}, **context)

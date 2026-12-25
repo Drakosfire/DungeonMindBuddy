@@ -1,0 +1,184 @@
+"""Closed journal encoding for Graph changes prepared directly on their source child."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, fields
+import json
+from typing import get_type_hints
+
+from dungeonmind.domain.canonical import canonical_sha256
+from worldkeeper.application import contracts as wk
+from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
+
+from . import registry_standing_consumer as wire
+
+CODEC = "dmb_graph_record_review_v1"
+_FIELDS = (
+    "prepared_change_id",
+    "dungeonmind_publication_id",
+    "prepared_at",
+    "space_id",
+    "producer",
+    "expected_parent_revision_id",
+    "domain_contract_ref",
+    "semantic_profile_ref",
+    "evidence_witnesses",
+    "prepared_operations",
+    "prospective_handles",
+    "compiled_plan_digest",
+    "warnings",
+    "_domain_contract_json",
+    "_semantic_profile_json",
+)
+
+
+def _proof_type():
+    proof = getattr(wk, "RecordParentProof", None)
+    if proof is None:
+        raise ValueError("record reviews require WorldKeeper record support")
+    if {f.name for f in fields(wk.PreparedWorldChange)} != {
+        *_FIELDS,
+        "parent_graph_payload_sha256",
+        "record_parent",
+    }:
+        raise ValueError("unsupported WorldKeeper review fields")
+    return proof
+
+
+def encode_record_review(prepared: wk.PreparedWorldChange) -> dict:
+    """Encode a sealed record plan. Do not reinterpret a signed snapshot packet."""
+    proof_type = _proof_type()
+    if (
+        type(prepared) is not wk.PreparedWorldChange
+        or type(prepared.record_parent) is not proof_type
+        or prepared.parent_graph_payload_sha256 is not None
+    ):
+        raise ValueError("record preparation required")
+    # WorldKeeper seals the compiled operations, but these review-only fields
+    # are outside that digest. Graph preparation produces sorted creation
+    # handles and no warnings. Refuse an unfamiliar review shape.
+    handles = tuple(
+        sorted(
+            op.client_op_id
+            for op in prepared.prepared_operations
+            if isinstance(op, wk.CreateObject)
+        )
+    )
+    if prepared.warnings or prepared.prospective_handles != tuple(
+        wk.ProspectiveHandle(key) for key in handles
+    ):
+        raise ValueError("unexpected Graph review annotations")
+    compile_prepared_change_to_dungeonmind(prepared)
+    return {
+        "schema": CODEC,
+        "parent": asdict(prepared.record_parent),
+        "fields": {key: wire._encode(getattr(prepared, key)) for key in _FIELDS},
+    }
+
+
+def _restore(packet: dict) -> wk.PreparedWorldChange:
+    proof_type = _proof_type()
+    if (
+        type(packet) is not dict
+        or set(packet) != {"schema", "parent", "fields"}
+        or packet["schema"] != CODEC
+        or type(packet["parent"]) is not dict
+        or type(packet["fields"]) is not dict
+        or set(packet["fields"]) != set(_FIELDS)
+    ):
+        raise ValueError("invalid record review envelope")
+    try:
+        values = {key: wire._decode(packet["fields"][key]) for key in _FIELDS}
+        hints = get_type_hints(wk.PreparedWorldChange)
+        if not all(wire._matches(value, hints[key]) for key, value in values.items()):
+            raise ValueError("invalid record review field type")
+        prepared = wk.PreparedWorldChange(
+            **values,
+            parent_graph_payload_sha256=None,
+            record_parent=proof_type(**packet["parent"]),
+        )
+        # Recompilation checks the sealed plan. Exact re-encoding catches lossy inputs.
+        if wire.canonical(encode_record_review(prepared)) != wire.canonical(packet):
+            raise ValueError("lossy record review")
+        return prepared
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("invalid record review") from exc
+
+
+def decode_record_review(
+    packet: dict,
+    *,
+    publication_id: str,
+    intent: wk.WorldChangeIntent,
+    verified_source,
+    domain_contract,
+    semantic_profile,
+) -> wk.PreparedWorldChange:
+    """Require independently resolved intent and a freshly verified Core source receipt."""
+    prepared = _restore(packet)
+    from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
+
+    if type(verified_source) is not NativeSourceAdmissionReceiptV2:
+        raise ValueError("verified record source required")
+    for ref, descriptor, authority_id, revision, raw in (
+        (
+            prepared.domain_contract_ref,
+            domain_contract,
+            domain_contract.domain_id,
+            domain_contract.domain_revision,
+            prepared._domain_contract_json,
+        ),
+        (
+            prepared.semantic_profile_ref,
+            semantic_profile,
+            semantic_profile.profile_id,
+            semantic_profile.profile_revision,
+            prepared._semantic_profile_json,
+        ),
+    ):
+        expected = descriptor.model_dump(mode="json")
+        if ref != wk.AuthorityRef(
+            authority_id, revision, canonical_sha256(expected)
+        ) or wire.canonical(json.loads(raw)) != wire.canonical(expected):
+            raise ValueError("record review differs from pinned descriptors")
+    publication = verified_source.publication_receipt
+    proof = prepared.record_parent
+    if (
+        prepared.prepared_change_id != publication_id
+        or prepared.dungeonmind_publication_id != publication_id
+        or prepared.space_id != intent.space_id
+        or prepared.space_id != publication.space_id
+        or prepared.producer != intent.producer
+        or wire.canonical(wire._encode(prepared.prepared_operations))
+        != wire.canonical(wire._encode(intent.operations))
+        or prepared.expected_parent_revision_id != publication.published_revision_id
+        or proof.header_sha256 != publication.header_sha256
+        or proof.source_publication_id != publication.publication_id
+        or proof.source_command_sha256 != publication.command_sha256
+        or proof.source_header_sha256 != publication.header_sha256
+        or len(verified_source.bindings) != 1
+        or len(prepared.evidence_witnesses) != 1
+    ):
+        raise ValueError("record review differs from requested operation or source")
+    (witness,) = prepared.evidence_witnesses
+    (binding,) = verified_source.bindings
+    cited = {
+        ref
+        for operation in intent.operations
+        for item in (
+            (operation,)
+            if isinstance(operation, wk.CreateRelationship)
+            else operation.facts
+        )
+        for ref in item.metadata.evidence_ref_ids
+    }
+    if (
+        cited != {binding.evidence_ref_id}
+        or witness.evidence_ref_id != binding.evidence_ref_id
+        or witness.source_artifact_id != verified_source.source_artifact_id
+        or witness.source_revision_id != verified_source.source_revision_id
+        or witness.source_span_ref_id != binding.span_id
+        or witness.evidence_role != "support"
+    ):
+        raise ValueError("record review differs from source evidence")
+    return prepared
