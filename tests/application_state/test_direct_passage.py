@@ -41,7 +41,8 @@ def campaign(application_state_dsn, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("case", ["direct", "title", "prose", "same_page", "competing", "mention", "split",
-                                  "moved", "another", "no_access", "revoked", "dirty", "overflow", "narrowed"])
+                                  "moved", "another", "no_access", "revoked", "dirty", "overflow", "narrowed",
+                                  "formatted", "plain"])
 def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
     scope, doc = campaign.world, campaign.target
     message = "Correct the Mirathorn founding account. " + REQUEST if case == "direct" else REQUEST
@@ -76,7 +77,8 @@ def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
                                                       "Private notes"))
             assert "private-cover" not in str(payload) and "22222222" not in str(payload)
             options = state["passages"]
-            assert any("Mirathorn" in item["title"] for item in options.values())
+            expected_title = "Harbor origins" if case == "plain" else "Mirathorn"
+            assert any(expected_title in item["title"] for item in options.values())
             statements = {ORIGINAL, SECOND} if case in ("prose", "competing", "same_page") else {ORIGINAL}
             assert {p["text"] for p in options.values()} == statements
             intended = next(key for key, p in options.items() if p["text"] == ORIGINAL)
@@ -102,6 +104,11 @@ def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
         ("A city", "Which city?"),
         ("What do we know about Mirathorn's founding?", "History."),
     ]
+    if case in ("formatted", "plain"):
+        history.insert(0, (" ".join(f"term{i}" for i in range(1025)), "Earlier reply"))
+        if case == "plain":
+            doc = campaign.add("Harbor origins", ORIGINAL)
+            history.append(("Use Harbor origins.", "Understood."))
     if case == "narrowed":
         # Overflow the initial term set. The latest plain title still resolves.
         history.insert(0, (" ".join(f"term{i}" for i in range(1025)), "Earlier reply"))
@@ -155,3 +162,14 @@ def test_page_lock_bounds_both_snapshots(campaign, application_state_dsn, monkey
         assert result == "unavailable"
         assert len(calls) == int(stage == "after")
         assert holder.execute("SELECT 1").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("needle", ["Ships", "private-cover", "documentId", "22222222"])
+def test_hidden_title_metadata_cannot_nominate_a_page(campaign, needle):
+    assert direct_passage._snapshot(campaign.world, [needle]) == "discovery_required"
+
+
+def test_matching_visible_titles_keep_distinct_page_identities(campaign):
+    other = campaign.add("**Mirathorn**", SECOND)
+    leads, _ = direct_passage._snapshot(campaign.world, ["Mirathorn"])
+    assert {str(ref.document_id) for ref in leads.passages} == {campaign.target, other}
