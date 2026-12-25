@@ -35,7 +35,8 @@ def _discussion(conn, world, key, context, segments):
             return None
     else:
         if (len(reads) != 1 or not kinds <= {"discussion", "related_page_claim"}
-                or context not in ("discussion", "source_grounded")
+                or context not in ("discussion", "source_grounded", "authored_grounded")
+                or (context == "authored_grounded" and "related_page_claim" not in kinds)
                 or choices[0].operation != "discover_more"):
             return None
         read, = reads
@@ -52,9 +53,18 @@ def _discussion(conn, world, key, context, segments):
         if handles != [plan_handle(read.page)]:
             return None
     outcome = project_saved_turn(prior, client_turn_id=None, retry_context=None, retry_lineage=None)
+    attachments = outcome["attachments"]
+    if reads and context == "authored_grounded":
+        claims = [i for i, segment in enumerate(segments) if segment["kind"] == "related_page_claim"]
+        citations = [item for item in attachments if item["kind"] == "citation"]
+        if ([item.get("segment_index") for item in citations] != claims
+                or any(item.get("family") != "related_page" or item.get("read_id") != str(read.read_id)
+                       for item in citations)):
+            return None
+        attachments = [item for item in attachments if item["kind"] != "citation"]
     if (not any(outcome.get(k) for k in ("accent_preview", "saved_statblocks", "saved_passage",
                                              "saved_document", "prepared_roster", "graph_write_receipt"))
-            and [item["kind"] for item in outcome["attachments"]] == ["completion"]):
+            and [item["kind"] for item in attachments] == ["completion"]):
         return [r.page for r in reads]
     return None
 
