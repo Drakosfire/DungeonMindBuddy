@@ -331,3 +331,93 @@ def test_shared_evidence_preserves_packet_without_reopening_graph(
     assert seen == [aid] and actual == expected
     if key in ("elsewhere", "missing"):
         assert actual.outcome == "empty" and not actual.source_anchors
+
+
+@pytest.mark.parametrize("complete", [False, True])
+@pytest.mark.parametrize("fault", ["none", "revision", "entity", "binding"])
+def test_record_entity_uses_exact_selection_without_snapshot(
+    inspection, monkeypatch, complete, fault
+):
+    from graph_memory.retrieval.models import WorldGraphEvidenceRequest
+
+    from apps.live_control_server.models.native_graph_inspection import InspectionRead
+
+    scope = catalog(
+        inspection, scope_mode="campaign", campaign_id=inspection.lane.run.campaign_id
+    )
+    pin = inspection_service.InspectionPin(**scope["scope"])
+    key = inspection.objects["object:0"]
+    repo = native.read_repository()
+    read, _, _, _ = native.read_context(
+        repo,
+        pin.native_world_id,
+        pin.revision_id,
+        pin.campaign_id,
+        scope_mode="campaign",
+    )
+    service = records.EntityReadService()
+    selected = (service.get_complete_entity if complete else service.get_entity)(
+        read, key
+    )
+
+    def retrieve():
+        if complete:
+            return inspection_service.inspect(
+                InspectionRead(scope=pin, selection=dict(kind="entity", entity_id=key)),
+                gm,
+            )
+        return inspection_service.shared_evidence(
+            WorldGraphEvidenceRequest.model_validate(
+                dict(
+                    schema="dmb_world_graph_evidence_request_v1",
+                    worldId=pin.managed_world_id,
+                    campaignId=pin.campaign_id,
+                    revisionPin=pin.revision_id,
+                    target=dict(kind="node", id=key),
+                )
+            ),
+            gm,
+        )
+
+    expected = retrieve()
+    reader = native.GraphReadRepository(
+        object(), source_read_projection=records.project_current_document_sources
+    )
+    monkeypatch.setattr(reader, "get_head", repo.get_head)
+    monkeypatch.setattr(native, "read_repository", lambda **kw: reader)
+    monkeypatch.setattr(
+        native, "read_context", lambda *a, **kw: pytest.fail("full read")
+    )
+    calls = []
+
+    def select(
+        database, *, space_id, revision_id, entity_id, authorize, project, **options
+    ):
+        assert database is reader.record_database
+        assert options["complete"] is complete
+        assert (space_id, revision_id, entity_id) == (
+            pin.native_world_id,
+            pin.revision_id,
+            key,
+        )
+        assert not authorize(None, space_id, revision_id, "other")
+        assert authorize(None, space_id, revision_id, entity_id)
+        assert project(read.parsed).request == read.request
+        calls.append(entity_id)
+        if fault == "binding":
+            inspection.bound["binding_version"] += 1
+        if fault == "revision":
+            return replace(
+                selected, identity=replace(selected.identity, revision_id="other")
+            )
+        if fault == "entity":
+            return replace(selected, entity=replace(selected.entity, entity_id="other"))
+        return selected
+
+    monkeypatch.setattr(records, "read_record_entity_if_active", select)
+    if fault == "none":
+        assert retrieve() == expected
+    else:
+        with pytest.raises(inspection_service.InspectionUnavailable):
+            retrieve()
+    assert calls == [key]

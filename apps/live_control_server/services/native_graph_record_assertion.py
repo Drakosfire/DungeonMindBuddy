@@ -2,13 +2,16 @@
 
 from contextlib import contextmanager
 
-from dungeonmind.application.vnext import EvidenceReadService
+from dungeonmind.application.vnext import EntityReadService, EvidenceReadService
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.domain.errors import PersistenceIntegrityError
 from dungeonmind.infrastructure.postgres.record_assertion import (
     RecordAssertionProjection,
     open_record_assertion_if_active,
     read_record_assertion_if_active,
+)
+from dungeonmind.infrastructure.postgres.record_entity import (
+    read_record_entity_if_active,
 )
 from graph_memory.vnext.domain_runtime import (
     DUNGEONBUDDY_POLICY_ID,
@@ -48,7 +51,7 @@ def _project(pin, principal, revision):
     )
 
 
-def _options(bound, pin, principal, assertion_id):
+def _options(bound, pin, principal, record_id):
     def authorize(connection, space, revision, selected):
         require_explorer_access(principal, pin.managed_world_id)
         if native.binding(pin.managed_world_id) != bound:
@@ -56,13 +59,12 @@ def _options(bound, pin, principal, assertion_id):
         return (space, revision, selected) == (
             pin.native_world_id,
             pin.revision_id,
-            assertion_id,
+            record_id,
         )
 
     return dict(
         space_id=pin.native_world_id,
         revision_id=pin.revision_id,
-        assertion_id=assertion_id,
         authorize=authorize,
         project=lambda revision: _project(pin, principal, revision),
         source_projection=project_current_document_sources,
@@ -75,6 +77,7 @@ def read_pinned_assertion(repo, bound, pin, principal, assertion_id):
         try:
             result = read_record_assertion_if_active(
                 repo.record_database,
+                assertion_id=assertion_id,
                 **_options(bound, pin, principal, assertion_id),
             )
         except PersistenceIntegrityError as exc:
@@ -110,7 +113,9 @@ def open_pinned_support(
     )
     if type(repo) is native.GraphReadRepository:
         with open_record_assertion_if_active(
-            repo.record_database, **_options(bound, pin, principal, assertion_id)
+            repo.record_database,
+            assertion_id=assertion_id,
+            **_options(bound, pin, principal, assertion_id),
         ) as selected:
             if selected is not None:
                 result, access = selected.result, selected.support
@@ -158,3 +163,47 @@ def _check_support(pin, assertion_id, result, access, allow_empty):
         raise InspectionUnavailable("native_inspection_assertion_unavailable")
     if result.assertion is None or result.assertion.assertion_id != assertion_id:
         raise InspectionUnavailable("native_inspection_assertion_unavailable")
+
+
+def read_pinned_entity(bound, pin, principal, entity_id, *, complete, parsed_cache):
+    """Use the pinned source policy and exact subject for both entity read shapes."""
+    repo = (
+        native.read_repository(
+            verification_cache=native.source_verification_caches.for_pin(pin)
+        )
+        if complete
+        else native.read_repository()
+    )
+    result = None
+    if type(repo) is native.GraphReadRepository:
+        result = read_record_entity_if_active(
+            repo.record_database,
+            entity_id=entity_id,
+            complete=complete,
+            **_options(bound, pin, principal, entity_id),
+        )
+    if result is None:
+        read, _, _, _ = native.read_context(
+            repo,
+            pin.native_world_id,
+            pin.revision_id,
+            pin.campaign_id,
+            principal.role,
+            scope_mode=pin.scope_mode,
+            parsed_cache=parsed_cache,
+            prefer_verified_source_rows=complete,
+        )
+        service = EntityReadService()
+        result = (service.get_complete_entity if complete else service.get_entity)(
+            read, entity_id
+        )
+    identity = result.identity
+    if (
+        (identity.space_id, identity.revision_id, identity.entity_id)
+        != (pin.native_world_id, pin.revision_id, entity_id)
+        or result.completeness.status != "complete"
+        or (result.entity is not None and result.entity.entity_id != entity_id)
+        or result.found != (result.entity is not None)
+    ):
+        raise InspectionUnavailable("native_inspection_entity_unavailable")
+    return result

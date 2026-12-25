@@ -378,12 +378,10 @@ def inspect(
             assertions=assertions,
             completeness=jsonable_encoder(listing.completeness),
         )
-    # Reuse only exact revision work. Source visibility and admission stay request-scoped.
-    bound, read, access, pin, _ = _pinned(
-        request.scope, principal,
-        reuse_revision=_reuse_revision or selection.kind == "entity",
-    )
     if selection.kind == "neighborhood":
+        bound, read, _, pin, _ = _pinned(
+            request.scope, principal, reuse_revision=_reuse_revision,
+        )
         from graph_memory.retrieval.models import WorldGraphRetrievalBounds
         from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
             map_nodes, map_relationships, read_neighborhood,
@@ -407,15 +405,23 @@ def inspect(
             relationships_truncated=bounded.relationships_truncated,
         )
     if selection.kind == "entity":
-        result = EntityReadService().get_complete_entity(read, selection.entity_id)
+        from .native_graph_record_assertion import read_pinned_entity
+
+        pin = request.scope
+        bound = _checked_binding(pin, principal)
+        if not isinstance(pin, InspectionPin):
+            head = native.read_repository().get_head(bound["native_world_id"])
+            if head is None:
+                raise InspectionUnavailable("native_inspection_head_unavailable")
+            pin = InspectionPin(
+                **request.scope.model_dump(), native_world_id=bound["native_world_id"],
+                binding_version=bound["binding_version"], revision_id=head.head_revision_id,
+            )
+        result = read_pinned_entity(
+            bound, pin, principal, selection.entity_id, complete=True, parsed_cache=_shared_parsed_cache,
+        )
         # Catalog membership requires an admitted subject or incoming relationship.
-        identity = result.identity
-        if (
-            not result.assertions or not result.found or result.entity is None
-            or (identity.space_id, identity.revision_id, identity.entity_id)
-            != (pin.native_world_id, pin.revision_id, selection.entity_id)
-            or result.entity.entity_id != selection.entity_id
-        ):
+        if not result.assertions or not result.found or result.entity is None:
             raise InspectionUnavailable("native_inspection_entity_unavailable")
         related_context = {}
         if (selection.include_tagged_documents or selection.include_depictions) and principal.auth_method != "hosted_guest":
@@ -981,8 +987,11 @@ def shared_evidence(request, principal):
     nodes, relationships, attributes = [], [], []
     supporters = {}
     if target.kind == "node":
-        _, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
-        result = EntityReadService().get_entity(read, target.id)
+        from .native_graph_record_assertion import read_pinned_entity
+
+        result = read_pinned_entity(
+            bound, pin, principal, target.id, complete=False, parsed_cache=_shared_parsed_cache,
+        )
         object_ids = [target.id]
         if result.found:
             nodes.append(map_entity_result(result, target.id))
