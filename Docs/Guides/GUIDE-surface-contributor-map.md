@@ -238,7 +238,16 @@ even if the text and its digest match another admission. A recovered save
 must have the same evidence proof as the decision, even if another save
 wins between review and confirmation. Replaying a saved
 decision rechecks access to the original proposal without calling the provider.
-Creating a new extension is a separate publication.
+Creating a new extension is a separate publication. The
+[extension handler](../../apps/live_control_server/services/record_statement_extension.py)
+uses the authenticated GM’s World and current document access. The existing
+client sends exactly one Accept header with
+`application/json;profile=dm_native_source_evidence_extension_receipt_v2, application/json`.
+Only this explicit opt-in permits a record write. Keep the persisted request
+body and operation ID intact. A converted v1 save returns its original
+receipt even without opt-in. A new record save requires independent readback.
+On an unknown outcome, retry the identical request with the same header.
+Refresh the parent and source if the proposed change conflicted.
 The [HTTP regression tests](../../tests/test_record_statement_write.py)
 require a disposable Core fixture and isolated application state.
 

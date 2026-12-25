@@ -823,18 +823,27 @@ def _subject_bundles(repo, space, revision_id, campaign_id, entity_id, principal
     }
 
 
-def extend_source_evidence(request, principal):
+def extend_source_evidence(request, principal, *, accept_record=False):
     """GM requests evidence only; Core owns immutable identity and atomic recovery."""
     require_native_graph_gm(principal)
     bound = native.binding(request.managed_world_id)
     space = bound["native_world_id"]
     repo = native.repository()
-    domain, profile = native.descriptors(repo, space, request.expected_parent_revision_id)
     from apps.live_control_server.services.hosted_native_graph_access import require_explorer_access
 
     extension = NativeSourceEvidenceExtensionV1(
         space_id=space, **request.model_dump(exclude={"managed_world_id"}),
     )
+    if type(repo) is native._GraphRepository:
+        from .record_statement_extension import extend_if_active
+
+        if bound.get("managed_world_id") != request.managed_world_id:
+            _refuse("statement_binding_changed", "World binding differs from evidence request")
+        receipt = extend_if_active(repo, bound, principal, extension, accept_record=accept_record)
+        if receipt is not None:
+            return {"status": "committed", "receipt": receipt.model_dump(mode="json")}
+
+    domain, profile = native.descriptors(repo, space, request.expected_parent_revision_id)
     if native.binding(request.managed_world_id) != bound:
         _refuse("statement_binding_changed", "World binding changed during evidence extension")
     require_explorer_access(principal, request.managed_world_id)

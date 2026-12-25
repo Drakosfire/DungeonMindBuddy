@@ -22,6 +22,8 @@ from tests.test_source_statements import (
     BODY, GM, NOW, extension_client, make_lane,
 )
 
+EXTEND = "/api/live/source-statements/extend-evidence"
+RECORD = {"Accept": "application/json;profile=dm_native_source_evidence_extension_receipt_v2, application/json"}
 PREPARE = "/api/live/source-statements/prepare"
 CONFIRM = "/api/live/source-statements/confirm"
 
@@ -38,9 +40,13 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
     original = lane.selection
     first_end = lane.selection.end_byte
     if scenario.startswith("extension-"):
-        from tests.test_source_statements import extension_request, extension_selection, service
+        from tests.test_source_statements import extension_request, extension_selection
 
-        lane.extra = service.extend_source_evidence(extension_request(lane), GM)["receipt"]
+        lane.extension_request = extension_request(lane).model_dump(mode="json")
+        with extension_client() as api:
+            old = api.post(EXTEND, json=lane.extension_request)
+            assert old.status_code == 200, old.text
+            lane.extra = old.json()["receipt"]
         lane.selection = extension_selection(lane, lane.extra)
         scenario = scenario.removeprefix("extension-")
     parent = lane.selection.expected_parent_revision_id
@@ -84,6 +90,8 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
         step.dispatch(db, step.prepare(db))
         return repo.get_head(space).head_revision_id
 
+    publish = scenario.startswith("record-")
+    scenario = scenario.replace("writer-", "record-")
     if scenario.startswith("record-"):
         from tests.test_source_statements import extension_request
 
@@ -104,38 +112,31 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
         if scenario == "later":
             lane.selection = lane.selection.model_copy(update={"expected_parent_revision_id": advance("between")})
     if scenario.startswith("record-"):
-        from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1
-        from dungeonmind.infrastructure.postgres.record_extension import RecordExtensionCommand
-
-        from apps.live_control_server.services.record_statement_write import _Scope
-        from tests.test_source_statements import extension_selection
-
         parent = repo.get_head(space).head_revision_id
-        values = extra.model_dump(exclude={"managed_world_id"})
+        values = extra.model_dump(mode="json")
         values.update(
             original_admission_id=receipt.publication_receipt.publication_id,
             source_artifact_id=receipt.source_artifact_id, source_revision_id=receipt.source_revision_id,
             expected_parent_revision_id=parent, expected_source_authority_epoch=repo.open_native_source_view(space).epoch,
         )
-        scope = _Scope(native.binding(space), GM, lane.selection.campaign_id, parent)
-        key = receipt.bindings[0].evidence_ref_id
-        step = RecordExtensionCommand(
-            NativeSourceEvidenceExtensionV1(space_id=space, **values), key, scope.options(key)["project"],
-            native.project_current_document_sources, lambda _, req, seed: seed == key and req.space_id == space,
-        )
-        intent = step.prepare(db)
-        step.dispatch(db, intent)
-        lane.extra = step.read(db, intent).model_dump(mode="json")
-        lane.original = original
-        lane.extraction = lane.selection
-        lane.selection = extension_selection(lane, lane.extra)
-        if scenario == "record-v2":
-            lane.selection = lane.selection.model_copy(update={"expected_parent_revision_id": advance("after-extension")})
+        lane.extension_request = values
     with monkeypatch.context() as guard, extension_client() as api:
         guard.setattr(repo, "_read_record_graph", lambda *_: pytest.fail("whole record graph"))
         for name in ("_read_revision", "_reconstruct", "_insert_revision", "_insert_artifact"):
             guard.setattr(vnext_knowledge, name, lambda *_a, **_k: pytest.fail("snapshot path"))
         lane.allow_catalog_reads = guard.undo
+        if publish:
+            from tests.test_source_statements import extension_selection
+
+            response = api.post(EXTEND, json=lane.extension_request, headers=RECORD)
+            assert response.status_code == 200, response.text
+            lane.extra = response.json()["receipt"]
+            lane.original = original
+            lane.extraction = lane.selection
+            lane.selection = extension_selection(lane, lane.extra)
+            if scenario == "record-v2":
+                later = advance("after-extension")
+                lane.selection = lane.selection.model_copy(update={"expected_parent_revision_id": later})
         yield lane, receipt, api, advance
 
 
@@ -571,3 +572,168 @@ def test_review_proposal_from_exact_admission_after_record_extension(converted, 
         refused = api.post(review_url(req), json=decision)
         assert refused.status_code == 409 and packet["envelope"]["payload"]["quote"] not in refused.text
         assert len(wire.requests) == 1
+
+
+@pytest.mark.parametrize("converted", ["writer-v1", "writer-v2"], indirect=True)
+def test_extension_negotiation_and_exact_replay(converted, monkeypatch):
+    from dungeonmind.infrastructure.postgres.record_extension import RecordExtensionCommand
+
+    lane, root, api, advance = converted
+    body = lane.extension_request
+    space = lane.world.world_id
+    parent = lane.repo.get_head(space)
+    epoch = lane.repo.open_native_source_view(space).epoch
+    for value in ("*/*", "application/json", RECORD["Accept"].replace(", ", ";q=0, ")):
+        refused = api.post(EXTEND, json=body, headers={"Accept": value})
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "statement_extension_profile_required"
+    assert lane.repo.get_head(space) == parent and lane.repo.open_native_source_view(space).epoch == epoch
+    response = api.post(EXTEND, json=body, headers=RECORD)
+    assert response.status_code == 200, response.text
+    receipt = response.json()["receipt"]
+    assert receipt["schema_version"] == "dm_native_source_evidence_extension_receipt_v2"
+    assert receipt["source_authority_epoch"] == epoch + 1
+    assert receipt["original_admission_id"] == root.publication_receipt.publication_id
+    assert receipt["body_sha256"] == body["expected_body_sha256"]
+    assert receipt["publication_receipt"]["published_revision_id"] == lane.repo.get_head(space).head_revision_id
+    later = advance("after-extension")
+    monkeypatch.setattr(RecordExtensionCommand, "dispatch", lambda *_: pytest.fail("repeated dispatch"))
+    assert api.post(EXTEND, json=body, headers=RECORD).json() == response.json()
+    altered = deepcopy(body)
+    altered["spans"][0]["client_ref"] = "different"
+    conflict = api.post(EXTEND, json=altered, headers=RECORD)
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "knowledge_publication_idempotency_conflict"
+    assert lane.repo.get_head(space).head_revision_id == later
+    lane.repo.withdraw_native_source(space_id=space, source_artifact_id=root.source_artifact_id,
+                                     source_revision_id=root.source_revision_id)
+    refused = api.post(EXTEND, json=body, headers=RECORD)
+    assert refused.status_code == 409 and "receipt" not in refused.json()
+
+
+@pytest.mark.parametrize("converted", ["extension-later"], indirect=True)
+def test_extension_retry_across_conversion_returns_the_original_v1_receipt(converted):
+    lane, _, api, _ = converted
+    head = lane.repo.get_head(lane.world.world_id)
+    for headers in ({}, RECORD):
+        replay = api.post(EXTEND, json=lane.extension_request, headers=headers)
+        assert replay.status_code == 200, replay.text
+        assert replay.json() == {"status": "committed", "receipt": lane.extra}
+        assert lane.extra["schema_version"] == "dm_native_source_evidence_extension_receipt_v1"
+    assert lane.repo.get_head(lane.world.world_id) == head
+
+
+@pytest.mark.parametrize("converted", ["writer-v1"], indirect=True)
+@pytest.mark.parametrize("failure", ["lost", "offline", "mismatch", "withdrawn"])
+def test_extension_verifies_independent_readback_after_lost_reply(converted, monkeypatch, failure):
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.record_extension import RecordExtensionCommand
+
+    lane, root, api, _ = converted
+    body = lane.extension_request
+    space = lane.world.world_id
+    dispatch, read = RecordExtensionCommand.dispatch, RecordExtensionCommand.read
+    sent = []
+
+    def lose_reply(command, database, intent):
+        dispatch(command, database, intent)
+        sent.append(intent)
+        raise PersistenceUnavailableError("internal lost reply details")
+
+    def check(command, database, intent):
+        assert sent == [intent]
+        if failure == "offline":
+            raise PersistenceUnavailableError("internal read details")
+        result = read(command, database, intent)
+        if failure == "mismatch":
+            return result.model_copy(update={"extension_id": "other"})
+        if failure == "withdrawn":
+            lane.repo.withdraw_native_source(space_id=space, source_artifact_id=root.source_artifact_id,
+                                             source_revision_id=root.source_revision_id)
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(RecordExtensionCommand, "dispatch", lose_reply)
+        patch.setattr(RecordExtensionCommand, "read", check)
+        response = api.post(EXTEND, json=body, headers=RECORD)
+    intent, = sent
+    assert lane.repo.get_head(space).head_revision_id == intent.expected_published_revision_id
+    if failure == "lost":
+        assert response.status_code == 200
+        assert response.json()["receipt"]["extension_id"] == body["extension_id"]
+    else:
+        assert response.status_code == 409
+        assert "internal" not in response.text and "receipt" not in response.json()
+        detail = response.json()["detail"]
+        assert detail["retry_original_packet"]
+        assert detail["recovery"]["publication_id"] == body["extension_id"]
+        assert detail["recovery"]["expected_published_revision_id"] == intent.expected_published_revision_id
+    monkeypatch.setattr(RecordExtensionCommand, "dispatch", lambda *_: pytest.fail("duplicate write"))
+    retry = api.post(EXTEND, json=body, headers=RECORD)
+    if failure == "withdrawn":
+        assert retry.status_code == 409 and "receipt" not in retry.json()
+    else:
+        assert retry.status_code == 200, retry.text
+        assert retry.json()["receipt"]["publication_receipt"]["published_revision_id"] == intent.expected_published_revision_id
+
+
+@pytest.mark.parametrize("converted", ["writer-v2"], indirect=True)
+@pytest.mark.parametrize("change", ["parent", "binding", "source"])
+def test_extension_rechecks_current_authority_at_dispatch(converted, monkeypatch, change):
+    from dungeonmind.infrastructure.postgres.record_extension import RecordExtensionCommand
+    from apps.live_control_server.integrations.dungeonmind import native_document_support as documents
+
+    lane, _, api, advance = converted
+    space = lane.world.world_id
+    body = lane.extension_request
+    dispatch = RecordExtensionCommand.dispatch
+    before = []
+
+    def interrupt(command, database, intent):
+        if change == "parent":
+            advance("winner")
+        elif change == "binding":
+            bound = native.binding(space)
+            monkeypatch.setattr(native, "binding", lambda _: {**bound, "binding_version": 999})
+        else:
+            monkeypatch.setattr(documents, "document_support_restrictions",
+                                lambda _, sources: tuple(False for _ in sources))
+        before.append((lane.repo.get_head(space), lane.repo.open_native_source_view(space).epoch))
+        return dispatch(command, database, intent)
+
+    monkeypatch.setattr(RecordExtensionCommand, "dispatch", interrupt)
+    refused = api.post(EXTEND, json=body, headers=RECORD)
+    assert refused.status_code == 409, refused.text
+    assert "receipt" not in refused.json()
+    assert before == [(lane.repo.get_head(space), lane.repo.open_native_source_view(space).epoch)]
+
+
+@pytest.mark.parametrize("converted", ["writer-v2"], indirect=True)
+def test_concurrent_extension_retries_share_one_verified_result(converted, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from dungeonmind.infrastructure.postgres.record_extension import RecordExtensionCommand
+
+    lane, _, _, _ = converted
+    body = lane.extension_request
+    dispatch = RecordExtensionCommand.dispatch
+    barrier = Barrier(2, timeout=20)
+
+    def overlap(command, database, intent):
+        barrier.wait()
+        return dispatch(command, database, intent)
+
+    def attempt():
+        with extension_client() as client:
+            return client.post(EXTEND, json=body, headers=RECORD)
+
+    monkeypatch.setattr(RecordExtensionCommand, "dispatch", overlap)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        pending = [workers.submit(attempt) for _ in range(2)]
+        first, other = [future.result() for future in pending]
+    assert first.status_code == other.status_code == 200, (first.text, other.text)
+    assert first.json() == other.json()
+    saved = first.json()["receipt"]
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == saved["publication_receipt"]["published_revision_id"]
+    assert lane.repo.open_native_source_view(lane.world.world_id).epoch == body["expected_source_authority_epoch"] + 1

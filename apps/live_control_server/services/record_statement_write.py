@@ -57,7 +57,7 @@ from .native_graph_record_assertion import _project
 class _Scope:
     bound: dict
     principal: NativeGraphPrincipal
-    campaign_id: str
+    campaign_id: str | None
     revision_id: str
     scope_mode: str = "campaign"
 

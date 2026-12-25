@@ -170,12 +170,19 @@ router.add_api_route("/proposals", produce_proposals, methods=["POST"], route_cl
 router.add_api_route("/proposals/{operation_id}/review", review_proposal, methods=["POST"], route_class_override=StrictJSONRoute)
 
 
+# The client persists the body for retries. Only this explicit response
+# profile opts into a record write. Generic JSON and wildcards stay on v1.
+_EXTENSION_ACCEPT = "application/json;profile=dm_native_source_evidence_extension_receipt_v2, application/json"
+
+
 def extend_source_evidence(
+    request: Request,
     body: ExtendSourceEvidence,
     principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
 ):
     require_explorer_access(principal, body.managed_world_id)
-    result = _call(service.extend_source_evidence, body, principal)
+    options = {"accept_record": True} if request.headers.getlist("accept") == [_EXTENSION_ACCEPT] else {}
+    result = _call(service.extend_source_evidence, body, principal, **options)
     require_explorer_access(principal, body.managed_world_id)
     return result
 
