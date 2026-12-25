@@ -498,3 +498,23 @@ responses offline and made five fresh calls. Both inverse IDs matched
 their respective changes in reopened history. Session 32 stayed untouched
 until cleanup and the inventory returned to its 51 original IDs. No pooled
 pass, billed cost, first-visible-prose timing or production write credit.
+
+### Delayed heading correction on serving 9027
+
+Buddy followed all seven requests in this Elderwyld example. During the first correction Jev chose Change at 85% and Discuss at 90%. The user had deferred the change. The saved revision remained untouched through that turn and the next three. The later explicit edit removed only the heading prefix on the same recap. The existing subtitle and every other character survived. The proposed poetic alternative stayed in chat. Conversational Undo referenced the edit and restored the initial Markdown exactly.
+
+| Request | Domain | Action | Saved-turn seconds |
+|---|---|---|---:|
+| Create the supplied recap | Make | Write document | 3.791 |
+| Defer the correction | Change | Discuss | Split |
+| Consider a subtitle | Imagine | Discuss | 1.551 |
+| Reject it and check the original correction | Remember | Discuss | 2.510 |
+| Keep the body intact? | Decide | Discuss | 2.456 |
+| Apply the original correction | Change | Edit document | 2.713 |
+| Undo that | Change | Undo document | 1.940 |
+
+The mounted server used release d02fe47763b, a disposable 51-page Elderwyld copy, two campaign bindings and simulated owner access. Requests carried Build, workspace and plan origins with no active editor or Play session. The first save preserved the supplied body and bound the requested campaign and session. Every model request carried the prior exchanges. Each turn reopened through active messages and matched saved prose. All existing page versions remained unchanged. The final receipt cleanup restored the original inventory.
+
+[398](https://github.com/Drakosfire/DungeonOverMind/pull/398) receipt fc2bb14982373beca3d837d7 stopped after five provider responses. The evaluator rejected a valid optional source offer before the second writer. This caused HTTP 503. The offer alone established no read. [399](https://github.com/Drakosfire/DungeonOverMind/pull/399) receipt 0fe942d03cffc08e34932222 reconstructed the same first five requests, replayed their original responses locally and verified the unsent sixth request byte for byte before dispatching the remaining 16. All seven exports matched the retained provider requests and responses. This establishes continuity under reconstruction. The original interruption stands.
+
+Jev 1.14.0 used 15,194 input and 1,331 output tokens over 14 calls with $0.000638148 reported gateway cost. GPT-6 Luna fast used 6,459 input and 922 output tokens over seven calls with no reported charge available. Counts exclude replay. Times measure mounted request through saved response, using the original first turn and fresh turns three through seven. First visible prose, continuous wall time, hosted navigation and a paired speed comparison remain unmeasured.
