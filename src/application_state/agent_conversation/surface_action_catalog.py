@@ -456,7 +456,8 @@ WORLD_RESULTS = MappingProxyType({
 
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
                            capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
-                           suggestion_origin=None, result_format=None, source_scope=None, authoring_intent=False):
+                           suggestion_origin=None, result_format=None, source_scope=None, authoring_intent=False,
+                           focus_scope=None):
     """Ask about the requested work and, when offering a proposal, its intended result together."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
@@ -477,6 +478,22 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
         menu["read_source"] = (
             "Answer from World records or rules. Identify people, check established facts, recall "
             "what actually happened in play or ground a new idea in specific existing material."
+        )
+    if focus_scope is not None:
+        if focus_scope != "reference_v1" or not saved_origin or world_opening_version != "v4":
+            raise ValueError("Unknown focused document scope")
+        subject = _DRAFT_LABELS[saved_origin]
+        menu["read_source"] += (
+            " Find a saved document identified by title, topic or session in World records. "
+            "A name alone does not identify the open document."
+        )
+        menu[SAVED_ONLY] = (
+            f"Read only the current saved {subject} when the user refers to what is open, here or "
+            "in this document. A request for a named record alone belongs to World search."
+        )
+        menu[SAVED_WITH_SOURCE] = (
+            f"The user needs both this open {subject} and separate World records, for example "
+            "to compare this text with an earlier session. Opening a document does not date it."
         )
     if authoring_intent and EDIT_DOCUMENT.key in menu:
         menu["discuss"] += (
