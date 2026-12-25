@@ -402,6 +402,11 @@ def exact_title(answer, titles):
 
 
 def named_original(answer, titles):
+    names = mentioned_pages(answer, titles)
+    return next(iter(names)) if len(names) == 1 else None
+
+
+def mentioned_pages(answer, titles):
     """Keep distinct mentions, including duplicate titles, but ignore nested matches."""
     import re
     answer = answer.casefold()
@@ -418,7 +423,7 @@ def named_original(answer, titles):
         if end > previous[1] or previous == (start, end):
             names.add(key)
             previous = (start, end)
-    return next(iter(names)) if len(names) == 1 else None
+    return names
 
 
 def split_sentence_span(markdown, start, boundary, end):
