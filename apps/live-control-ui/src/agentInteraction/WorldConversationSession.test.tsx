@@ -1474,8 +1474,12 @@ it("keeps an unseen restored key out of the transcript and recovers a late reply
   await waitFor(()=>expect(screen.queryByRole("button",{name:"Check reply"})).toBeNull());
   expect(screen.queryByText(/No saved reply yet/)).toBeNull();
   expect(document.querySelector('[data-conversation-state="local"]')).toBeNull();
-  lookup.mockResolvedValue({status:"found",saved_turn:reply.saved_turn});
+  lookup.mockRejectedValue(new Error("offline"));
   fireEvent.focus(window);
+  await screen.findByText("Buddy couldn’t check the saved reply.");
+  lookup.mockResolvedValue({status:"found",saved_turn:reply.saved_turn});
+  fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+
   await screen.findByText("Answer 1");
   expect(post).toHaveBeenCalledOnce();
   send("Next question");

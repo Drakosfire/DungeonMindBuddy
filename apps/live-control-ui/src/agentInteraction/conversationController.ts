@@ -344,7 +344,12 @@ export function createConversation(
     },
     note(key: string, patch: Pick<Row, "recovery" | "memoryOnly">) {
       const row = rows.find(item => item.key === key);
-      if (!disposed && row && row.observation !== "settled") replace({...row,...patch,...(row.lookupOnly && patch.recovery==="unseen" ? {unseenLookup:true} : {})});
+      if (disposed || !row || row.observation === "settled") return;
+      // Scheduling updates don't change the last actual lookup result.
+      const result = patch.recovery;
+      if (row.lookupOnly && (result === "unseen" || result === "inaccessible" || result === "timeout")) {
+        replace({...row,...patch,unseenLookup:result === "unseen"});
+      } else replace({...row,...patch});
     },
     dispose() {
       if (disposed) return;
