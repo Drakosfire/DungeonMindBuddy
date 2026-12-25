@@ -126,6 +126,35 @@ def test_exact_record_round_trip_and_snapshot_rejection(record):
         )
 
 
+def test_graph_rejects_a_later_parent_even_with_one_source_span(record):
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+
+    prepared, _, context = record
+    assert len(context["source_receipt"].bindings) == 1
+    header = "e" * 64
+    later = replace(
+        prepared,
+        expected_parent_revision_id=record_revision_id(header),
+        record_parent=replace(prepared.record_parent, header_sha256=header),
+    )
+    later = replace(later, compiled_plan_digest=compute_prepared_plan_digest(later))
+    with pytest.raises(ValueError, match="requested operation or source"):
+        review.decode_record_review(review.encode_record_review(later), **context)
+
+
+def test_graph_rejects_multiple_spans_even_at_the_immediate_parent(record):
+    prepared, packet, context = record
+    source = context["source_receipt"]
+    assert prepared.expected_parent_revision_id == source.publication_receipt.published_revision_id
+    selected, = source.bindings
+    sibling = selected.model_copy(
+        update={"client_ref": "other", "span_id": "other", "evidence_ref_id": "ev:other"}
+    )
+    source.bindings.append(sibling)
+    with pytest.raises(ValueError, match="requested operation or source"):
+        review.decode_record_review(packet, **context)
+
+
 def test_recompiled_or_unrelated_review_cannot_replace_requested_change(record):
     prepared, packet, context = record
     source = context["source_receipt"]
