@@ -148,7 +148,7 @@ def _write(conn, world, turn_id, operation, target, text, principal, actor):
         return saved.page.world_id == world and saved.page.work_object_id == target.document_id
 
     pages.lock_saved_page(conn, target.document_id, world_id=world)
-    current = pages.saved_prose_snapshot(conn, target.document_id, world_id=world)
+    current = pages.saved_prose_snapshot(conn, target.document_id, world_id=world, direct=True)
     if current is None or current.dirty or current.recap_session is not None:
         raise ApplicationStateConflictError("The page is no longer clean and editable")
     inverse = operation != turn_id
@@ -164,7 +164,7 @@ def _write(conn, world, turn_id, operation, target, text, principal, actor):
         raise ApplicationStateConflictError("This passage cannot be restored exactly")
     state, revision = commit_verified_paragraph(conn, world_id=world, target=target,
         replacement=text, authorize_write=authorize)
-    saved = pages.saved_prose_snapshot(conn, target.document_id, world_id=world)
+    saved = pages.saved_prose_snapshot(conn, target.document_id, world_id=world, direct=True)
     if (not saved or saved.dirty or saved.work_revision_id != revision.work_revision_id
             or saved.markdown.encode() != raw[:start] + text.encode() + raw[end:]):
         raise ApplicationStateConflictError("Page differs from the requested paragraph change")
@@ -202,7 +202,7 @@ def _require_target(conn, turn, command, actor):
             raise ApplicationStateConflictError("Invalid direct instruction")
         # Discovery nominated this target without a GM selection. Guard the
         # comparison through the writer call, including newly competing pages.
-        if pages.prose_catalog_digest(conn, turn.world_id) != command.catalog:
+        if pages.prose_catalog_digest(conn, turn.world_id, direct=True) != command.catalog:
             raise ApplicationStateConflictError("The original accounts changed during revision")
         return
     try:
