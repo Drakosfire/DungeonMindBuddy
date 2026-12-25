@@ -153,8 +153,18 @@ def native_client(lane, monkeypatch, tmp_path, wire):
 
 
 def request_for(lane):
+    from application_state.agent_conversation import AgentConversationService
+
     world = lane.selection.managed_world_id
+    pointer = AgentConversationService().get_world_pointer(world)
     return {
+        "conversation_baseline": {
+            "expected_active_conversation_id": (
+                str(pointer.active_conversation_id) if pointer.active_conversation_id else None
+            ),
+            "expected_pointer_revision": pointer.revision,
+            "observed_reply_id": None,
+        },
         "schema": "dmb_agent_turn_request_v1",
         "client_thread_id": "native-test-thread",
         "turn_id": "native-test-turn",
@@ -185,6 +195,7 @@ def test_ordinary_post_persists_and_reopens_exact_native_clause(
     response = client.post("/api/live/agent/turn", json=request)
     assert response.status_code == 200, response.text
     data = response.json()
+    assert data["native_statement_context"]["delivery_replay"] is False
     assert data["answer"]["graph_grounded"] is False
     assert data["answer"]["text"].startswith("Source reports:")
     assert len(wire.requests) == 1
@@ -214,6 +225,9 @@ def test_ordinary_post_persists_and_reopens_exact_native_clause(
     replay = client.post("/api/live/agent/turn", json=request)
     assert replay.status_code == 200, replay.text
     assert replay.json()["answer"]["text"] == data["answer"]["text"]
+    assert replay.json()["native_statement_context"] == {
+        **data["native_statement_context"], "delivery_replay": True,
+    }
     assert len(wire.requests) == 1
     history = client.get(
         f"/api/live/agent/worlds/{world}/conversation?include_turn_correlation=true"
