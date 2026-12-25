@@ -655,3 +655,114 @@ def test_compact_read_keeps_incoming_links_separate_from_subject(
     else:
         with pytest.raises(inspection_service.InspectionUnavailable):
             inspection_service.shared_exact_object(request, gm)
+
+
+@pytest.mark.parametrize("route", ["inspection", "retrieval"])
+@pytest.mark.parametrize("fault", ["none", "pin", "node", "binding", "depth", "seeds"])
+def test_neighborhood_admits_only_checked_seeds_and_display(
+    inspection, monkeypatch, route, fault
+):
+    from contextlib import contextmanager
+
+    from dungeonmind.application.vnext.neighborhood import NeighborhoodReadService
+    from graph_memory.retrieval.models import WorldGraphNeighborhoodRequest
+
+    from apps.live_control_server.models.native_graph_inspection import InspectionRead
+    from apps.live_control_server.services import (
+        native_graph_record_neighborhood as traversal,
+    )
+
+    campaign = inspection.lane.run.campaign_id
+    pin = inspection_service.InspectionPin(
+        **catalog(inspection, scope_mode="campaign", campaign_id=campaign)["scope"]
+    )
+    seeds = [inspection.objects["object:0"], inspection.objects["other-campaign"]]
+
+    def retrieve():
+        if route == "inspection":
+            return inspection_service.inspect(
+                InspectionRead(
+                    scope=pin,
+                    selection=dict(
+                        kind="neighborhood", seed_node_ids=seeds, max_depth=2
+                    ),
+                ),
+                gm,
+            )
+        request = WorldGraphNeighborhoodRequest.model_validate(
+            dict(
+                schema="dmb_world_graph_neighborhood_request_v1",
+                worldId=pin.managed_world_id,
+                campaignId=campaign,
+                revisionPin=pin.revision_id,
+                seedNodeIds=seeds,
+                maxDepth=2,
+            )
+        )
+        return inspection_service.shared_neighborhood(request, gm)
+
+    expected = retrieve()
+    repo = native.read_repository()
+    read, access, _, _ = native.read_context(
+        repo, pin.native_world_id, pin.revision_id, campaign
+    )
+    result = NeighborhoodReadService().get_neighborhood(
+        read, seeds, 2, require_admitted_seeds=True
+    )
+    assert result.missing_seed_entity_ids == (seeds[1],)
+    reader = native.GraphReadRepository(
+        object(), source_read_projection=records.project_current_document_sources
+    )
+    monkeypatch.setattr(reader, "get_head", repo.get_head)
+    monkeypatch.setattr(native, "read_repository", lambda: reader)
+    monkeypatch.setattr(
+        native, "read_context", lambda *a, **k: pytest.fail("full read")
+    )
+
+    @contextmanager
+    def select(
+        database,
+        *,
+        space_id,
+        revision_id,
+        seed_ids,
+        depth,
+        authorize,
+        project,
+        source_projection,
+        select_display,
+    ):
+        assert database is reader.record_database
+        assert seed_ids == tuple(seeds) and depth == 2
+        assert authorize(None, space_id, revision_id, seed_ids, 2)
+        assert not authorize(None, space_id, revision_id, seed_ids, 1)
+        assert not authorize(None, space_id, revision_id, ("other",), 2)
+        assert not authorize(None, space_id, "other", seed_ids, 2)
+        assert source_projection is records.project_current_document_sources
+        assert project(read.parsed).request == read.request
+        ids = select_display(result)
+        assert ids == (seeds[0], inspection.objects["endpoint"])
+        display = records.EntityReadService().get_entities(read, ids)
+        selected = SimpleNamespace(
+            result=result, display=display, source_reader=access.source_view
+        )
+        if fault == "binding":
+            inspection.bound["binding_version"] += 1
+        if fault == "pin":
+            selected.result = replace(
+                result, identity=replace(result.identity, revision_id="other")
+            )
+        if fault == "node":
+            selected.display = tuple(reversed(display))
+        if fault == "depth":
+            selected.result = replace(result, requested_depth=1)
+        if fault == "seeds":
+            selected.result = replace(result, requested_seed_entity_ids=("other",))
+        yield selected
+
+    monkeypatch.setattr(traversal, "open_record_neighborhood_if_active", select)
+    if fault == "none":
+        assert retrieve() == expected
+    else:
+        with pytest.raises(inspection_service.InspectionUnavailable):
+            retrieve()

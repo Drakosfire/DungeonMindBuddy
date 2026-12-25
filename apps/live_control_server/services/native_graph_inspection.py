@@ -381,30 +381,27 @@ def inspect(
             completeness=jsonable_encoder(listing.completeness),
         )
     if selection.kind == "neighborhood":
-        bound, read, _, pin, _ = _pinned(
-            request.scope, principal, reuse_revision=_reuse_revision,
-        )
         from graph_memory.retrieval.models import WorldGraphRetrievalBounds
-        from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
-            map_nodes, map_relationships, read_neighborhood,
-        )
+        from .native_graph_record_neighborhood import resolve_neighborhood
 
-        result, bounded = read_neighborhood(
-            read, selection.seed_node_ids, selection.max_depth,
+        pin = request.scope
+        bound = _checked_binding(pin, principal)
+        rows = resolve_neighborhood(
+            bound, pin, principal, selection.seed_node_ids, selection.max_depth,
             WorldGraphRetrievalBounds(
                 maxNodes=selection.max_nodes,
                 maxRelationships=selection.max_relationships,
             ),
+            include_attributes=False, reuse_revision=_reuse_revision,
         )
         return _response(
             bound, pin, schema="dmb_native_graph_neighborhood_v1",
-            node_ids=bounded.node_ids,
-            nodes=[node.model_dump(mode="json", by_alias=True) for node in map_nodes(read, bounded, allow_multiple=True)],
-            missing_seed_node_ids=result.missing_seed_entity_ids,
-            relationships=[edge.model_dump(mode="json", by_alias=True)
-                           for edge in map_relationships(read, result, bounded)],
-            nodes_truncated=bounded.nodes_truncated,
-            relationships_truncated=bounded.relationships_truncated,
+            node_ids=rows.bounded.node_ids,
+            nodes=[node.model_dump(mode="json", by_alias=True) for node in rows.nodes],
+            missing_seed_node_ids=rows.result.missing_seed_entity_ids,
+            relationships=[edge.model_dump(mode="json", by_alias=True) for edge in rows.edges],
+            nodes_truncated=rows.bounded.nodes_truncated,
+            relationships_truncated=rows.bounded.relationships_truncated,
         )
     if selection.kind == "entity":
         from .native_graph_record_assertion import read_pinned_entity
@@ -796,14 +793,23 @@ def shared_exact_object(request, principal):
 
 def shared_neighborhood(request, principal, *, object_id=None):
     bound, head, pin = _shared_retrieval_pin(request, principal)
-    if object_id is not None:
-        from .native_graph_record_assertion import open_compact_object
+    if object_id is None:
+        from .native_graph_record_neighborhood import resolve_neighborhood
 
-        with open_compact_object(bound, pin, principal, object_id) as compact:
-            if compact is not None:
-                return _shared_retrieval_projection(
-                    request, bound, head, pin, None, object_id=object_id, compact=compact,
-                )
+        rows = resolve_neighborhood(
+            bound, pin, principal, request.seed_node_ids, request.max_depth,
+            request.bounds, include_attributes=True, reuse_revision=True,
+        )
+        return _shared_retrieval_projection(
+            request, bound, head, pin, None, neighborhood=rows,
+        )
+    from .native_graph_record_assertion import open_compact_object
+
+    with open_compact_object(bound, pin, principal, object_id) as compact:
+        if compact is not None:
+            return _shared_retrieval_projection(
+                request, bound, head, pin, None, object_id=object_id, compact=compact,
+            )
     _, read, _, _, _ = _pinned(
         pin, principal, reuse_revision=True,
     )
@@ -833,14 +839,14 @@ def _selected_supporters(selected_entities):
 
 
 def _shared_retrieval_projection(
-    request, bound, head, pin, read, *, object_id=None, search_entities=None, compact=None,
+    request, bound, head, pin, read, *, object_id=None, search_entities=None, compact=None, neighborhood=None,
 ):
     from graph_memory.retrieval.models import (
         WorldGraphRetrievalCoverage, WorldGraphRetrievalResult,
         WorldGraphRetrievalSnapshot, WorldGraphSourceAnchor,
     )
     from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
-        map_nodes, map_relationships_from_sources, read_neighborhood, native_anchor_id,
+        map_relationships_from_sources, native_anchor_id,
     )
     attributes = []
     selected_entities = {}
@@ -905,11 +911,14 @@ def _shared_retrieval_projection(
         )] if selected else []
         if selected is not None:
             selected_entities[object_id] = selected
+    elif neighborhood is not None:
+        result, bounded = neighborhood.result, neighborhood.bounded
+        nodes, edges, attributes = neighborhood.nodes, neighborhood.edges, neighborhood.attributes
     else:
-        result, bounded = read_neighborhood(read, request.seed_node_ids, request.max_depth, request.bounds)
-        nodes = map_nodes(read, bounded, attributes=attributes, allow_multiple=True)
-    sources = compact.support.source_view if compact is not None else read.source_reader
-    edges = map_relationships_from_sources(sources, result, bounded)
+        raise InspectionUnavailable("native_inspection_neighborhood_unavailable")
+    if neighborhood is None:
+        sources = compact.support.source_view if compact is not None else read.source_reader
+        edges = map_relationships_from_sources(sources, result, bounded)
     evidence = {row.evidence_ref_id: row for row in result.evidence}
     artifacts = {row.source_artifact_id: row for row in result.source_artifacts}
     from apps.live_control_server.integrations.dungeonmind.vnext_complete_object import _source_domain
