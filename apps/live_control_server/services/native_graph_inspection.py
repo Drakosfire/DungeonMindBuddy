@@ -817,14 +817,17 @@ def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=N
             (row for row in result.assertions if isinstance(row.value, ParsedEntityRefValue)),
             key=lambda row: row.assertion_id,
         )
+        # Existence alone does not grant visibility. An admitted incoming
+        # link establishes presence without giving the target its evidence.
+        visible = result.found and bool(result.assertions)
         cap = request.bounds.max_relationships
         bounded = BoundedNeighborhood(
-            node_ids=(object_id,) if result.found else (),
+            node_ids=(object_id,) if visible else (),
             edges=tuple(relationships[:cap]),
             nodes_truncated=False,
             relationships_truncated=len(relationships) > cap,
         )
-        selected = EntityReadService().get_entity(read, object_id) if result.found else None
+        selected = EntityReadService().get_entity(read, object_id) if visible else None
         nodes = [map_entity_result(
             selected, object_id, attributes=attributes, allow_multiple=True,
         )] if selected else []
