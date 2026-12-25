@@ -457,7 +457,7 @@ WORLD_RESULTS = MappingProxyType({
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
                            capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
                            suggestion_origin=None, result_format=None, source_scope=None, authoring_intent=False,
-                           focus_scope=None):
+                           focus_scope=None, document_read=None):
     """Ask about the requested work and, when offering a proposal, its intended result together."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
@@ -516,6 +516,19 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
                 "The author explicitly requests a preview of a proposed source correction before saving. "
                 "Deferring a change or discussing it does not request a preview."
             )
+    if document_read == "named_v1":
+        menu["read_source"] += (
+            " Read a named saved document for advice on its actual wording or to show a proposed "
+            "rewrite in chat without saving. Discussing a change can still require reading the text."
+        )
+        menu["discuss"] += (
+            " Use conversation alone when the material is supplied or lookup is forbidden. "
+            "For advice or a preview needing text from a named page choose read_source."
+        )
+        menu[PASSAGE.preview_key] = (
+            "Preview a correction to an original account that must first be discovered. "
+            "For a preview of wording in a document identified by title, choose read_source."
+        )
     if surface == "world" and state.get("attached_references"):
         menu["read_source"] += (
             " Use this for questions or creative work that depend on the attached references."

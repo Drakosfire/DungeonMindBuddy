@@ -139,6 +139,14 @@ review verifies the binding before and after Core readback. A missing
 receipt cannot authorize a replacement. Reconcile the original operation
 with WorldKeeper before reporting a save.
 
+After a dispatch interruption, pass the original `unknown` row to
+`reconcile_record_commit` with separate source and change authorization
+checks. This reads the reviewed publication without dispatching it or
+updating the journal. A missing result may race a save in progress. Keep
+the operation unresolved and retain its ID. For a `committed` row the
+verified result must match the canonical journal entry exactly. Recheck
+current visibility separately before displaying any recovered facts.
+
 The adapter accepts ordinary create, connect and create-and-connect
 requests. Internally chained requests and the shipping snapshot route
 retain their existing recovery path.
