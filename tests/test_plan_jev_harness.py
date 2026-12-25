@@ -496,7 +496,7 @@ def test_plain_page_read_scope(application_state_dsn, tmp_path):
     page = save_page(tmp_path, create("Dawn Courier").document_id, "The courier arrived at dawn.")
     request = SimpleNamespace(owner_scope=SimpleNamespace(world_id="managed"), primary_work=None, world_question=True)
     pointer, = related.discover_world_pages(request)
-    assert pointer.document_id == UUID(page.document_id) and pointer.recap is None
+    assert pointer.document_id == UUID(page.document_id) and "recap" not in pointer.model_dump()
     assert related.materialize(pointer)["markdown"] == "The courier arrived at dawn."
     request.world_question = False
     assert not related.discover(request)
