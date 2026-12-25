@@ -551,3 +551,31 @@ could not create a document. The first divergence was Domain. See
 Ship the document_v4 reader before enabling new ballots. For recovery,
 restore the earlier fresh menu selection and retain the new reader.
 Active-session menus and historical decisions keep their original wording.
+
+[Main #9095](https://github.com/Drakosfire/DungeonMindBuddy/pull/9095),
+[reader #9097](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51767718781)
+and [activation #9098](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51768214139)
+shipped in order. The pending-answer callback now validates the active
+ballot. Three mounted title-only replies had returned HTTP 503 when the
+original parent was used for the fork. All seven mounted checks passed
+after the repair on both branches. Main passed 318 focused tests and
+four subtests. Serving passed 267 with one import check failure at
+test_conversation_opening.py line 672 also reproduced on 48a376105bd.
+
+Signed-in Home, isolated test World, identical prompts in fresh threads.
+Before activation Run (57%) → Discuss (60%) refused to save in 2.6 s.
+After activation Make → Editable chat drafts kept the initial recap in
+chat (2.9 s). Asking to save it unchanged without repeating campaign,
+session or text selected Make (98%) → Write document (100%). The 2.3 s
+trace included Jev at 349 and 290 ms and Luna at 1,212 ms. Together
+these reported 2,211 input and 277 output tokens. Writer cost unavailable.
+Single observations cannot establish a timing improvement.
+
+Build opened the receipt as a Session 32 recap in the specified campaign,
+with matching title, heading and paragraph. A Home follow-up changed
+only the heading on that same page through Change → Edit document
+(4.2 s). Build retained the edit after reload and showed the original
+heading after receipt Undo. The draft inspector labeled the writer
+interrupted despite the completed turn, accepted answer and saved draft.
+That discrepancy remains open. This check covers visible text and
+metadata. It does not establish byte identity or creation reversal.
