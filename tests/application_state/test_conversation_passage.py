@@ -1328,7 +1328,9 @@ def test_pending_campaign_cannot_target_unbound_lore(chat, monkeypatch):
     assert asked["assistant_text"] == "Which saved document should I change?"
     chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
     # The writer omitted the pending restriction. The catalog must still bind it.
+    chat.calls.clear()
     result = chat.post("plan", "Mirathorn", previous=asked)
+    assert chat.calls == [("writer",)]
     assert "no matching campaign" in result["assistant_text"]
     assert "saved_document" not in result and chat.read().markdown == OLD
 
@@ -1418,7 +1420,9 @@ def test_title_inside_patch_followup(chat, monkeypatch, restricted):
     assert not asked.get("saved_document")
     # The writer omitted any campaign qualifier in the title-only answer.
     chat.edit = dict(chat.edit, title="Mirathorn")
+    chat.calls.clear()
     result = chat.post("plan", "Mirathorn", previous=asked)
+    assert chat.calls == [("writer",)]
     if restricted:
         assert not result.get("saved_document")
         assert chat.read().markdown == OLD
@@ -1580,3 +1584,42 @@ def test_document_continuity_through_reference_search(monkeypatch, mode):
     monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: {"attachments": [{"kind": "completion"}]})
     pins = document_destination._discussion(None, WORLD, uuid4(), "creative_proposal", [{"kind": "proposal"}])
     assert pins == ([] if mode in ("published", "search_only") else None)
+
+
+@pytest.mark.parametrize("mode", ["answer", "cancel", "repeat", "unknown", "topic", "delayed", "conflict"])
+def test_document_title_question(chat, mode):
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Maelthor", operation="append",
+                     original="", replacement="See Maelthor.")
+    message = "Append this paragraph to the saved document exactly as written: See Maelthor."
+    asked = chat.post("build", message)
+    assert asked["user_question"]["mode"] == "edit_title"
+    assert library.read_active_messages(WORLD)["messages"][-1]["user_question"] == asked["user_question"]
+    chat.calls.clear()
+    if mode == "topic":
+        chat.discuss(asked)
+    elif mode == "cancel":
+        reply = chat.post("workspace", "Cancel request", previous=asked, answer=dict(action="cancel"))
+        assert not reply.get("saved_document") and not reply.get("user_question") and not chat.calls
+    else:
+        if mode in ("repeat", "unknown"):
+            asked = chat.post("workspace", message if mode == "repeat" else "Missing",
+                              previous=asked, answer=None if mode == "repeat" else dict(action="text"))
+            assert asked["user_question"] and not chat.calls
+        if mode != "conflict":
+            chat.edit = dict(chat.edit, title="Mirathorn")
+        observed = chat.discuss(asked) if mode == "delayed" else asked
+        chat.calls.clear()
+        reply = chat.post("play", "Mirathorn", previous=observed,
+                          answer=dict(action="text", question_turn=asked["turn_id"]))
+        assert chat.calls == [("writer",)]
+        if mode == "conflict":
+            assert not reply.get("saved_document")
+        else:
+            assert reply["saved_document"]["document_id"] == chat.doc
+            assert chat.input["completed_exchanges"][0]["earlier_request"] == message
+            assert chat.read().markdown == OLD + "\n\nSee Maelthor."
+            assert chat.post(repeat=True)["turn_id"] == reply["turn_id"]
+            assert chat.calls == [("writer",)]
+            chat.undo(reply)
+    assert chat.read().markdown == OLD
