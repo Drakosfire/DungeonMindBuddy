@@ -83,3 +83,10 @@ def test_request_first_only_changes_make_instructions(domain):
     assert changed.model_copy(update={"questions": (
         first.model_copy(update={"question": prior.questions[0].question}), *rest
     )}) == prior
+
+
+def test_request_first_does_not_direct_unavailable_creation():
+    from evals.right_action_intent.make_words import request_first
+
+    original = ballot("make", ("discuss", "read_source"))
+    assert request_first(original, "make") is original

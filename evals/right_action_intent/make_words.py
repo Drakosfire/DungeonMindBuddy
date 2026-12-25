@@ -60,6 +60,8 @@ def request_first(action, domain):
     """Second comparison. Hold the first experiment's descriptions fixed."""
     if domain != "make":
         return action
+    if "write_document" not in action.questions[0].options:
+        return action
     work, *rest = make_words(action, domain).questions
     return action.model_copy(update={
         "questions": (work.model_copy(update={"question": REQUEST_FIRST}), *rest),
