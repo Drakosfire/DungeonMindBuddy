@@ -1,6 +1,7 @@
 """Restore an exact qualified statement prepared against an independently pinned parent."""
 
 from dungeonmind.application.vnext.record_revision import record_revision_id
+from dungeonmind.domain.canonical import canonical_sha256
 from dungeonmind.application.vnext.records import ParsedEvidenceRef
 from worldkeeper.application import contracts as wk
 
@@ -20,6 +21,7 @@ def decode_statement_review(
     semantic_profile,
     audience_schema: bool,
     converted_intent=None,
+    extension=None,
 ) -> wk.PreparedWorldChange:
     """Bind the review to the validated payload and independently admitted evidence.
 
@@ -28,8 +30,9 @@ def decode_statement_review(
     """
     clause = payload["clause"]
     proof = payload["proof"]
+    source_key = "source_admission_id" if extension is None else "source_evidence_extension_id"
     if (
-        set(proof) != {"source_admission_id", "evidence_ref_id"}
+        set(proof) != {source_key, "evidence_ref_id"}
         or proof["evidence_ref_id"] != evidence.evidence_ref_id
         or evidence.can_open_source is not True
         or evidence.can_highlight_span is not True
@@ -48,7 +51,20 @@ def decode_statement_review(
         semantic_profile=semantic_profile,
         converted_intent=converted_intent,
     )
-    publication = source_receipt.publication_receipt
+    if extension is not None:
+        if (
+            type(prepared.record_parent) is not wk.ConvertedExtensionProof
+            or extension.extension_id != converted_intent.extension_id
+            or canonical_sha256(extension.model_dump(mode="json")) != converted_intent.extension_sha256
+            or extension.original_admission_id != converted_intent.publication_id
+            or extension.original_admission_sha256 != converted_intent.admission_sha256
+            or extension.source_authority_epoch > converted_intent.source_epoch
+        ):
+            raise ValueError("statement differs from converted extension")
+    elif converted_intent is not None and type(prepared.record_parent) is not wk.ConvertedPassageProof:
+        raise ValueError("statement requires original admission proof")
+    selected_receipt = extension or source_receipt
+    publication = selected_receipt.publication_receipt
     origin = source_receipt.origin
     if converted_intent is None:
         if (
@@ -70,14 +86,14 @@ def decode_statement_review(
         raise ValueError("statement differs from converted selection")
     if (
         prepared.expected_parent_revision_id != parent_revision_id
-        or publication.publication_id != proof["source_admission_id"]
+        or publication.publication_id != proof[source_key]
         or origin is None
         or clause["logical_source"] != {"namespace": origin.namespace, "object_id": origin.object_id}
         or source_receipt.source_artifact_id != evidence.source_artifact_id
         or source_receipt.source_revision_id != evidence.source_revision_id
     ):
         raise ValueError("statement review differs from the parent or source")
-    selected = [b for b in source_receipt.bindings if b.evidence_ref_id == evidence.evidence_ref_id]
+    selected = [b for b in selected_receipt.bindings if b.evidence_ref_id == evidence.evidence_ref_id]
     if len(selected) != 1 or selected[0].span_id != evidence.source_span_ref_id:
         raise ValueError("statement review requires the selected source binding")
     witness = wk.PreparedEvidenceWitness(

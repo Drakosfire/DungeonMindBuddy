@@ -1,6 +1,6 @@
 """Review and confirm one statement over an existing record admission."""
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
@@ -11,7 +11,9 @@ from dungeonmind.application.vnext.record_publication import RecordPublicationIn
 from dungeonmind.application.vnext.record_revision import RecordRevision
 from dungeonmind.application.vnext.records import ParsedEvidenceRef
 from dungeonmind.contracts.vnext.knowledge import KnowledgeRevision
-from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV1, NativeSourceAdmissionReceiptV2
+from dungeonmind.contracts.vnext.native_source import (
+    NativeSourceAdmissionReceiptV1, NativeSourceAdmissionReceiptV2, NativeSourceEvidenceExtensionReceiptV1,
+)
 from dungeonmind.contracts.vnext.publication import KnowledgePublicationReceiptV2
 from dungeonmind.domain.errors import DungeonMindError, PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
@@ -20,7 +22,7 @@ from dungeonmind.infrastructure.postgres.record_allocation import (
     RecordAllocationSelection, read_record_allocation_if_active,
 )
 from dungeonmind.infrastructure.postgres.record_assertion import RecordAssertionProjection
-from dungeonmind.infrastructure.postgres.record_converted_passage import ConvertedPassage
+from dungeonmind.infrastructure.postgres.record_converted_passage import ConvertedExtensionSelection, ConvertedPassage
 from dungeonmind.infrastructure.postgres.record_entity import open_record_object_if_active
 from dungeonmind.infrastructure.postgres.record_neighborhood import RecordTargetAdmission
 from dungeonmind.infrastructure.postgres.record_passage import open_record_passage_if_active
@@ -88,6 +90,7 @@ class _Review:
     projection: RecordAssertionProjection
     epoch: int
     converted: ConvertedPassageIntent | None = None
+    extension: NativeSourceEvidenceExtensionReceiptV1 | None = None
 
     @property
     def operation(self):
@@ -108,13 +111,14 @@ class _Review:
         if intent is not None and reviewed_epoch is not None:
             # A prior commit can be recovered after an unrelated epoch advance.
             # Dispatch below still requires equality with today's entire context.
-            if type(reviewed_epoch) is not int or not self.receipt.source_authority_epoch <= reviewed_epoch <= self.epoch:
+            introduced = (self.extension or self.receipt).source_authority_epoch
+            if type(reviewed_epoch) is not int or not introduced <= reviewed_epoch <= self.epoch:
                 service._refuse("statement_review_invalid", "Invalid review epoch")
             intent = replace(intent, source_epoch=reviewed_epoch)
         return decode_statement_review(
             packet, payload=self.payload, parent_revision_id=self.scope.revision_id,
             parent_header_sha256=self.context.get("record_header_sha256"), evidence=self.evidence,
-            converted_intent=intent,
+            converted_intent=intent, extension=self.extension,
             source_receipt=self.receipt, domain_contract=self.projection.domain_contract,
             semantic_profile=self.projection.semantic_profile,
             audience_schema=self.parent.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
@@ -123,10 +127,13 @@ class _Review:
     def source(self):
         pin = RecordAdmissionSelection(
             self.scope.native_world_id, self.scope.revision_id, self.epoch,
-            self.payload["proof"]["source_admission_id"], self.evidence.evidence_ref_id,
+            self.receipt.publication_receipt.publication_id, self.evidence.evidence_ref_id,
             self.receipt.source_artifact_id, self.receipt.source_revision_id,
             self.payload["clause"]["source_sha256"],
         )
+
+        if self.extension is not None:
+            pin = ConvertedExtensionSelection(**asdict(pin), extension_id=self.extension.extension_id)
 
         def allow(conn, selected):
             if not self.scope.allowed() or selected != pin:
@@ -160,7 +167,10 @@ def _review(repo, bound, request, principal):
         if selected is None:
             return None
         access = selected.access
-        proof = dict(source_admission_id=request.source_admission_id, evidence_ref_id=key)
+        if request.source_evidence_extension_id is not None:
+            proof = dict(source_evidence_extension_id=request.source_evidence_extension_id, evidence_ref_id=key)
+        else:
+            proof = dict(source_admission_id=request.source_admission_id, evidence_ref_id=key)
         receipt = native.statement_admission(
             repo, scope.native_world_id, access, proof, request.source_sha256, converted_access=scope.allowed,
         )
@@ -177,6 +187,7 @@ def _review(repo, bound, request, principal):
             scope, payload, converted.receipt if converted else receipt, access.parsed.get_evidence(key), parent,
             _project(scope, principal, selected.head), selected.head.source_epoch,
             converted.intent if converted else None,
+            converted.extension if converted else None,
         )
 
 

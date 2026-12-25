@@ -205,9 +205,13 @@ def proposal_admission(repo, access, admission_id, opened):
 
 def statement_admission(repo, space, access, proof, digest, *, converted_access=None):
     """Verify a stored statement's source before opening its exact clause."""
-    if type(repo) not in (_GraphRepository, GraphReadRepository) or set(proof) != {
-        "source_admission_id", "evidence_ref_id",
-    }:
+    if type(repo) not in (_GraphRepository, GraphReadRepository):
+        return None
+    extended = set(proof) == {"source_evidence_extension_id", "evidence_ref_id"}
+    if extended:
+        if converted_access is None:
+            return None
+    elif set(proof) != {"source_admission_id", "evidence_ref_id"}:
         return None
     key = proof["evidence_ref_id"]
     catalog = list_admitted_native_text_sources(access, evidence_ref_ids=(key,))
@@ -221,15 +225,30 @@ def statement_admission(repo, space, access, proof, digest, *, converted_access=
     source, = catalog.sources
     if source.evidence_ref_ids != (key,) or source.source_revision.content_sha256 != digest:
         raise ValueError("Statement source identity changed")
-    pin = RecordAdmissionSelection(
-        space, access.revision_id, access.source_view.epoch, proof["source_admission_id"],
-        key, source.source_artifact.source_artifact_id, source.source_revision.source_revision_id,
-        digest,
+    identity = dict(
+        space_id=space, revision_id=access.revision_id, source_epoch=access.source_view.epoch,
+        evidence_ref_id=key, source_artifact_id=source.source_artifact.source_artifact_id,
+        source_revision_id=source.source_revision.source_revision_id, body_sha256=digest,
     )
-    receipt = read_record_admission_if_active(
-        repo.record_database, selection=pin,
-        authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
-    )
+    if extended:
+        from dungeonmind.infrastructure.postgres.record_converted_passage import ConvertedExtensionSelection
+
+        if not converted_access():
+            raise PermissionError("Statement source access changed")
+        extension_id = proof["source_evidence_extension_id"]
+        # Locate the root independently. Core rechecks the pair against the selected span.
+        extra = repo.get_native_source_publication_extension_receipt(space, extension_id)
+        if extra is None:
+            raise ValueError("Extension unavailable")
+        pin = ConvertedExtensionSelection(**identity, admission_id=extra.original_admission_id,
+                                          extension_id=extension_id)
+        receipt = None
+    else:
+        pin = RecordAdmissionSelection(**identity, admission_id=proof["source_admission_id"])
+        receipt = read_record_admission_if_active(
+            repo.record_database, selection=pin,
+            authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
+        )
     converted = None
     if receipt is None:
         if converted_access is None:

@@ -14,6 +14,7 @@ from . import registry_standing_consumer as wire
 
 CODEC = "dmb_graph_record_review_v1"
 CONVERTED_CODEC = "dmb_statement_converted_passage_v1"
+EXTENSION_CODEC = "dmb_statement_converted_extension_v1"
 _FIELDS = (
     "prepared_change_id",
     "dungeonmind_publication_id",
@@ -46,14 +47,22 @@ def _proof_type():
     return proof
 
 
+def _format(converted, extended):
+    if not converted:
+        return CODEC, _proof_type()
+    if extended:
+        return EXTENSION_CODEC, wk.ConvertedExtensionProof
+    return CONVERTED_CODEC, wk.ConvertedPassageProof
+
+
 def encode_record_review(prepared: wk.PreparedWorldChange, *, converted=False) -> dict:
     """Encode a sealed record plan. Do not reinterpret a signed snapshot packet."""
-    proof_type = wk.ConvertedPassageProof if converted else _proof_type()
-    if (
-        type(prepared) is not wk.PreparedWorldChange
-        or type(prepared.record_parent) is not proof_type
-        or prepared.parent_graph_payload_sha256 is not None
-    ):
+    if type(prepared) is not wk.PreparedWorldChange:
+        raise ValueError("record preparation required")
+    schema, proof_type = _format(
+        converted, converted and type(prepared.record_parent) is wk.ConvertedExtensionProof
+    )
+    if type(prepared.record_parent) is not proof_type or prepared.parent_graph_payload_sha256 is not None:
         raise ValueError("record preparation required")
     # WorldKeeper seals the compiled operations, but these review-only fields
     # are outside that digest. Graph preparation produces sorted creation
@@ -71,18 +80,18 @@ def encode_record_review(prepared: wk.PreparedWorldChange, *, converted=False) -
         raise ValueError("unexpected Graph review annotations")
     compile_prepared_change_to_dungeonmind(prepared)
     return {
-        "schema": CONVERTED_CODEC if converted else CODEC,
+        "schema": schema,
         "parent": asdict(prepared.record_parent),
         "fields": {key: wire._encode(getattr(prepared, key)) for key in _FIELDS},
     }
 
 
-def _restore(packet: dict, *, converted=False) -> wk.PreparedWorldChange:
-    proof_type = wk.ConvertedPassageProof if converted else _proof_type()
+def _restore(packet: dict, *, converted=False, extended=False) -> wk.PreparedWorldChange:
+    schema, proof_type = _format(converted, extended)
     if (
         type(packet) is not dict
         or set(packet) != {"schema", "parent", "fields"}
-        or packet["schema"] != (CONVERTED_CODEC if converted else CODEC)
+        or packet["schema"] != schema
         or type(packet["parent"]) is not dict
         or type(packet["fields"]) is not dict
         or set(packet["fields"]) != set(_FIELDS)
@@ -121,13 +130,20 @@ def _restore_bound(
         NativeSourceAdmissionReceiptV1, NativeSourceAdmissionReceiptV2,
     )
 
-    prepared = _restore(packet, converted=converted_intent is not None)
+    converted = converted_intent is not None
+    if converted:
+        from dungeonmind.application.vnext.converted_passage import ConvertedExtensionIntent
+
+        extended = isinstance(converted_intent, ConvertedExtensionIntent)
+    else:
+        extended = False
+    prepared = _restore(packet, converted=converted, extended=extended)
     if converted_intent is None:
         if type(source_receipt) is not NativeSourceAdmissionReceiptV2:
             raise ValueError("record source receipt required")
     elif (
         type(source_receipt) is not NativeSourceAdmissionReceiptV1
-        or prepared.record_parent != wk.ConvertedPassageProof(**asdict(converted_intent))
+        or asdict(prepared.record_parent) != asdict(converted_intent)
         or converted_intent.publication_id != source_receipt.admission_id
         or converted_intent.admission_sha256 != canonical_sha256(source_receipt.model_dump(mode="json"))
     ):

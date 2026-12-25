@@ -34,6 +34,14 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
     db = repo.record_database
     lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True)
     space = lane.world.world_id
+    admission = lane.selection.source_admission_id
+    first_end = lane.selection.end_byte
+    if scenario.startswith("extension-"):
+        from tests.test_source_statements import extension_request, extension_selection, service
+
+        lane.extra = service.extend_source_evidence(extension_request(lane), GM)["receipt"]
+        lane.selection = extension_selection(lane, lane.extra)
+        scenario = scenario.removeprefix("extension-")
     parent = lane.selection.expected_parent_revision_id
     if scenario == "pending":
         from tests.test_source_statements import packet
@@ -53,7 +61,7 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
     assert convert_record_history(db, **pin) == report
 
     raw = BODY.encode()
-    end = lane.selection.end_byte
+    end = first_end
     request = NativeTextSourceAdmissionV1(
         space_id=space, admission_id="source:statement", expected_parent_revision_id=parent, created_at=NOW,
         body_text=BODY, expected_body_sha256=lane.selection.source_sha256, source_classification="test:authored_text",
@@ -84,7 +92,7 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
             "evidence_ref_id": receipt.bindings[0].evidence_ref_id,
         })
     else:
-        receipt = repo.get_native_source_admission_receipt(space, lane.selection.source_admission_id)
+        receipt = repo.get_native_source_admission_receipt(space, admission)
         if scenario == "later":
             lane.selection = lane.selection.model_copy(update={"expected_parent_revision_id": advance("between")})
     monkeypatch.setattr(repo, "_read_record_graph", lambda *_: pytest.fail("whole record graph"))
@@ -138,6 +146,7 @@ def test_save_replay_and_withdrawal(converted):
     assert unavailable.status_code == 409 and body["meaning"] not in unavailable.text
 
 
+@pytest.mark.parametrize("converted", ["native", "extension-later"], indirect=True)
 def test_changed_parent_blocks_dispatch(converted):
     lane, _, api, advance = converted
     packet = _packet(api, lane.selection.model_dump())
@@ -262,7 +271,7 @@ def test_concurrent_winner_recovered_before_stale_refusal(converted, monkeypatch
     assert winner == [response.json()["result"]]
 
 
-@pytest.mark.parametrize("converted", ["original", "later"], indirect=True)
+@pytest.mark.parametrize("converted", ["original", "later", "extension-original", "extension-later"], indirect=True)
 def test_use_original_passage_without_republishing(converted):
     lane, receipt, api, advance = converted
     space = lane.world.world_id
@@ -270,7 +279,22 @@ def test_use_original_passage_without_republishing(converted):
     parent = body["expected_parent_revision_id"]
     packet = _packet(api, body)
     proof = packet["prepared"]["parent"]
-    assert packet["prepared"]["schema"] == "dmb_statement_converted_passage_v1"
+    if hasattr(lane, "extra"):
+        from dungeonmind.domain.canonical import canonical_sha256
+
+        assert packet["prepared"]["schema"] == "dmb_statement_converted_extension_v1"
+        assert proof["extension_id"] == lane.extra["extension_id"]
+        assert proof["extension_sha256"] == canonical_sha256(lane.extra)
+        assert packet["envelope"]["payload"]["proof"] == {
+            "source_evidence_extension_id": proof["extension_id"],
+            "evidence_ref_id": lane.selection.evidence_ref_id,
+        }
+        for field, value in (("extension_id", "other"), ("extension_sha256", "0" * 64)):
+            changed = deepcopy(packet)
+            changed["prepared"]["parent"][field] = value
+            assert api.post(CONFIRM, json=changed).status_code == 409
+    else:
+        assert packet["prepared"]["schema"] == "dmb_statement_converted_passage_v1"
     assert proof["publication_id"] == receipt.admission_id
     assert proof["parent_revision_id"] == parent
     assert packet["envelope"]["parent_context"]["converted_parent_sha256"] == proof["parent_envelope_sha256"]
@@ -294,7 +318,8 @@ def test_use_original_passage_without_republishing(converted):
                WHERE space_id=%s AND target_revision_id=%s) GROUP BY kind""",
             (space, space, result["receipt"]["published_revision_id"]),
         )
-        assert {row["kind"]: row["n"] for row in rows} == {"entities": 1, "assertions": 3}
+        assertions = 1 + len(body["referents"]) + int(body["reporter"] is not None)
+        assert {row["kind"]: row["n"] for row in rows} == {"entities": 1, "assertions": assertions}
     latest = advance("latest")
     for url, request in ((CONFIRM, packet), (PREPARE, body)):
         replay = api.post(url, json=request)
@@ -308,7 +333,7 @@ def test_use_original_passage_without_republishing(converted):
     assert refused.status_code == 409 and body["meaning"] not in refused.text
 
 
-@pytest.mark.parametrize("converted", ["saved"], indirect=True)
+@pytest.mark.parametrize("converted", ["saved", "extension-saved"], indirect=True)
 def test_original_statement_recovered_after_conversion(converted):
     lane, _, api, advance = converted
     latest = advance("after")
@@ -323,7 +348,7 @@ def test_original_statement_recovered_after_conversion(converted):
     assert lane.repo.get_head(lane.world.world_id).head_revision_id == latest
 
 
-@pytest.mark.parametrize("converted", ["pending"], indirect=True)
+@pytest.mark.parametrize("converted", ["pending", "extension-pending"], indirect=True)
 def test_snapshot_packet_cannot_write_after_conversion(converted):
     lane, _, api, _ = converted
     refused = api.post(CONFIRM, json=lane.before.model_dump(mode="json"))
@@ -337,7 +362,7 @@ def test_snapshot_packet_cannot_write_after_conversion(converted):
     assert replay.json() == {**delivered.json(), "recovered": True}
 
 
-@pytest.mark.parametrize("converted", ["saved", "original", "later", "native"], indirect=True)
+@pytest.mark.parametrize("converted", ["saved", "original", "later", "native", "extension-saved", "extension-later"], indirect=True)
 def test_withdrawal_during_child_readback_never_discloses_text(converted, monkeypatch):
     from apps.live_control_server.services import source_statements as service
 
@@ -366,3 +391,32 @@ def test_withdrawal_during_child_readback_never_discloses_text(converted, monkey
     retry = api.post(CONFIRM, json=packet)
     assert retry.status_code == 409 and opened[0] not in retry.text
     assert len(opened) == 1
+
+
+@pytest.mark.parametrize("converted", ["extension-original"], indirect=True)
+def test_extension_cannot_reuse_the_original_span_or_another_proof(converted):
+    from apps.live_control_server.services import source_statements as service
+
+    lane, root, api, _ = converted
+    body = lane.selection.model_dump()
+    for change in (
+        dict(evidence_ref_id=root.bindings[0].evidence_ref_id),
+        dict(source_evidence_extension_id="missing"),
+        dict(source_evidence_extension_id=None, source_admission_id=root.admission_id),
+    ):
+        assert api.post(PREPARE, json={**body, **change}).status_code == 409
+    packet = _packet(api, body)
+    for change in ("codec", "proof", "payload"):
+        # Authenticate the test envelope so that the inner proof checks actually run.
+        altered = deepcopy(packet)
+        if change == "codec":
+            altered["prepared"]["schema"] = "dmb_statement_converted_passage_v1"
+        elif change == "proof":
+            altered["prepared"]["parent"]["extension_id"] = "other"
+        else:
+            altered["envelope"]["payload"]["proof"]["source_evidence_extension_id"] = "other"
+        envelope = altered["envelope"]
+        envelope["prepared_digest"] = service.transport.digest(altered["prepared"])
+        altered["token"] = service.sign_publication_intent(envelope)
+        assert api.post(CONFIRM, json=altered).status_code == 409
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == body["expected_parent_revision_id"]

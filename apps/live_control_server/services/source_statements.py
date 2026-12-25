@@ -548,7 +548,7 @@ def prepare(request, principal):
     bound = native.binding(request.managed_world_id)
     space = bound["native_world_id"]
     repo = native.repository()
-    if type(repo) is native._GraphRepository and request.source_admission_id is not None:
+    if type(repo) is native._GraphRepository:
         from .record_statement_write import prepare_if_active
 
         selected = prepare_if_active(repo, bound, request, principal)
@@ -677,7 +677,7 @@ def confirm(request, principal):
         )
     transport.verify_prepared_parent(prepared, envelope["parent_context"])
     repo = native.repository()
-    if type(repo) is native._GraphRepository and selection.source_admission_id is not None:
+    if type(repo) is native._GraphRepository:
         from .record_statement_write import recover_snapshot_review_if_converted
 
         result = recover_snapshot_review_if_converted(repo, bound, envelope, principal, selection)

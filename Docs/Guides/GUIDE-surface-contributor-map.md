@@ -221,8 +221,13 @@ Record headers and legacy graph digests have distinct meanings. A converted
 v1 admission retains its original receipt. The statement review pins that
 receipt, the selected evidence and the exact parent. An old confirmation
 packet can recover an existing save after conversion. If the edit was
-never saved, prepare it again to review the record change. Evidence
-extensions have a separate verifier.
+never saved, prepare it again to review the record change.
+
+For a passage added before conversion, keep the extension ID in the
+statement proof. The internal packet binds both the original source and
+the extension receipt. Only the extension owns that span. Recovery checks
+the same pair and current source access before showing the statement.
+Creating a new extension is a separate publication.
 The [HTTP regression tests](../../tests/test_record_statement_write.py)
 require a disposable Core fixture and isolated application state.
 
