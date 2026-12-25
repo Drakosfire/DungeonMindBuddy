@@ -423,3 +423,36 @@ The old clarification took 1.002 s. The successful edit took 2.937 s including
 replayed routing. Undo took 2.246 s. These durations cannot establish a live
 latency delta. Fresh routing variance and a hosted reproduction of the same
 search remain unmeasured. Preserve the original failure in 405.
+
+### Resuming an edit with a title
+
+In signed-in Build on #9060, the insertion included the title of another real
+page in an isolated test World. Buddy correctly asked for the destination.
+The next Domain request included both the edit and that question, but the
+title-only answer went through Run → Read source. The reply asked what the
+GM wanted to know. The first divergence was starting a new decision for
+the missing argument.
+
+[Serving #9071](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51754751596)
+activated #9068 after the question reader in #9069. On the same two messages
+in a new conversation, the GM supplied the unique destination title through
+the normal composer. The paragraph appeared once after reload. Undo from
+the reopened chat restored the original text through another reload.
+Both traces remain available privately.
+
+The trace window was 3.3 s before and 2.3 s after, one observation each.
+The second trace recorded 129 ms of local Domain preparation ending in
+`known_not_sent`. Only Luna completed a model call on the follow-up
+(1,829 ms, 812 input and 141 output tokens, cost unavailable).
+See `conversation_opening.py` in `authorize_wire` and `decide`, and
+`conversation_document_edit.py` in `_resolve_title` and `_prepare`.
+
+215 serving checks passed. Offline reconstruction matched the retained
+Domain and Action requests across 32 Elderwyld Right Action cases byte
+for byte. No fresh benchmark grade or latency conclusion follows.
+
+[Viewer #9074](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51756283339)
+shows that same retained attempt as preparation, “Domain · jev-1.14.0 ·
+Not sent”, followed by Luna, edit_document and the reply. Verified the
+129 ms local timing and exact request control after deployment without
+sending another message. Only explicit `known_not_sent` gets this label.
