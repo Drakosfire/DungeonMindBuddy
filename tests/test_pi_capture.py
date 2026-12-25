@@ -591,3 +591,20 @@ def test_domain_without_action_choice_is_a_partial_capture():
                   starts=[dict(pid=7, phase="world", sequence=1)])
     with pytest.raises(ValueError, match="missing Action"):
         pc._loop_events(record, "What next?", None, True, 2)
+
+
+@pytest.mark.parametrize("version", ["segmented_v1", "make_v2", "change_v3"])
+@pytest.mark.parametrize("domain", ["change", "imagine"])
+def test_action_menu_follows_registered_domain(version, domain):
+    from application_state.agent_conversation.jev_retrieval_contract import prepare_decision
+    from tests.test_jev_retrieval_contract import _domain_pair
+
+    parent, _, _ = _domain_pair()
+    parent = parent.model_copy(update={"domain_menu": version, "capabilities": ("write_document", "edit_document")})
+    menu = prepare_decision(parent).questions[0].options
+    raw = parent.model_dump_json(by_alias=True)
+    narrowed = pc._action_menu(raw, domain, menu)
+    assert "write_document" in menu and "write_document" not in narrowed
+    assert ("edit_document" in narrowed) == (domain == "change")
+    with pytest.raises(ValueError, match="worker authorization menu"):
+        pc._action_menu(raw, domain, narrowed)

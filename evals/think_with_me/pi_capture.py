@@ -1132,6 +1132,21 @@ def _verify_review(
         )
 
 
+
+def _action_menu(raw_parent, domain, expected_menu):
+    if json.loads(raw_parent).get("domain_menu") not in ("segmented_v1", "make_v2", "change_v3"):
+        return expected_menu
+    from application_state.agent_conversation.jev_retrieval_contract import (
+        NativeRetrievalDecisionInputV2, prepare_decision,
+    )
+    from application_state.agent_conversation.domain_menu import segment_action
+
+    parent = NativeRetrievalDecisionInputV2.model_validate_json(raw_parent)
+    full = prepare_decision(parent)
+    _require(tuple(expected_menu) == full.questions[0].options, "worker authorization menu")
+    return segment_action(full, domain).questions[0].options
+
+
 def verify(
     directory,
     request,
@@ -1279,17 +1294,7 @@ def verify(
     expected_menu = record["events"][0]["menu"]
     if expected_scheduler == domain_capture.SCHEDULER:
         # check_prefix already verified the exact, linked Action wire.
-        parent_record = json.loads(opening["parent"])
-        if parent_record.get("domain_menu") in ("segmented_v1", "make_v2"):
-            from application_state.agent_conversation.jev_retrieval_contract import (
-                NativeRetrievalDecisionInputV2, prepare_decision,
-            )
-            from application_state.agent_conversation.domain_menu import segment_action
-
-            parent = NativeRetrievalDecisionInputV2.model_validate_json(opening["parent"])
-            full = prepare_decision(parent)
-            _require(tuple(expected_menu) == full.questions[0].options, "worker authorization menu")
-            expected_menu = segment_action(full, result["domain"]).questions[0].options
+        expected_menu = _action_menu(opening["parent"], result["domain"], expected_menu)
     _require(
         decision["state"]["user_utterance"] == request["message"]
         and set(decision["questions"]["requested_work"]["criteria"])

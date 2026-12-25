@@ -689,7 +689,7 @@ requirement. A correct routing vote alone does not establish either effect.
 
 ### Make instructions and supplied material
 
-Fresh World menus use `make_v2`. Only Make ballots already offering
+The previous World menu uses `make_v2`. Only Make ballots already offering
 `write_document` change the work question and option wording. Distinguish a
 request for a named document from material supplied without an outstanding
 creation request. Keep the user's chosen destination, including chat-only.
@@ -697,3 +697,21 @@ The Domain question, available options, other questions and downstream
 execution remain unchanged. Play keeps `segmented_v1`. Preserve both readers
 and the unversioned path. To stop new v2 writes retain the readers and use
 `segmented_v1` for new ballots.
+
+### Change instructions and conversational preferences
+
+Fresh World openings use `change_v3`. Keep Make instructions and the segmented
+menus. On Change ballots offering document editing, distinguish a preference
+from a request to apply it. Include missing details supplied for an outstanding
+edit. Preview is read-only. Stop new v3 writes by selecting `make_v2` while
+retaining the v3 reader for earlier records.
+
+[Comparison 404](https://github.com/Drakosfire/DungeonOverMind/pull/404)
+retained 27/27 Elderwyld Right Action hits and raised five distinct authoring
+follow-ups from 4/5 to 5/5. A preference after Preview went from Edit (74%)
+to Discuss (81%). Preview stayed at 43%, so only four new follow-up results
+had a majority. The 13 fresh Jev Action ballots used 17,410 input and 2,062
+output tokens, $0.000731220 reported cost and median 179 ms. The corresponding
+retained controls used 18,298 and 2,062 tokens, $0.000768516 and 182 ms.
+Other ballots were unchanged. These single observations measure routing only.
+They cannot demonstrate latency improvement, correct retrieval or execution.
