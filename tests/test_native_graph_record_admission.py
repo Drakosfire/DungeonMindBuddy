@@ -194,3 +194,133 @@ def test_record_head_dependency_is_explicit(monkeypatch):
     )
     with pytest.raises(ValueError, match="record head support required"):
         admission._read_head(None)
+
+
+@pytest.fixture
+def check_link(create, monkeypatch):
+    _, head, current, seen = create
+    principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
+    ids = frozenset(("entity:A", "entity:B"))
+    result = SimpleNamespace(head=head, entity_ids=ids, links=())
+    bound = dict(current)
+    request = graph.NativeGraphExplorerConnectRequest(
+        **bound,
+        expected_revision_id="rev:1",
+        operation_id=str(uuid4()),
+        kind="connect",
+        source_id="entity:A",
+        target_id="entity:B",
+        predicate=" visited ",
+    )
+
+    def read(
+        db,
+        *,
+        entity_ids,
+        request,
+        authorize,
+        domain_policy,
+        source_projection,
+        **kwargs,
+    ):
+        assert db == "database"
+        assert entity_ids == ids
+        assert request == domain.build_dungeonbuddy_projection_request(
+            domain.DungeonBuddyVNextProjectionInput(
+                world_id=head.space_id,
+                revision_id="rev:1",
+                scope_mode="world",
+                role="gm",
+            ),
+            graph_schema=head.graph_schema,
+        )
+        assert source_projection is admission.project_current_document_sources
+        assert domain_policy.policy_id == domain.DUNGEONBUDDY_POLICY_ID
+        assert not authorize(None, ids | {"other"}, request)
+        assert not authorize(
+            None, ids, request.model_copy(update={"revision_id": "other"})
+        )
+        seen.append("endpoints")
+        assert authorize(None, ids, request.model_copy(deep=True))
+        seen.append("return")
+        return result
+
+    monkeypatch.setattr(admission, "_read_endpoints", read)
+
+    def inspect():
+        return admission.inspect_record_link(
+            request, principal=principal, bound=bound, database="database"
+        )
+
+    return inspect, result, seen
+
+
+@pytest.mark.parametrize(
+    "schema", ["dm_vnext_graph_v1", graph.NATIVE_AUDIENCE_GRAPH_SCHEMA]
+)
+@pytest.mark.parametrize(
+    "label,reverse,duplicate",
+    [
+        ("dungeonbuddy.custom:visited", False, True),
+        ("registered:visited", False, True),
+        ("dungeonbuddy.custom:visited", True, False),
+        ("dungeonbuddy.custom:met", False, False),
+    ],
+)
+def test_exact_visible_directed_duplicate(
+    check_link, schema, label, reverse, duplicate
+):
+    inspect, result, seen = check_link
+    result.head.graph_schema = schema
+    result.links = (
+        SimpleNamespace(
+            assertion_id="edge:one",
+            source_id="entity:B" if reverse else "entity:A",
+            target_id="entity:A" if reverse else "entity:B",
+            predicate=label,
+        ),
+    )
+    assert inspect().already_connected is duplicate
+    assert seen[-4:] == ["endpoints", "access", "return", "access"]
+
+
+@pytest.mark.parametrize("ids", [(), ("entity:A",), ("entity:B",)])
+def test_hidden_endpoint_is_unavailable(check_link, ids):
+    inspect, result, _ = check_link
+    result.entity_ids = frozenset(ids)
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        inspect()
+    assert error.value.code == "unknown_endpoint"
+
+
+def test_unexpected_selection_or_epoch_fails_closed(check_link):
+    inspect, result, _ = check_link
+    result.entity_ids |= {"entity:extra"}
+    with pytest.raises(ValueError, match="selection changed"):
+        inspect()
+    result.entity_ids -= {"entity:extra"}
+    result.head = SimpleNamespace(**dict(vars(result.head), source_epoch=5))
+    with pytest.raises(ValueError, match="selection changed"):
+        inspect()
+
+
+@pytest.mark.parametrize("revoked", [False, True])
+def test_changed_head_between_link_reads(check_link, monkeypatch, revoked):
+    inspect, _, _ = check_link
+
+    def denied(*args):
+        raise graph.NativeGraphExplorerError("access_denied", "Denied", 403)
+
+    def stale(*args, **kwargs):
+        if revoked:
+            monkeypatch.setattr(graph, "_require_access", denied)
+        raise KnowledgeStaleParentRevisionError(
+            space_id="space:A",
+            expected_parent_revision_id="rev:1",
+            actual_head_revision_id="rev:2",
+        )
+
+    monkeypatch.setattr(admission, "_read_endpoints", stale)
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        inspect()
+    assert error.value.code == ("access_denied" if revoked else "stale_revision")
