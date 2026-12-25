@@ -1333,9 +1333,9 @@ def _operation_lookup(
             )
         return response
     if _record_review(record):
-        from .native_graph_record_commit import resolve_create
+        from .native_graph_record_commit import resolve_change
 
-        return resolve_create(
+        return resolve_change(
             record, bound, principal, store, confirm=False, resume=resume, receipt_only=receipt_only
         )
     prepared = _decode_prepared(record, bound)
@@ -1542,12 +1542,12 @@ def prepare(
 
             # An earlier admission may itself have advanced the requested head.
             # Never route an existing snapshot review to the record writer.
-            if type(request) is NativeGraphExplorerCreateRequest and (
+            if type(request) in (NativeGraphExplorerCreateRequest, NativeGraphExplorerConnectRequest) and (
                 record is None or (record["prepared"] is None and record["status"] in ("reserved", "unknown"))
             ):
-                from .native_graph_record_commit import try_prepare_create
+                from .native_graph_record_commit import try_prepare_change
 
-                response = try_prepare_create(request, bound, principal, store, dispatch)
+                response = try_prepare_change(request, bound, principal, store, dispatch)
                 if response is not None:
                     return response
 
@@ -1775,9 +1775,9 @@ def confirm(
                     message="This operation has no complete WorldKeeper review yet. Retry its exact prepare request with the same operation ID.",
                 )
             if _record_review(record):
-                from .native_graph_record_commit import resolve_create
+                from .native_graph_record_commit import resolve_change
 
-                return resolve_create(record, bound, principal, store, confirm=True, receipt_only=receipt_only)
+                return resolve_change(record, bound, principal, store, confirm=True, receipt_only=receipt_only)
             prepared = _decode_prepared(record, bound)
             repo = native.repository()
             state, aggregate = _publication_state(repo, bound, prepared)

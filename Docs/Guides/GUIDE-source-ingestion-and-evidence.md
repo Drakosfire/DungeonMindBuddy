@@ -138,8 +138,9 @@ Recheck both endpoints on recovery, even when the original source
 advanced the head. After WorldKeeper prepares the change, recheck
 visibility and duplicates at the exact source revision before saving
 the review. An endpoint can lose its last visible source without a
-revision change. The internal link preparation path is available for
-isolated tests. The public service still routes only standalone Add to it.
+revision change. Recheck visibility before showing the endpoint IDs
+again on a saved review. The managed service uses this path for standalone
+Add and Connect. A combined creation with a relationship is separate.
 
 Buddy saves the request and any worker recovery pointer together, then
 checkpoints the uncertain outcome before source dispatch. On retry,
@@ -152,7 +153,7 @@ verified source revision as parent and match the submitted operations.
 Buddy checks the journal readback before returning a review. Preparation
 only publishes evidence. Confirmation and verified readback are separate.
 
-## Confirming a record-backed Add
+## Confirming a record-backed Add or Connect
 
 The [confirmation service](../../apps/live_control_server/services/native_graph_record_commit.py)
 reopens the source and exact reviewed change and checks the compiled
@@ -165,8 +166,8 @@ canvas. Failure to render does not erase the save. The existing managed
 Graph endpoints return the current canvas. Buddy includes the created ID
 only if Core admits the exact saved object both at its child and at the
 canvas revision and the ID occurs on the canvas. A committed response can
-therefore omit the ID. The public record writer handles standalone people and
-locations only. Database activation constraints remain in place.
+therefore omit the ID. The public record writer also accepts links between
+existing objects. Database activation constraints remain in place.
 
 ### Internal connection confirmation
 
@@ -181,7 +182,15 @@ verification failures alone cannot establish a rejection.
 Buddy verifies the exact committed assertion against the reviewed source,
 target and native predicate. It returns an assertion ID only when Core
 admits that edge at the original child and current head. This internal
-receipt omits names and the canvas. Public Connect preparation remains unchanged.
+receipt omits names and the canvas.
+
+For public Connect and conversation recovery, use the managed service.
+A duplicate response includes the current canvas only after checking the
+edge and requested revision again. On confirmation and replay, return the
+assertion ID and original labels only when the edge is admitted at both
+revisions and present in both canvases. A later rename changes the current
+canvas while the receipt retains the wording at the verified child. A
+hidden or withdrawn link has no label or assertion ID in the receipt.
 
 ### Undo of a record connection
 
