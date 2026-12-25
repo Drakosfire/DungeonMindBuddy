@@ -4,6 +4,9 @@ import { sameInspectionPin, type InspectionPin, type NativeGraphChronology, type
 import {
   createNativeGraphDemoApi,
   NativeGraphDemoApiError,
+  parseGraphConfirmation,
+  parseGraphOperation,
+  type VerifiedGraphChange,
   type NativeGraph,
   type NativeGraphDemoApi,
   type NativeGraphDemoTransport,
@@ -213,8 +216,9 @@ function operationIdentityMatches(
   value: Record<string, unknown>,
   managedWorldId: string,
   binding: ManagedBinding | null,
+  schema = "dmb_native_graph_explorer_v1",
 ): boolean {
-  if (value.schema !== "dmb_native_graph_explorer_v1"
+  if (value.schema !== schema
     || !nonEmptyString(value.operation_id)
     || !nonEmptyString(value.managed_world_id) || !nonEmptyString(value.native_world_id)
     || !Number.isSafeInteger(value.binding_version) || (value.binding_version as number) < 1) return false;
@@ -224,6 +228,36 @@ function operationIdentityMatches(
     bindingVersion: value.binding_version as number,
   };
   return candidate.managedWorldId === managedWorldId && binding !== null && sameBinding(candidate, binding);
+}
+
+function verifiedChange(value: Record<string, unknown>, operation: NativePrepareRequest): VerifiedGraphChange | null {
+  if (value.status !== "committed" || value.graph !== undefined) return null;
+  const { change } = value;
+  const status = "verified_change" as const;
+  const operation_id = operation.operation_id;
+  if (change === null) return { status, operation_id, change };
+  if (!isRecord(change) || change.kind !== operation.kind
+    || !nonEmptyString(change.expected_revision_id) || change.expected_revision_id !== operation.expected_revision_id
+    || !nonEmptyString(change.committed_revision_id) || !nonEmptyString(change.verified_revision_id)
+    || change.committed_revision_id === change.expected_revision_id
+    || change.verified_revision_id === change.expected_revision_id) return null;
+  const pins = {
+    expected_revision_id: change.expected_revision_id,
+    committed_revision_id: change.committed_revision_id,
+    verified_revision_id: change.verified_revision_id,
+  };
+  const { kind, created_node_id, assertion_id } = change;
+  if (kind === "create_object" && nonEmptyString(created_node_id) && assertion_id === undefined) {
+    return { status, operation_id, change: { ...pins, kind, created_node_id } };
+  }
+  if (kind === "connect" && nonEmptyString(assertion_id) && created_node_id === undefined) {
+    return { status, operation_id, change: { ...pins, kind, assertion_id } };
+  }
+  if (kind === "create_and_connect" && nonEmptyString(created_node_id) && nonEmptyString(assertion_id)
+    && operation.kind === kind && created_node_id !== operation.existing_id) {
+    return { status, operation_id, change: { ...pins, kind, created_node_id, assertion_id } };
+  }
+  return null;
 }
 
 function withGraph(value: Record<string, unknown>, managedWorldId: string, binding: ManagedBinding | null): Record<string, unknown> | null {
@@ -338,7 +372,7 @@ export function createManagedNativeGraphApi(
     return snapshot.pin;
   }
 
-  async function throwInspectionResponseError(response: Pick<Response, "ok" | "status">, body: unknown): Promise<never> {
+  async function throwManagedResponseError(response: Pick<Response, "ok" | "status">, body: unknown): Promise<never> {
     const normalized = errorFromResponse(response, body).body;
     const message = isRecord(normalized) && nonEmptyString(normalized.error)
       ? normalized.error
@@ -518,8 +552,45 @@ export function createManagedNativeGraphApi(
     return decodedResponse({ error: "The managed graph request is unsupported.", code: "unsupported_request" }, 400);
   };
 
+  // An older server can answer with a canvas. Validate that same reply,
+  // without a second confirmation or an implicit retry on transport errors.
+  async function requestChange<T extends { readonly status: string; readonly graph?: NativeGraph }>(
+    path: typeof CONFIRM_PATH | typeof OPERATIONS_READ_PATH,
+    input: NativePrepareRequest,
+    parse: (value: unknown, operationId: string) => T,
+  ): Promise<VerifiedGraphChange | T> {
+    if (!binding || !nonEmptyString(input.operation_id) || !nonEmptyString(input.expected_revision_id)) {
+      throw invalidManagedGraph("The selected World is not verified for this operation.");
+    }
+    const operation = { ...input };
+    const started = generation;
+    const { response, body } = await send(path, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Buddy-Graph-Response": "change-v1" },
+      body: JSON.stringify({ managed_world_id: managedWorldId, operation_id: operation.operation_id }),
+    }, started);
+    if (!response.ok) return throwManagedResponseError(response, body);
+    if (!isRecord(body) || body.operation_id !== operation.operation_id) {
+      throw invalidManagedGraph("The saved operation could not be verified.");
+    }
+    if (operationIdentityMatches(body, managedWorldId, binding, "dmb_native_graph_change_v1")) {
+      const verified = verifiedChange(body, operation);
+      if (!verified) throw invalidManagedGraph("The change does not match the requested operation.");
+      return verified;
+    }
+    if (!operationIdentityMatches(body, managedWorldId, binding)) {
+      throw invalidManagedGraph("The operation does not match the selected World.");
+    }
+    const mapped = body.graph === undefined ? body : withGraph(body, managedWorldId, binding);
+    const result = parse(mapped, operation.operation_id);
+    if (result.status === "committed" && result.graph) registerSnapshot(result.graph, started);
+    return result;
+  }
+
   const baseApi = createNativeGraphDemoApi({ transport });
   const api: NativeGraphDemoApi = {
+    confirmChange: input => requestChange(CONFIRM_PATH, input, parseGraphConfirmation),
+    readChange: input => requestChange(OPERATIONS_READ_PATH, input, parseGraphOperation),
     async searchMentions(query, signal) {
       const { response, body } = await send(MENTION_SEARCH_PATH, {
         method: "POST",
@@ -528,7 +599,7 @@ export function createManagedNativeGraphApi(
         signal,
       }, generation);
       if (signal.aborted) throw abortError();
-      if (!response.ok) await throwInspectionResponseError(response, body);
+      if (!response.ok) await throwManagedResponseError(response, body);
       if (!isRecord(body) || body.managed_world_id !== managedWorldId || !Array.isArray(body.matches)
         || !body.matches.every((item): item is UnresolvedGraphMention => isRecord(item)
           && nonEmptyString(item.document_id)
@@ -578,7 +649,7 @@ export function createManagedNativeGraphApi(
       }, generation);
       if (signal.aborted) throw abortError();
       assertCurrentSnapshot(graph);
-      if (!response.ok) await throwInspectionResponseError(response, body);
+      if (!response.ok) await throwManagedResponseError(response, body);
       if (!isRecord(body) || body.schema !== "dmb_native_graph_chronology_v1"
         || !isInspectionPin(body.scope) || !sameInspectionPin(pin, body.scope)
         || !Array.isArray(body.assertions) || !body.assertions.every(isNativeAssertion) || !isRecord(body.completeness)
@@ -616,7 +687,7 @@ export function createManagedNativeGraphApi(
       if (invalidated || startedGeneration !== generation) {
         throw invalidManagedGraph("The selected World changed before this graph inspection could be applied.");
       }
-      if (!response.ok) await throwInspectionResponseError(response, body);
+      if (!response.ok) await throwManagedResponseError(response, body);
       if (!isNativeGraphEntityForPin(body, pin)) {
         throw invalidManagedGraph("The native inspection response did not match the selected World and exact graph revision.");
       }

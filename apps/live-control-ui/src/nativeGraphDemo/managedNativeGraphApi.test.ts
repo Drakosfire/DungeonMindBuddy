@@ -718,3 +718,93 @@ it("preserves read presentation only through the bound managed graph DTO", async
   expect((await client.api.readGraph()).nodes[0]?.presentation).toEqual(presentation);
   await expect(client.api.readGraph()).rejects.toMatchObject({ code: "invalid_response" });
 });
+
+describe("managed change receipts", () => {
+  const create = {
+    operation_id: "operation-1", expected_revision_id: "revision-1",
+    kind: "create_object", name: "Nara", object_kind: "person",
+  } as const;
+  const pins = {
+    expected_revision_id: "revision-1", committed_revision_id: "revision-3", verified_revision_id: "revision-4",
+  };
+  const change = { ...pins, kind: "create_object", created_node_id: "entity:new" };
+  const reply = {
+    schema: "dmb_native_graph_change_v1", status: "committed", operation_id: create.operation_id,
+    managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1, change,
+  };
+
+  async function setup(...replies: unknown[]) {
+    const fetcher = vi.fn().mockResolvedValueOnce(response(envelope()));
+    for (const value of replies) fetcher.mockResolvedValueOnce(response(value));
+    const client = createManagedNativeGraphApi("managed-a", { fetcher });
+    await client.api.readGraph();
+    return { client, fetcher };
+  }
+
+  it("validates request, save and visibility pins and never reads a canvas for a receipt", async () => {
+    const { client, fetcher } = await setup(reply, { ...reply, change: null });
+    await expect(client.api.confirmChange!(create)).resolves.toEqual({
+      status: "verified_change", operation_id: create.operation_id, change,
+    });
+    await expect(client.api.readChange!(create)).resolves.toEqual({
+      status: "verified_change", operation_id: create.operation_id, change: null,
+    });
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      "/api/live/native-graph-explorer/graph", "/api/live/native-graph-explorer/confirm",
+      "/api/live/native-graph-explorer/operations/read",
+    ]);
+    for (const [, init] of fetcher.mock.calls.slice(1)) {
+      expect(new Headers(init.headers).get("X-Buddy-Graph-Response")).toBe("change-v1");
+      expect(JSON.parse(init.body)).toEqual({ managed_world_id: "managed-a", operation_id: create.operation_id });
+    }
+  });
+
+  it("requires both results for a connected creation and only the edge for Connect", async () => {
+    const link = { ...pins, kind: "connect", assertion_id: "assertion:1" };
+    const both = { ...link, kind: "create_and_connect", created_node_id: "entity:new" };
+    const combined = { ...create, kind: "create_and_connect", existing_id: "entity:old",
+      new_object_end: "source", predicate: "visited" } as const;
+    const { client } = await setup(...[link, both, { ...both, assertion_id: undefined },
+      { ...both, created_node_id: combined.existing_id }].map(value => ({ ...reply, change: value })));
+    await expect(client.api.confirmChange!({
+      ...create, kind: "connect", source_id: "entity:new", target_id: "entity:old", predicate: "visited",
+    })).resolves.toMatchObject({ change: link });
+    await expect(client.api.readChange!(combined)).resolves.toMatchObject({ change: both });
+    await expect(client.api.readChange!(combined)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    await expect(client.api.readChange!(combined)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+  });
+
+  it.each([
+    { operation_id: "other" }, { managed_world_id: "other" }, { native_world_id: "other" },
+    { binding_version: 2 }, { status: "unknown" }, { graph: envelope() }, { change: undefined },
+    { change: { ...change, kind: "connect" } }, { change: { ...change, expected_revision_id: "other" } },
+    { change: { ...change, committed_revision_id: "revision-1" } },
+    { change: { ...change, verified_revision_id: "" } }, { change: { ...change, assertion_id: "extra" } },
+  ])("rejects a mismatched receipt without replaying confirmation %j", async (override) => {
+    const { client, fetcher } = await setup({ ...reply, ...override });
+    await expect(client.api.confirmChange!(create)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("validates the original snapshot or uncertain reply from the same request", async () => {
+    const committed = envelope({ status: "committed", operation_id: create.operation_id,
+      graph: graphEnvelope("revision-3"), created_node_id: "entity:lina" });
+    const { client, fetcher } = await setup(committed, { ...committed, status: "unknown", graph: undefined });
+    await expect(client.api.confirmChange!(create)).resolves.toMatchObject({
+      status: "committed", graph: { revision_id: "revision-3" },
+    });
+    await expect(client.api.readChange!(create)).resolves.toMatchObject({ status: "unknown" });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects replies after the selected World is invalidated", async () => {
+    const { client, fetcher } = await setup();
+    let release!: (value: Response) => void;
+    fetcher.mockReturnValueOnce(new Promise<Response>(resolve => { release = resolve; }));
+    const result = client.api.confirmChange!(create);
+    client.invalidate();
+    release(response(reply));
+    await expect(result).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});

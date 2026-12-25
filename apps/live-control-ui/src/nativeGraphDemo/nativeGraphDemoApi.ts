@@ -132,7 +132,24 @@ export interface UnresolvedGraphMention {
   readonly label: string;
 }
 
+export type VerifiedGraphChange = {
+  readonly status: "verified_change";
+  readonly operation_id: string;
+  /** Null confirms the save without permitting display of its results. */
+  readonly change: null | ({
+    readonly expected_revision_id: string;
+    readonly committed_revision_id: string;
+    readonly verified_revision_id: string;
+  } & (
+    | { readonly kind: "create_object"; readonly created_node_id: string }
+    | { readonly kind: "connect"; readonly assertion_id: string }
+    | { readonly kind: "create_and_connect"; readonly created_node_id: string; readonly assertion_id: string }
+  ));
+};
+
 export interface NativeGraphDemoApi {
+  confirmChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | ConfirmResult>;
+  readChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | OperationLookupResult>;
   readInitialGraph?(): Promise<NativeGraph>;
   readGraph(signal?: AbortSignal): Promise<NativeGraph>;
   searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;
@@ -227,6 +244,37 @@ function errorFromBody(body: unknown, status: number): NativeGraphDemoApiError {
   return new NativeGraphDemoApiError(message, code, status);
 }
 
+export function parseGraphConfirmation(value: unknown, operationId: string): ConfirmResult {
+  if (!record(value)) throw invalidResponse();
+  if (value.operation_id !== undefined && value.operation_id !== operationId) throw invalidResponse();
+  if (value.status === "committed" && isNativeGraph(value.graph)) {
+    if (value.created_node_id !== undefined && (typeof value.created_node_id !== "string" || !value.created_node_id
+      || !value.graph.nodes.some((node) => node.id === value.created_node_id))) throw invalidResponse();
+    return value as unknown as CommittedResult;
+  }
+  if (value.status === "unknown" && typeof value.message === "string") return value as unknown as ConfirmResult;
+  if (value.status === "rejected" && typeof value.code === "string" && typeof value.error === "string") return value as unknown as ConfirmResult;
+  throw invalidResponse();
+}
+
+export function parseGraphOperation(value: unknown, operationId: string): OperationLookupResult {
+  if (!record(value) || value.operation_id !== operationId) throw invalidResponse();
+  if (value.status === "prepared" && (value.review === undefined || record(value.review) && typeof value.review.summary === "string")) {
+    return value as unknown as OperationLookupResult;
+  }
+  if (value.status === "committed" && (value.graph === undefined || isNativeGraph(value.graph))) {
+    if (value.created_node_id !== undefined && (typeof value.created_node_id !== "string" || !value.created_node_id
+      || value.graph !== undefined && !value.graph.nodes.some((node) => node.id === value.created_node_id))) throw invalidResponse();
+    return value as unknown as OperationLookupResult;
+  }
+  if (value.status === "not_found") return value as unknown as OperationLookupResult;
+  if (value.status === "unknown" && (value.recovery_action === undefined || value.recovery_action === "retry_prepare")) {
+    return value as unknown as OperationLookupResult;
+  }
+  if (value.status === "rejected" && typeof value.code === "string" && typeof value.error === "string") return value as unknown as OperationLookupResult;
+  throw invalidResponse();
+}
+
 export function createNativeGraphDemoApi(options: {
   readonly fetcher?: FetchLike;
   readonly readCapability?: CapabilityReader;
@@ -301,34 +349,11 @@ export function createNativeGraphDemoApi(options: {
         method: "POST",
         body: JSON.stringify({ operation_id: operationId }),
       });
-      if (!record(value)) throw invalidResponse();
-      if (value.operation_id !== undefined && value.operation_id !== operationId) throw invalidResponse();
-      if (value.status === "committed" && isNativeGraph(value.graph)) {
-        if (value.created_node_id !== undefined && (typeof value.created_node_id !== "string" || !value.created_node_id
-          || !value.graph.nodes.some((node) => node.id === value.created_node_id))) throw invalidResponse();
-        return value as unknown as CommittedResult;
-      }
-      if (value.status === "unknown" && typeof value.message === "string") return value as unknown as ConfirmResult;
-      if (value.status === "rejected" && typeof value.code === "string" && typeof value.error === "string") return value as unknown as ConfirmResult;
-      throw invalidResponse();
+      return parseGraphConfirmation(value, operationId);
     },
     async readOperation(operationId) {
       const value = await request<unknown>(`/api/operations/${encodeURIComponent(operationId)}`);
-      if (!record(value) || value.operation_id !== operationId) throw invalidResponse();
-      if (value.status === "prepared" && (value.review === undefined || record(value.review) && typeof value.review.summary === "string")) {
-        return value as unknown as OperationLookupResult;
-      }
-      if (value.status === "committed" && (value.graph === undefined || isNativeGraph(value.graph))) {
-        if (value.created_node_id !== undefined && (typeof value.created_node_id !== "string" || !value.created_node_id
-          || value.graph !== undefined && !value.graph.nodes.some((node) => node.id === value.created_node_id))) throw invalidResponse();
-        return value as unknown as OperationLookupResult;
-      }
-      if (value.status === "not_found") return value as unknown as OperationLookupResult;
-      if (value.status === "unknown" && (value.recovery_action === undefined || value.recovery_action === "retry_prepare")) {
-        return value as unknown as OperationLookupResult;
-      }
-      if (value.status === "rejected" && typeof value.code === "string" && typeof value.error === "string") return value as unknown as OperationLookupResult;
-      throw invalidResponse();
+      return parseGraphOperation(value, operationId);
     },
   };
 }
