@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Read a named record or the work in focus.** [Right Action](right-action-intent.md#named-record-versus-focused-work) distinguishes a document identified by title, topic or session from a reference to the current page, plan or scene. Keep both reads for explicit comparisons. No source text or title is needed to offer these choices. Historical requests retain their original descriptions. Recover forward with a reader that understands reference_v1 after any new saved opening.
+
 **Verify the actual model exchange.** For the Elderwyld Session 32 discussion following the Sessions 29–31 refresh, compare each outbound provider attempt to the privately retained request, prior exchanges, model result and saved response. Count a host fallback separately from a model answer. Never infer a missing prompt from the current history. The [mounted SDK exercise](../tests/application_state/test_conversation_passage.py) checks the opening and document writer on disposable data, including rejected output. The private transcript shares conversation erasure. Partial responses, failed storage and withheld HTTP error bodies cannot receive complete capture credit.
 
 **Choose a destination once.** In the [mounted document cases](../tests/application_state/test_conversation_passage.py), ask to save a numbered recap without the campaign. Reload and choose the campaign on another surface. Require the exact original content, no second composition, a recoverable link and both replay and Undo. Check cancellation, changed binding, duplicate title and changed conflict set. Creating a separate copy must preserve the original.
