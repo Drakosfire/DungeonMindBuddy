@@ -246,8 +246,13 @@ class LiteralAppend:
         # infer a destination from quoting or use a title alone as content.
         delimiters = (("“", "”"), ("‘", "’"), ('"', '"'), ("'", "'"))
         pair = (before[-1:], after[:1])
-        if (pair not in delimiters
-                or any(map(_additional_delimiter, (before[:-1], self.text, after[1:])))
+        if pair in delimiters:
+            fragments = (before[:-1], self.text, after[1:])
+        else:
+            # No wrapper is required. If quotation syntax is present we
+            # must still prove the whole quoted field, never a fragment.
+            fragments = (message,)
+        if (any(map(_additional_delimiter, fragments))
                 or any(self.text.strip().casefold() == title.strip().casefold()
                        for title in self.candidates.values())):
             raise Conflict("No independent literal append evidence")

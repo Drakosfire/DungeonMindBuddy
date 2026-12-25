@@ -1632,6 +1632,9 @@ def test_document_title_question(chat, mode):
 
 @pytest.mark.parametrize("message", [
     "Append ‘See Maelthor.’ to Mirathorn.",
+    "Append See Maelthor. to Mirathorn.",
+    "At the end of Mirathorn add this paragraph:\nSee Maelthor.",
+    "See Maelthor.\nPut that at the bottom of Mirathorn.",
     "[TEST] Append “See Maelthor.” to Mirathorn.",
     "At the end of Mirathorn add this paragraph: “See Maelthor.”",
 ])
@@ -1651,7 +1654,7 @@ def test_competing_append(chat, message):
 
 
 @pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated",
-                                  "swapped", "bare", "quoted_target", "fragment", "nested", "alternatives", "outer_single", "corner"])
+                                  "swapped", "unquoted_conflict", "quoted_target", "fragment", "nested", "alternatives", "outer_single", "corner"])
 def test_competing_append_refuses(chat, case):
     chat.vote = "edit_document"
     message = "Append ‘See Maelthor.’ to Mirathorn."
@@ -1661,8 +1664,8 @@ def test_competing_append_refuses(chat, case):
         message += " Or Maelthor?"
     if case == "repeated":
         message += " See Maelthor."
-    if case == "bare":
-        message = "Append See Maelthor. to Mirathorn."
+    if case == "unquoted_conflict":
+        message = "Append See Maelthor. to Mirathorn or Maelthor."
     if case == "quoted_target":
         message = "Append See Maelthor. to “Mirathorn”"
     if case == "fragment":
