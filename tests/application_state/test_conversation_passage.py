@@ -2036,8 +2036,77 @@ def test_passage_search_clarification(chat, incomplete):
         else "I couldn’t find the original account. Which page tells that story?")
     assert chat.calls == [("domain",), ("requested_work", "source_scope")]
     assert chat.read() == before
+    assert result["user_question"]["mode"] == "preview_title"
+    chat.calls.clear()
     follow = chat.post("build", "Mirathorn", previous=result)
+    assert chat.calls == [("passage1",), ("writer",)]
     assert chat.input["original_paragraph"] == OLD
-    assert chat.input["completed_exchanges"][-1]["earlier_request"] == "Preview a correction. Arrival was dawn."
+    assert chat.input["user_utterance"] == "Preview a correction. Arrival was dawn."
     assert NEW in follow["user_question"]["preview"]
     assert chat.read() == before
+
+
+@pytest.mark.parametrize("mode", ["save", "duplicate", "cancel", "preview", "other", "late", "unknown", "repeat"])
+def test_passage_title_answer(chat, mode):
+    instruction = "Correct the original. Arrival was dawn."
+    chat.preview = mode == "preview"
+    first = chat.post("workspace", instruction)
+    card = first["user_question"]
+    assert card["mode"] == ("preview_title" if chat.preview else "edit_title")
+    assert library.read_active_messages(WORLD)["messages"][-1]["user_question"] == card
+    chat.calls.clear()
+    if mode == "other":
+        chat.discuss(first, "What can go wrong at a bridge?")
+        assert chat.read().markdown == OLD
+        return
+    if mode == "cancel":
+        cancelled = chat.post("plan", "Cancel request", previous=first, answer=dict(action="cancel"))
+        assert "user_question" not in cancelled and not chat.calls and chat.read().markdown == OLD
+        return
+    if mode == "duplicate":
+        chat.add("Mira**thorn**", OTHER)
+    if mode == "late":
+        def competing():
+            from application_state.agent_conversation.revision_output import Reassessment
+            chat.add("Mira**thorn**", OTHER)
+            return Reassessment(replacement=NEW, outcome="revised")
+        chat.replacement = competing
+    title = {"unknown": "Nowhere", "repeat": instruction}.get(mode, "mirathorn")
+    result = chat.post("build", title, previous=first, answer=dict(action="text"))
+    if mode in ("unknown", "repeat", "duplicate"):
+        assert result["user_question"]["mode"] == "edit_title"
+        assert not chat.calls and chat.read().markdown == OLD
+        return
+    assert chat.calls == [("passage1",), ("writer",)]
+    assert chat.input["user_utterance"] == instruction
+    if mode == "late":
+        assert "saved_passage" not in result and chat.read().markdown == OLD
+        return
+    if mode == "preview":
+        assert result["user_question"]["mode"] == "preview" and chat.read().markdown == OLD
+        result = chat.post("plan", "Apply", previous=result, answer=dict(action="apply"))
+    assert result["saved_passage"]["document_id"] == chat.doc
+    assert chat.read().markdown == NEW
+    assert chat.post(repeat=True) == result
+    chat.undo(result)
+    assert chat.read().markdown == OLD
+
+
+def test_passage_title_then_excerpt_preview(chat):
+    original = OTHER + "\n\n" + OLD
+    chat.save(original)
+    chat.preview = True
+    first = chat.post("workspace", "Preview a correction. Arrival was dawn.")
+    assert first["user_question"]["mode"] == "preview_title"
+    saved = chat.post("build", "Mirathorn", previous=first)
+    choices = saved["user_question"]["choices"]
+    assert {item["detail"] for item in choices} == {OTHER, OLD}
+    chosen = next(item for item in choices if item["detail"] == OLD)
+    label = " · ".join(chosen[k] for k in ("name", "kind", "detail"))
+    preview = chat.post("plan", label, previous=saved, answer=dict(action="select", key=chosen["key"]))
+    assert preview["user_question"]["mode"] == "preview"
+    assert chat.read().markdown == original
+    applied = chat.post("build", "Apply", previous=preview, answer=dict(action="apply"))
+    assert chat.read().markdown == OTHER + "\n\n" + NEW
+    chat.undo(applied)
+    assert chat.read().markdown == original
