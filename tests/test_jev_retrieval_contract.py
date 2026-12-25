@@ -1669,3 +1669,32 @@ class ToolArgumentOwnership(unittest.TestCase):
                     self.assertFalse(command.name)
                     if key == "graph_create_and_connect":
                         self.assertTrue(command.needs_arguments)
+
+
+@pytest.mark.parametrize("follow", [False, True])
+def test_document_preview_is_a_versioned_read_without_effect(follow):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import preview_capability
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="Show that version." if follow else "Preview a wording change in Canals.",
+        candidates=(), source_authority_status="unavailable", source_revision=None, graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"), world_opening_version="v4",
+        capabilities=("revise_passage", "edit_document"), source_scope="optional_v1",
+        authoring_intent="initial_destination_v1")
+    if follow:
+        args.update(dialogue=[dict(role="user",content="Read Canals."), dict(role="assistant",content="The gate.")],
+                    history_format="complete_v2", authoring_intent="destination_v1")
+    old, new = [c.NativeRetrievalDecisionInputV2(**args, document_read=v) for v in ("named_v1","named_v2")]
+    before, after = map(prepare_decision, (old, new))
+    assert prepare_domain_v1(before) == prepare_domain_v1(after)
+    assert before.questions[0].options + ("preview_document",) == after.questions[0].options
+    assert before.questions[1:] == after.questions[1:]
+    vote = result(answers=dict(requested_work=ChoiceDecisionAnswer(selected="preview_document"),
+                               source_scope=ChoiceDecisionAnswer(selected="include")))
+    with pytest.raises(ValueError, match="did not offer"):
+        decode_selection(old, vote)
+    assert decode_selection(new, vote).operation == "discover_more"
+    assert c.selected_world_action(new, vote) is None
+    assert c.optional_research(new, vote) is None
+    assert preview_capability("preview_document", None) is None

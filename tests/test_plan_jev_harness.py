@@ -628,7 +628,7 @@ def test_plain_page_read_scope(application_state_dsn, tmp_path):
 
 @pytest.mark.parametrize("hosted,surface", [
     *((hosted, surface) for hosted in (False, True) for surface in ("plan", "workspace", "play", "build")),
-    ("inspect", "plan"), ("inspect", "build"),
+    ("inspect", "plan"), ("inspect", "build"), ("preview", "build"), ("preview", "workspace"),
 ])
 @pytest.mark.parametrize("plain", [False, True])
 def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request, hosted, plain):
@@ -658,7 +658,7 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
                                  message_override="What did Névé hide?", hosted=boundary,
-                                 inspect_relationship=hosted == "inspect")
+                                 read_choice={"inspect": "inspect_relationship", "preview": "preview_document"}.get(hosted))
     assert not any(getattr(event, "world_action", None) for event in turn.graph_context_execution.events)
     assert events[:5] == ["domain", "world", "read", "choose", "read"]
     assert events[-3:] == ["context", "write", "complete"]
@@ -1301,7 +1301,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
-                      inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -1599,8 +1599,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if not first_read and research and len(wire.calls) == len(preparations):
                 assert len(queries) == len(wire.calls)
                 read = "read_saved_work_and_source" if compare_saved else "read_source"
-                if inspect_relationship:
-                    read = "inspect_relationship"
+                if read_choice:
+                    read = read_choice
                 if reservation_source:
                     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT_WITH_SOURCE
                     read = ADVENTURE_EDIT_WITH_SOURCE
@@ -2710,7 +2710,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert choices == ({"discuss", "read_source", "editable_chat_drafts", "preview_sky_accent", "preview_theme_accent"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
-            ({"revise_passage", "preview_revise_passage", "write_document", "edit_document"} if hosted else set()) |
+            ({"revise_passage", "preview_revise_passage", "write_document", "edit_document", "preview_document"} if hosted else set()) |
             ({"graph_connect", "preview_graph_connect", "inspect_relationship", "how_to_connect",
               "graph_add", "graph_create_and_connect"} if hosted and surface in ("build", "plan", "workspace") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))

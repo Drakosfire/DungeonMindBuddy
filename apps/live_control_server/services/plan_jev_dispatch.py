@@ -310,7 +310,7 @@ class PlanJevDispatch:
                     if {"edit_document", "revise_passage"}.issubset(fields["capabilities"]):
                         if not fields["dialogue"]:
                             fields["authoring_intent"] = "initial_destination_v1"
-                        fields["document_read"] = "named_v1"
+                        fields["document_read"] = "named_v2"
                 if getattr(adapter, "resolve_saved_context", None) is not None:
                     fields["saved_origin"] = adapter.request.surface.surface_id
                     if fields.get("source_scope") == "optional_v1":
@@ -940,13 +940,13 @@ class PlanJevDispatch:
                     # Retain the raw vote in the receipt. For work with no read, use
                     # the admitted action (a split effect vote stays in discussion).
                     from application_state.agent_conversation.surface_action_catalog import (
-                        GRAPH_LOOKUP, SUGGESTIONS_WITH_SOURCE, opening_choice,
+                        DOCUMENT_PREVIEW, GRAPH_LOOKUP, SUGGESTIONS_WITH_SOURCE, opening_choice,
                     )
                     if event.operation != "finish_retrieval" or event.draft_origin or event.saved_origin:
                         self.world_work = result.answers["requested_work"].selected
                         # Source lookup can survive a split vote on proposing an edit.
                         # Only the retained action authorizes placement.
-                        if (self.world_work == GRAPH_LOOKUP
+                        if (self.world_work in (GRAPH_LOOKUP, DOCUMENT_PREVIEW)
                                 or (self.world_work in SUGGESTIONS_WITH_SOURCE and not event.world_action)):
                             self.world_work = "read_source"
                     else:
