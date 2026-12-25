@@ -1422,11 +1422,12 @@ def test_title_inside_patch_followup(chat, monkeypatch, restricted, returned_bin
     assert "Which document should I edit?" in asked["assistant_text"]
     assert not asked.get("saved_document")
     # The writer omitted any campaign qualifier in the title-only answer.
-    chat.edit = dict(chat.edit, title="Mirathorn")
+    chat.edit = dict(chat.edit, title="Mirathorn", requires_recap=False, campaign=None)
     chat.calls.clear()
     result = chat.post("plan", "Mirathorn", previous=asked)
     assert chat.calls == [("writer",)]
     if restricted:
+        assert "no matching campaign" in result["assistant_text"]
         assert not result.get("saved_document")
         assert chat.read().markdown == OLD
     else:
