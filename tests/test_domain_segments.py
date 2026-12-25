@@ -58,3 +58,11 @@ def test_make_wording_only(domain):
     assert work.option_descriptions == DESCRIPTIONS and work.question != original.questions[0].question
     with pytest.raises(ValueError):
         make_words(ballot("make", ["discuss", "unknown"]), "make")
+
+
+def test_make_preserves_restricted_menu():
+    from evals.right_action_intent.make_words import make_words
+
+    keys = ("discuss", "read_source")
+    work = make_words(ballot("make", keys), "make").questions[0]
+    assert work.options == tuple(work.option_descriptions) == keys
