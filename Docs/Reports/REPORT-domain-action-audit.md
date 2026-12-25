@@ -456,3 +456,36 @@ shows that same retained attempt as preparation, “Domain · jev-1.14.0 ·
 Not sent”, followed by Luna, edit_document and the reply. Verified the
 129 ms local timing and exact request control after deployment without
 sending another message. Only explicit `known_not_sent` gets this label.
+
+### Choosing between documents and retaining campaign restrictions
+
+On #9074 in a signed-in isolated World, Build asked which of two named
+documents to edit. The title-only reply took Change → Edit document
+(3.4 s trace). The selected page showed one insertion after reload and
+Undo restored the original. We did not separately inspect the other page.
+
+A restricted Home request exposed a different failure. Jev selected
+Change → Edit document. Luna named a document mentioned only inside
+the insertion. Buddy checked that page’s campaign before establishing
+the destination. The original test omitted the writer’s recap fields.
+Returning them reproduced the premature refusal.
+
+[Serving #9080](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51758460806)
+shipped #9079. In conversation_document_edit.py, _prepare now checks
+independent destination evidence first for concrete named edits. The same
+Home request produced the same erroneous named append and campaign fields.
+Buddy asked for a title. A title-only answer skipped fresh routing and
+the original restriction prevented a write. Reopening the named page
+confirmed unchanged content.
+
+| Home observation | Trace window | Luna time | Input / output tokens |
+| --- | ---: | ---: | ---: |
+| Before, premature refusal | 4.3 s | 2.973 s | 638 / 440 |
+| After, clarification | 8.2 s | 3.261 s | 638 / 261 |
+| After, title answer | 2.9 s | 2.476 s | 808 / 237 |
+
+One observation each, no reported writer cost. These are trace windows,
+not end-to-end timing estimates. The serving suite passed 216 checks.
+Seven focused cases passed on both final trees after strengthening the
+test to omit campaign fields on the answer. A valid restricted recap
+after clarification still needs a signed-in positive check.
