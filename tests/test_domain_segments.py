@@ -39,3 +39,30 @@ def test_reject_drift():
         segment_action(ballot("change",["discuss","write_document"]),"make")
     with pytest.raises(ValueError):
         segment_action(ballot("make",["discuss","unknown"]),"make")
+
+
+@pytest.mark.parametrize("domain", DEFINITIONS)
+def test_make_wording_only(domain):
+    from evals.right_action_intent.make_words import make_words, DESCRIPTIONS
+
+    original = ballot(domain, DESCRIPTIONS)
+    before = original.model_dump()
+    changed = make_words(original, domain)
+    assert before == original.model_dump()
+    if domain != "make":
+        assert changed is original
+        return
+    work = changed.questions[0]
+    assert changed.state == original.state and changed.questions[1:] == original.questions[1:]
+    assert work.options == original.questions[0].options == tuple(work.option_descriptions)
+    assert work.option_descriptions == DESCRIPTIONS and work.question != original.questions[0].question
+    with pytest.raises(ValueError):
+        make_words(ballot("make", ["discuss", "unknown"]), "make")
+
+
+def test_make_preserves_restricted_menu():
+    from evals.right_action_intent.make_words import make_words
+
+    keys = ("discuss", "read_source")
+    work = make_words(ballot("make", keys), "make").questions[0]
+    assert work.options == tuple(work.option_descriptions) == keys
