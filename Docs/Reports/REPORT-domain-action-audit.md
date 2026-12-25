@@ -618,3 +618,16 @@ Both direct and clarified title tests reproduced the refusal. [#9115](https://gi
 Serving [#9116](https://github.com/Drakosfire/DungeonMindBuddy/pull/9116), [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51775627676), same signed-in test thread. “Apply that correction to Bell Watch 9092. Keep everything else exactly as written.” selected Change → Edit document and replaced anchor 6 with dawn. The 4.4 s trace included 2,779 ms for the writer and 1,147 input and 272 output tokens. A separate Build reload confirmed the single word change. Receipt Undo restored dusk.
 
 “Apply that correction to the recap. Keep everything else exactly as written.” then selected Change → Edit document, previous target, document source, null campaign and session, and the same replacement at anchor 6. Build reloaded dawn on the same page. Trace window 3.9 s, writer 2,341 ms, 1,246 input and 264 output tokens. “Undo that.” selected Change → Undo document in a 2.5 s trace. Build reloaded the original paragraph, heading, Recap type, campaign and Session 32. Both edit costs were unavailable. These are individual observations with different histories. The exact echo and title-answer successes were verified by controlled tests, not these two live edits. No Elderwyld page changed.
+
+### Session 32 on populated Elderwyld after 9116
+
+**Controlled execution passed.** Reused the six-turn [Elderwyld follow-up](https://github.com/Drakosfire/DungeonOverMind/pull/406) on separate disposable copies with 51 existing pages, copied campaign bindings and simulated owner access. The two deployed trees were b096d55b69f (#9108) and d2ee359df44 (#9116). The first 18 request and response pairs matched between these two runs after aligning source candidates with their questions and votes. The original retained model decisions were replayed against current menus. This does not measure fresh routing, writer quality, cost or provider latency.
+
+Both copies kept the new recap unchanged through discussion, a wording preference and a shorter preview. At edit position 19 the document and conversation input matched. Both controlled writer responses echoed the saved campaign and session alongside the original selection, following the signed-in failure pattern. The new contract also supplied destination_source=document. The change includes both the writer contract and the validator.
+
+| Deployed source | Observed result | Exported turns and calls |
+| --- | --- | --- |
+| #9108 | Rejected the matching recap and left the text unchanged. No edit to undo. | 5 turns, 19 calls |
+| #9116 | Changed only the selected word at anchor 59. Conversational Undo restored the original Markdown exactly. | 6 turns, 22 calls |
+
+Checked the 51 neighboring versions after each turn, reopened conversation text, and compared each exported request and response with the offline transport record. Undoing the setup creation restored the original page set in both copies. The private Trace Explorer comparison starts on the edit. The separate six-turn file includes Undo. Keep these simulations separate from the original live results and signed-in checks.
