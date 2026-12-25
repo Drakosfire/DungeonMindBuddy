@@ -516,3 +516,52 @@ def test_invalid_followup_never_builds_a_source(reservation, change):
     _save_request(record)
     with pytest.raises((ValueError, graph.NativeGraphExplorerError)):
         recovery._reservation(*reservation)
+
+
+@pytest.mark.parametrize("change", [{"next_target_id": "ent:other"}, {"next_predicate": "guards"}])
+def test_core_rejects_substitution_against_bound_followup(reservation, change, monkeypatch):
+    from dungeonmind.application.vnext.native_source_admission import (
+        build_native_source_write_parts,
+        source_record_command_sha256,
+    )
+    from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+    from dungeonmind.infrastructure.postgres import record_source
+
+    record = _chain(reservation)
+    _, identity, principal, bound = reservation
+
+    def rebuild():
+        return recovery.reserved_source(
+            record,
+            identity=identity,
+            principal=principal,
+            bound=bound,
+            domain=None,
+            profile=None,
+            authorize=lambda *_: True,
+        )
+
+    original = rebuild().request
+    parts = build_native_source_write_parts(request=original)
+    intent = RecordPublicationIntent(
+        original.space_id,
+        original.admission_id,
+        source_record_command_sha256(original, parts),
+        "a" * 64,
+    )
+    reads = []
+    monkeypatch.setattr(
+        record_source,
+        "read_record_append",
+        lambda db, **kw: reads.append(kw["intent"]),
+    )
+    rebuild().read(None, intent)
+    assert reads == [intent]
+    record["request"].update(change)
+    _save_request(record)
+    with pytest.raises(
+        PersistenceIntegrityError, match="source intent command mismatch"
+    ):
+        rebuild().read(None, intent)
+    assert reads == [intent]
