@@ -367,14 +367,22 @@ export function useWorkspaceDocumentAuthoring(
       expectedRevisionRef.current = nextSnapshot.loaded_revision;
       setSnapshot(nextSnapshot);
       snapshotRef.current = nextSnapshot;
-      await draftWriter.write(opened.localState,()=>openGeneration===openGenerationRef.current && requestedDocument.current===args.documentId,admittedRaw);
+      // A peer opening the exact same clean copy must not invalidate the
+      // first tab's draft admission by rewriting only its timestamps.
+      let initial = opened.localState;
+      if (opened.reconciliation.kind === "clean-match" && stored && !initial.dirty) {
+        const unchanged = {...initial, created_at: stored.created_at, updated_at: stored.updated_at,
+          last_local_save_at: stored.last_local_save_at};
+        if (JSON.stringify(unchanged) === admittedRaw) initial = unchanged;
+      }
+      await draftWriter.write(initial,()=>openGeneration===openGenerationRef.current && requestedDocument.current===args.documentId,admittedRaw);
       if(openGeneration!==openGenerationRef.current || requestedDocument.current!==args.documentId)return;
-      localStateRef.current = opened.localState;
-      setLocalState(opened.localState);
+      localStateRef.current = initial;
+      setLocalState(initial);
       setDocumentKey(
-        `${args.documentId}:${nextSnapshot.loaded_revision}:${opened.localState.dirty ? "dirty" : "clean"}`,
+        `${args.documentId}:${nextSnapshot.loaded_revision}:${initial.dirty ? "dirty" : "clean"}`,
       );
-      dispatch({ type: "OPEN_READY", dirty: opened.localState.dirty });
+      dispatch({ type: "OPEN_READY", dirty: initial.dirty });
       return true;
     } catch (loadError) {
       if (openGeneration !== openGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
