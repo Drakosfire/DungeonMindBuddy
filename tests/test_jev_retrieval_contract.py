@@ -1286,7 +1286,9 @@ def test_initial_destination_uses_shared_edit_criteria_only(question):
     follow = c.NativeRetrievalDecisionInputV2(**(args | dict(dialogue=history, history_format="complete_v2")),
                                             authoring_intent="destination_v1")
     assert b.option_descriptions == prepare_decision(follow).questions[0].option_descriptions
-    for original in (current, follow):
+    creation = c.NativeRetrievalDecisionInputV2(**(args | dict(dialogue=history, history_format="complete_v2",
+        capabilities=("revise_passage", "write_document", "edit_document"))), authoring_intent="request_v1")
+    for original in (current, follow, creation):
         prior = original.model_dump(by_alias=True)
         assert "document_read" not in prior
         revised = type(original).model_validate(dict(prior, document_read="named_v1"))
@@ -1295,8 +1297,11 @@ def test_initial_destination_uses_shared_edit_criteria_only(question):
         assert prepare_domain_v1(first) == prepare_domain_v1(second)
         assert first.state == second.state and first.questions[1:] == second.questions[1:]
         choice = second.questions[0]
-        assert a.options == choice.options
-        assert {k for k in a.options if choice.option_descriptions[k] != b.option_descriptions[k]} == {
+        previous = first.questions[0]
+        assert previous.question == choice.question and previous.options == choice.options
+        if original is creation:
+            assert "outstanding request" in choice.question
+        assert {k for k in choice.options if choice.option_descriptions[k] != previous.option_descriptions[k]} == {
             "read_source", "discuss", "preview_revise_passage"}
         assert prepare_decision(type(original).model_validate(prior)) == first
     with pytest.raises(ValidationError, match="Named document reading"):
