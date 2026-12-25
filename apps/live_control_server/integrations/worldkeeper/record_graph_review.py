@@ -105,7 +105,7 @@ def _restore(packet: dict) -> wk.PreparedWorldChange:
         raise ValueError("invalid record review") from exc
 
 
-def decode_record_review(
+def _restore_bound(
     packet: dict,
     *,
     publication_id: str,
@@ -114,11 +114,7 @@ def decode_record_review(
     domain_contract,
     semantic_profile,
 ) -> wk.PreparedWorldChange:
-    """Match the sealed review to the requested intent and supplied receipt.
-
-    Dispatch requires a freshly verified active source. For historical
-    recovery Core must verify this receipt before any result is accepted.
-    """
+    """Verify the sealed operations and publication independently of parent policy."""
     prepared = _restore(packet)
     from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
 
@@ -155,13 +151,38 @@ def decode_record_review(
         or prepared.producer != intent.producer
         or wire.canonical(wire._encode(prepared.prepared_operations))
         != wire.canonical(wire._encode(intent.operations))
-        or prepared.expected_parent_revision_id != publication.published_revision_id
-        or proof.header_sha256 != publication.header_sha256
         or proof.source_publication_id != publication.publication_id
         or proof.source_command_sha256 != publication.command_sha256
         or proof.source_header_sha256 != publication.header_sha256
-        or len(source_receipt.bindings) != 1
         or len(prepared.evidence_witnesses) != 1
+    ):
+        raise ValueError("record review differs from requested operation or source")
+    return prepared
+
+
+def decode_record_review(
+    packet: dict,
+    *,
+    publication_id: str,
+    intent: wk.WorldChangeIntent,
+    source_receipt,
+    domain_contract,
+    semantic_profile,
+) -> wk.PreparedWorldChange:
+    """Match the sealed review to the requested intent and supplied receipt.
+
+    Dispatch requires a freshly verified active source. For historical
+    recovery Core must verify this receipt before any result is accepted.
+    """
+    prepared = _restore_bound(
+        packet, publication_id=publication_id, intent=intent, source_receipt=source_receipt,
+        domain_contract=domain_contract, semantic_profile=semantic_profile,
+    )
+    publication = source_receipt.publication_receipt
+    if (
+        prepared.expected_parent_revision_id != publication.published_revision_id
+        or prepared.record_parent.header_sha256 != publication.header_sha256
+        or len(source_receipt.bindings) != 1
     ):
         raise ValueError("record review differs from requested operation or source")
     (witness,) = prepared.evidence_witnesses
