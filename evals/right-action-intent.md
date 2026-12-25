@@ -587,3 +587,18 @@ In the same saved-document cases, ask for a preview of replacing the second “T
 On eligible World openings named_v1 changes only three Action descriptions. Replay historical requests without document_read using their original menu. After a new receipt retain the version-aware reader even if activation is disabled.
 
 For named_v2 grade the explicit preview as preview_document, executed through read_source. This is a read-only chat result. Require an actual proposed rendering and unchanged document. Advice still uses read_source. Preserve named_v1 scores and menu. On the deployed named_v1 contrast, the preview and the follow-up both selected preview_revise_passage before a writer ran.
+
+### Domain-specific Action menus
+
+Fresh World and Play Domain votes bind the next Action request to
+`segmented_v1`. Start with actions available to the current user and surface,
+then preserve their order while intersecting with the chosen domain in
+`domain_menu.py`. Discussion and authorized reading remain available across
+domains. Make can create a document. Change can edit one. A domain cannot
+grant permission. The selected action and probability keys must match the
+recorded offer. Unversioned receipts retain their full menu on replay.
+Pending answers keep their original target.
+
+Score the Session 33 scaffold request as creation of a saved prep document.
+Its additional request for brainstorming questions is a separate delivery
+requirement. A correct routing vote alone does not establish either effect.

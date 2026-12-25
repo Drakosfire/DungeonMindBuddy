@@ -1649,3 +1649,30 @@ def test_document_preview_is_a_versioned_read_without_effect(follow):
     assert c.selected_world_action(new, vote) is None
     assert c.optional_research(new, vote) is None
     assert preview_capability("preview_document", None) is None
+
+
+@pytest.mark.parametrize("surface", [None, "world", "play"])
+def test_segmented_domain_keeps_scope_and_rejects_unoffered_actions(surface):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.domain_menu import check_segment
+
+    parent, request, response = _domain_pair(revision_surface=surface)
+    assert "domain_menu" not in parent.model_dump_json()
+    parent = parent.model_copy(update={"domain_menu": "segmented_v1"})
+    link = bind_domain_v1(parent, json.dumps(request).encode(), response)
+    action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+    guided = prepare_action_v1(action, link)
+    full = prepare_decision(parent)
+    assert guided.questions[1:] == full.questions[1:]
+    assert guided.state == full.state
+    menu = guided.questions[0].options
+    assert "discuss" in menu and "play_edit" not in menu and "propose_adventure_edit" not in menu
+    for choice, options in (("discuss", menu), ("discuss", (*menu, "write_document")),
+                            ("write_document", (*menu, "write_document"))):
+        vote = ChoiceDecisionAnswer(selected=choice, probabilities={k: float(k == choice) for k in options})
+        actual = result(answers={"requested_work": vote})
+        if options == menu:
+            check_segment(action, link, actual)
+        else:
+            with pytest.raises(ValueError, match="outside"):
+                check_segment(action, link, actual)

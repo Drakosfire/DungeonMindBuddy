@@ -1195,6 +1195,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
                       read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
+    domain = "imagine"
+    if placement or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
+        domain = "change"
+    elif draft_choice == "preview_prepare_combat":
+        domain = "make"
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
     source_placement = placement in {"source", "split_source", "correct_source"}
@@ -1339,13 +1344,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 names = body["questions"]["domain"]["criteria"]
                 assert len(names) == 7
                 self.domain_state = body["state"]
-                choice = dict(type="choice", choice="imagine", confidence=1.,
-                              probabilities={key: float(key == "imagine") for key in names})
+                choice = dict(type="choice", choice=domain, confidence=1.,
+                              probabilities={key: float(key == domain) for key in names})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
                     usage={"input_tokens":30,"output_tokens":6}, answers={"domain":choice}))
             if "requested_work" in body.get("questions", {}) and hasattr(self, "domain_state"):
                 assert body["state"] == self.domain_state
-                assert body["questions"]["requested_work"]["instructions"].startswith("Requested help: Imagine.")
+                assert body["questions"]["requested_work"]["instructions"].startswith(f"Requested help: {domain.title()}.")
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
@@ -2544,12 +2549,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         scope = experiment is None or experiment[0].get("opening", {}).get("optional_lookup", True)
         assert list(opening["questions"]) == (["requested_work", "source_scope"] if scope else ["requested_work"])
         choices = set(opening["questions"]["requested_work"]["criteria"])
-        assert choices == ({"discuss", "read_source", "editable_chat_drafts", "preview_sky_accent", "preview_theme_accent"} |
+        assert choices == ({"discuss", "read_source", "editable_chat_drafts"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
-            ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
-            ({"revise_passage", "preview_revise_passage", "write_document", "edit_document", "preview_document"} if hosted else set()) |
-            ({"graph_connect", "preview_graph_connect", "inspect_relationship", "how_to_connect",
-              "graph_add", "graph_create_and_connect"} if hosted and surface in ("build", "plan", "workspace") else set()) |
+            ({"inspect_relationship"} if hosted and surface in ("build", "plan", "workspace") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     if session_kind == "review":
         from application_state.agent_conversation.world_session_answers import claim_projector, validate_claims
