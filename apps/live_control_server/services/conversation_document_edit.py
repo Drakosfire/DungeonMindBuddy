@@ -221,7 +221,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     if patch.target == "unresolved":
         return _EditQuestion.TARGET.value, None
     # A previous-result claim must pass the journal's full receipt check.
-    if patch.title != page.title or patch.target not in (kind, "previous"):
+    if patch.title != page.title:
         return _UNAVAILABLE, None
     requests = [turn.user_text, *pending]
     if not _matches_destination(args, page, token, requests, campaigns):
@@ -232,7 +232,9 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         return _EditQuestion.PASSAGE.value, None
     if patch.operation == "unsupported":
         return "I can edit the saved document’s text here. Its metadata and unsaved draft are unchanged.", None
-    selector = patch.target
+    # The writer can name the supplied page, but cannot replace the proof
+    # that located it. Keep the stricter previous-result check at commit.
+    selector = "previous" if kind == "previous" else patch.target
     if selector == "named":
         # A title inside patch content needs independent saved-result proof.
         if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement)):
