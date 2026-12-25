@@ -335,3 +335,34 @@ def test_snapshot_packet_cannot_write_after_conversion(converted):
     replay = api.post(CONFIRM, json=lane.before.model_dump(mode="json"))
     assert replay.status_code == 200, replay.text
     assert replay.json() == {**delivered.json(), "recovered": True}
+
+
+@pytest.mark.parametrize("converted", ["saved", "original", "later", "native"], indirect=True)
+def test_withdrawal_during_child_readback_never_discloses_text(converted, monkeypatch):
+    from apps.live_control_server.services import source_statements as service
+
+    lane, receipt, api, _ = converted
+    snapshot = hasattr(lane, "before")
+    packet = lane.before.model_dump(mode="json") if snapshot else _packet(api, lane.selection.model_dump())
+    bundle = service._checked_bundle
+    opened = []
+
+    def withdraw(*args, **kwargs):
+        result = bundle(*args, **kwargs)
+        opened.append(result["payload"]["quote"])
+        lane.repo.withdraw_native_source(
+            space_id=lane.world.world_id, source_artifact_id=receipt.source_artifact_id,
+            source_revision_id=receipt.source_revision_id,
+        )
+        return result
+
+    monkeypatch.setattr(service, "_checked_bundle", withdraw)
+    refused = api.post(CONFIRM, json=packet)
+    assert opened == [packet["envelope"]["payload"]["quote"]]
+    assert refused.status_code == 409
+    assert opened[0] not in refused.text and lane.selection.meaning not in refused.text
+    if not snapshot:
+        assert refused.json()["detail"]["retry_original_packet"]
+    retry = api.post(CONFIRM, json=packet)
+    assert retry.status_code == 409 and opened[0] not in retry.text
+    assert len(opened) == 1

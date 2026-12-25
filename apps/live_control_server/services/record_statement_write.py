@@ -222,13 +222,17 @@ def _recover(repo, review, saved=None):
     ):
         service._refuse("statement_receipt_invalid", "Statement publication differs from commit")
 
+    support_epoch = None
+
     def bundle(revision, key):
+        nonlocal support_epoch
         child = _Scope(scope.bound, scope.principal, scope.campaign_id, revision)
         with open_record_object_if_active(
             repo.record_database, entity_id=key, expand_related=False, **child.options(key)
         ) as selected:
             if selected is None:
                 service._refuse("statement_receipt_invalid", "Missing statement publication")
+            support_epoch = selected.support.source_view.epoch
             opened = service._checked_bundle(
                 repo, space, revision, scope.campaign_id, key, selected.complete, selected.support
             )
@@ -253,6 +257,13 @@ def _recover(repo, review, saved=None):
     if result["bundle"]["payload"]["proof"] != review.payload["proof"]:
         service._refuse("statement_receipt_invalid", "Saved evidence differs from review")
     scope.allowed()
+    restriction, = document_support_restrictions(
+        space, [(review.receipt.origin, review.payload["clause"]["source_sha256"])]
+    )
+    # The child's repeatable-read transaction can outlive a concurrent
+    # withdrawal. Recheck outside that transaction for both receipt formats.
+    if restriction is False or repo.open_native_source_view(space).epoch != support_epoch:
+        service._refuse("statement_source_invalid", "Statement authority changed during readback")
     return {"status": "committed", "recovered": saved is None, "result": result}
 
 
