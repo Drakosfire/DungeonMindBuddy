@@ -2,6 +2,7 @@
 
 from enum import StrEnum
 from hashlib import sha256
+from typing import Literal
 from unicodedata import category
 
 from application_state.agent_conversation.revision_destination import named_original
@@ -70,6 +71,10 @@ class EditArguments(PatchFields):
     background_campaigns: list[str]
 
 
+class PreviousRecapArguments(EditArguments):
+    destination_source: Literal["instruction", "receipt"]
+
+
 def _anchors(markdown):
     """Use local positions in the body only. Keep the unmodified source for slicing."""
     spans = []
@@ -88,8 +93,8 @@ def _anchors(markdown):
     return spans
 
 
-def _resolve_edit(raw, markdown, spans):
-    args = EditArguments.model_validate(raw)
+def _resolve_edit(raw, markdown, spans, *, contract=EditArguments):
+    args = contract.model_validate(raw)
     first, last = args.first_id, args.last_id
     fields = args.model_dump(include=set(PatchFields.model_fields))
     if args.target != "unresolved" and args.operation in ("before", "after", "replace"):
@@ -105,8 +110,8 @@ def _resolve_edit(raw, markdown, spans):
     return args, patch
 
 
-def _schema():
-    schema = EditArguments.model_json_schema()
+def _schema(contract=EditArguments):
+    schema = contract.model_json_schema()
     for key in ("campaign", "session", "session_literal"):
         schema["properties"][key] = {"type": ["integer" if key == "session" else "string", "null"]}
     for key in ("first_id", "last_id"):
@@ -325,10 +330,18 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 "For a clear edit to that page use previous and copy document.title. "
                 "Do not apply a change meant for a different page."
             )
+        contract = EditArguments
+        if kind == "previous" and token and not pending and decision is None:
+            contract = PreviousRecapArguments
+            instructions += (
+                " Set destination_source to instruction if the GM specifies a campaign or session "
+                "for the edit, even when it conflicts with document. Copy only those supplied qualifiers. "
+                "Use receipt for an unqualified reference to the previous result. Leave its qualifiers null."
+            )
         args, patch = await create.resolve_arguments(action, context, instructions=instructions,
             document_writer=adapter.budget["providerRoles"]["writer"],
-            schema=_schema(), name="edit_document", effort="low",
-            validate=lambda raw: (_resolve_edit(raw, source.markdown, spans), {}))
+            schema=_schema(contract), name="edit_document", effort="low",
+            validate=lambda raw: (_resolve_edit(raw, source.markdown, spans, contract=contract), {}))
     if patch.target == "unresolved":
         return ask_title(_EditQuestion.TARGET)
     # A previous-result claim must pass the journal's full receipt check.
@@ -345,7 +358,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             selector = "previous"
     requests = [turn.user_text, *pending]
     if not _matches_destination(args, page, token, requests, campaigns,
-                                verified_previous=kind == "previous" and args.target == "previous"):
+                                verified_previous=isinstance(args, PreviousRecapArguments)
+                                and args.destination_source == "receipt" and args.target == "previous"):
         if not token:
             return "That document has no matching campaign and session binding. I left it unchanged.", None
         return "That recap doesn’t match the campaign or session. I left it unchanged.", None

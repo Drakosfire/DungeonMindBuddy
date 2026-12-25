@@ -101,6 +101,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         if kwargs.get("name") == "edit_document":
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
+            if "destination_source" in kwargs["schema"]["properties"]:
+                fields["destination_source"] = "instruction"
             reply = {**fields, **edit}
             if "original" in reply:
                 quote = reply.pop("original")
@@ -1762,11 +1764,12 @@ def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
     assert not original.get("undo")
 
 
-@pytest.mark.parametrize("campaign,session,literal,accepted", [
-    ("C20", 32, "32", True), ("C2", 32, "32", False),
-    ("C20", 31, "31", False), ("C20", 32, "31", False),
+@pytest.mark.parametrize("campaign,session,literal,source,accepted", [
+    ("C20", 32, "32", "receipt", True), ("C2", 32, "32", "receipt", False),
+    ("C20", 32, "32", "instruction", False),
+    ("C20", 31, "31", "receipt", False), ("C20", 32, "31", "receipt", False),
 ])
-def test_previous_recap_metadata_echo(chat, monkeypatch, campaign, session, literal, accepted):
+def test_previous_recap_metadata_echo(chat, monkeypatch, campaign, session, literal, source, accepted):
     _bind_campaigns(monkeypatch)
     chat.vote = "write_document"
     chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32,
@@ -1777,8 +1780,10 @@ def test_previous_recap_metadata_echo(chat, monkeypatch, campaign, session, lite
     chat.vote = "edit_document"
     chat.edit = dict(target="previous", title="Crossing", operation="replace", original="dusk",
                      replacement="dawn", requires_recap=False, campaign=campaign,
-                     session=session, session_literal=literal)
-    result = chat.post("workspace", "Apply that correction to the recap.", previous=prior)
+                     session=session, session_literal=literal, destination_source=source)
+    request = ("Apply that correction to the Session 31 recap." if source == "instruction"
+               else "Apply that correction to the recap.")
+    result = chat.post("workspace", request, previous=prior)
     assert ("saved_document" in result) is accepted, result["assistant_text"]
     if accepted:
         assert result["saved_document"]["document_id"] == doc
