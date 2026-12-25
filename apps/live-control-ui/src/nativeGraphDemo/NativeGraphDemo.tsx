@@ -631,7 +631,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const graphRequestGenerationRef = useRef(0);
   const refreshControllerRef = useRef<AbortController | null>(null);
   const mountedOwnerRef = useRef<number | null>(null);
-  const pendingActionRef = useRef<"confirm" | "edit" | null>(null);
+  const pendingActionRef = useRef<{ operationId: string } | null>(null);
   const componentScope = `${mode}:${stateScopeId ?? "default"}`;
   const componentScopeRef = useRef(componentScope);
   const stateScopeIdRef = useRef(stateScopeId);
@@ -873,6 +873,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }, [draftReadyWorldId, graph?.world_id, stateScopeId]);
 
   const setPendingOperation = useCallback((operation: PendingNativeOperation | null, phase: "prepare" | "confirm" = "prepare") => {
+    // A replacement client can complete a save while its earlier read is
+    // still in flight. Only the current operation may hold the action lock.
+    if (pendingActionRef.current?.operationId !== operation?.operation_id) pendingActionRef.current = null;
     pendingRef.current = operation;
     stalePrepareRejectionRef.current = false;
     pendingPhaseRef.current = phase;
@@ -1392,7 +1395,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
   async function commitPrepared(operation: PendingNativeOperation, owner: number | null) {
     if (!ownsOperation(owner, operation.operation_id) || pendingActionRef.current !== null) return;
-    pendingActionRef.current = "confirm";
+    const action = { operationId: operation.operation_id };
+    pendingActionRef.current = action;
     const currentGraph = graphRef.current;
     if (!currentGraph || !safeWriteDraft(currentGraph.world_id, draftRef.current, operation, "confirm", placementIntentRef.current, stateScopeId)) {
       setStorageWarning(true);
@@ -1431,7 +1435,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       setNotice({ kind: "warning", text: `The confirmation response was not verified. The operation stays attached to the same ID; checking its server record now. ${describeError(error)}` });
       await recoverOperation(operation, code, owner);
     } finally {
-      if (pendingActionRef.current === "confirm") pendingActionRef.current = null;
+      if (pendingActionRef.current === action) pendingActionRef.current = null;
     }
   }
 
@@ -1440,7 +1444,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     const owner = mountedOwnerRef.current;
     if (!operation || pendingStatus !== "prepared" || pendingPhase !== "prepare" || pendingPhaseRef.current !== "prepare"
       || !ownsOperation(owner, operation.operation_id) || pendingActionRef.current !== null) return;
-    pendingActionRef.current = "edit";
+    const action = { operationId: operation.operation_id };
+    pendingActionRef.current = action;
     setPendingStatus("checking");
     setNotice({ kind: "info", text: "Refreshing the latest graph before releasing this tab's prepared review…" });
     try {
@@ -1487,7 +1492,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       setPendingStatus("prepared");
       setNotice({ kind: "error", text: `Could not safely release the draft. The prepared review remains available: ${describeError(error)}` });
     } finally {
-      if (pendingActionRef.current === "edit") pendingActionRef.current = null;
+      if (pendingActionRef.current === action) pendingActionRef.current = null;
     }
   }
 

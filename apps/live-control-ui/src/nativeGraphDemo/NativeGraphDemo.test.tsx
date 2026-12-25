@@ -1700,12 +1700,32 @@ describe("NativeGraphDemo", () => {
       await user.click(screen.getByRole("button", { name: "Reload graph" }));
     }
     await screen.findByText("Saved. The current graph is ready.");
-    await act(async () => late.resolve(graph));
     expect(screen.getByRole("button", { name: "Find an object · 4 loaded" })).toBeVisible();
     expect(next.readGraph).toHaveBeenCalledTimes(outcome === "current" ? 1 : 2);
     expect(next.readInitialGraph).not.toHaveBeenCalled();
     expect(next.readChange).not.toHaveBeenCalled();
-    expect(api.confirmChange).toHaveBeenCalledTimes(1);
+    const connection = deferred<Awaited<ReturnType<NonNullable<NativeGraphDemoApi["confirmChange"]>>>>();
+    vi.mocked(api.confirmChange!).mockReturnValueOnce(connection.promise);
+    await user.click(screen.getByRole("button", { name: "Graph tools" }));
+    await user.click(screen.getByRole("button", { name: "Connect", exact: true }));
+    await user.selectOptions(screen.getByLabelText("From"), "entity:mira");
+    await user.selectOptions(screen.getByLabelText("To"), "entity:inn");
+    await user.type(screen.getByLabelText("Relationship"), "visits");
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    expect(api.confirmChange).toHaveBeenCalledTimes(2);
+    const op = vi.mocked(api.prepare).mock.calls[1][0];
+    expect(op).toMatchObject({ kind: "connect", expected_revision_id: createdGraph.revision_id });
+    await act(async () => late.resolve(graph));
+    expect(screen.getByRole("button", { name: "Find an object · 4 loaded" })).toBeVisible();
+    next.readGraph.mockResolvedValueOnce({ ...createdGraph, revision_id: "revision-003", edges: [
+      ...graph.edges, { id: "edge:new", source_id: "entity:mira", target_id: "entity:inn", predicate: "visits" },
+    ] });
+    await act(async () => connection.resolve({ status: "verified_change", operation_id: op.operation_id, change: {
+      kind: "connect", assertion_id: "edge:new", expected_revision_id: createdGraph.revision_id,
+      committed_revision_id: "revision-003", verified_revision_id: "revision-003",
+    } }));
+    expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
+    expect(next.readChange).not.toHaveBeenCalled();
     expect(api.readOperation).not.toHaveBeenCalled();
   });
 
