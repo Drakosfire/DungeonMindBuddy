@@ -1653,7 +1653,7 @@ def test_competing_append(chat, message):
 
 
 @pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated",
-                                  "bare", "unquoted_conflict", "partial_block", "swapped_clause",
+                                  "bare", "unquoted_conflict", "partial_block", "indent", "swapped_clause",
                                   "swapped", "swapped_period", "quoted_target", "fragment", "nested", "alternatives", "outer_single", "corner"])
 def test_competing_append_refuses(chat, case):
     chat.vote = "edit_document"
@@ -1666,6 +1666,8 @@ def test_competing_append_refuses(chat, case):
         message += " See Maelthor."
     if case == "unquoted_conflict":
         message = "Append See Maelthor. to Mirathorn or Maelthor."
+    if case == "indent":
+        message = "Append this to Mirathorn.\n    See Maelthor."
     if case == "partial_block":
         message = "Append this to Mirathorn.\nSee Maelthor.\nKeep going."
     if case in ("bare", "swapped_period", "swapped_clause"):

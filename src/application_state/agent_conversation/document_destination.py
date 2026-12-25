@@ -257,7 +257,7 @@ class LiteralAppend:
             # Compare the typed value to the complete supplied block. An
             # arbitrary substring could be part of the destination clause.
             _, separator, block = message.partition("\n")
-            if not separator or block.strip() != self.text:
+            if not separator or block.strip("\r\n") != self.text:
                 raise Conflict("No complete literal append block")
             fragments = (message,)
         content = _literal_content(self.text)
