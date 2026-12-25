@@ -1,3 +1,4 @@
+import {validQuestion} from "../../api/conversationLibraryApi"
 import {cleanup,fireEvent,render,screen} from '@testing-library/react'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {ConversationWorkbook} from './ConversationWorkbook'
@@ -165,4 +166,19 @@ it('labels an edit destination as a write and sends its title as a bound answer'
   expect(send).not.toHaveBeenCalled()
   fireEvent.click(apply)
   expect(send).toHaveBeenCalledWith('Lantern Check',{action:'text',question_turn:'new'})
+})
+
+it('accepts a preview title without offering to apply an edit',()=>{
+  const send=vi.fn()
+  const question={question_turn:'new',choices:[],surfaces:['build','workspace'],mode:'preview_title',
+    prompt:'Which page?',preview:'Enter the title to see a preview.',consequence:''}
+  expect(validQuestion(question,'new')).toBe(true)
+  expect(validQuestion({...question,consequence:'Save now'},'new')).toBe(false)
+  mount(vi.fn(),{askUser:{question,world:'world',send}})
+  const preview=screen.getByRole('button',{name:'Show preview'})
+  expect(preview).toBeDisabled()
+  expect(screen.queryByRole('button',{name:'Apply edit'})).toBeNull()
+  fireEvent.change(screen.getByLabelText('Document title'),{target:{value:' Riverglass '}})
+  fireEvent.click(preview)
+  expect(send).toHaveBeenCalledWith('Riverglass',{action:'text',question_turn:'new'})
 })

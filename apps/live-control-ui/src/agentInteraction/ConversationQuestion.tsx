@@ -70,6 +70,7 @@ export function ChoiceQuestion({question, options, disabled, onReply, choiceUnav
     return ()=>onDraft(turn,false)
   },[writing,turn,onDraft])
   const choiceId = useId()
+  const previewing = askUser?.question.mode === 'preview_title'
   const editing = askUser?.question.mode === 'edit_title'
   const searching = askUser?.question.mode === 'search'
   return <fieldset className="conversation-workbook" disabled={disabled || (!onReply && !askUser)}>
@@ -87,16 +88,16 @@ export function ChoiceQuestion({question, options, disabled, onReply, choiceUnav
       })}
     </div>
     {choiceUnavailable && !disabled && <p>{choiceUnavailable}</p>}
-    <WorkbookTextArea aria-label={editing ? "Document title" : searching ? "Search hint" : "Your answer"}
+    <WorkbookTextArea aria-label={editing || previewing ? "Document title" : searching ? "Search hint" : "Your answer"}
       maxLength={searching ? 256 : undefined}
-      placeholder={editing ? "Exact title of the saved document" : searching ? "Name or distinguishing detail" : "Or write your own answer"} value={answer}
+      placeholder={editing || previewing ? "Exact title of the saved document" : searching ? "Name or distinguishing detail" : "Or write your own answer"} value={answer}
       onChange={event => setAnswer(event.target.value)} />
     <button type="button" disabled={!answer.trim() || !!choiceUnavailable}
       onClick={()=>{
         if (!askUser) return onReply?.({answers:[answer.trim()]})
         const accepted=askUser.send(answer.trim(), {question_turn:askUser.question.question_turn, action:searching?'search':'text'})
         if (accepted===true) setAnswer('')
-      }}>{editing?'Apply edit':searching?'Search again':'Send answer'}</button>
+      }}>{previewing?'Show preview':editing?'Apply edit':searching?'Search again':'Send answer'}</button>
     {askUser && <button type="button" onClick={()=>askUser.send('Cancel request',
       {question_turn:askUser.question.question_turn, action:'cancel'})}>Cancel request</button>}
   </fieldset>
