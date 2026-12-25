@@ -1875,3 +1875,19 @@ def test_named_recap_metadata_echo(chat, monkeypatch, mode):
     else:
         assert result["saved_document"]["document_id"] == doc
         assert chat.read(doc).markdown == NEW
+
+
+@pytest.mark.parametrize("prior,accepted", [("Use C20", True), ("Use this campaign", False)])
+def test_append_campaign_requires_gm_provenance(prior, accepted):
+    from apps.live_control_server.services import conversation_document_edit as edit
+
+    title, text = "Session 31 - Crossing", "See Maelthor in C20."
+    page = SimpleNamespace(title=title, metadata=SimpleNamespace(recap_campaign_id="C20", recap_session=31))
+    patch = edit.EditArguments(target="named", title=title, operation="append", replacement=text,
+                               first_id=None, last_id=None, requires_recap=False, campaign="C20",
+                               session=31, session_literal="Session 31", background_campaigns=[])
+    literal = edit.LiteralAppend({uuid4(): title, uuid4(): "Maelthor"}, title, text)
+    assert edit._matches_destination(
+        patch, page, True, [f"In “{title}”, append exactly:\n{text}"], ["C20", "C2"],
+        literal=literal, exchanges=[dict(earlier_request=prior, earlier_reply="C20")],
+    ) is accepted
