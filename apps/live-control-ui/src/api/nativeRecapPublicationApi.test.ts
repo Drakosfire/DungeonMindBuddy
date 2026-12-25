@@ -14,30 +14,39 @@ it.each(['world','space','source','revision','candidate','admission','epoch'])('
 it('derives non-BMP and CRLF witness bytes, not UTF16 or display offsets',async()=>{const w=await witnessFromLines(s,1,1,'Ari');expect(w).toEqual({startByte:5,endByte:8,text:'Ari',sha256:await sha256('Ari')});});
 it('allows a deliberate proper subrange on a one-line source but refuses full context interval and duplicates',async()=>{s.sourceMarkdown='Ari arrived.';s.sourceSha256=await sha256(s.sourceMarkdown);await expect(witnessFromLines(s,1,1,s.sourceMarkdown)).rejects.toThrow('whole-body');expect((await witnessFromLines(s,1,1,'Ari')).endByte).toBe(3);s.sourceMarkdown='Ari Ari';s.sourceSha256=await sha256(s.sourceMarkdown);await expect(witnessFromLines(s,1,1,'Ari')).rejects.toThrow('exactly once');});
 it('refuses source hash drift, stale line bounds and broken surrogate boundaries',async()=>{await expect(witnessFromLines({...s,sourceMarkdown:s.sourceMarkdown+'tail'},1,1,'Ari')).rejects.toThrow();await expect(witnessFromLines(s,2,2,'Ari')).rejects.toThrow('bounds');await expect(witnessFromLines(s,1,1,'\ud83d')).rejects.toThrow();});
-it.each(['none','space','parent','source','admission','count','range','hash','binding'])('extension validates actual Core receipt fields (%s)',async damage=>{
+it.each(['none','space','parent','source','admission','count','range','hash','binding','unchanged','skipped','self'])('extension validates actual Core receipt fields (%s)',async damage=>{
  const w=await witnessFromLines(s,1,1,'Ari'),request=buildExtension(s,context(),w,'extension:stable','2026-11-19T00:00:00Z');
- const receipt={schema_version:'dm_native_source_evidence_extension_receipt_v1',space_id:'native',extension_id:request.extension_id,original_admission_id:request.original_admission_id,original_admission_sha256:'c'.repeat(64),intent_sha256:'d'.repeat(64),source_artifact_id:'native-source',source_revision_id:'native-revision',source_authority_epoch:4,bindings:[{client_ref:request.spans[0].client_ref,span_id:'span',evidence_ref_id:'evidence'}],proofs:[{schema_version:'dm_native_utf8_span_v1',source_revision_id:'native-revision',span_id:'span',evidence_ref_id:'evidence',start_byte:5,end_byte:8,slice_sha256:w.sha256}],publication_receipt:{schema_version:'dm_knowledge_publication_receipt_v1',command_sha256:'a'.repeat(64),graph_payload_sha256:'b'.repeat(64),status:'published',space_id:'native',publication_id:request.extension_id,expected_parent_revision_id:'rev:parent',published_revision_id:'rev:extended'}};
+ const receipt={schema_version:'dm_native_source_evidence_extension_receipt_v1',space_id:'native',extension_id:request.extension_id,original_admission_id:request.original_admission_id,original_admission_sha256:'c'.repeat(64),intent_sha256:'d'.repeat(64),source_artifact_id:'native-source',source_revision_id:'native-revision',source_authority_epoch:5,bindings:[{client_ref:request.spans[0].client_ref,span_id:'span',evidence_ref_id:'evidence'}],proofs:[{schema_version:'dm_native_utf8_span_v1',source_revision_id:'native-revision',span_id:'span',evidence_ref_id:'evidence',start_byte:5,end_byte:8,slice_sha256:w.sha256}],publication_receipt:{schema_version:'dm_knowledge_publication_receipt_v1',command_sha256:'a'.repeat(64),graph_payload_sha256:'b'.repeat(64),status:'published',space_id:'native',publication_id:request.extension_id,expected_parent_revision_id:'rev:parent',published_revision_id:'rev:extended'}};
+ if(damage==='unchanged')receipt.source_authority_epoch=4;
+ if(damage==='skipped')receipt.source_authority_epoch=6;
+ if(damage==='self')receipt.publication_receipt.published_revision_id=request.expected_parent_revision_id;
  if(damage==='space')receipt.space_id='foreign';if(damage==='parent')receipt.publication_receipt.expected_parent_revision_id='rev:other';if(damage==='source')receipt.source_revision_id='other';if(damage==='admission')receipt.original_admission_id='other';if(damage==='count')receipt.proofs=[];if(damage==='range')receipt.proofs[0].start_byte=0;if(damage==='hash')receipt.proofs[0].slice_sha256='f'.repeat(64);if(damage==='binding')receipt.bindings[0].evidence_ref_id='other';
  respond({status:'committed',receipt});if(damage==='none')await expect(extendEvidence(s,request)).resolves.toHaveProperty('status','committed');else await expect(extendEvidence(s,request)).rejects.toThrow();
  expect(JSON.parse(String(vi.mocked(authenticatedApiFetch).mock.calls[0][1]?.body))).toEqual(request);
 });
 it.each(['none','body','epoch','schema','mixed','downgrade','status','header','child','command',
-  'change','parent','span','foreign'])('checks the record extension reply (%s)', async damage => {
+  'change','parent','span','foreign','self','substitution','origin'])('checks the record extension reply (%s)', async damage => {
   const w = await witnessFromLines(s, 1, 1, 'Ari');
   const request = buildExtension(s, context(), w, 'extension:stable', '2026-11-19T00:00:00Z');
   const publication = {
     schema_version: 'dm_knowledge_publication_receipt_v2', status: 'published',
     space_id: s.nativeWorldId, publication_id: request.extension_id,
-    header_sha256: 'a'.repeat(64), change_sha256: 'b'.repeat(64), command_sha256: 'c'.repeat(64),
+    header_sha256: 'a'.repeat(64), change_sha256: 'b'.repeat(64),
+    // Generated by Core RecordExtensionProof.command_sha256 for the exact UTF-8 fixture.
+    command_sha256: '72bd85005ac9deb391c5a80dace89f9626e4646b2ae007f4c69ce0e228440773',
     expected_parent_revision_id: request.expected_parent_revision_id,
     published_revision_id: 'rev:' + 'a'.repeat(32),
   };
-  const binding = {client_ref: request.spans[0].client_ref, span_id: 'span', evidence_ref_id: 'ev'};
+  const binding = {
+    client_ref: request.spans[0].client_ref,
+    span_id: 'span:0c9703ecc7d755223bb74330266835f7069c0c2a31889dbd6205a962bc79d9e9',
+    evidence_ref_id: 'ev:b31443c73abc886795c362ef24dd04ada6807700781b6df54346a15c82c7d62f',
+  };
   const receipt = {
     schema_version: 'dm_native_source_evidence_extension_receipt_v2',
     space_id: s.nativeWorldId, extension_id: request.extension_id,
     original_admission_id: request.original_admission_id, original_admission_sha256: 'd'.repeat(64),
-    intent_sha256: 'e'.repeat(64), origin: null, body_sha256: request.expected_body_sha256,
+    intent_sha256: 'e'.repeat(64), origin: {namespace: 'test', object_id: 'Ari 🗺', revision_id: 'v1'}, body_sha256: request.expected_body_sha256,
     source_artifact_id: request.source_artifact_id, source_revision_id: request.source_revision_id,
     source_authority_epoch: request.expected_source_authority_epoch + 1,
     bindings: [binding], publication_receipt: publication,
@@ -45,6 +54,9 @@ it.each(['none','body','epoch','schema','mixed','downgrade','status','header','c
       span_id: binding.span_id, evidence_ref_id: binding.evidence_ref_id, start_byte: w.startByte,
       end_byte: w.endByte, slice_sha256: w.sha256}],
   };
+  if (damage === 'self') request.expected_parent_revision_id = publication.expected_parent_revision_id = publication.published_revision_id;
+  if (damage === 'substitution') publication.command_sha256 = 'f'.repeat(64);
+  if (damage === 'origin') receipt.origin.revision_id = 'other';
   if (damage === 'body') receipt.body_sha256 = 'f'.repeat(64);
   if (damage === 'epoch') receipt.source_authority_epoch++;
   if (damage === 'schema') publication.schema_version = 'dm_knowledge_publication_receipt_v1';
