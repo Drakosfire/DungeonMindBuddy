@@ -1,7 +1,7 @@
 """PostgreSQL checks from a retained capability claim through World turn readback."""
 from dataclasses import replace
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -364,6 +364,9 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         interrupted = _outcome(world_chat.client, WORLD, key).json()["saved_turn"]
         assert interrupted["status"] == "interrupted"
         assert "prepared_roster" not in interrupted
+        trace, = AgentConversationService().list_context_trace_attempts(
+            world_id=WORLD, turn_id=UUID(interrupted["turn_id"]))
+        assert [e.code for e in trace.observations if e.kind == "failure"] == ["conversation_access_unavailable"]
         followup(interrupted, None)
         return
     if case in ("saving", "saving_choice", "no_save", "edited", "other_card", "other_save"):
