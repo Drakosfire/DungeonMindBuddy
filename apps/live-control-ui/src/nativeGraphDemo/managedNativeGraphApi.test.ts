@@ -797,6 +797,39 @@ describe("managed change receipts", () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
+  it.each(["confirmChange", "readChange"] as const)("rejects contradictory legacy commits in %s", async method => {
+    const saved = envelope({ status: "committed", operation_id: create.operation_id,
+      graph: graphEnvelope("revision-3"), created_node_id: "entity:lina" });
+    const { client, fetcher } = await setup({ ...saved, graph: graphEnvelope(create.expected_revision_id) }, saved, saved);
+    const request = client.api[method]!;
+    await expect(request(create)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    await expect(request({
+      ...create, kind: "connect", source_id: "entity:lina", target_id: "entity:old", predicate: "visited",
+    })).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    await expect(request({
+      ...create, kind: "create_and_connect", existing_id: "entity:lina", new_object_end: "source", predicate: "visited",
+    })).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("maps a lost confirmation without a retry", async () => {
+    const { client, fetcher } = await setup();
+    fetcher.mockRejectedValueOnce(new TypeError("connection lost"));
+    await expect(client.api.confirmChange!(create)).rejects.toMatchObject({ code: "network_error", status: 0 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats a canceled recovery as a World change on invalidation", async () => {
+    const { client, fetcher } = await setup();
+    fetcher.mockImplementationOnce((_, init: RequestInit) => new Promise((_, reject) => {
+      init.signal!.addEventListener("abort", () => reject(new DOMException("Canceled", "AbortError")));
+    }));
+    const result = client.api.readChange!(create);
+    client.invalidate();
+    await expect(result).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects replies after the selected World is invalidated", async () => {
     const { client, fetcher } = await setup();
     let release!: (value: Response) => void;

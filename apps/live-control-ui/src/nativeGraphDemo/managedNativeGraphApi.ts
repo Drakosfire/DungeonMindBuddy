@@ -564,11 +564,25 @@ export function createManagedNativeGraphApi(
     }
     const operation = { ...input };
     const started = generation;
-    const { response, body } = await send(path, {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Buddy-Graph-Response": "change-v1" },
-      body: JSON.stringify({ managed_world_id: managedWorldId, operation_id: operation.operation_id }),
-    }, started);
+    let reply: Awaited<ReturnType<typeof send>>;
+    try {
+      reply = await send(path, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-Buddy-Graph-Response": "change-v1" },
+        body: JSON.stringify({ managed_world_id: managedWorldId, operation_id: operation.operation_id }),
+      }, started);
+    } catch (error) {
+      if (invalidated || started !== generation) {
+        throw invalidManagedGraph("The selected World changed during the graph operation.");
+      }
+      if (error instanceof NativeGraphDemoApiError || isAbortError(error)) throw error;
+      throw new NativeGraphDemoApiError(
+        error instanceof Error ? error.message : "The managed graph service could not be reached.",
+        "network_error",
+        0,
+      );
+    }
+    const { response, body } = reply;
     if (!response.ok) return throwManagedResponseError(response, body);
     if (!isRecord(body) || body.operation_id !== operation.operation_id) {
       throw invalidManagedGraph("The saved operation could not be verified.");
@@ -583,7 +597,14 @@ export function createManagedNativeGraphApi(
     }
     const mapped = body.graph === undefined ? body : withGraph(body, managedWorldId, binding);
     const result = parse(mapped, operation.operation_id);
-    if (result.status === "committed" && result.graph) registerSnapshot(result.graph, started);
+    if (result.status === "committed") {
+      if (result.graph?.revision_id === operation.expected_revision_id
+        || (body.created_node_id !== undefined && (operation.kind === "connect"
+          || operation.kind === "create_and_connect" && body.created_node_id === operation.existing_id))) {
+        throw invalidManagedGraph("The saved result conflicts with the requested change.");
+      }
+      if (result.graph) registerSnapshot(result.graph, started);
+    }
     return result;
   }
 
