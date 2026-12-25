@@ -22,6 +22,7 @@ import {
   type NativePrepareRequest,
   type OperationLookupResult,
   type PrepareResult,
+  type VerifiedGraphChange,
 } from "./nativeGraphDemoApi";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
 import { nativeGraphPresentation } from "./nativeGraphPresentation";
@@ -66,6 +67,11 @@ interface DemoFormDraft {
 }
 
 type PendingNativeOperation = NativePrepareRequest;
+
+interface SavedGraphRead {
+  readonly receipt: VerifiedGraphChange;
+  readonly worldId: string;
+}
 
 interface StoredDraftEnvelope {
   readonly version: 1;
@@ -369,6 +375,7 @@ interface NativeGraphDemoContextProps {
   readonly loading: boolean;
   readonly refreshing: boolean;
   readonly hasPendingOperation: boolean;
+  readonly saveVerified: boolean;
   readonly pendingStatus: PendingStatus;
   readonly hasPlacementIntent: boolean;
   readonly onPanelChange: (panel: EmbeddedPanel) => void;
@@ -392,6 +399,7 @@ function NativeGraphDemoContext({
   loading,
   refreshing,
   hasPendingOperation,
+  saveVerified,
   pendingStatus,
   hasPlacementIntent,
   onPanelChange,
@@ -476,13 +484,14 @@ function NativeGraphDemoContext({
         }
       }}>
         <SurfaceContextValue className="native-demo-context__identity" title={identity}>{identity}</SurfaceContextValue>
+        {saveVerified ? <SurfaceContextStatus tone="neutral">Saved</SurfaceContextStatus> :
         <SurfaceContextAction className="native-demo-context__status-action" disabled={!graph} aria-pressed={activePanel === "info"}
           title={graph ? `${graph.nodes.length} loaded objects · ${graph.edges.length} listed relationships. Open graph information.` : status}
           onClick={() => onPanelChange(activePanel === "info" ? null : "info")}>
           <SurfaceContextStatus tone={!graph && !loading ? "error" : hasPendingOperation || completeness?.status === "partial" ? "warning" : "neutral"}>
             {refreshing ? "Refreshing…" : status}{completeness?.status === "partial" && (refreshing || status !== "Partial native read") ? " · partial read" : ""}
           </SurfaceContextStatus>
-        </SurfaceContextAction>
+        </SurfaceContextAction>}
         {hasPlacementIntent ? <SurfaceContextBadge className="native-demo-context__placement">Placement ready</SurfaceContextBadge> : null}
         <SurfaceContextPopover open={menu === "find"} onOpenChange={(open) => setMenu(open ? "find" : null)} title="Find an object"
           trigger={<SurfaceContextAction disabled={!graph} aria-haspopup="dialog" data-graph-menu="find" aria-label={`Find an object${graph ? ` · ${graph.nodes.length} loaded` : ""}`} aria-expanded={menu === "find"} onClick={() => setMenu(menu === "find" ? null : "find")}>Find</SurfaceContextAction>}>
@@ -503,7 +512,7 @@ function NativeGraphDemoContext({
         </SurfaceContextPopover>
       </div>
     </SurfaceContextModule>
-  ), [activePanel, canRefresh, completeness, dismissMenu, graph, hasPendingOperation, hasPlacementIntent, identity, loading, menu, neighborhoodContent, onControlsHost, onExport, onPanelChange, onRefresh, refreshing, searchContent, status]);
+  ), [activePanel, canRefresh, completeness, dismissMenu, graph, hasPendingOperation, saveVerified, hasPlacementIntent, identity, loading, menu, neighborhoodContent, onControlsHost, onExport, onPanelChange, onRefresh, refreshing, searchContent, status]);
 
   useSurfaceContextContribution({
     id: "buddy-native-graph-playground",
@@ -544,6 +553,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const nodesById = useMemo(() => new Map(graphNodes?.map((node) => [node.id, node])), [graphNodes]);
   const graphRef = useRef<NativeGraph | null>(null);
   const [loading, setLoading] = useState(true);
+  const [savedRead, setSavedRead] = useState<SavedGraphRead | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [chronologyRefresh, setChronologyRefresh] = useState(0);
   const [draft, setDraft] = useState<DemoFormDraft>(EMPTY_DRAFT);
@@ -630,6 +640,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     graphRequestGenerationRef.current += 1;
     graphRef.current = null;
     setGraph(null);
+    setSavedRead(null);
     setLoading(true);
     setRefreshing(false);
     draftRef.current = EMPTY_DRAFT;
@@ -842,6 +853,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     if (!ownsMount(owner) || requestGeneration !== graphRequestGenerationRef.current) return false;
     graphRef.current = nextGraph;
     setGraph(nextGraph);
+    setSavedRead(null);
     setNotice(null);
     return true;
   }
@@ -873,14 +885,61 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     graphRequestGenerationRef.current += 1;
     graphRef.current = nextGraph;
     setGraph(nextGraph);
+    setSavedRead(null);
     setNotice(null);
   }, []);
+
+  function lookupOperation(operation: PendingNativeOperation) {
+    return mode === "managed" && api.readChange
+      ? api.readChange(operation) : api.readOperation(operation.operation_id);
+  }
+
+  // A verified save survives a failed display read. Never turn this into
+  // an uncertain write or reuse the old graph after visibility has changed.
+  async function readSavedGraph(saved: SavedGraphRead, operation: PendingNativeOperation, owner: number | null) {
+    if (!ownsOperation(owner, operation.operation_id)) return;
+    const { receipt, worldId } = saved;
+    const request = ++graphRequestGenerationRef.current;
+    setSavedRead(saved);
+    setPendingStatus("checking");
+    setReviewSummary(null);
+    setPendingErrorCode(null);
+    setNotice(null);
+    graphRef.current = null;
+    setGraph(null);
+    setLoading(true);
+    try {
+      const current = await api.readGraph();
+      if (!ownsOperation(owner, operation.operation_id) || graphRequestGenerationRef.current !== request) return;
+      const change = receipt.change;
+      if (current.world_id !== worldId || current.revision_id === operation.expected_revision_id
+        || (change && current.revision_id === change.committed_revision_id
+          && change.verified_revision_id !== change.committed_revision_id)) {
+        throw new Error("The graph does not reflect the verified save.");
+      }
+      const nodeId = change && "created_node_id" in change ? change.created_node_id : null;
+      installServerGraph(current);
+      setLoading(false);
+      await clearRecoveredOperation("Saved. The current graph is ready.", owner, operation, current, true, nodeId);
+    } catch (error) {
+      if (!ownsOperation(owner, operation.operation_id) || graphRequestGenerationRef.current !== request) return;
+      setLoading(false);
+      const accessDenied = isGraphAccessDenied(error);
+      setNotice({ kind: "warning", accessDenied, text: "The change was saved." });
+    }
+  }
+
+  async function finishChange(receipt: VerifiedGraphChange, operation: PendingNativeOperation, owner: number | null) {
+    const current = graphRef.current;
+    if (!current || receipt.operation_id !== operation.operation_id) throw new Error("The graph operation changed.");
+    await readSavedGraph({ receipt, worldId: current.world_id }, operation, owner);
+  }
 
   const recoverOperation = useCallback(async (operation: PendingNativeOperation, priorErrorCode: string | null = null, owner: number | null = mountedOwnerRef.current) => {
     if (!ownsOperation(owner, operation.operation_id)) return;
     setPendingStatus("checking");
     try {
-      const lookup = await api.readOperation(operation.operation_id);
+      const lookup = await lookupOperation(operation);
       if (!ownsOperation(owner, operation.operation_id)) return;
       await applyOperationLookup(lookup, operation, priorErrorCode, owner);
     } catch (error) {
@@ -891,7 +950,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     }
   // Function declarations below are hoisted so the single recovery path can be shared by mount and buttons.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
+  }, [api, mode]);
 
   function applyCreatedNodePlacement(operation: PendingNativeOperation, committedGraph: NativeGraph, placement: StoredPlacementIntent | null, createdNodeId: string | null): string | null {
     if (operation.kind !== "create_object" || !placement || placement.operation_id !== operation.operation_id) return null;
@@ -971,8 +1030,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setNotice(placementNotice ? { kind: "warning", text: `${message} ${placementNotice}` } : { kind: "success", text: message });
   }
 
-  async function applyOperationLookup(lookup: OperationLookupResult, operation: PendingNativeOperation, priorErrorCode: string | null = null, owner: number | null = mountedOwnerRef.current) {
+  async function applyOperationLookup(lookup: OperationLookupResult | VerifiedGraphChange, operation: PendingNativeOperation, priorErrorCode: string | null = null, owner: number | null = mountedOwnerRef.current) {
     if (!ownsOperation(owner, operation.operation_id)) return;
+    if (lookup.status === "verified_change") return finishChange(lookup, operation, owner);
     if (lookup.status === "prepared") {
       setPendingStatus("prepared");
       setPendingErrorCode(null);
@@ -1330,9 +1390,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setPendingStatus("checking");
     setNotice({ kind: "info", text: mode === "managed" ? "Saving the graph change in DungeonMind…" : "Confirming the reviewed operation in DungeonMind…" });
     try {
-      const result = await api.confirm(operation.operation_id);
+      const result = mode === "managed" && api.confirmChange
+        ? await api.confirmChange(operation) : await api.confirm(operation.operation_id);
       if (!ownsOperation(owner, operation.operation_id)) return;
-      if (result.status === "committed") {
+      if (result.status === "verified_change") {
+        await finishChange(result, operation, owner);
+      } else if (result.status === "committed") {
         installServerGraph(result.graph);
         await clearRecoveredOperation(`${operationName(operation)} is committed. The graph below is the server readback.`, owner, operation, result.graph, true, createdNodeIdFromResult(result));
       } else if (result.status === "rejected") {
@@ -1366,7 +1429,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setPendingStatus("checking");
     setNotice({ kind: "info", text: "Refreshing the latest graph before releasing this tab's prepared review…" });
     try {
-      const before = await api.readOperation(operation.operation_id);
+      const before = await lookupOperation(operation);
       if (!ownsOperation(owner, operation.operation_id)) return;
       if (before.status !== "prepared") {
         await applyOperationLookup(before, operation, null, owner);
@@ -1381,7 +1444,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         return;
       }
       if (!installReadGraph(latestGraph, graphRequest, owner)) return;
-      const after = await api.readOperation(operation.operation_id);
+      const after = await lookupOperation(operation);
       if (!ownsOperation(owner, operation.operation_id)) return;
       if (after.status !== "prepared") {
         await applyOperationLookup(after, operation, null, owner);
@@ -1424,7 +1487,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setPendingStatus("checking");
     setNotice({ kind: "info", text: "Verifying that the old operation is safe to leave before refreshing the graph…" });
     try {
-      const lookup = await api.readOperation(operation.operation_id);
+      const lookup = await lookupOperation(operation);
       if (!ownsOperation(owner, operation.operation_id)) return;
       const stillSafeToStartFresh = lookup.status === "rejected" && lookup.code === "stale_revision"
         || lookup.status === "not_found" && definitiveStalePrepare;
@@ -1650,6 +1713,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       loading={loading}
       refreshing={refreshing}
       hasPendingOperation={Boolean(pendingOperation)}
+      saveVerified={Boolean(savedRead)}
       pendingStatus={pendingStatus}
       hasPlacementIntent={Boolean(placementIntent)}
       onPanelChange={handleEmbeddedPanelChange}
@@ -1751,7 +1815,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
       {embeddedContext}
       <h1 className={embedded ? "native-demo-sr-only" : undefined}>{embedded ? mode !== "playground" || worldTitle ? `${worldTitle?.trim() || "Shared World"} graph` : "Buddy graph playground" : ""}</h1>
-      <div className="native-demo-loading" role="status">Opening the DungeonMind graph…</div>
+      <div className="native-demo-loading" role="status">{savedRead ? "Saved. Loading the current graph…" : "Opening the DungeonMind graph…"}</div>
     </main>;
   }
 
@@ -1763,11 +1827,17 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         {embeddedContext}
         <section className="native-demo-error-card" aria-labelledby="native-demo-title">
           <p className="native-demo-kicker">{embedded ? mode !== "playground" || worldTitle ? `BUDDY · ${worldTitle?.trim() || "SHARED WORLD"}` : "BUDDY · GRAPH PLAYGROUND" : "DUNGEONMIND · NATIVE GRAPH"}</p>
-          <h1 id="native-demo-title">{accessDenied ? "Graph access unavailable" : "The graph is not available yet"}</h1>
-          <p role="alert">{notice?.text ?? (embedded ? mode === "managed" ? `Buddy could not open ${worldTitle?.trim() || "the selected World"} right now.` : "Buddy could not open the private playground right now." : "The isolated DungeonMind service has not returned a graph.")}</p>
+          <h1 id="native-demo-title">{accessDenied ? "Graph access unavailable" : savedRead ? "Graph refresh failed" : "The graph is not available yet"}</h1>
+          <p role="alert">{savedRead
+            ? accessDenied ? "The change was saved. Graph access is unavailable."
+              : "The change was saved. Retry loading the graph to continue editing."
+            : notice?.text ?? (embedded ? mode === "managed" ? `Buddy could not open ${worldTitle?.trim() || "the selected World"} right now.` : "Buddy could not open the private playground right now." : "The isolated DungeonMind service has not returned a graph.")}</p>
           <div className="native-demo-error-actions">
-            {mode !== "managed" || stateScopeId ? <button className="native-demo-button native-demo-button--light" type="button" onClick={() => void refreshGraph()} disabled={refreshing}>
-              {refreshing ? "Checking…" : "Try again"}
+            {mode !== "managed" || stateScopeId ? <button className="native-demo-button native-demo-button--light" type="button" onClick={() => {
+              if (savedRead && pendingOperation) void readSavedGraph(savedRead, pendingOperation, mountedOwnerRef.current);
+              else void refreshGraph();
+            }} disabled={refreshing}>
+              {refreshing ? "Checking…" : savedRead ? "Reload graph" : "Try again"}
             </button> : null}
             {mode === "managed" && stateScopeId && openBuildHref && !accessDenied ? (
               <a className="native-demo-button native-demo-button--light" href={openBuildHref} onClick={interceptPrimaryNavigationClick}>Open Build</a>

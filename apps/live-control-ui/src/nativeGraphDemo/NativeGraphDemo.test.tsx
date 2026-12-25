@@ -9,7 +9,7 @@ import * as explorer from "./graphNodeExplorerModel";
 import * as presentation from "./nativeGraphPresentation";
 import * as projection from "../localWorld/worldGraphCanvas/graphProjection";
 import { NativeGraphDemo, type NativeGraphDemoProps } from "./NativeGraphDemo";
-import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi, type OperationLookupResult, type PrepareResult } from "./nativeGraphDemoApi";
+import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi, type NativePrepareRequest, type OperationLookupResult, type PrepareResult } from "./nativeGraphDemoApi";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
 import { SurfaceContextHost, SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 
@@ -1636,6 +1636,118 @@ describe("NativeGraphDemo", () => {
     const operationId = prepare.mock.calls[0][0].operation_id;
     expect(api.confirm).toHaveBeenCalledExactlyOnceWith(operationId);
     expect(api.readOperation).toHaveBeenCalledExactlyOnceWith(operationId);
+  });
+
+  function savedCreate(operation: NativePrepareRequest) {
+    return {
+      status: "verified_change", operation_id: operation.operation_id,
+      change: {
+        kind: "create_object", created_node_id: "entity:mira",
+        expected_revision_id: graph.revision_id, committed_revision_id: createdGraph.revision_id,
+        verified_revision_id: createdGraph.revision_id,
+      },
+    } as const;
+  }
+
+  it("announces a verified save before readback and retries only the display after failure", async () => {
+    const user = userEvent.setup();
+    const refresh = deferred<NativeGraph>();
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockReturnValueOnce(refresh.promise).mockResolvedValueOnce(createdGraph),
+      confirmChange: vi.fn(async operation => savedCreate(operation)), readChange: vi.fn(),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    expect(await screen.findByText("Saved. Loading the current graph…")).toBeVisible();
+    expect(screen.queryByText("Mira")).toBeNull();
+    await act(async () => refresh.reject(new Error("lost display")));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The change was saved");
+    expect(screen.queryByRole("button", { name: "Check status" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Reload graph" }));
+    expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
+    expect(api.confirmChange).toHaveBeenCalledExactlyOnceWith(vi.mocked(api.prepare).mock.calls[0][0]);
+    expect(api.readGraph).toHaveBeenCalledTimes(3);
+    expect(api.prepare).toHaveBeenCalledTimes(1);
+    expect(api.readChange).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+  });
+
+  it("retains a verified save if the workspace refresh supersedes readback and fails", async () => {
+    const user = userEvent.setup();
+    const late = deferred<NativeGraph>();
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockReturnValueOnce(late.promise),
+      confirmChange: vi.fn(async operation => savedCreate(operation)),
+    });
+    const view = renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Graph tools" }));
+    await user.click(screen.getByRole("button", { name: "Add object" }));
+    await user.type(screen.getByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await screen.findByText("Saved. Loading the current graph…");
+    const next = { ...api, readGraph: vi.fn().mockRejectedValueOnce(new Error("unavailable")).mockResolvedValueOnce(createdGraph) };
+    view.rerender(<SurfaceContextProvider>
+      <header className="app-chrome-header"><SurfaceContextHost /></header>
+      <NativeGraphDemo api={next} mode="managed" stateScopeId="managed:test" embedded />
+    </SurfaceContextProvider>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The change was saved");
+    await user.click(screen.getByRole("button", { name: "Reload graph" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    await act(async () => late.resolve(graph));
+    expect(screen.getByRole("button", { name: "Find an object · 4 loaded" })).toBeVisible();
+    expect(api.confirmChange).toHaveBeenCalledTimes(1);
+    expect(api.readOperation).not.toHaveBeenCalled();
+  });
+
+  it("recovers a lost Add by ID then connects from its verified readback revision", async () => {
+    const user = userEvent.setup();
+    const linked = { ...createdGraph, revision_id: "revision-003", edges: [...graph.edges, {
+      id: "edge:new", source_id: "entity:mira", target_id: "entity:inn", predicate: "visits",
+    }] };
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce(createdGraph).mockResolvedValueOnce(linked),
+      confirmChange: vi.fn().mockRejectedValueOnce(new Error("connection lost"))
+        .mockImplementationOnce(async op => ({ status: "verified_change", operation_id: op.operation_id, change: {
+          kind: "connect", assertion_id: "edge:new", expected_revision_id: createdGraph.revision_id,
+          committed_revision_id: linked.revision_id, verified_revision_id: linked.revision_id,
+        } })),
+      readChange: vi.fn(async operation => savedCreate(operation)),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    await user.selectOptions(screen.getByLabelText("From"), "entity:mira");
+    await user.selectOptions(screen.getByLabelText("To"), "entity:inn");
+    await user.type(screen.getByLabelText("Relationship"), "visits");
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    const requests = vi.mocked(api.prepare).mock.calls.map(([op]) => op);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ kind: "connect", source_id: "entity:mira", expected_revision_id: createdGraph.revision_id });
+    expect(api.readChange).toHaveBeenCalledExactlyOnceWith(requests[0]);
+    expect(vi.mocked(api.confirmChange!).mock.calls).toEqual(requests.map(op => [op]));
+    expect(api.readOperation).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+  });
+
+  it.each(["access", "world", "stale"])("keeps the old graph hidden on %s failure after a withheld save", async reason => {
+    const user = userEvent.setup();
+    const read = vi.fn().mockResolvedValueOnce(graph);
+    if (reason === "access") read.mockRejectedValueOnce(new NativeGraphDemoApiError("Denied", "owned_world_access_required", 403));
+    else read.mockResolvedValueOnce(reason === "world" ? { ...createdGraph, world_id: "other" } : graph);
+    const api = makeApi({
+      readGraph: read,
+      confirmChange: vi.fn(async operation => ({ ...savedCreate(operation), change: null })),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(reason === "access" ? "Graph access is unavailable" : "The change was saved");
+    expect(screen.queryByText(/Mira|Lantern Inn/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save object" })).toBeNull();
+    expect(api.readOperation).not.toHaveBeenCalled();
   });
 
   it("keeps the managed draft when Save is denied", async () => {
