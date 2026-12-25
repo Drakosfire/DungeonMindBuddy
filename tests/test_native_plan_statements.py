@@ -277,8 +277,10 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     work = replace(work, world_id=world, owner_id=world, content_basis=work.content_basis.model_copy(update={
         'world_id': world, 'content_sha256': sha256(markdown.encode()).hexdigest(), 'work_revision_id': str(uuid4())}))
     request = _pinned_plan_request()
+    baseline = {'expected_active_conversation_id': None,
+                'expected_pointer_revision': 0, 'observed_reply_id': None}
     request = type(request).model_validate(request.model_dump(mode='json', by_alias=True) | {
-        'turn_id': str(uuid4()), 'message': 'What did B do?',
+        'turn_id': str(uuid4()), 'message': 'What did B do?', 'conversation_baseline': baseline,
         'owner_scope': {'kind': 'world', 'world_id': world},
         'primary_work': request.primary_work.model_dump(mode='json', by_alias=True) | {
             'expected_content_sha256': work.content_basis.content_sha256},
@@ -456,11 +458,15 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
             prior.fence.renewer.stop_and_join()
     app = FastAPI(); app.include_router(agent.router, prefix='/api/live')
     client = TestClient(app, client=('127.0.0.1', 42000), headers={'Authorization': 'Bearer ' + token})
-    altered = request.model_dump(mode='json', by_alias=True) | {'message': 'A different question'}
+    # The conversation baseline is transmitted separately from the frozen intent.
+    submitted = request.model_dump(mode='json', by_alias=True) | {
+        'conversation_baseline': baseline,
+    }
+    altered = submitted | {'message': 'A different question'}
     refused = client.post('/api/live/agent/turn', json=altered)
     assert refused.status_code == 409, refused.text
     assert not wire.calls and not examined_inputs
-    response = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+    response = client.post('/api/live/agent/turn', json=submitted)
     assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
     assert wire.adapter.turn.graph_context_receipt == frozen_receipt
     assert native_read_admission_probes
@@ -475,7 +481,7 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     if unavailable_read:
         assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
         assert not response.json()['plan_context']['completion']['native_clause_citations']
-        replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+        replay = client.post('/api/live/agent/turn', json=submitted)
         assert replay.json()['plan_context']['completion'] == response.json()['plan_context']['completion']
         assert len(wire.calls) == 1
         return
@@ -503,7 +509,7 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     assert spans == [(0, len(expected_quote.encode()))]
     altered = citations[0].model_copy(update={"start_byte": 1})
     assert graph_workspace_claim(original, [altered], GM) == "unavailable"
-    replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+    replay = client.post('/api/live/agent/turn', json=submitted)
     assert replay.status_code == 200, replay.text
     assert replay.json()['plan_context']['completion'] == completion and len(wire.calls) == 1
     history = client.get(f'/api/live/agent/worlds/{world}/conversation?include_turn_correlation=true')
