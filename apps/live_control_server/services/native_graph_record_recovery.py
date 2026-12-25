@@ -6,6 +6,8 @@ path. Readback never dispatches a source or declares a commit.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import (
     decode_record_review,
 )
@@ -50,10 +52,15 @@ def _reservation(record, identity, principal, bound):
         )
     ):
         raise ValueError("Graph request differs from reservation")
+    # PostgreSQL can return the same instant with another session offset.
+    # Core binds the serialized timestamp to the source command.
+    created = record["created_at"]
+    if not isinstance(created, datetime) or created.utcoffset() is None:
+        raise ValueError("Graph reservation timestamp must include a time zone")
     return graph._source_request(
         normalized,
         graph._source_admission_id(identity.operation_id, principal.subject, bound),
-        created_at=record["created_at"],
+        created_at=created.astimezone(UTC),
     )
 
 

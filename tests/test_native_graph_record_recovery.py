@@ -1,6 +1,6 @@
 """Replay authored Graph operations using the original App reservation."""
 
-from datetime import timedelta
+from datetime import timedelta, timezone
 from hashlib import sha256
 from uuid import uuid4
 
@@ -77,6 +77,19 @@ def test_reservation_rebuilds_same_source_after_journal_updates(reservation):
         == span.expected_slice_sha256
         == sha256(raw).hexdigest()
     )
+
+
+def test_source_bytes_survive_a_different_database_timezone(reservation):
+    record, *_ = reservation
+    original = recovery._reservation(*reservation)
+    record["created_at"] = record["created_at"].astimezone(
+        timezone(timedelta(hours=-5))
+    )
+    recovered = recovery._reservation(*reservation)
+    assert recovered.model_dump_json() == original.model_dump_json()
+    record["created_at"] = record["created_at"].replace(tzinfo=None)
+    with pytest.raises(ValueError, match="timestamp"):
+        recovery._reservation(*reservation)
 
 
 @pytest.mark.parametrize(
