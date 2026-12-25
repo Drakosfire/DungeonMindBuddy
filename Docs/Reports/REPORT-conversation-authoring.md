@@ -535,3 +535,46 @@ The first divergence was the second Undo writer. Jev chose Change → Undo both 
 Both revised calls returned previous with a null title. Both receipts linked to their respective original edits in reopened history. The original Session 31 text and metadata were restored. Session 32 and the 50 other documents stayed unchanged through both edits and reversals. The temporary creation was then reversed. All five trace exports per arm matched the provider exchanges. Receipts were `42c35797baa2036872df45c9` and `b14ee04739f0863ee1238780`. Luna billing and first visible prose were unavailable. Two calls give no reliable speed estimate or independent full-run score.
 
 [Deployment 51731417744](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51731417744) activated b895b38aea7 after [#9034](https://github.com/Drakosfire/DungeonMindBuddy/pull/9034) and serving #9035. A separate signed-in Build check on the dedicated test World appended a paragraph, replaced it by reference and reversed each change in chat. Both edits showed Undone after reload. The original two sentences were intact. The final trace showed Change → Undo document on the first attempt. This was a single-page production check. The switch between recaps was verified on isolated Elderwyld copies.
+
+## Active Play and populated Build on serving 9137
+
+Two local Chromium journeys used the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/pull/9137)
+at d7de5c5b7e0. Each restored 51 Elderwyld pages and the benchmark Core
+database separately. The UI build and mounted server came from the same
+release tree. Authentication, World lookup and provider responses were
+controlled. The browser channel buffered replies and omitted ancillary
+services including combat template lookup. These are workflow measurements,
+without hosted sign-in or live model selection credit.
+
+1. Start Play with a populated Adventure. From its active scene, submit
+   the existing Session 32 creation request. Verify a new recap with the
+   supplied body, campaign and session.
+2. Open the existing Session 31 recap in Build. In the same conversation,
+   submit the original single-title append. Verify the prior reply ID,
+   populated document ID and exact appended text after reload.
+3. Undo the edit, then creation. Check Session 31 revisions 2 → 3 → 4,
+   original body, metadata and title, all peer revisions and the original
+   51 active pages. Reopen Play and compare run ID, active status, progress
+   and visible scene. Reopen Home and match both Undo receipts to the
+   recorded endpoint results.
+
+| Width | Creation receipt | Edit receipt | Edit Undo | Creation Undo | Reopened |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1366 px | 1284 ms | 782 ms | 121 ms | 32 ms | Passed |
+| 390 px | 1284 ms | 782 ms | 122 ms | 31 ms | Passed |
+
+One sample per layout and task. Timings run from Enter or Undo click to the
+visible receipt or Undone state. First prose timing is unavailable. No model
+cost was incurred. Recorded provider usage is simulated. Each trace export
+matched the controlled transport, including both request and response.
+The six request bodies matched byte for byte between layouts. The Make
+menu in active Play offered six work choices and source scope. The Change
+menu in populated Build offered 19 work choices, source scope and a result
+question. Different tasks and origins prevent attributing the difference
+to the route alone. Measure actual model selection separately.
+
+Preflight uncovered obsolete menu assumptions and a comparison between the
+browser client ID and the server turn ID. The final check binds both client
+identifiers through the saved turn's identity record. A preliminary narrow
+run timed out looking for the desktop outline label after both reversals.
+The final check verifies the scene itself on both layouts.
