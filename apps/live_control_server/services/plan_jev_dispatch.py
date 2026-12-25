@@ -309,6 +309,8 @@ class PlanJevDispatch:
                     fields["source_scope"] = "optional_v1"
                 if getattr(adapter, "resolve_saved_context", None) is not None:
                     fields["saved_origin"] = adapter.request.surface.surface_id
+                    if fields.get("source_scope") == "optional_v1":
+                        fields["focus_scope"] = "reference_v1"
                 if getattr(adapter, "draft_reader", None) is not None and not adapter.request.working_text:
                     fields["draft_origin"] = adapter.request.surface.surface_id
                     from .conversation_placement import available

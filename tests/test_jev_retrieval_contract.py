@@ -1427,6 +1427,43 @@ def test_domain_link_preserves_context_and_scope_without_repeating_host_fields()
             prepare_action_v1(action.model_copy(update=change), link)
 
 
+@pytest.mark.parametrize("origin", ["build", "plan", "play"])
+def test_named_record_focus_changes_only_action_criteria(origin):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    parent, _, _ = _domain_pair()
+    values = parent.model_dump(by_alias=True) | dict(saved_origin=origin, draft_origin=origin,
+                                                      suggestion_origin=None, result_format=None)
+    old = type(parent).model_validate(values)
+    assert "focus_scope" not in old.model_dump()
+    current = type(parent).model_validate(values | dict(focus_scope="reference_v1"))
+    before, after = prepare_decision(old), prepare_decision(current)
+    assert prepare_domain_v1(before) == prepare_domain_v1(after)
+    assert before.state == after.state and before.questions[1:] == after.questions[1:]
+    left, right = before.questions[0], after.questions[0]
+    assert left.options == right.options
+    assert {k for k in left.options if left.option_descriptions[k] != right.option_descriptions[k]} == {
+        "read_saved_work", "read_saved_work_and_source", "read_source"}
+    assert "what is here" in left.option_descriptions["read_saved_work"]
+    assert "identified by title" in right.option_descriptions["read_source"]
+    _, request, response = _domain_pair()
+    link = bind_domain_v1(old, json.dumps(request).encode(), response)
+    with pytest.raises(ValueError, match="differs"):
+        prepare_action_v1(current.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4())), link)
+    for patch in (dict(saved_origin=None), dict(reference_kinds=["object"], source_scope=None),
+                  dict(world_opening_version="v3", source_scope=None)):
+        with pytest.raises(ValidationError, match="Focus criteria"):
+            type(parent).model_validate(current.model_dump(by_alias=True) | patch)
+
+
+def test_pending_revision_excludes_named_record_focus():
+    parent, _, _ = _domain_pair(revision_surface="world")
+    assert parent.source_scope is None and parent.revision_objective is not None
+    with pytest.raises(ValidationError, match="Focus criteria"):
+        type(parent).model_validate(parent.model_dump(by_alias=True) | dict(focus_scope="reference_v1"))
+
+
 def test_domain_link_rejects_modified_request_and_invalid_response():
     from application_state.agent_conversation.domain_link import bind_domain_v1
 
