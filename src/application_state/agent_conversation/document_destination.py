@@ -224,7 +224,7 @@ def _additional_delimiter(fragment):
         if (char in ("'", "’") and 0 < index < len(fragment) - 1
                 and fragment[index - 1].isalnum() and fragment[index + 1].isalnum()):
             continue
-        if char in ("'", '"', "`") or category(char) in ("Pi", "Pf"):
+        if char in ("'", '"', "`") or category(char) in ("Pi", "Pf", "Ps", "Pe"):
             return True
     return False
 
