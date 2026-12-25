@@ -19,6 +19,7 @@ from . import document_creation as creation
 from .document_receipt import Change, Version, prove_restored, verify_undo
 
 if TYPE_CHECKING:
+    from .document_destination import LiteralAppend
     from .conversation_objective import Dispatch
 
 WRITE = "write_document"
@@ -38,6 +39,7 @@ class Write:
     selector: str | None = None
     observed: UUID | None = None
     campaign_token: str | None = None
+    literal: "LiteralAppend | None" = None
 
 
 def verified_change(turn):
@@ -186,7 +188,8 @@ def commit(conn, turn, command, subject, reply):
         _authorize(command.principal, turn.world_id, actor)
     else:
         from .document_destination import campaign, locate
-        if (locate(conn, turn, actor, command.observed, selector=command.selector) != (command.selector, target)
+        if (locate(conn, turn, actor, command.observed, selector=command.selector,
+                   literal=command.literal) != (command.selector, target)
                 or campaign(conn, target) != command.campaign_token):
             raise Conflict("The selected document has changed")
         _authorize(command.principal, turn.world_id, actor)

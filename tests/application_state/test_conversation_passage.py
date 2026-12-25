@@ -48,7 +48,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
     unrelated = add("Maelthor", "Keep the lantern lit.")
     calls = []
     scenario = SimpleNamespace(preview=False, answer="excerpt_1", replacement=NEW, calls=calls,
-        save=lambda body: save_page(tmp_path, doc, body), doc=doc, add=add)
+        save=lambda body: save_page(tmp_path, doc, body), doc=doc, add=add, unrelated=unrelated)
 
     def read(document=doc):
         with pages.page_read_snapshot() as conn:
@@ -104,7 +104,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             reply = {**fields, **edit}
             if "original" in reply:
                 quote = reply.pop("original")
-                anchors = list(state["document"]["anchors"].values())
+                anchors = list(state.get("document", {}).get("anchors", {}).values())
                 ids = [i for i, text in enumerate(anchors, 1) if text == quote.rstrip(".")]
                 first = ids[0] if ids else None
                 reply.update(first_id=first, last_id=first + 1 if first and quote.endswith(".") else first)
@@ -1626,4 +1626,63 @@ def test_document_title_question(chat, mode):
             assert chat.post(repeat=True)["turn_id"] == reply["turn_id"]
             assert chat.calls == [("writer",)]
             chat.undo(reply)
+    assert chat.read().markdown == OLD
+
+@pytest.mark.parametrize("message", [
+    "Append ‘See Maelthor.’ to Mirathorn.",
+    "At the end of Mirathorn add this paragraph: See Maelthor.",
+])
+def test_competing_append(chat, message):
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="append", original="", replacement="See Maelthor.")
+    other = chat.read(chat.unrelated)
+    saved = chat.post("play", message)
+    assert chat.input["candidate_titles"] == ["Maelthor", "Mirathorn"]
+    assert "document" not in chat.input
+    assert chat.calls.count(("writer",)) == 1
+    assert saved["saved_document"]["document_id"] == chat.doc
+    assert chat.read().markdown == OLD.rstrip() + "\n\nSee Maelthor."
+    assert chat.read(chat.unrelated) == other
+    chat.undo(saved)
+    assert chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated"])
+def test_competing_append_refuses(chat, case):
+    chat.vote = "edit_document"
+    message = "Append ‘See Maelthor.’ to Mirathorn."
+    if case == "duplicate":
+        chat.add("Mirathorn", "Another page")
+    if case == "conflict":
+        message += " Or Maelthor?"
+    if case == "repeated":
+        message += " See Maelthor."
+    chat.edit = dict(target="named", title="Maelthor" if case == "reversed" else "Mirathorn",
+                     operation="append", original="", requires_recap=case == "campaign",
+                     replacement="See Maelthor!" if case == "invented" else "See Maelthor.")
+    other = chat.read(chat.unrelated)
+    saved = chat.post("plan", message)
+    assert "saved_document" not in saved and chat.read().markdown == OLD
+    assert chat.read(chat.unrelated) == other
+
+def test_competing_append_rechecks_catalog(chat):
+    chat.vote = "edit_document"
+
+    def changed():
+        chat.add("Mirathorn", "Conflicting title created during argument resolution")
+        return dict(target="named", title="Mirathorn", operation="append", original="", replacement="See Maelthor.")
+
+    chat.edit = changed
+    saved = chat.post("workspace", "Append ‘See Maelthor.’ to Mirathorn.")
+    assert "saved_document" not in saved and chat.read().markdown == OLD
+
+
+def test_competing_append_after_discussion(chat):
+    prior = chat.discuss(None, "What might the courier find?")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="append", original="", replacement="See Maelthor.")
+    saved = chat.post("plan", "Now append ‘See Maelthor.’ to Mirathorn.", previous=prior)
+    assert chat.input["completed_exchanges"][-1]["earlier_reply"] == prior["assistant_text"]
+    assert saved["saved_document"]["document_id"] == chat.doc
+    chat.undo(saved)
     assert chat.read().markdown == OLD
