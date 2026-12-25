@@ -1,6 +1,6 @@
 import {DockComposer} from "./WorldConversationDock";
 import {MessageReferences} from "./WorldMessageReferences";
-import {useId,useRef,type RefObject} from "react";
+import {useId,useLayoutEffect,useRef,type RefObject} from "react";
 import type {createConversation, DraftReader, Origin, Row} from "./conversationController";
 
 type Owner = ReturnType<typeof createConversation>;
@@ -22,6 +22,22 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
 }) {
   const local = useRef<HTMLTextAreaElement>(null);
   const input = inputRef ?? local;
+  useLayoutEffect(() => {
+    const node = input.current;
+    if (!node || globalThis.CSS?.supports?.("field-sizing", "content")) return;
+    let width = -1;
+    const grow = () => {
+      if (width === node.clientWidth) return;
+      node.style.height = "auto";
+      node.style.height = (node.scrollHeight + node.offsetHeight - node.clientHeight) + "px";
+      width = node.clientWidth;
+    };
+    grow();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(grow);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [input, text]);
   const id=useId();
   const trigger=useRef<HTMLButtonElement>(null);
   const open=!!picker?.open;
