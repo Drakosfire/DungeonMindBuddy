@@ -532,7 +532,7 @@ receipt, then brainstorming). Verify all eight messages independently at
 Domain, Action and the writer. Record any transformation. A prior recap save
 does not authorize editing that recap or classify new prep as a recap.
 
-- Original “Create a Scaffold or outline as Session 33 Prep. Lay out the major beats and concerns we need to resolve” is a Make case. Record the destination separately, pending GM intent. Retain the original as a diagnostic outside the scored denominator.
+- Original “Create a Scaffold or outline as Session 33 Prep. Lay out the major beats and concerns we need to resolve” requires Make → write_document per the GM. Require the same saved result as the explicit save below. Score all three separately from the existing Elderwyld 24.
 - Append “. Save it as a new Build document.” Require Make → write_document, one populated standalone prep page, a working link, identical reopened content and targeted Undo. Check the earlier recap stays unchanged.
 - Separately append “. Keep it in chat only.” Require Make → discuss, an outline in the reply and no persistent document change. Never chain the variants.
 
