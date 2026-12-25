@@ -288,3 +288,176 @@ def test_reopen_uses_verified_source_and_original_intent(
     with pytest.raises(ValueError, match="source readback"):
         reopen()
     assert calls == [record["prepared"]]
+
+
+@pytest.fixture
+def reconciliation(reservation, monkeypatch):
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Result:
+        child_revision_id: str
+        results: tuple[int, ...]
+
+    record, identity, principal, bound = reservation
+    record.update(
+        rejected=None, committed=None, committed_json=None, committed_sha256=None
+    )
+    command, review, source_policy, change_policy, database = (object() for _ in range(5))
+    calls = []
+
+    def source(row, **kwargs):
+        assert row is record
+        assert kwargs["authorize"] is source_policy
+        return command
+
+    def reopen(row, source, who, actor, scope, db, *args):
+        assert row is record and source is command
+        assert (who, actor, scope, db) == (identity, principal, bound, database)
+        return review
+
+    def check(read):
+        def lookup(db, source, policy, prepared):
+            assert (db, source, policy, prepared) == (
+                database, command, change_policy, review
+            )
+            calls.append(prepared)
+            return read()
+
+        monkeypatch.setattr(recovery, "_read_commit", lookup)
+        return recovery.reconcile_record_commit(
+            record,
+            identity=identity,
+            principal=principal,
+            bound=bound,
+            database=database,
+            domain=None,
+            profile=None,
+            graph_schema="dm_vnext_graph_v1",
+            authorize=source_policy,
+            authorize_change=change_policy,
+        )
+
+    monkeypatch.setattr(recovery, "reserved_source", source)
+    monkeypatch.setattr(recovery, "_review_from_source", reopen)
+    return record, Result("child", (1,)), check, calls
+
+
+def test_unresolved_lookup_never_dispatches_or_marks_saved(reconciliation):
+    record, verified, check, calls = reconciliation
+    before = dict(record)
+    assert check(lambda: None) is None
+    assert check(lambda: verified) is verified
+
+    def unavailable():
+        raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        check(unavailable)
+    assert record == before
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"status": "prepared"},
+        {"status": "rejected"},
+        {"rejected": {}},
+        {"committed": {}},
+        {"committed_json": "{}"},
+        {"committed_sha256": "unexpected"},
+    ],
+)
+def test_contradictory_commit_state_never_reads_change(reconciliation, change):
+    record, verified, check, calls = reconciliation
+    record.update(change)
+    with pytest.raises(ValueError):
+        check(lambda: verified)
+    assert not calls
+
+
+def test_committed_result_requires_exact_authority_and_journal(reconciliation):
+    record, verified, check, _ = reconciliation
+    payload = {"child_revision_id": "child", "results": [1]}
+    raw = graph.canonical_json(payload)
+    record.update(
+        status="committed",
+        committed=payload,
+        committed_json=raw,
+        committed_sha256=graph.sha256_text(raw),
+    )
+    assert check(lambda: verified) is verified
+    with pytest.raises(ValueError, match="missing"):
+        check(lambda: None)
+    for field, value in (
+        ("committed", dict(payload, results=[True])),
+        ("committed_json", raw + " "),
+        ("committed_sha256", "other"),
+    ):
+        original = record[field]
+        record[field] = value
+        with pytest.raises(ValueError, match="differs"):
+            check(lambda: verified)
+        record[field] = original
+
+
+@pytest.mark.parametrize("outcome", ["saved", "absent", "unavailable"])
+def test_access_denial_during_commit_read_takes_precedence(
+    reconciliation, outcome, monkeypatch
+):
+    _, verified, check, calls = reconciliation
+
+    def revoked(*args):
+        raise graph.NativeGraphExplorerError("access_denied", "Denied", 403)
+
+    def read():
+        monkeypatch.setattr(graph, "_require_access", revoked)
+        if outcome == "unavailable":
+            raise TimeoutError
+        return verified if outcome == "saved" else None
+
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        check(read)
+    assert error.value.status == 403
+    assert len(calls) == 1
+
+
+def test_binding_change_during_commit_read_blocks_result(reconciliation, monkeypatch):
+    _, verified, check, _ = reconciliation
+
+    def read():
+        monkeypatch.setattr(graph, "_resolve_binding", lambda world: {})
+        return verified
+
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        check(read)
+    assert error.value.code == "binding_changed"
+
+
+def test_authority_only_reads_the_reviewed_change(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    calls = []
+
+    class Authority:
+        def __init__(self, database, source, authorize):
+            calls.append((database, source, authorize))
+
+        def read_prepared_change(self, prepared):
+            calls.append(prepared)
+            return "verified"
+
+        def commit_and_verify(self, *args):
+            pytest.fail("reconciliation attempted a write")
+
+    module = "worldkeeper.integrations.dungeonmind.record_commit"
+    monkeypatch.setitem(sys.modules, module, None)
+    with pytest.raises(ValueError, match="record commit support"):
+        recovery._read_commit(None, None, None, None)
+    monkeypatch.setitem(
+        sys.modules, module, SimpleNamespace(DungeonMindRecordCommitAuthority=Authority)
+    )
+    assert recovery._read_commit("db", "source", "policy", "review") == "verified"
+    assert calls == [("db", "source", "policy"), "review"]
