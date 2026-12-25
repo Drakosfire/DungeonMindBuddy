@@ -1540,3 +1540,43 @@ def test_edit_after_world_page_preview(chat, preview_title, cite, proposal, monk
     else:
         assert not changed.get("saved_document")
     assert chat.read().markdown == NEW
+
+
+@pytest.mark.parametrize("mode", ["published", "search_only", "unfinished", "other_catalog", "foreign", "unknown"])
+def test_document_continuity_through_reference_search(monkeypatch, mode):
+    from application_state.agent_conversation import document_destination, repository, saved_outcome, types
+    from application_state.agent_conversation import native_corpus as corpus
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+
+    def ballot(operation, handles):
+        return NativeRetrievalSelectedV2.model_construct(
+            operation=operation, controller_attempt_id=uuid4(), selected_handles=handles)
+
+    search = ballot("select_candidates", [corpus.native_corpus_search_handle("a" * 64)])
+    grant = corpus.NativeBodySearchAuthorizedV1.model_construct(
+        event_id=uuid4(), provider_attempt_id=search.controller_attempt_id, query_sha256="a" * 64)
+    catalog = corpus.NativePublishedRecapCatalogV1.model_construct(catalog_sha256="b" * 64)
+    result = corpus.NativeBodySearchObservedV1.model_construct(
+        event_id=uuid4(), authorization_event_id=grant.event_id, catalogs=() if mode == "other_catalog" else (catalog,))
+    events = [NativeRetrievalSelectedV1.model_construct(operation="discover_more", selected_handles=[]),
+              search, grant, result]
+    if mode != "search_only":
+        select = ballot("select_candidates", [corpus.native_body_handle(catalog.catalog_sha256, "section")])
+        read = corpus.NativeBodyReadAuthorizedV1.model_construct(
+            event_id=uuid4(), provider_attempt_id=uuid4() if mode == "foreign" else select.controller_attempt_id,
+            search_event_id=result.event_id, catalog_sha256=catalog.catalog_sha256,
+            section_id="section", retrieval_kind="section")
+        events.extend([select, read])
+        if mode != "unfinished":
+            events.append(corpus.NativeBodyReadObservedV1.model_construct(
+                authorization_event_id=read.event_id, excerpt=object(), failure_code=None))
+        if mode == "unknown":
+            select.selected_handles.append("another-source")
+    events.append(ballot("finish_retrieval", []))
+    action = SimpleNamespace(intent=types.WorldQuestionIntentV1.model_construct())
+    prior = types.Turn.model_construct(graph_context_execution=SimpleNamespace(
+        events=events, policy=SimpleNamespace(action=action)))
+    monkeypatch.setattr(repository, "get_turn", lambda *_: prior)
+    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: {"attachments": [{"kind": "completion"}]})
+    pins = document_destination._discussion(None, WORLD, uuid4(), "creative_proposal", [{"kind": "proposal"}])
+    assert pins == ([] if mode in ("published", "search_only") else None)
