@@ -263,3 +263,22 @@ def test_saved_build_source_ignores_local_file_aliases(source, tmp_path):
     work = agent._work_resolver(request(source), dict(kind="world", id="elderwyld"))
     assert work.build_source.markdown == source.markdown
     assert work.build_source.content_sha256 == source.content_sha256
+
+
+def test_plain_page_read_does_not_grant_edit_or_cross_world_access(source, tmp_path):
+    page = create_page_fixture(tmp_path, title="Bell", campaign_id="elderwyld", world_id="elderwyld",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    save_page(tmp_path, page.document_id, "Twice.")
+    saved = get_workspace_document_snapshot(tmp_path, page.document_id)
+    body = request(saved)
+    owner = dict(kind="world", id="elderwyld")
+    with pytest.raises(AgentTurnServiceError):
+        agent._build_work_resolver(body, owner, discussion_read=True)
+    focused = SimpleNamespace(origin_work=SimpleNamespace(work=body.primary_work),
+        primary_work=None, surface=body.surface, world_question=True, build_image_move_capture=None)
+    with pytest.raises(AgentTurnServiceError):
+        agent._work_resolver(focused, owner)
+    with pytest.raises(AgentTurnServiceError):
+        agent._build_work_resolver(focused, dict(kind="world", id="other"), discussion_read=True)
+    assert agent._build_work_resolver(focused, owner, discussion_read=True).build_source.markdown == "Twice."

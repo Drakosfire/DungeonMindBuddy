@@ -94,7 +94,8 @@ def saved_context(adapter, turn, surface):
     if adapter.authorize_saved_context(turn.world_id) is not None:
         raise ValueError("Cannot read saved work without authorization")
     try:
-        work = adapter.resolve_saved_context(adapter.request, {"kind":"world", "id":turn.world_id})
+        resolve = getattr(adapter, "resolve_discussion_page", adapter.resolve_saved_context)
+        work = resolve(adapter.request, {"kind":"world", "id":turn.world_id})
         excerpt = _excerpt(turn.world_id, origin, work)
     except Exception:
         # Source failures remove this optional context. Never expose exception text to the model.

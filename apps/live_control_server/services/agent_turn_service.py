@@ -1429,7 +1429,7 @@ class BuildSavedSourceBasis:
     content_sha256: str
     title: str
     source_domain: str
-    document_class: str
+    document_class: str | None
     authority_state: str
     visibility_state: str
     markdown: str
@@ -7755,6 +7755,7 @@ def execute_agent_turn(
     pointer_store: HermesSessionPointerStore,
     owner_resolver: OwnerResolver,
     work_resolver: WorkResolver,
+    build_discussion_resolver: WorkResolver | None = None,
     historical_work_resolver: HistoricalWorkResolver | None = None,
     graph_resolver: GraphResolver,
     plan_graph_resolver: PlanGraphResolver | None = None,
@@ -9283,6 +9284,8 @@ def execute_agent_turn(
                 adapter.authorize_saved_context = authorize_build_world
                 if request.origin_work and not request.working_text:
                     adapter.resolve_saved_context = work_resolver
+                    if request.origin_work.work.kind == "build" and build_discussion_resolver is not None:
+                        adapter.resolve_discussion_page = build_discussion_resolver
             adapter.prepare_deferred_discussion_query = prepare_deferred_discussion_query
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
             # Read the canonical conversation
