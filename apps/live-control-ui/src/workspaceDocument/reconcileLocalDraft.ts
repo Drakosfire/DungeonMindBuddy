@@ -18,7 +18,7 @@ export interface ReconcileLocalDraftResult {
   rejectReason?: string;
 }
 
-function baseMatchesSnapshot(
+export function baseMatchesSnapshot(
   localState: WorkspaceDocumentLocalState,
   snapshot: WorkspaceDocumentSnapshot,
 ): boolean {

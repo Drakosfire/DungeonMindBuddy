@@ -34,7 +34,7 @@ import {
 } from "../tiptap/state/tiptapLocalState";
 import { assertPersistedDraft, readDraftRecovery, writeVerifiedLocalState, type WorkspaceDraftRecoveryReview, appendDraftRecoveryCopies, readDraftRecoveryCopies, draftRecoveryJournalKey, type WorkspaceDraftRestoreReview } from "./workspaceDocumentRecovery";
 import { openWorkspaceDocumentAuthoringState } from "./openWorkspaceDocumentAuthoringState";
-import type { ReconcileLocalDraftResult } from "./reconcileLocalDraft";
+import { baseMatchesSnapshot, type ReconcileLocalDraftResult } from "./reconcileLocalDraft";
 import { verifyCommitReceiptAgainstSnapshot } from "./verifyCommitReceiptAgainstSnapshot";
 import {
   initialAuthoringMachineState,
@@ -367,15 +367,17 @@ export function useWorkspaceDocumentAuthoring(
       expectedRevisionRef.current = nextSnapshot.loaded_revision;
       setSnapshot(nextSnapshot);
       snapshotRef.current = nextSnapshot;
-      // A peer opening the exact same clean copy must not invalidate the
-      // first tab's draft admission by rewriting only its timestamps.
-      let initial = opened.localState;
-      if (opened.reconciliation.kind === "clean-match" && stored && !initial.dirty) {
-        const unchanged = {...initial, created_at: stored.created_at, updated_at: stored.updated_at,
-          last_local_save_at: stored.last_local_save_at};
-        if (JSON.stringify(unchanged) === admittedRaw) initial = unchanged;
+      const initial = opened.localState;
+      const guard = () => openGeneration === openGenerationRef.current && requestedDocument.current === args.documentId;
+      // Opening the same clean revision is a read. Re-serializing it can
+      // change timestamps or Markdown formatting and invalidate a peer's save.
+      if (opened.reconciliation.kind === "clean-match" && stored && !stored.dirty && !initial.dirty
+          && stored.schema_version === initial.schema_version && stored.surface === initial.surface
+          && baseMatchesSnapshot(stored, nextSnapshot)) {
+        await draftWriter.run(() => {}, {expectedRaw: admittedRaw, guard});
+      } else {
+        await draftWriter.write(initial, guard, admittedRaw);
       }
-      await draftWriter.write(initial,()=>openGeneration===openGenerationRef.current && requestedDocument.current===args.documentId,admittedRaw);
       if(openGeneration!==openGenerationRef.current || requestedDocument.current!==args.documentId)return;
       localStateRef.current = initial;
       setLocalState(initial);

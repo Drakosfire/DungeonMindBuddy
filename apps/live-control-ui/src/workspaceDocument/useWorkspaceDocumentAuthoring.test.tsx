@@ -374,6 +374,39 @@ describe("useWorkspaceDocumentAuthoring", () => {
     });
   }
 
+  it("allows conversation refresh after local save and clean peer open", async () => {
+    const key = workspaceDocumentStorageKey(BUILD_DOC_ID);
+    const snapshot = (revision: number, text: string) => {
+      const digest = String(revision).repeat(64);
+      const saved = verificationSnapshotForRevision(revision, digest, "fp-" + revision);
+      return {...saved, record: {...saved.record, world_id: "world"}, markdown: text,
+        committed_markdown: text, committed_content_sha256: digest};
+    };
+    const readSnapshot = vi.fn().mockResolvedValueOnce(snapshot(1, "One lamp."))
+      .mockResolvedValue(snapshot(2, "Two lamps."));
+    const receipt = commitReceiptForRevision(2, "2".repeat(64), "fp-2");
+    vi.mocked(commitTiptapMarkdownWrite).mockResolvedValue({
+      ...receipt, committed_record: {...receipt.committed_record, world_id: "world"},
+    });
+    const open = () => renderHook(() => useWorkspaceDocumentAuthoring({
+      documentId: BUILD_DOC_ID, surface: "build", kind: "worldbuilding_source", readSnapshot,
+    }));
+    const first = open();
+    await waitFor(() => expect(first.result.current.phase).toBe("ready_clean"));
+    act(() => first.result.current.setEditor(createEditor("Two lamps.")));
+    act(() => first.result.current.markDirty());
+    await act(async () => { await first.result.current.saveMarkdown(); });
+    await waitFor(() => expect(first.result.current.phase).toBe("ready_clean"));
+    const saved = localStorage.getItem(key)!;
+    expect(JSON.parse(saved).base_revision).toBe(2);
+    const peer = open();
+    await waitFor(() => expect(peer.result.current.phase).toBe("ready_clean"));
+    expect(localStorage.getItem(key)).toBe(saved);
+    readSnapshot.mockResolvedValue(snapshot(3, "Four lamps."));
+    await act(async () => { await first.result.current.refreshSavedPassage("world", () => true); });
+    expect(first.result.current.snapshot?.markdown).toBe("Four lamps.");
+  });
+
   async function runOverlappingSaveVerificationProof(resolveOrder: "AB" | "BA") {
     type PendingVerification = {
       resolve: (snapshot: WorkspaceDocumentSnapshot) => void;
