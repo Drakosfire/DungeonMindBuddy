@@ -162,16 +162,15 @@ def decode_record_review(
         raise ValueError("record review differs from requested operation or source")
     (witness,) = prepared.evidence_witnesses
     (binding,) = verified_source.bindings
-    cited = {
-        ref
+    citations = [
+        item.metadata.evidence_ref_ids
         for operation in intent.operations
         for item in (
             (operation,)
             if isinstance(operation, wk.CreateRelationship)
             else operation.facts
         )
-        for ref in item.metadata.evidence_ref_ids
-    }
+    ]
     expected_witness = wk.PreparedEvidenceWitness(
         evidence_ref_id=binding.evidence_ref_id,
         source_artifact_id=verified_source.source_artifact_id,
@@ -183,6 +182,10 @@ def decode_record_review(
         line_ref=None,
         source_span_ref_id=binding.span_id,
     )
-    if cited != {binding.evidence_ref_id} or witness != expected_witness:
+    if (
+        not citations
+        or any(refs != (binding.evidence_ref_id,) for refs in citations)
+        or witness != expected_witness
+    ):
         raise ValueError("record review differs from source evidence")
     return prepared

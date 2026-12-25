@@ -199,3 +199,46 @@ def test_resealed_review_cannot_add_a_location_to_authored_graph_text(record, fi
     )
     with pytest.raises(ValueError, match="source evidence"):
         review.decode_record_review(review.encode_record_review(changed), **context)
+
+
+def test_create_and_connect_requires_matching_evidence_on_each_claim(record):
+    prepared, _, context = record
+    receipt = context["verified_source"]
+    intent = graph._intent(
+        dict(
+            kind="create_and_connect",
+            name="Iris",
+            object_kind="person",
+            expected_revision_id=receipt.publication_receipt.expected_parent_revision_id,
+            existing_id="entity:place",
+            new_object_end="target",
+            predicate="visited",
+        ),
+        receipt.bindings[0].evidence_ref_id,
+        prepared.space_id,
+        context["semantic_profile"],
+        audience_schema=isinstance(
+            prepared.prepared_operations[0].facts[0].metadata,
+            wk.AudienceAssertionMetadata,
+        ),
+        principal_subject="editor",
+    )
+
+    def packet(change):
+        plan = replace(prepared, prepared_operations=change.operations)
+        return review.encode_record_review(
+            replace(plan, compiled_plan_digest=compute_prepared_plan_digest(plan))
+        )
+
+    recovered = review.decode_record_review(
+        packet(intent), **(context | {"intent": intent})
+    )
+    assert recovered.prepared_operations == intent.operations
+    obj, edge = intent.operations
+    assert edge.target == wk.ResultOf(obj.client_op_id)
+    wrong = replace(
+        edge, metadata=replace(edge.metadata, evidence_ref_ids=("different",))
+    )
+    changed = replace(intent, operations=(obj, wrong))
+    with pytest.raises(ValueError, match="source evidence"):
+        review.decode_record_review(packet(changed), **(context | {"intent": changed}))
