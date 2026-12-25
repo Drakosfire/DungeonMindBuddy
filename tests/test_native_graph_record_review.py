@@ -185,3 +185,17 @@ def test_closed_record_packet_and_compiled_digest(record):
     ]:
         with pytest.raises(ValueError):
             review.decode_record_review(packet | {key: bad}, **context)
+
+
+@pytest.mark.parametrize("field", ["uri", "locator", "source_locator", "line_ref"])
+def test_resealed_review_cannot_add_a_location_to_authored_graph_text(record, field):
+    prepared, _, context = record
+    (witness,) = prepared.evidence_witnesses
+    changed = replace(
+        prepared, evidence_witnesses=(replace(witness, **{field: "elsewhere"}),)
+    )
+    changed = replace(
+        changed, compiled_plan_digest=compute_prepared_plan_digest(changed)
+    )
+    with pytest.raises(ValueError, match="source evidence"):
+        review.decode_record_review(review.encode_record_review(changed), **context)

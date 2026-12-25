@@ -172,13 +172,17 @@ def decode_record_review(
         )
         for ref in item.metadata.evidence_ref_ids
     }
-    if (
-        cited != {binding.evidence_ref_id}
-        or witness.evidence_ref_id != binding.evidence_ref_id
-        or witness.source_artifact_id != verified_source.source_artifact_id
-        or witness.source_revision_id != verified_source.source_revision_id
-        or witness.source_span_ref_id != binding.span_id
-        or witness.evidence_role != "support"
-    ):
+    expected_witness = wk.PreparedEvidenceWitness(
+        evidence_ref_id=binding.evidence_ref_id,
+        source_artifact_id=verified_source.source_artifact_id,
+        source_revision_id=verified_source.source_revision_id,
+        evidence_role="support",
+        locator=None,
+        uri=None,
+        source_locator=None,
+        line_ref=None,
+        source_span_ref_id=binding.span_id,
+    )
+    if cited != {binding.evidence_ref_id} or witness != expected_witness:
         raise ValueError("record review differs from source evidence")
     return prepared
