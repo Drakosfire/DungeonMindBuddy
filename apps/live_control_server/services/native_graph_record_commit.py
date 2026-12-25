@@ -52,7 +52,7 @@ def try_prepare_create(request, bound, principal, store, dispatch):
             return None
         if head.space_id != space:
             raise ValueError("storage selector returned a different World")
-        return preparation.prepare_record_create(
+        return preparation.prepare_record_change(
             request,
             principal,
             store=store,

@@ -46,7 +46,7 @@ def flow(request, monkeypatch):
 
     def run(value=request):
         with store.atomic():
-            return service.prepare_record_create(
+            return service.prepare_record_change(
                 value,
                 principal,
                 store=store,
@@ -768,3 +768,183 @@ def test_conversation_receipt_rejects_unrelated_or_changed_name(reviewed, mismat
         graph.confirm(case.identity, case.principal, receipt_only=True)
     assert case.saved()["status"] == "committed"
     assert case.seen.count("commit") == 1
+
+
+@pytest.fixture
+def link(flow, monkeypatch):
+    flow.link = graph.NativeGraphExplorerConnectRequest(
+        **flow.current,
+        operation_id=flow.request.operation_id,
+        expected_revision_id=flow.head.revision_id,
+        kind="connect",
+        source_id="entity:A",
+        target_id="entity:B",
+        predicate=" visited ",
+    )
+    ids = frozenset(("entity:A", "entity:B"))
+    flow.endpoints = SimpleNamespace(head=flow.head, entity_ids=ids, links=())
+    flow.edge = SimpleNamespace(
+        source_id="entity:A",
+        target_id="entity:B",
+        assertion_id="edge:one",
+        predicate="dungeonbuddy.custom:visited",
+    )
+
+    initial = service.admission._read_head
+
+    def read(db, *, space_id, expected_revision_id, authorize):
+        if expected_revision_id == "rev:1":
+            return initial(
+                db,
+                space_id=space_id,
+                expected_revision_id=expected_revision_id,
+                authorize=authorize,
+            )
+        assert expected_revision_id in (None, "rev:source")
+        assert authorize(None, space_id, expected_revision_id)
+        if expected_revision_id is not None:
+            assert flow.receipt and "review" in flow.seen
+            flow.head.revision_id = expected_revision_id
+        return flow.head
+
+    monkeypatch.setattr(service.admission, "_read_head", read)
+
+    def select(db, *, request, entity_ids, authorize, **kwargs):
+        assert entity_ids == ids and authorize(None, entity_ids, request)
+        assert request.revision_id == flow.head.revision_id
+        flow.seen.append("select")
+        return flow.endpoints
+
+    def review(db, source, pin, receipt, payload, *args):
+        assert payload["predicate"] == "visited"
+        assert (payload["source_id"], payload["target_id"]) == ("entity:A", "entity:B")
+        flow.seen.append("review")
+        return {"review": "link"}
+
+    monkeypatch.setattr(service.admission, "_read_endpoints", select)
+    monkeypatch.setattr(service, "_review", review)
+    return flow
+
+
+def test_link_admits_both_endpoints_before_binding_and_reuses_lost_reply(link):
+    link.lost = True
+    link.endpoints.links = (
+        SimpleNamespace(
+            **(vars(link.edge) | {"target_id": "entity:A", "source_id": "entity:B"})
+        ),
+    )
+    result = link.run(link.link)
+    assert result["status"] == "prepared"
+    assert result["parent_revision_id"] == "rev:source"
+    assert link.saved()["prepared"] == {"review": "link"}
+    assert (
+        link.seen.index("select") < link.seen.index("turn") < link.seen.index("publish")
+    )
+    assert link.seen.count("publish") == 1
+
+
+def test_duplicate_or_hidden_link_does_not_reserve_or_publish(link):
+    link.endpoints.links = (link.edge,)
+    result = link.run(link.link)
+    assert result["status"] == "already_exists" and "assertion_id" not in result
+    link.endpoints.entity_ids = frozenset({"entity:A"})
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        link.run(link.link)
+    assert error.value.code == "unknown_endpoint"
+    assert link.saved() is None
+    assert "turn" not in link.seen and "pin" not in link.seen
+
+
+@pytest.mark.parametrize("later", ["visible", "hidden", "duplicate"])
+def test_interrupted_link_rechecks_current_endpoints_without_rebasing(
+    link, monkeypatch, later
+):
+    def stop(*args):
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_review", stop)
+        with pytest.raises(TimeoutError):
+            link.run(link.link)
+    assert link.saved()["status"] == "unknown"
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        link.run(link.link.model_copy(update={"target_id": "different"}))
+    assert error.value.code == "operation_id_conflict"
+
+    link.head.revision_id = "rev:source"
+    if later == "hidden":
+        link.endpoints.entity_ids = frozenset()
+        with pytest.raises(graph.NativeGraphExplorerError) as error:
+            link.run(link.link)
+        assert error.value.code == "unknown_endpoint"
+        assert link.saved()["prepared"] is None
+    elif later == "duplicate":
+        link.head.revision_id = "rev:other"
+        link.endpoints.links = (link.edge,)
+        assert link.run(link.link)["code"] == "stale_revision"
+        assert link.saved()["status"] == "rejected"
+    else:
+        assert link.run(link.link)["status"] == "prepared"
+        assert len(link.commands) == 2 and link.commands[0] == link.commands[1]
+    assert link.seen.count("select") == (3 if later == "visible" else 2)
+    assert link.seen.count("publish") == link.seen.count("turn") == 1
+
+
+def test_link_worldkeeper_lookup_only_authorizes_exact_endpoints_and_evidence(
+    link, monkeypatch
+):
+    def select(db, *, entity_ids, evidence_ref_ids, authorize, **kwargs):
+        assert entity_ids == {"entity:A", "entity:B"} and evidence_ref_ids == {"ref"}
+        exact = service.AddLookup(
+            "space:A", "rev:source", entity_ids, frozenset(), evidence_ref_ids
+        )
+        assert authorize(None, exact)
+        for edits in (
+            {"entity_ids": entity_ids | {"extra"}},
+            {"entity_ids": frozenset({"entity:A"})},
+            {"evidence_ids": frozenset()},
+            {"assertion_ids": frozenset({"edge:one"})},
+            {"revision_id": "rev:1"},
+        ):
+            assert not authorize(None, replace(exact, **edits))
+        raise service.KnowledgeStaleParentRevisionError(
+            space_id="space:A",
+            expected_parent_revision_id="rev:source",
+            actual_head_revision_id="other",
+        )
+
+    monkeypatch.setattr(service, "_review", link.real_review)
+    monkeypatch.setattr(service, "read_record_preparation", select)
+    assert link.run(link.link)["code"] == "stale_revision"
+    assert link.saved()["prepared"] is None
+
+
+@pytest.mark.parametrize("change", ["hidden", "duplicate", "denied"])
+def test_recheck_link_admission_after_worldkeeper_review(link, monkeypatch, change):
+    review = service._review
+
+    def changed(*args):
+        packet = review(*args)
+        link.head.revision_id = "rev:source"
+        if change == "hidden":
+            link.endpoints.entity_ids = frozenset({"entity:A"})
+        elif change == "duplicate":
+            link.endpoints.links = (link.edge,)
+        else:
+
+            def deny(*args, **kwargs):
+                raise graph.NativeGraphExplorerError("access_denied", "Denied", 403)
+
+            monkeypatch.setattr(service.admission, "_read_endpoints", deny)
+        return packet
+
+    monkeypatch.setattr(service, "_review", changed)
+    if change == "denied":
+        with pytest.raises(graph.NativeGraphExplorerError) as exc:
+            link.run(link.link)
+        assert exc.value.code == "access_denied"
+    else:
+        assert link.run(link.link)["code"] == "stale_revision"
+        assert link.saved()["status"] == "rejected"
+    assert link.saved()["prepared"] is None
+    assert link.seen.count("publish") == 1
