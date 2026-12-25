@@ -11,6 +11,8 @@ def _discussion(conn, world, key, context, segments):
     """Return required page pins, an empty list for plain chat, or None at a boundary."""
     from . import repository, types
     from .build_related_pages import plan_handle, records
+    from .native_batch_completion import settled_search_handles
+    from .native_source_keywords import KEYWORD_PREFIX
     from .native_retrieval import NativeRetrievalSelectedV1
     from .saved_outcome import project_saved_turn
 
@@ -38,8 +40,16 @@ def _discussion(conn, world, key, context, segments):
             return None
         read, = reads
         selected = [c for c in choices if c.selected_handles]
-        if (len(selected) != 1 or selected[0].event_id != read.selection_event_id
-                or selected[0].selected_handles != [plan_handle(read.page)]):
+        if len(selected) != 1 or selected[0].event_id != read.selection_event_id:
+            return None
+        ballot, = selected
+        # Search and ranking hints can accompany one page without reading another.
+        handles = [h for h in ballot.selected_handles if not h.startswith(KEYWORD_PREFIX)]
+        if len(handles) > 1:
+            after = execution.events[execution.events.index(ballot) + 1:]
+            navigation = settled_search_handles(ballot, after)
+            handles = [h for h in handles if h not in navigation]
+        if handles != [plan_handle(read.page)]:
             return None
     outcome = project_saved_turn(prior, client_turn_id=None, retry_context=None, retry_lineage=None)
     if (not any(outcome.get(k) for k in ("accent_preview", "saved_statblocks", "saved_passage",
