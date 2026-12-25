@@ -1927,3 +1927,27 @@ def test_single_named_recap_proof(chat, monkeypatch, case):
     assert chat.read(doc).markdown == OLD
     assert pages.snapshot_page(doc, world_id=WORLD).metadata == pages.PageMetadata(
         document_class="recap", recap_campaign_id="C20", recap_session=31)
+
+
+@pytest.mark.parametrize("speaker", ["assistant", "gm"])
+def test_single_named_campaign_speaker(chat, monkeypatch, speaker):
+    _bind_campaigns(monkeypatch)
+    doc = chat.doc
+    pages.update_page(doc, world_id=WORLD, expected_revision=chat.read().object_revision,
+                      metadata=pages.PageMetadata(document_class="recap"),
+                      recap_campaign_id="C20", recap_session=31)
+    before = chat.read()
+    chat.discussion_reply = "Campaign C20."
+    prior = chat.discuss(None, "Use C20." if speaker == "gm" else "Which campaign?")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk",
+                     replacement="dawn", destination_source="instruction", campaign="C20")
+    result = chat.post("workspace", "In Mirathorn change dusk to dawn.", previous=prior)
+    if speaker == "assistant":
+        assert "saved_document" not in result
+        assert chat.read() == before
+    else:
+        assert result["saved_document"]["document_id"] == doc
+        assert chat.read().markdown == NEW
+        chat.undo(result)
+        assert chat.read().markdown == OLD
