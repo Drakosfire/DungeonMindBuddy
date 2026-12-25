@@ -1635,6 +1635,14 @@ class ToolArgumentOwnership(unittest.TestCase):
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
 
+    def test_competing_titles_use_literal_append_arguments(self):
+        from apps.live_control_server.services.conversation_document_edit import _literal_schema
+        fields = _literal_schema()["properties"]
+        self.assertEqual(fields["operation"]["enum"], ["append", "clarify"])
+        self.assertEqual(fields["target"]["enum"], ["named", "unresolved"])
+        self.assertEqual(fields["first_id"]["type"], "null")
+        self.assertEqual(fields["last_id"]["type"], "null")
+
     def test_document_positions_are_resolved_by_buddy(self):
         from apps.live_control_server.services.conversation_document_edit import _schema
         fields = _schema()["properties"]

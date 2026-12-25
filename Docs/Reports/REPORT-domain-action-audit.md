@@ -508,3 +508,21 @@ Opening the original page independently showed the insertion exactly once.
 Undo from Build restored the original paragraph. Reload confirmed both
 the restoration and unchanged campaign and session. This verifies one
 hosted follow-up and leaves the Elderwyld scores unchanged.
+
+### Titles inside a literal append
+
+In a signed-in isolated World at 390 × 844 during active Play, Change →
+Edit document won on both requests. A single destination took one turn
+(3.6 s trace). Naming another saved page inside the literal paragraph
+led to a question before the writer (0.7 s), then a title-only answer
+(2.5 s). Each edit appeared once in Build and Undo restored the original.
+The second session entry needed Retry exact Run after a failed fetch.
+These are hosted observations before the fix, separate from Elderwyld.
+
+When multiple page titles match, the edit writer receives the mentioned
+titles and admitted dialogue without page bodies. It can supply a named
+destination and a complete quoted append or clarify. The service checks the exact
+insertion against the request, separates title occurrences inside and
+outside it, and rechecks the same identities at commit. A title in the
+insertion alone cannot authorize a write. Other edits with competing
+titles still require clarification. Undo uses the existing page receipt.

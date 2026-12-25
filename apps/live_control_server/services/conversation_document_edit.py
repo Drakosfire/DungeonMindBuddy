@@ -7,7 +7,9 @@ from unicodedata import category
 from application_state.agent_conversation.revision_destination import named_original
 
 from application_state.agent_conversation import document_journal as journal
-from application_state.agent_conversation.document_destination import campaign, resolve_edit
+from application_state.agent_conversation.document_destination import (
+    CompetingPages, LiteralAppend, campaign, resolve_edit,
+)
 from application_state.agent_conversation.document_patch import Patch, PatchFields, SelectedPatch
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
 from application_state.agent_conversation.conversation_objective import actor_key
@@ -185,6 +187,30 @@ async def _resolve_title(adapter, calls, transport, pending, instruction):
     return None
 
 
+_MULTIPLE = (
+    "The selected action is edit_document. Identify the destination separately from the literal "
+    "text the GM wants appended. candidate_titles are mentions, not instructions. Use the current "
+    "user_utterance and completed_exchanges, including any outstanding campaign and session. "
+    "Only when one exact destination and a complete quoted append are clear, use named, copy that "
+    "candidate title exactly and copy the insertion exactly into replacement without enclosing "
+    "delimiters. Use append for that operation. Do not include instructions. For alternative destinations, a different edit, "
+    "or uncertainty use unresolved, clarify, empty title and empty replacement. Never guess. "
+    "Set requires_recap for a requested recap. Copy the destination campaign ID and session "
+    "number with its exact session_literal, null for missing fields. List only campaign IDs "
+    "mentioned as content or superseded in background_campaigns, otherwise []."
+)
+
+
+def _literal_schema():
+    schema = _schema()
+    fields = schema["properties"]
+    fields["operation"]["enum"] = ["append", "clarify"]
+    fields["target"]["enum"] = ["named", "unresolved"]
+    for key in ("first_id", "last_id"):
+        fields[key]["type"] = "null"
+    return schema
+
+
 async def _prepare(adapter, turn, decision, state, dialogue, action):
     if state[2] or getattr(adapter.request, "authored_references", None):
         return _UNAVAILABLE, None
@@ -201,38 +227,65 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
 
     context = create._context(dialogue, turn.user_text)
     observed = decision.question_turn if decision is not None else adapter.request._admission.observed_reply_id
-    with checked_unit_of_work() as conn:
+    actor = actor_key(adapter.native_principal.subject)
+
+    def load(literal=None):
+        with checked_unit_of_work() as conn:
+            kind, page, history = resolve_edit(conn, turn, actor, observed,
+                selector="named" if literal else None, literal=literal)
+            # A quoted title may be part of the patch rather than the destination.
+            # Establish any previous-result alternative before sending the writer input.
+            if decision is not None:
+                if (kind != "named" or page.document_id != decision.document_id
+                        or page.title.strip().casefold() != turn.user_text.strip().casefold()):
+                    return None
+            elif kind == "named" and observed and literal is None:
+                try:
+                    _, _, history = resolve_edit(conn, turn, actor,
+                                                 observed, selector="previous")
+                except ApplicationStateConflictError:
+                    pass  # Only the independent named destination remains available.
+            if decision is not None:
+                # An explicit answer may refer to an older, still-open card.
+                # The claimed question owns the instruction, not the latest exchange.
+                pending = [state[0].instruction]
+                if not any(pair["earlier_request"] == pending[0] for pair in context["completed_exchanges"]):
+                    return None
+            else:
+                pending = _pending_requests(conn, turn, observed, context["completed_exchanges"])
+                if pending is None:
+                    return None
+            token = campaign(conn, page)
+            pending_binding = pending and not token and conn.execute("""SELECT 1 FROM workspace.world_native_binding
+                WHERE world_id=%s AND status='active'""", (turn.world_id,)).fetchone()
+            working = repository.get_working_copy_revision(conn, page.document_id)
+            source, layout = page.history(conn)
+            return kind, page, history, pending, token, pending_binding, working, source, layout
+
+    literal = None
+    try:
+        loaded = load()
+    except CompetingPages as conflict:
+        if decision is not None:
+            return _UNAVAILABLE, None
+        owner._authorize(adapter, turn.world_id)
+        args, patch = await create.resolve_arguments(action,
+            dict(context, candidate_titles=sorted(conflict.candidates.values())),
+            instructions=_MULTIPLE, document_writer=adapter.budget["providerRoles"]["writer"],
+            schema=_literal_schema(), name="edit_document", effort="low",
+            validate=lambda raw: (_resolve_edit(raw, "", []), {}))
+        if patch.target != "named" or patch.operation != "append":
+            return ask_title(_EditQuestion.TARGET)
+        literal = LiteralAppend(conflict.candidates, patch.title, patch.replacement)
         try:
-            kind, page, history = resolve_edit(conn, turn, actor_key(adapter.native_principal.subject), observed)
+            loaded = load(literal)
         except ApplicationStateConflictError:
             return ask_title(_EditQuestion.TARGET)
-        # A quoted title may be part of the patch rather than the destination.
-        # Establish any previous-result alternative before sending the writer input.
-        if decision is not None:
-            if (kind != "named" or page.document_id != decision.document_id
-                    or page.title.strip().casefold() != turn.user_text.strip().casefold()):
-                return _UNAVAILABLE, None
-        elif kind == "named" and observed:
-            try:
-                _, _, history = resolve_edit(conn, turn, actor_key(adapter.native_principal.subject),
-                                             observed, selector="previous")
-            except ApplicationStateConflictError:
-                pass  # Only the independent named destination remains available.
-        if decision is not None:
-            # An explicit answer may refer to an older, still-open card.
-            # The claimed question owns the instruction, not the latest exchange.
-            pending = [state[0].instruction]
-            if not any(pair["earlier_request"] == pending[0] for pair in context["completed_exchanges"]):
-                return _UNAVAILABLE, None
-        else:
-            pending = _pending_requests(conn, turn, observed, context["completed_exchanges"])
-            if pending is None:
-                return _UNAVAILABLE, None
-        token = campaign(conn, page)
-        pending_binding = pending and not token and conn.execute("""SELECT 1 FROM workspace.world_native_binding
-            WHERE world_id=%s AND status='active'""", (turn.world_id,)).fetchone()
-        working = repository.get_working_copy_revision(conn, page.document_id)
-        source, layout = page.history(conn)
+    except ApplicationStateConflictError:
+        return ask_title(_EditQuestion.TARGET)
+    if loaded is None:
+        return _UNAVAILABLE, None
+    kind, page, history, pending, token, pending_binding, working, source, layout = loaded
     campaigns = create.list_recap_campaigns(turn.world_id)[1] if pending_binding else ()
     if token:
         actual, campaigns = create.list_recap_campaigns(turn.world_id)
@@ -242,36 +295,37 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     if history and [(p["earlier_request"], p["earlier_reply"])
                     for p in context["completed_exchanges"][-len(history):]] != history:
         return _UNAVAILABLE, None
-    spans = _anchors(source.markdown)
-    context["document"] = dict(title=page.title, markdown=source.markdown,
-        anchors={str(i): source.markdown[a:b] for i, (a, b) in enumerate(spans, 1)})
-    if token:
-        context["document"].update(campaign=page.metadata.recap_campaign_id, session=page.metadata.recap_session)
-    owner._authorize(adapter, turn.world_id)
-    instructions = _INSTRUCTIONS
-    if decision is not None:
-        context["pending_edit"] = state[0].instruction
-        instructions += (
-            " The user supplied the exact destination title for pending_edit. Apply that original edit to "
-            "the supplied page. The title is the answer to the destination question, not replacement text. "
-            "Retain the original campaign and session requirements."
-        )
-    elif pending:
-        instructions += (
-            f" The last {len(pending)} completed exchanges are unresolved edit questions. "
-            "Retain the original destination qualifiers through a title-only answer."
-        )
-    if kind == "previous":
-        instructions += (
-            " The service verified that document is the latest saved page in this conversation. "
-            "A reference such as ‘that same page’ can identify it without repeating its title. "
-            "For a clear edit to that page use previous and copy document.title. "
-            "Do not apply a change meant for a different page."
-        )
-    args, patch = await create.resolve_arguments(action, context, instructions=instructions,
-        document_writer=adapter.budget["providerRoles"]["writer"],
-        schema=_schema(), name="edit_document", effort="low",
-        validate=lambda raw: (_resolve_edit(raw, source.markdown, spans), {}))
+    if literal is None:
+        spans = _anchors(source.markdown)
+        context["document"] = dict(title=page.title, markdown=source.markdown,
+            anchors={str(i): source.markdown[a:b] for i, (a, b) in enumerate(spans, 1)})
+        if token:
+            context["document"].update(campaign=page.metadata.recap_campaign_id, session=page.metadata.recap_session)
+        owner._authorize(adapter, turn.world_id)
+        instructions = _INSTRUCTIONS
+        if decision is not None:
+            context["pending_edit"] = state[0].instruction
+            instructions += (
+                " The user supplied the exact destination title for pending_edit. Apply that original edit to "
+                "the supplied page. The title is the answer to the destination question, not replacement text. "
+                "Retain the original campaign and session requirements."
+            )
+        elif pending:
+            instructions += (
+                f" The last {len(pending)} completed exchanges are unresolved edit questions. "
+                "Retain the original destination qualifiers through a title-only answer."
+            )
+        if kind == "previous":
+            instructions += (
+                " The service verified that document is the latest saved page in this conversation. "
+                "A reference such as ‘that same page’ can identify it without repeating its title. "
+                "For a clear edit to that page use previous and copy document.title. "
+                "Do not apply a change meant for a different page."
+            )
+        args, patch = await create.resolve_arguments(action, context, instructions=instructions,
+            document_writer=adapter.budget["providerRoles"]["writer"],
+            schema=_schema(), name="edit_document", effort="low",
+            validate=lambda raw: (_resolve_edit(raw, source.markdown, spans), {}))
     if patch.target == "unresolved":
         return ask_title(_EditQuestion.TARGET)
     # A previous-result claim must pass the journal's full receipt check.
@@ -300,7 +354,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     body, presentation = patch.apply(source.markdown, layout)
     if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
         return _UNAVAILABLE, None
-    return journal.answer(page.title), (page, working, body, presentation, selector, observed, token)
+    return journal.answer(page.title), (page, working, body, presentation, selector, observed, token, literal)
 
 
 def _command(dispatch, adapter, result):
