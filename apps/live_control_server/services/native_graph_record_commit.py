@@ -456,10 +456,9 @@ def _connected_result(
         else _canvas(bound, principal, revision=saved.child_revision_id)
     )
     directed = dict(source_id=source, target_id=target, predicate=payload["predicate"])
-    completeness = exact["graph"]["completeness"]
     if (
         exact["graph"]["revision_id"] == saved.child_revision_id
-        and completeness["omitted_entities"] == completeness["unexamined_entities"] == 0
+        and not graph.incomplete_identity_lookup(exact["graph"])
         and all(
             {source, target}.issubset(row["id"] for row in canvas["graph"]["nodes"])
             and graph._existing_edge(directed, canvas, assertion_id=edge.assertion_id)

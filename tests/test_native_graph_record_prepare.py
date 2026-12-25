@@ -1642,7 +1642,16 @@ def test_connected_commit_recovers_both_ids_after_lost_reply(
 
 
 @pytest.mark.parametrize(
-    "missing", ["current", "exact", "incomplete", "admission", "direction"]
+    "missing",
+    [
+        "current",
+        "exact",
+        "incomplete",
+        "partial",
+        "unexamined",
+        "admission",
+        "direction",
+    ],
 )
 def test_connected_commit_omits_both_ids_together(connected, monkeypatch, missing):
     case = _connected_canvas(connected, monkeypatch)
@@ -1652,6 +1661,14 @@ def test_connected_commit_omits_both_ids_together(connected, monkeypatch, missin
         case.canvases[case.child_id]["graph"]["edges"].clear()
     elif missing == "incomplete":
         case.canvases[case.child_id]["graph"]["completeness"]["omitted_entities"] = 1
+    elif missing == "partial":
+        case.canvases[case.child_id]["graph"]["completeness"].update(
+            reasons=["core_listing_incomplete"], unexamined_assertions=2
+        )
+    elif missing == "unexamined":
+        case.canvases[case.child_id]["graph"]["completeness"][
+            "unexamined_assertions"
+        ] = 1
     elif missing == "direction":
         case.canvases[None]["graph"]["edges"][0].update(
             source_id="entity:A", target_id="ent:1"
@@ -1682,3 +1699,16 @@ def test_connected_writer_refusal_is_terminal(connected, monkeypatch):
     monkeypatch.setattr(case.authority, "commit_and_verify", refuse)
     assert case.confirm()["code"] == "connection_changed"
     assert case.saved()["status"] == "rejected"
+
+
+def test_connected_creation_allows_unrelated_non_graph_omissions(
+    connected, monkeypatch
+):
+    case = _connected_canvas(connected, monkeypatch)
+    case.canvases[case.child_id]["graph"]["completeness"].update(
+        reasons=["unsupported_predicate"], omitted_assertions=3, unexamined_assertions=0
+    )
+    result = case.confirm()
+    assert (
+        result["created_node_id"] == "ent:1" and result["assertion_id"] == "asrt:edge"
+    )
