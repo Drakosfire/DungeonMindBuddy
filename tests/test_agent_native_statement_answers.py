@@ -927,3 +927,49 @@ def test_native_receipt_requires_exact_typed_header_and_parent(monkeypatch):
     ):
         with pytest.raises(ValueError):
             answers._ancestry(None, "world", child, {**receipt, **change})
+
+
+@pytest.mark.parametrize("change", [
+    None, "proof", "source_artifact_id", "source_revision_id", "span_id",
+    "start_byte", "slice_sha256", "text", "source_epoch",
+])
+def test_correspondence_rechecks_proof_and_passage_before_return(lane, change):
+    from copy import deepcopy
+    from dataclasses import replace
+
+    from apps.live_control_server.services import native_statement_answer_context as answers
+    from apps.live_control_server.services import source_statements as statements
+
+    _, saved = commit(lane)
+    selection = selection_for(lane)
+    world, tip = lane.world.world_id, selection.revision_id
+    pinned = statements._context(lane.repo, world, tip, "c1")
+    bundle = deepcopy(saved["result"]["bundle"])
+    if change == "proof":
+        bundle["payload"]["proof"]["evidence_ref_id"] = "other"
+    count = 0
+
+    def read(access, key):
+        nonlocal count
+        opened = statements._open_statement_passage(access, key)
+        count += 1
+        if access is not pinned[1] or change is None:
+            return opened
+        if change == "source_epoch":
+            lane.repo.withdraw_native_source(
+                space_id=world, source_artifact_id=opened.pin.source_artifact_id,
+                source_revision_id=opened.pin.source_revision_id,
+            )
+            return opened
+        if change == "text":
+            return replace(opened, text="substituted")
+        value = {"start_byte": 1, "slice_sha256": "f" * 64}.get(change, "other")
+        return replace(opened, pin=opened.pin.model_copy(update={change: value}))
+
+    if change is None:
+        support = answers.build_support(lane.repo, world, tip, bundle, pinned, open_passage=read)
+        assert support["clause_text"] == bundle["payload"]["quote"]
+        assert count >= 2
+    else:
+        with pytest.raises(ValueError):
+            answers.build_support(lane.repo, world, tip, bundle, pinned, open_passage=read)

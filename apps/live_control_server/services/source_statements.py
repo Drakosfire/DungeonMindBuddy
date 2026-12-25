@@ -494,6 +494,8 @@ def _recover(repo, space, payload, *, open_passage=_open_statement_passage, corr
         objects[0].durable_id,
         open_passage=open_passage,
     )
+    if correspondence is not None and bundle["payload"]["proof"] != payload["proof"]:
+        _refuse("statement_receipt_invalid", "Selected evidence differs from original statement")
     if bundle["semantic_digest"] != semantic_digest(payload):
         _refuse(
             "statement_semantic_conflict",

@@ -162,14 +162,25 @@ def _ancestry(repo, space, revision_id, receipt):
 def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=False, measure_detail=nullcontext,
                   open_passage=statements._open_statement_passage):
     """One original publication/source proof, shared by both read owners."""
+    original_passage = None
+
+    def verify_original(access, key):
+        nonlocal original_passage
+        passage = open_passage(access, key)
+        if original_passage is not None and original_passage != passage:
+            raise ValueError("Original statement passage changed during verification")
+        original_passage = passage
+        return passage
+
     with measure_detail("native_graph_statement_lineage"):
         original = statements._recover(
-            repo, space, bundle["payload"], open_passage=open_passage,
+            repo, space, bundle["payload"], open_passage=verify_original,
             correspondence=(revision_id, bundle["statement_id"]),
         )
         if (
             original is None
             or original["bundle"]["statement_id"] != bundle["statement_id"]
+            or original["bundle"]["assertion_ids"] != bundle["assertion_ids"]
         ):
             raise ValueError("Original qualified statement publication unavailable")
         ancestry = _ancestry(repo, space, revision_id, original["receipt"])
@@ -179,8 +190,9 @@ def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=Fa
         if opened is None:
             raise statements.StatementUnavailableError("statement_source_unavailable", "Exact source passage unavailable")
     clause = payload["clause"]
-    if "record_header_sha256" in ancestry[-1] and (
-        opened.pin.evidence_ref_id != payload["proof"]["evidence_ref_id"]
+    if (
+        opened != original_passage
+        or opened.pin.evidence_ref_id != payload["proof"]["evidence_ref_id"]
         or opened.pin.content_sha256 != clause["source_sha256"]
         or repo.open_native_source_view(space).epoch != pinned[1].source_view.epoch
     ):
