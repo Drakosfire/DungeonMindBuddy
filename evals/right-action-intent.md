@@ -651,3 +651,9 @@ Tests enumerate reachability for the primary and alternate development labels
 and all domains for unresolved cases. That is a static coverage check, not
 a model result. Freeze the paths across A–D and report menu exclusions even
 when the predicted domain is wrong.
+
+### Named record versus focused work
+
+Exercise the [saved page case](plan-authoring-benchmark.md) with the document open and with another document open. Use the same record name. A name alone should find World evidence. Reference to this open document should select saved work. A comparison explicitly needing both should keep both. Verify a direct creative request still works without a read. Retain selected and effective choices separately and check the cited revision after reload.
+
+The earlier [focused document comparison](think_with_me/campaign-opening-selection.md#focused-document-scope) predates the two-call opening. The 122 retained full-menu Right Action captures did not offer read_saved_work. They cannot measure this distinction. On the isolated Elderwyld Sessions 29–31 capture the original Domain and Action bytes reproduced with the archived domain choice and reconstructed host identities. With reference_v1 the only Action differences were the descriptions of read_source, read_saved_work and read_saved_work_and_source. No title, document text or new permission enters the opening. This offline check measures input fidelity only.

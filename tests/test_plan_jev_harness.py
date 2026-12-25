@@ -1554,6 +1554,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if wants_saved and not compare_saved:
                 options = body["questions"]["requested_work"]["criteria"]
                 assert "read_saved_work" in options
+                assert "identified by title" in options["read_source"]
+                assert "what is open" in options["read_saved_work"]
                 answer["answers"]["requested_work"].update(choice="read_saved_work",
                     probabilities={key: float(key == "read_saved_work") for key in options})
             if surface == "workspace" and not draft_offer:

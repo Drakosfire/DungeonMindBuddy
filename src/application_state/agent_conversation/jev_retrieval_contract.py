@@ -139,6 +139,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
         default=(), exclude_if=lambda values: not values)
     presentation: OpeningPresentation | None = Field(default=None, exclude_if=lambda value: value is None)
     # Stored separately from the menu version so registrations never determine how history is read.
+    focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     authoring_intent: Literal["destination_v1", "request_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -152,6 +153,10 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @model_validator(mode="after")
     def world_opening(self):
+        if self.focus_scope and (
+                self.world_opening_version != "v4" or not self.saved_origin
+                or self.revision_objective or self.reference_kinds):
+            raise ValueError("Focus criteria require an ordinary World opening with a saved origin")
         if self.authoring_intent:
             required = "write_document" if self.authoring_intent == "request_v1" else "edit_document"
             if self.history_format != "complete_v2" or required not in self.capabilities:
@@ -459,7 +464,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                                           world_opening_version=request.world_opening_version,
                                           suggestion_origin=request.suggestion_origin, result_format=request.result_format,
                                           source_scope=request.source_scope,
-                                          authoring_intent=request.authoring_intent)
+                                          authoring_intent=request.authoring_intent, focus_scope=request.focus_scope)
         if (presentation := request.presentation) is not None:
             # Keep the original follow-up question even with history hidden or relabeled.
             state = {"surface": "world", "user_utterance": request.question}
