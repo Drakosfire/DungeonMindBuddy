@@ -74,6 +74,8 @@ def test_competing_titles_use_literal_append_arguments():
     from apps.live_control_server.services.conversation_document_edit import _MULTIPLE, _literal_schema
     assert "copy the entire block after the first line" in _MULTIPLE
     fields = _literal_schema()["properties"]
+    assert {"campaign", "session", "session_literal"} <= fields.keys()
+    assert "destination_source" not in fields
     assert fields["operation"]["enum"] == ["append", "clarify"]
     assert fields["target"]["enum"] == ["named", "unresolved"]
     assert fields["first_id"]["type"] == "null"
