@@ -106,9 +106,14 @@ The revision, source epoch and descriptors must agree across both reads.
 A visible match stops the Add. Otherwise Buddy offers the requested kind
 if the World supports it. This decision does not reserve or save anything.
 
-Snapshots, ambiguous names, missing kinds and connected actions retain
-the general lookup, including family-name clues where needed. A failed
-record read stops the request without trying a wider lookup.
+For a free-text Connect or a request that needs family-name clues, Buddy
+asks Core for every admitted alias sharing a word or punctuation mark
+with the message. A ranked subset could hide a second match. In a record
+World, Core reads the names, their subjects’ classifications and summaries
+for namesakes in one database snapshot. Buddy checks the head and source
+epoch again before returning results and checks access and binding on exit.
+A failed read stops the request. Snapshot Worlds keep their existing
+predicate lookup.
 
 ### Checking a dependent link
 

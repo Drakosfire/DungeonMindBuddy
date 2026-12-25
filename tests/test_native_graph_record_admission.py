@@ -552,3 +552,131 @@ def test_general_lookup_retained_for_snapshot_and_untyped_add(
     assert "already exists" in case.execute(request)
     assert seen == ["Straße" if snapshot else "Add Straße"]
     assert "literal" not in case.seen and "offer" not in case.seen
+
+
+@pytest.fixture
+def action_lookup(create, monkeypatch):
+    _, head, current, seen = create
+    principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
+    repo = graph.native.GraphReadRepository("database")
+    case = SimpleNamespace(change=None, seen=seen)
+
+    def inspect(database, *, space_id, expected_revision_id, authorize):
+        assert database == "database" and (space_id, expected_revision_id) == (
+            "space:A",
+            None,
+        )
+        assert authorize(None, space_id, None)
+        seen.append("head")
+        return SimpleNamespace(**vars(head)) if case.change != "inactive" else None
+
+    def lookup(
+        database,
+        *,
+        query,
+        request,
+        authorize,
+        source_projection,
+        detail_subjects,
+        **kwargs,
+    ):
+        assert database == "database"
+        assert query == admission.RecordMatchQuery(
+            "Who knows Ada and Eve?",
+            "dnd5e:name",
+            "dnd5e:classification",
+            "dnd5e:summary",
+        )
+        assert source_projection is admission.project_current_document_sources
+        assert request == domain.build_dungeonbuddy_projection_request(
+            domain.DungeonBuddyVNextProjectionInput(
+                world_id="space:A",
+                revision_id="rev:1",
+                scope_mode="world",
+                role="gm",
+            ),
+            graph_schema=head.graph_schema,
+        )
+        assert not authorize(None, None, request)
+        assert not authorize(
+            None, query, request.model_copy(update={"revision_id": "other"})
+        )
+        assert authorize(None, query, request)
+        seen.append("matches")
+        names = (("a", "Ada"), ("a", "ADA"), ("b", "The Ada"), ("c", "Eve"))
+        assert detail_subjects(names) == {"a", "b"}
+        result = SimpleNamespace(
+            head=SimpleNamespace(**vars(head)),
+            names=names,
+            terms=(("a", "dnd5e:npc"), ("b", "dnd5e:location")),
+            details=(("a", " a  pilot "), ("b", ' {"source": "private"}')),
+        )
+        if case.change == "epoch":
+            head.source_epoch += 1
+        elif case.change == "revision":
+            result.head.revision_id = "rev:2"
+        elif case.change == "binding":
+            current["binding_version"] += 1
+        elif case.change == "error":
+            raise ValueError("private")
+        elif case.change == "access":
+
+            def revoked(*args):
+                raise graph.NativeGraphExplorerError("revoked", "Access denied", 403)
+
+            monkeypatch.setattr(graph, "_require_access", revoked)
+        elif case.change == "deactivate":
+            case.change = "inactive"
+        return result
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("record lookup attempted a snapshot read")
+
+    monkeypatch.setattr(graph.native, "read_repository", lambda: repo)
+    monkeypatch.setattr(graph.native_graph_inspection, "_pinned", forbidden)
+    monkeypatch.setattr(admission, "read_record_head_if_active", inspect)
+    monkeypatch.setattr(admission, "read_visible_record_matches", lookup)
+    case.read = lambda **kw: graph.action_candidates(
+        "example", principal, "Who knows Ada and Eve?", **kw
+    )
+    return case
+
+
+def test_action_candidates_use_scoped_matches_and_recheck_head(action_lookup):
+    view = action_lookup.read()
+    assert (view["native_world_id"], view["binding_version"]) == ("space:A", 7)
+    assert view["graph"]["revision_id"] == "rev:1"
+    assert view["graph"]["nodes"] == [
+        dict(
+            id="a",
+            kind="person",
+            presentation=dict(recorded_names=["ADA", "Ada"], detail="a pilot"),
+        ),
+        dict(id="b", kind="location", presentation=dict(recorded_names=["The Ada"])),
+        dict(id="c", kind="object", presentation=dict(recorded_names=["Eve"])),
+    ]
+    assert action_lookup.seen.count("head") == 2
+    assert action_lookup.read(if_changed_from=("space:A", 7, "rev:1")) is None
+    assert action_lookup.seen.count("matches") == 1
+    assert action_lookup.seen[-1] == "access"
+
+
+@pytest.mark.parametrize(
+    "change,code",
+    [
+        ("epoch", "stale_revision"),
+        ("revision", "stale_revision"),
+        ("deactivate", "stale_revision"),
+        ("binding", "binding_changed"),
+        ("access", "revoked"),
+        ("error", "native_graph_unavailable"),
+    ],
+)
+def test_action_candidates_never_fall_back_or_disclose_stale_names(
+    action_lookup, change, code
+):
+    action_lookup.change = change
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        action_lookup.read()
+    assert error.value.code == code
+    assert "Ada" not in str(error.value) and "private" not in str(error.value)
