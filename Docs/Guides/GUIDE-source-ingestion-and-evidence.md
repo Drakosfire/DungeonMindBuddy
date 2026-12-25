@@ -181,6 +181,21 @@ The internal receipt carries no canvas. The managed HTTP endpoints keep
 their usual graph responses. Clients cannot select this internal response
 by adding a field to the HTTP request.
 
+### Recovery after source withdrawal
+
+An empty active source read cannot establish a save or a withdrawal.
+Buddy compares the journal receipt, requested operation and sealed review,
+then asks WorldKeeper to verify the historical change through Core. This
+read cannot dispatch. A verified commit can repair an interrupted journal.
+The reply withholds the original object name and ID. The public Graph
+response still carries its current authorized canvas.
+
+An operation interrupted during confirmation stays unresolved if the
+historical proof is absent. A withdrawal verified before confirmation
+prevents dispatch. A missing source, corrupt proof or conflict with a
+saved receipt fails verification. Ordinary reads and new writes still
+require active evidence.
+
 ## Reopening Graph reviews
 
 The [record review codec](../../apps/live_control_server/integrations/worldkeeper/record_graph_review.py)

@@ -257,7 +257,7 @@ def test_reopen_uses_verified_source_and_original_intent(
         )
 
     context = reopen()
-    assert context["verified_source"] is receipt
+    assert context["source_receipt"] is receipt
     assert context["publication_id"] == graph._publication_id(
         identity.operation_id, principal.subject, bound
     )
