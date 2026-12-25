@@ -444,7 +444,7 @@ class GraphAction:
         command = getattr(self, "command", None)
         dispatch = getattr(command, "dispatch", None)
         options = {"dispatch": dispatch} if dispatch else {}
-        if self.name == ADD.key:
+        if self.name in (ADD.key, CONNECT.key):
             options["receipt_only"] = True
         prepared = explorer.prepare(request, self.principal, **options)
         status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name)
@@ -1133,7 +1133,7 @@ class RejectedWrite(str):
 
 def finish(result, identity, principal, renew, observe, tool):
     from .conversation_graph_write import GraphWriteUnverified, committed_reply
-    options = {"receipt_only": True} if tool == ADD.key else {}
+    options = {"receipt_only": True} if tool in (ADD.key, CONNECT.key) else {}
     if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
         renew()
         result = explorer.confirm(identity, principal, **options)
@@ -1154,7 +1154,7 @@ def finish(result, identity, principal, renew, observe, tool):
 
 def reconcile(identity, principal, kind, tool, renew, observe, **checks):
     """Every step resumes from its own journal. Only a missing step may start."""
-    options = {"receipt_only": True} if tool == ADD.key else {}
+    options = {"receipt_only": True} if tool in (ADD.key, CONNECT.key) else {}
     result = explorer.operation(identity, principal, resume=True, **options, **checks)
     chained = result.get("has_dependent_connection") is True
     if result.get("recovery_action") == "retry_prepare":

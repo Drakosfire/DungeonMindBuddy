@@ -316,6 +316,13 @@ def _edge_label(predicate: str) -> str:
     return predicate.removeprefix("dungeonbuddy.custom:").rsplit(":", 1)[-1]
 
 
+def _display_name(entity_id: str, names: set[str]) -> str:
+    if len(names) == 1:
+        return next(iter(names))
+    label = "Multiple recorded names" if names else "Unnamed object"
+    return f"{label} · {entity_id[-8:]}"
+
+
 def _node_kind(terms: set[str]) -> str:
     if terms == {"dnd5e:npc"}:
         return "person"
@@ -401,14 +408,12 @@ def _project_graph(
             class_rows = classifications.get(entity_id, ())
             entity_names = {row.value.value for row in name_rows}
             entity_terms = {row.value.term for row in class_rows}
+            name = _display_name(entity_id, entity_names)
             if len(entity_names) == 1:
-                name = next(iter(entity_names))
                 represented_assertion_ids.update(row.assertion_id for row in name_rows)
             elif not entity_names:
-                name = f"Unnamed object · {entity_id[-8:]}"
                 reason_codes.add("entity_name_missing")
             else:
-                name = f"Multiple recorded names · {entity_id[-8:]}"
                 reason_codes.add("entity_name_conflict")
             if len(entity_terms) == 1:
                 represented_assertion_ids.update(row.assertion_id for row in class_rows)
@@ -1301,6 +1306,17 @@ class AdmittedGraphCreation:
     name: str
 
 
+@dataclass(frozen=True)
+class AdmittedGraphConnection:
+    """Conversation receipt for a visible edge at its original revision."""
+
+    source_id: str
+    assertion_id: str
+    source_name: str
+    predicate: str
+    target_name: str
+
+
 def _operation_lookup(
     record: dict[str, Any],
     bound: dict[str, Any],
@@ -1547,7 +1563,9 @@ def prepare(
             ):
                 from .native_graph_record_commit import try_prepare_change
 
-                response = try_prepare_change(request, bound, principal, store, dispatch)
+                response = try_prepare_change(
+                    request, bound, principal, store, dispatch, receipt_only=receipt_only
+                )
                 if response is not None:
                     return response
 

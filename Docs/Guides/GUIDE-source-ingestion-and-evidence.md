@@ -181,10 +181,10 @@ verification failures alone cannot establish a rejection.
 
 Buddy verifies the exact committed assertion against the reviewed source,
 target and native predicate. It returns an assertion ID only when Core
-admits that edge at the original child and current head. This internal
-receipt omits names and the canvas.
+admits that edge at the original child and current head. The conversation
+receipt below adds the names admitted at the original child.
 
-For public Connect and conversation recovery, use the managed service.
+For public Connect, use the managed service.
 A duplicate response includes the current canvas only after checking the
 edge and requested revision again. On confirmation and replay, return the
 assertion ID and original labels only when the edge is admitted at both
@@ -215,6 +215,14 @@ visible object in one read transaction. Buddy takes the name only from
 the admitted assertion identified by the committed name binding. It must
 match the reviewed name and belong to the created object. If the object
 is hidden the reply withholds its name and ID.
+
+For Connect, use the same operation ID to confirm or reopen the saved
+relationship. Core checks the directed edge at the original child and
+current head and selects the two endpoint names at the child under
+current source access. Missing or conflicting names use the same labels
+as the graph. The receipt retains the source object and assertion ID for
+Undo. A hidden or withdrawn edge returns no names or IDs. A duplicate
+found during preparation requires no journal entry or canvas.
 
 The internal receipt carries no canvas. The managed HTTP endpoints keep
 their usual graph responses. Clients cannot select this internal response

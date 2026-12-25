@@ -1180,7 +1180,10 @@ def reviewed_link(link, monkeypatch):
             edge.target_id,
         )
         assert selection.predicate == operation.predicate
-        assert request.revision_id == getattr(link, "canvas_revision", None)
+        assert (
+            request.revision_id == getattr(link, "canvas_revision", None)
+            or request.revision_id is None
+        )
         assert (
             source_intent.expected_published_revision_id
             == plan.expected_parent_revision_id
@@ -1194,6 +1197,31 @@ def reviewed_link(link, monkeypatch):
                 child_revision_id=child,
                 assertion=link.claim,
             )
+
+    def strings(db, *, predicate, authorize, selection, request, **kw):
+        assert predicate == "dnd5e:name" and request.revision_id is None
+        assert not authorize(None, selection, "other", request)
+        assert (
+            kw["source_projection"]
+            is service.admission.project_current_document_sources
+        )
+        edge = visible(
+            db,
+            selection=selection,
+            request=request,
+            authorize=lambda c, key, scope: authorize(c, key, predicate, scope),
+            **kw,
+        )
+        if edge is not None:
+            return SimpleNamespace(
+                relationship=edge,
+                source_values=link.source_names,
+                target_values=link.target_names,
+            )
+
+    link.source_names = ("Ada",)
+    link.target_names = ("Bay",)
+    monkeypatch.setattr(commit, "read_admitted_link_strings", strings)
 
     def resolve(confirm=False):
         with link.store.atomic():
@@ -1338,6 +1366,7 @@ def test_managed_link_recovery_uses_child_labels_and_current_canvas(linked_canva
             == result
         )
     recovered = graph.operation(case.identity, case.principal, receipt_only=True)
+    assert "graph" not in recovered
     reply = chat.committed_reply(recovered, chat.pi_graph_connect.CONNECT.key)
     assert reply.receipt.assertion_id == case.edge.assertion_id
     assert reply.receipt.node_id == case.edge.source_id
@@ -1364,3 +1393,65 @@ def test_reopened_link_review_cannot_display_a_hidden_endpoint(reviewed_link):
     assert "review" not in result and case.edge.target_id not in str(result)
     assert graph.confirm(case.identity, case.principal) == result
     assert "commit" not in case.seen
+
+
+def test_conversation_link_receipt_never_requests_canvas(reviewed_link, monkeypatch):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    case = reviewed_link
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    action = chat.pi_graph_connect
+    ready = graph.prepare(case.request, case.principal, receipt_only=True)
+    status, reply = action.finish(
+        ready, case.identity, case.principal, lambda: None, None, action.CONNECT.key
+    )
+    assert status == "committed"
+    assert reply.receipt.node_id == case.edge.source_id
+    assert reply.receipt.assertion_id == case.edge.assertion_id
+    assert reply.receipt.change.after == "Ada → visited → Bay"
+    assert action.reconcile(
+        case.identity, case.principal, "connect", action.CONNECT.key, lambda: None, None
+    ) == (status, reply)
+    repeated = graph.prepare(case.request, case.principal, receipt_only=True)
+    assert (
+        "graph" not in repeated
+        and chat.committed_reply(repeated, action.CONNECT.key) == reply
+    )
+    case.source_names = ()
+    case.target_names = ("Bay", "Harbor")
+    result = graph.operation(case.identity, case.principal, receipt_only=True)
+    assert result["connection"].source_name == graph._display_name(
+        case.edge.source_id, set()
+    )
+    assert result["connection"].target_name == graph._display_name(
+        case.edge.target_id, {"Bay", "Harbor"}
+    )
+    assert "Harbor" not in str(result)
+    case.visible = False
+    hidden = graph.confirm(case.identity, case.principal, receipt_only=True)
+    assert (
+        "connection" not in hidden
+        and "assertion_id" not in hidden
+        and "graph" not in hidden
+    )
+    assert isinstance(
+        chat.committed_reply(hidden, action.CONNECT.key), chat.HiddenCommit
+    )
+    assert case.seen.count("commit") == 1
+
+
+def test_conversation_duplicate_uses_admitted_endpoints_without_canvas(
+    link, monkeypatch
+):
+    _public_record_route(link, monkeypatch)
+    link.endpoints.links = (link.edge,)
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
+    result = graph.prepare(link.link, principal, dispatch="turn", receipt_only=True)
+    assert result["status"] == "already_exists" and "graph" not in result
+    assert "select" in link.seen and link.saved() is None
+    assert {"turn", "checkpoint", "pin", "publish"}.isdisjoint(link.seen)

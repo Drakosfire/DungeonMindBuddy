@@ -8,6 +8,9 @@ from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
+from dungeonmind.infrastructure.postgres.record_link_strings import (
+    read_admitted_link_strings,
+)
 from dungeonmind.infrastructure.postgres.record_neighborhood import RecordLinkAdmission
 from dungeonmind.infrastructure.postgres.record_object import (
     RecordObjectSelection,
@@ -35,7 +38,9 @@ from . import native_graph_record_prepare as preparation
 from . import native_graph_record_recovery as recovery
 
 
-def try_prepare_change(request, bound, principal, store, dispatch):
+def try_prepare_change(
+    request, bound, principal, store, dispatch, *, receipt_only=False
+):
     """None means use the snapshot route. Read errors never permit fallback."""
     repo = graph.native.read_repository()
     if not isinstance(repo, graph.native.GraphReadRepository):
@@ -65,7 +70,7 @@ def try_prepare_change(request, bound, principal, store, dispatch):
             bound=bound,
             dispatch=dispatch,
         )
-        if response["status"] == "already_exists":
+        if response["status"] == "already_exists" and not receipt_only:
             # Duplicate checks intentionally precede any journal reservation.
             current = graph._graph_envelope(bound, principal)
             if current["graph"][
@@ -203,6 +208,21 @@ def _visible(
         graph._assert_binding(bound, principal)
         return selected == selection and scope == projection
 
+    if payload["kind"] == "connect" and revision is None:
+        return read_admitted_link_strings(
+            database,
+            selection=selection,
+            request=projection,
+            predicate="dnd5e:name",
+            source=source,
+            source_intent=_source_intent(review),
+            domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+            source_projection=admission.project_current_document_sources,
+            authorize=lambda connection, selected, predicate, scope: (
+                predicate == "dnd5e:name" and authorize(connection, selected, scope)
+            ),
+        )
+
     return lookup(
         database,
         selection=selection,
@@ -274,6 +294,9 @@ def _committed(
             else "The change is committed, but its object isn't visible."
         )
         return result
+    labels = None
+    if receipt_only and record["request"]["kind"] == "connect":
+        labels, visible = visible, visible.relationship
     if (
         visible.space_id != bound["native_world_id"]
         or not visible.current_revision_id
@@ -292,7 +315,14 @@ def _committed(
             != graph._native_predicate(payload["predicate"], context.profile)
         ):
             raise ValueError("unexpected admitted relationship")
-        if receipt_only:
+        if labels is not None:
+            result["connection"] = graph.AdmittedGraphConnection(
+                payload["source_id"],
+                edge.assertion_id,
+                graph._display_name(payload["source_id"], set(labels.source_values)),
+                payload["predicate"],
+                graph._display_name(payload["target_id"], set(labels.target_values)),
+            )
             result["assertion_id"] = edge.assertion_id
             return result
         if not graph._existing_edge(payload, current, assertion_id=edge.assertion_id):
@@ -528,8 +558,6 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
 def resolve_change(
     record, bound, principal, store, *, confirm, resume=False, receipt_only=False
 ):
-    # Existing Connect clients, including conversation recovery, consume the
-    # exact child labels and a current canvas even when reopening a receipt.
     link = record["request"]["kind"] == "connect"
     return _resolve_checked(
         record,
@@ -538,7 +566,7 @@ def resolve_change(
         store,
         confirm=confirm,
         resume=resume,
-        receipt_only=receipt_only and not link,
+        receipt_only=receipt_only,
         link=link,
     )
 

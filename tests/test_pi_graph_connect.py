@@ -185,8 +185,8 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
         return
     confirm = graph.confirm
 
-    def lose(*args):
-        assert confirm(*args)["status"] == "committed"
+    def lose(*args, receipt_only):
+        assert receipt_only and confirm(*args, receipt_only=receipt_only)["status"] == "committed"
         raise graph.NativeGraphExplorerError("lost", "lost", 503)
 
     monkeypatch.setattr(graph, "confirm", lose)
@@ -208,7 +208,8 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     events, confirmations, wire = [], [], Wire()
-    def uncertain(identity, principal):
+    def uncertain(identity, principal, *, receipt_only):
+        assert receipt_only
         confirmations.append(identity)
         return {"status": "unknown"}
 
@@ -847,8 +848,9 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
             from tests.test_saved_turn_recovery import _status
             confirm = graph.confirm
 
-            def drop(identity, principal):
-                result = confirm(identity, principal)
+            def drop(identity, principal, *, receipt_only):
+                assert receipt_only
+                result = confirm(identity, principal, receipt_only=receipt_only)
                 assert result["status"] == "committed"
                 raise graph.NativeGraphExplorerError("lost", "Lost acknowledgement", 503)
 
@@ -862,14 +864,16 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         from tests.test_saved_turn_recovery import _status
         from application_state.agent_conversation import conversation_objective
 
-        def reject(identity, principal):
+        def reject(identity, principal, *, receipt_only):
+            assert receipt_only
             with graph._open_store(principal, session.world) as store, store.atomic():
                 store.mark_rejected(str(identity.operation_id), code="stale", error="Stale", updated_at=graph._now())
-            return graph.operation(identity, principal)
+            return graph.operation(identity, principal, receipt_only=receipt_only)
 
-        def interrupt(identity, principal):
+        def interrupt(identity, principal, *, receipt_only):
+            assert receipt_only
             if scenario == "rejected_before":
-                reject(identity, principal)
+                reject(identity, principal, receipt_only=receipt_only)
             raise graph.NativeGraphExplorerError("lost", "Lost acknowledgement", 503)
 
         monkeypatch.setattr(graph, "confirm", interrupt)
@@ -1420,8 +1424,8 @@ def test_recover_connect_uses_only_the_frozen_operation(explorer, monkeypatch, b
             else:
                 confirm = graph.confirm
 
-                def lose_ack(*args):
-                    assert confirm(*args)["status"] == "committed"
+                def lose_ack(*args, receipt_only):
+                    assert receipt_only and confirm(*args, receipt_only=receipt_only)["status"] == "committed"
                     raise LostWorker()
 
                 patch.setattr(graph, "confirm", lose_ack)
@@ -1799,18 +1803,20 @@ def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, i
     root = chat._identity("managed", turn["turn_id"])
     confirm, prepare = graph.confirm, graph.prepare
 
-    def save(identity, principal):
+    def save(identity, principal, **options):
+        assert bool(options.get("receipt_only")) == (identity.operation_id == connect.dependent_id(root))
         confirms.append(identity.operation_id)
-        result = confirm(identity, principal)
+        result = confirm(identity, principal, **options)
         if (interruption, len(confirms)) in (("first", 1), ("second", 2)):
             assert result["status"] == "committed"
             raise graph.NativeGraphExplorerError("lost", "lost", 503)
         return result
 
-    def stage(operation, principal):
+    def stage(operation, principal, **options):
+        assert bool(options.get("receipt_only")) == (operation.kind == "connect")
         if operation.kind == "connect" and interruption == "stale":
             raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
-        return prepare(operation, principal)
+        return prepare(operation, principal, **options)
 
     monkeypatch.setattr(graph, "confirm", save)
     monkeypatch.setattr(graph, "prepare", stage)
