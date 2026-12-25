@@ -579,3 +579,9 @@ An isolated writer-off Jev 1.14.0 test offered the same 13 saved Build page titl
 | Selected shorter per page | 0 | 4/4 | No | 47,739 / 9,501 |
 
 Cost was unavailable. The explicit cases requested the founding paragraph, a saved draft, a connected page origin and a full page. The general question asked about Mirathorn. The shorter rule preserved the distinction with 7,280 fewer input tokens than the longer per-page rule.
+
+### Read-only named document contrast
+
+In the same saved-document cases, ask for a preview of replacing the second “The” with “That” in the named page without saving. Separately ask whether the change improves the rhythm and request discussion only. When the line is missing from chat, expect read_source, the authorized page reaching the writer and a concrete answer about that line. A generic opinion, source clarification despite a unique title, or an actual edit fails. Check the saved revision separately. Contrast supplied text with no lookup, an unidentified original account preview, a deferred note and an immediate named edit. Preserve the original scorecard.
+
+On eligible World openings named_v1 changes only three Action descriptions. Replay historical requests without document_read using their original menu. After a new receipt retain the version-aware reader even if activation is disabled.
