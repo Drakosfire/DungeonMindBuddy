@@ -599,11 +599,14 @@ def render_complete_world_object(
             if relationship.direction == "outgoing"
             else relationship.source_node_id
         )
-        related_result = related_results[related_id]
-        related_label, related_kind, related_summary = world_object_display_values(
-            related_result.assertions, related_id,
-            allow_multiple=allow_multiple_display_values,
-        )
+        if related_id == request.node_id:
+            # Core does not list the selected entity as its own neighbor.
+            related_label, related_kind, related_summary = label, kind, summary
+        else:
+            related_label, related_kind, related_summary = world_object_display_values(
+                related_results[related_id].assertions, related_id,
+                allow_multiple=allow_multiple_display_values,
+            )
         relationship_badges = _evidence_badges(
             relationship.evidence_ref_ids,
             evidence_by_id=all_evidence,

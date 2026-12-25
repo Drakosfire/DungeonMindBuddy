@@ -539,3 +539,24 @@ def test_multiple_display_opt_in_still_rejects_malformed_name_values(preservatio
     malformed = replace(name, value=ParsedTermRefValue(term="dnd5e:npc") if wrong_kind else ParsedLiteralValue(value=17, canonical_json_text="17"))
     with pytest.raises(VNextCompleteObjectProjectionError, match="unsupported value kind|string"):
         adapter.world_object_display_values((malformed,), NODE_ID, allow_multiple=True)
+
+
+def test_self_link_uses_selected_display_without_a_duplicate_node(preservation: dict) -> None:
+    relationship = next(
+        item
+        for item in preservation["assertions"]
+        if item["assertion_id"] == "as:brennan-located-in-mireward"
+    )
+    relationship["value"]["entity_id"] = NODE_ID
+
+    result = _project(preservation, _request())
+
+    assert result.node is not None and not result.related_nodes
+    edge, = result.relationships
+    adjacent, = result.node.adjacency
+    assert edge.source_node_id == edge.target_node_id == adjacent.node_id == NODE_ID
+    assert adjacent.edge_id == edge.edge_id
+    assert adjacent.label == result.node.label
+    assert adjacent.kind == result.node.kind
+    assert adjacent.related_summary == result.node.summary
+    assert adjacent.evidence_ref_ids == edge.evidence_ref_ids
