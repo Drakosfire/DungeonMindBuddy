@@ -1,5 +1,6 @@
 """Resolve only a unique named Page or a recent saved result through discussion and verified same-page reads."""
 from dataclasses import dataclass
+from unicodedata import category
 from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError as Conflict
@@ -232,11 +233,11 @@ class LiteralAppend:
         before, _, after = message.partition(self.text)
         # Verify the complete verbatim field supplied by the writer. Never
         # infer a destination from quoting or use a title alone as content.
-        delimiters = (("“", "”"), ("‘", "’"), ('"', '"'))
+        delimiters = (("“", "”"), ("‘", "’"), ('"', '"'), ("'", "'"))
         pair = (before[-1:], after[:1])
+        remainder = before[:-1] + self.text + after[1:]
         if (pair not in delimiters
-                or any(mark in before[:-1] or mark in after[1:] or mark in self.text
-                       for bounds in delimiters for mark in bounds)
+                or any(c in ("'", '"', "`") or category(c) in ("Pi", "Pf") for c in remainder)
                 or any(self.text.strip().casefold() == title.strip().casefold()
                        for title in self.candidates.values())):
             raise Conflict("No independent literal append evidence")
