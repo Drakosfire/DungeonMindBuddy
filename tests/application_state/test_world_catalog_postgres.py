@@ -1310,9 +1310,13 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
     reservations = import_module("application_state.migrations.versions.20261219_0284_world_statblock_claim")
     acknowledgements = import_module("application_state.migrations.versions.20261219_0285_world_statblock_ack")
     retirement = import_module("application_state.migrations.versions.20261219_0286_world_statblock_retirement")
+    passages = import_module("application_state.migrations.versions.20261220_0292_passage_receipt")
     engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
     try:
         with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            # The passage receipt trigger also depends on agent.fence_turn_id
+            # from 0270. Exercise the empty-table downgrade before its owner.
+            passages.downgrade()
             retirement.downgrade()
             acknowledgements.downgrade()
             reservations.downgrade()
@@ -1341,6 +1345,7 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
             reservations.upgrade()
             acknowledgements.upgrade()
             retirement.upgrade()
+            passages.upgrade()
             db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
             assert db.exec_driver_sql("""SELECT NOT has_column_privilege(
                 current_user, 'mechanics_revision.purge', 'world_operation_id', 'INSERT')""").scalar_one()
