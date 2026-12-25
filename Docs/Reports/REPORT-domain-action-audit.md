@@ -487,5 +487,24 @@ confirmed unchanged content.
 One observation each, no reported writer cost. These are trace windows,
 not end-to-end timing estimates. The serving suite passed 216 checks.
 Seven focused cases passed on both final trees after strengthening the
-test to omit campaign fields on the answer. A valid restricted recap
-after clarification still needs a signed-in positive check.
+test to omit campaign fields on the answer.
+
+### Matching recap after clarification
+
+[Build #9082](https://github.com/Drakosfire/DungeonMindBuddy/pull/9082)
+restored the owner's ability to register a first campaign from recap settings.
+After [serving #9083](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51760814795),
+the owner assigned a separate test campaign and Session 33 in Build.
+Both survived reload. The earlier mismatch case remains separate.
+
+From Home in the signed-in test World, the requested insertion named
+another page. Buddy asked which document to edit. The GM answered with
+only the recap title in the normal composer. Trace showed Domain prepared
+but unsent, one Luna call and edit_document. The follow-up trace covered
+3.1 s, including 2.558 s for Luna with 776 input and 232 output tokens.
+Cost was unavailable.
+
+Opening the original page independently showed the insertion exactly once.
+Undo from Build restored the original paragraph. Reload confirmed both
+the restoration and unchanged campaign and session. This verifies one
+hosted follow-up and leaves the Elderwyld scores unchanged.
