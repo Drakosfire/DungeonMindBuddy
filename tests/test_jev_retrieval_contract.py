@@ -1643,7 +1643,8 @@ class ToolArgumentOwnership(unittest.TestCase):
         self.assertNotIn("destination_source", _schema()["properties"])
 
     def test_competing_titles_use_literal_append_arguments(self):
-        from apps.live_control_server.services.conversation_document_edit import _literal_schema
+        from apps.live_control_server.services.conversation_document_edit import _MULTIPLE, _literal_schema
+        self.assertIn("copy the entire block after the first line", _MULTIPLE)
         fields = _literal_schema()["properties"]
         self.assertEqual(fields["operation"]["enum"], ["append", "clarify"])
         self.assertEqual(fields["target"]["enum"], ["named", "unresolved"])

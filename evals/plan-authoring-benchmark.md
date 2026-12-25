@@ -503,6 +503,11 @@ Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 O
 [Elderwyld authoring journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#phase-4--turn-conversation-into-work),
 record whether the World menu offered and selected `write_document` for a new
 page and `edit_document` for an immediate correction by title or last saved result.
+For an append that mentions another page in the body, bind the named destination
+and exact replacement separately. Exercise quoted text and a separate unquoted block, check
+the referenced page stays untouched and reverse the append. Competing targets
+and partial quoted passages must leave both pages unchanged.
+
 **ACT discussion control (Elderwyld).** After the Sessions 29–31 refresh, send
 the original Session 32 notes without a save instruction. Require a substantive
 chat response with no page change or assumption that the GM wanted to save.
