@@ -713,3 +713,35 @@ The trace window was 3.9 s. Build showed the new paragraph on the Session 33
 recap. Undo and reload restored the text and retained the campaign and S33.
 This isolated test World verifies the campaign branch. The session label
 branch was exercised against the Elderwyld copy in replay only.
+
+### Single named recap after discussion
+
+[#9136](https://github.com/Drakosfire/DungeonMindBuddy/pull/9136) extends the
+same validation to a single title when the destination resolver and typed
+edit agree. The old validator rejected three of seven controlled cases.
+A matching title label, an earlier GM campaign ID and the combination each
+failed. The four intended refusals held. After the change, 49 mounted checks
+and a two-case speaker contrast passed. On a preexisting recap, only the
+GM-supported campaign passed. The assistant-only variant left the revision
+unchanged. The serving port passed 20 focused checks.
+
+**Controlled Elderwyld comparison.** Reused the original single-title edit
+from the document switch journey. Each release had its own isolated copy
+with 51 existing pages. Replayed setup added Session 32. The controlled
+edit named the Session 31 recap, supplied the matching campaign from the
+earlier request and returned the full session label. All six request and
+response pairs matched across builds and trace exports. #9133 refused the
+edit. #9137 saved the exact paragraph. Undo restored the title, metadata
+and text. Peer revisions held and reversing setup restored the original
+page set. These controlled responses supply no new model scores or costs.
+
+**Signed-in production.** After [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51787835512)
+in an isolated test World, Home acknowledged a chat-only correction. The next
+message asked to apply it by title without repeating the correction. The
+first attempt recorded Change → Edit document → a saved update in a 3.7 s
+trace window. Jev took 570 and 237 ms. Luna took 2,244 ms. Total usage was
+2,706 input and 407 output tokens. Writer price was unavailable. Luna selected
+document metadata with null qualifiers, so this verifies the workflow only.
+Build reopened the corrected paragraph. Undo followed by reload restored
+the original text with the same campaign and session. Signed-in Elderwyld
+parity remains open.
