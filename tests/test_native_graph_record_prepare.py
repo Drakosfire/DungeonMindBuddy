@@ -646,3 +646,63 @@ def test_conversation_cannot_infer_rejection_from_failed_post_commit_access(
         assert reviewed.saved()["status"] == "committed"
     assert reviewed.lookup()["created_node_id"] == "ent:1"
     assert reviewed.seen.count("commit") == 1
+
+
+def test_hosted_revocation_releases_claim_without_rejecting_save(reviewed, monkeypatch):
+    from fastapi import HTTPException
+
+    from apps.live_control_server.services import (
+        conversation_graph_write as chat,
+    )
+    from apps.live_control_server.services import (
+        hosted_native_graph_access as hosted,
+    )
+    from apps.live_control_server.services.agent_turn_service import (
+        AgentTurnServiceError,
+    )
+
+    events, failures = [], []
+    turn = SimpleNamespace(
+        world_id="example",
+        conversation_id=uuid4(),
+        turn_id=uuid4(),
+        revision=3,
+        effect_root=uuid4(),
+    )
+    fence = SimpleNamespace(
+        turn=turn,
+        trace=None,
+        renewer=SimpleNamespace(renew_now=lambda: None),
+        stop=lambda: (turn, None),
+        service=SimpleNamespace(fail_turn=failures.append),
+    )
+
+    def denied(*args):
+        raise hosted._denied()
+
+    def complete(*args, **kwargs):
+        return reviewed.confirm()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(graph, "_graph_envelope", denied)
+        patch.setattr(chat.pi_graph_connect, "execute", complete)
+        with pytest.raises(AgentTurnServiceError) as error:
+            chat.complete_claim(
+                fence,
+                SimpleNamespace(step=None, tool="graph_add"),
+                principal=reviewed.principal,
+                calls=[],
+                transport=None,
+                capture=SimpleNamespace(observe=events.append),
+            )
+        assert error.value.code == "conversation_graph_write_unverified"
+        assert [event["stage"] for event in events] == ["unknown"]
+        assert len(failures) == 1 and failures[0].turn_id == turn.turn_id
+        assert failures[0].expected_revision == turn.revision
+        assert failures[0].failure_code == error.value.code
+        with pytest.raises(HTTPException) as direct:
+            reviewed.confirm()
+        assert direct.value.status_code == 403
+        assert reviewed.saved()["status"] == "committed"
+    assert reviewed.lookup()["created_node_id"] == "ent:1"
+    assert reviewed.seen.count("commit") == 1

@@ -3,6 +3,8 @@
 from dataclasses import dataclass, replace
 from uuid import NAMESPACE_URL, uuid5
 
+from fastapi import HTTPException
+
 from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
 from application_state.agent_conversation.types import ConversationGraphWriteReceipt, VerifiedChange
 from apps.live_control_server.models.native_graph_explorer import (
@@ -228,6 +230,11 @@ def execute(command, *, principal, world_id: str, turn_id: str, **context) -> st
             raise ValueError("Graph authorization belongs to a different operation")
     try:
         return pi_graph_connect.execute(command, identity, principal, **context)
+    except HTTPException as exc:
+        # Hosted access is rechecked after dispatch. A denial cannot prove
+        # rejection. Release the fenced claim through the normal failure path.
+        pi_graph_connect.record_action(context.get("observe"), identity, "unknown", tool=command.tool)
+        raise GraphWriteUnverified("I couldn't verify the Graph change. Keep the original operation ID.") from exc
     except explorer.NativeGraphExplorerError as exc:
         rejected = exc.status < 500 and not isinstance(exc, explorer.NativeGraphOutcomeUnverified)
         pi_graph_connect.record_action(context.get("observe"), identity,
