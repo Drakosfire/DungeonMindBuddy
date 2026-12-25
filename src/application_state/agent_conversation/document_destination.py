@@ -7,6 +7,45 @@ from .revision_destination import named_original
 
 
 
+def _reference_search(events, choices):
+    """A completed search of published evidence cannot itself name an editable page."""
+    from .native_batch_completion import settled_search_handles
+    from .native_corpus import (
+        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchObservedV1,
+        NativePublishedRecapCatalogV1, native_body_handle,
+    )
+    from .native_source_keywords import KEYWORD_PREFIX
+
+    if (choices[0].operation != "discover_more" or choices[0].selected_handles
+            or choices[-1].operation != "finish_retrieval" or choices[-1].selected_handles):
+        return False
+    catalogs = {}
+    searched = False
+    for ballot, following in zip(choices[1:], choices[2:]):
+        if ballot.operation != "select_candidates":
+            return False
+        batch = events[events.index(ballot) + 1:events.index(following)]
+        settled = settled_search_handles(ballot, batch)
+        if settled:
+            searched = True
+            for event in batch:
+                if isinstance(event, NativeBodySearchObservedV1):
+                    catalogs[event.event_id] = {c.catalog_sha256 for c in event.catalogs
+                                                if isinstance(c, NativePublishedRecapCatalogV1)}
+        completed = {e.authorization_event_id for e in batch if isinstance(e, NativeBodyReadObservedV1)
+                     and e.excerpt is not None and e.failure_code is None}
+        for grant in batch:
+            if isinstance(grant, NativeBodyReadAuthorizedV1):
+                if (grant.provider_attempt_id != ballot.controller_attempt_id or grant.event_id not in completed
+                        or grant.retrieval_kind != "section"
+                        or grant.catalog_sha256 not in catalogs.get(grant.search_event_id, ())):
+                    return False
+                settled.add(native_body_handle(grant.catalog_sha256, grant.section_id))
+        if {h for h in ballot.selected_handles if not h.startswith(KEYWORD_PREFIX)} != settled:
+            return False
+    return searched
+
+
 def _discussion(conn, world, key, context, segments):
     """Return required page pins, an empty list for plain chat, or None at a boundary."""
     from . import repository, types
@@ -34,8 +73,8 @@ def _discussion(conn, world, key, context, segments):
     chat_only = (context == ("creative_proposal" if "proposal" in kinds else "discussion")
                  and kinds and kinds <= {"discussion", "proposal"})
     if not reads:
-        if (len(choices) != 1 or choices[0].operation != "finish_retrieval"
-                or not chat_only):
+        direct = len(choices) == 1 and choices[0].operation == "finish_retrieval"
+        if not chat_only or not (direct or _reference_search(execution.events, choices)):
             return None
     else:
         cited = (context == "authored_grounded" and "related_page_claim" in kinds
