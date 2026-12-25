@@ -106,6 +106,10 @@ def reopen_record_review(
     )
 
 
+class SourceUnavailable(ValueError):
+    """An empty active read alone proves neither withdrawal nor a commit."""
+
+
 def _review_from_source(
     record, command, identity, principal, bound, database, domain, profile, graph_schema
 ):
@@ -120,10 +124,19 @@ def _review_from_source(
         receipt = command.read(database, command.prepare(database))
     finally:
         graph._assert_binding(bound, principal, authorize_after_read=True)
+    if receipt is None:
+        raise SourceUnavailable("Graph source readback unavailable")
+    return _match_review(
+        record, receipt, identity, principal, bound, domain, profile, graph_schema
+    )
+
+
+def _match_review(
+    record, receipt, identity, principal, bound, domain, profile, graph_schema
+):
+    """Compare the exact request to a receipt. The caller must verify its authority separately."""
     if (
-        receipt is None
-        or receipt.publication_receipt.published_revision_id
-        != record["parent_revision_id"]
+        receipt.publication_receipt.published_revision_id != record["parent_revision_id"]
         or graph.canonical_json(receipt.model_dump(mode="json"))
         != graph.canonical_json(record["source_receipt"])
     ):
@@ -142,7 +155,7 @@ def _review_from_source(
             identity.operation_id, principal.subject, bound
         ),
         intent=intent,
-        verified_source=receipt,
+        source_receipt=receipt,
         domain_contract=domain,
         semantic_profile=profile,
     )

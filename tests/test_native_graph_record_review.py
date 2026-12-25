@@ -48,7 +48,7 @@ def test_snapshot_review_stays_separate_on_either_dependency():
                 bad,
                 publication_id="change:one",
                 intent=intent,
-                verified_source=None,
+                source_receipt=None,
                 domain_contract=case.domain,
                 semantic_profile=case.profile,
             )
@@ -105,7 +105,7 @@ def record(request):
         dict(
             publication_id="change:one",
             intent=intent,
-            verified_source=source,
+            source_receipt=source,
             domain_contract=case.domain,
             semantic_profile=case.profile,
         ),
@@ -128,7 +128,7 @@ def test_exact_record_round_trip_and_snapshot_rejection(record):
 
 def test_recompiled_or_unrelated_review_cannot_replace_requested_change(record):
     prepared, packet, context = record
-    source = context["verified_source"]
+    source = context["source_receipt"]
     intent = context["intent"]
     other = replace(
         prepared, prepared_change_id="other", dungeonmind_publication_id="other"
@@ -145,10 +145,10 @@ def test_recompiled_or_unrelated_review_cannot_replace_requested_change(record):
         {"intent": replace(intent, space_id="foreign")},
         {"intent": replace(intent, producer="other")},
         {"intent": replace(intent, operations=())},
-        {"verified_source": source.model_copy(update={"source_revision_id": "other"})},
-        {"verified_source": source.model_copy(update={"bindings": []})},
+        {"source_receipt": source.model_copy(update={"source_revision_id": "other"})},
+        {"source_receipt": source.model_copy(update={"bindings": []})},
         {
-            "verified_source": source.model_copy(
+            "source_receipt": source.model_copy(
                 update={
                     "publication_receipt": source.publication_receipt.model_copy(
                         update={"header_sha256": "f" * 64}
@@ -203,7 +203,7 @@ def test_resealed_review_cannot_add_a_location_to_authored_graph_text(record, fi
 
 def test_create_and_connect_requires_matching_evidence_on_each_claim(record):
     prepared, _, context = record
-    receipt = context["verified_source"]
+    receipt = context["source_receipt"]
     intent = graph._intent(
         dict(
             kind="create_and_connect",

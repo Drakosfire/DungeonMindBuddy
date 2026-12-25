@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
+from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 from dungeonmind.infrastructure.postgres.record_object import (
     RecordObjectSelection,
@@ -203,6 +204,67 @@ def _committed(
     return result
 
 
+def _checkpoint_commit(record, saved, store, bound, principal):
+    graph._assert_binding(bound, principal, authorize_after_read=True)
+    if record["status"] != "committed":
+        operation = record["operation_id"]
+        store.mark_committed(
+            operation,
+            committed_json=graph.canonical_json(asdict(saved)),
+            updated_at=graph._now(),
+        )
+        record = store.get_operation(operation)
+        if record is None or record["status"] != "committed":
+            raise ValueError("missing saved operation")
+        recovery.verify_saved_commit(record, saved)
+        # A failed display must not undo the independently verified receipt.
+        store.checkpoint()
+    return record
+
+
+def _withdrawn(
+    record, identity, source, context, database, bound, principal, store, receipt_only
+):
+    # Match the journal before asking Core to prove its contents. This
+    # candidate can only enter historical readback, never confirmation.
+    receipt = NativeSourceAdmissionReceiptV2.model_validate(record["source_receipt"])
+    candidate = recovery._match_review(
+        record,
+        receipt,
+        identity,
+        principal,
+        bound,
+        context.domain,
+        context.profile,
+        context.head.graph_schema,
+    )
+    reader = _writer(database, source, candidate, bound, principal)
+    past = reader.read_withdrawn_change(candidate, source_receipt=receipt)
+    graph._assert_binding(bound, principal, authorize_after_read=True)
+    if record["status"] == "committed":
+        recovery.verify_saved_commit(record, past.committed if past else None)
+    if past is None:
+        if record["status"] == "prepared":
+            store.mark_rejected(
+                record["operation_id"],
+                code="source_withdrawn",
+                error="The source was withdrawn before confirmation.",
+                updated_at=graph._now(),
+            )
+            return graph._rejected(store.get_operation(record["operation_id"]))
+        return graph._status_response(
+            record,
+            "unknown",
+            message="No verified Graph commit. Keep this operation ID.",
+        )
+    record = _checkpoint_commit(record, past.committed, store, bound, principal)
+    return graph._status_response(
+        record,
+        "committed",
+        graph_value=None if receipt_only else _canvas(bound, principal),
+    )
+
+
 def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
     operation = record["operation_id"]
     identity = graph.NativeGraphExplorerOperationRequest(
@@ -229,17 +291,30 @@ def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
     if context.domain.admission_policy_id != DUNGEONBUDDY_POLICY_ID:
         raise ValueError("unexpected admission policy")
     source = preparation._source(record, identity, principal, bound, context)
-    review = recovery._review_from_source(
-        record,
-        source,
-        identity,
-        principal,
-        bound,
-        database,
-        context.domain,
-        context.profile,
-        context.head.graph_schema,
-    )
+    try:
+        review = recovery._review_from_source(
+            record,
+            source,
+            identity,
+            principal,
+            bound,
+            database,
+            context.domain,
+            context.profile,
+            context.head.graph_schema,
+        )
+    except recovery.SourceUnavailable:
+        return _withdrawn(
+            record,
+            identity,
+            source,
+            context,
+            database,
+            bound,
+            principal,
+            store,
+            receipt_only,
+        )
     if status == "prepared" and not confirm:
         return graph._status_response(
             record, "prepared", review={"summary": graph._summary(record["request"])}
@@ -277,19 +352,7 @@ def _resolve(record, bound, principal, store, confirm, resume, receipt_only):
                 updated_at=graph._now(),
             )
             return graph._rejected(store.get_operation(operation))
-    graph._assert_binding(bound, principal, authorize_after_read=True)
-    if status != "committed":
-        store.mark_committed(
-            operation,
-            committed_json=graph.canonical_json(asdict(saved)),
-            updated_at=graph._now(),
-        )
-        record = store.get_operation(operation)
-        if record is None or record["status"] != "committed":
-            raise ValueError("missing saved operation")
-        recovery.verify_saved_commit(record, saved)
-        # A failed display must not undo the independently verified receipt.
-        store.checkpoint()
+    record = _checkpoint_commit(record, saved, store, bound, principal)
     return _committed(
         record, database, context, source, review, saved, principal, bound, receipt_only
     )

@@ -110,16 +110,20 @@ def decode_record_review(
     *,
     publication_id: str,
     intent: wk.WorldChangeIntent,
-    verified_source,
+    source_receipt,
     domain_contract,
     semantic_profile,
 ) -> wk.PreparedWorldChange:
-    """Require independently resolved intent and a freshly verified Core source receipt."""
+    """Match the sealed review to the requested intent and supplied receipt.
+
+    Dispatch requires a freshly verified active source. For historical
+    recovery Core must verify this receipt before any result is accepted.
+    """
     prepared = _restore(packet)
     from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
 
-    if type(verified_source) is not NativeSourceAdmissionReceiptV2:
-        raise ValueError("verified record source required")
+    if type(source_receipt) is not NativeSourceAdmissionReceiptV2:
+        raise ValueError("record source receipt required")
     for ref, descriptor, authority_id, revision, raw in (
         (
             prepared.domain_contract_ref,
@@ -141,7 +145,7 @@ def decode_record_review(
             authority_id, revision, canonical_sha256(expected)
         ) or wire.canonical(json.loads(raw)) != wire.canonical(expected):
             raise ValueError("record review differs from pinned descriptors")
-    publication = verified_source.publication_receipt
+    publication = source_receipt.publication_receipt
     proof = prepared.record_parent
     if (
         prepared.prepared_change_id != publication_id
@@ -156,12 +160,12 @@ def decode_record_review(
         or proof.source_publication_id != publication.publication_id
         or proof.source_command_sha256 != publication.command_sha256
         or proof.source_header_sha256 != publication.header_sha256
-        or len(verified_source.bindings) != 1
+        or len(source_receipt.bindings) != 1
         or len(prepared.evidence_witnesses) != 1
     ):
         raise ValueError("record review differs from requested operation or source")
     (witness,) = prepared.evidence_witnesses
-    (binding,) = verified_source.bindings
+    (binding,) = source_receipt.bindings
     citations = [
         item.metadata.evidence_ref_ids
         for operation in intent.operations
@@ -173,8 +177,8 @@ def decode_record_review(
     ]
     expected_witness = wk.PreparedEvidenceWitness(
         evidence_ref_id=binding.evidence_ref_id,
-        source_artifact_id=verified_source.source_artifact_id,
-        source_revision_id=verified_source.source_revision_id,
+        source_artifact_id=source_receipt.source_artifact_id,
+        source_revision_id=source_receipt.source_revision_id,
         evidence_role="support",
         locator=None,
         uri=None,

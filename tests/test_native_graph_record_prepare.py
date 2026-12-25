@@ -948,3 +948,119 @@ def test_recheck_link_admission_after_worldkeeper_review(link, monkeypatch, chan
         assert link.saved()["status"] == "rejected"
     assert link.saved()["prepared"] is None
     assert link.seen.count("publish") == 1
+
+
+@pytest.fixture
+def withdraw(reviewed, monkeypatch):
+    def apply():
+        receipt = reviewed.receipt
+
+        def history(writer, candidate, *, source_receipt):
+            assert candidate == reviewed.review and source_receipt == receipt
+            assert writer.authorize(
+                None,
+                service_commit.compile_prepared_change_to_dungeonmind(
+                    candidate
+                ).prospective_contribution,
+            )
+            reviewed.seen.append("history")
+            if reviewed.published is not None:
+                return SimpleNamespace(committed=reviewed.published, withdrawal_epoch=5)
+
+        from apps.live_control_server.services import (
+            native_graph_record_commit as service_commit,
+        )
+
+        monkeypatch.setattr(RecordSourceCommand, "read", lambda *a: None)
+        monkeypatch.setattr(reviewed.authority, "read_withdrawn_change", history)
+        for name in ("read_prepared_change", "commit_and_verify"):
+            monkeypatch.setattr(
+                reviewed.authority,
+                name,
+                lambda *a: pytest.fail("active path after withdrawal"),
+            )
+
+    return apply
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_withdrawn_commit_is_recovered_without_disclosing_the_object(
+    reviewed, monkeypatch, withdraw, lost
+):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    if lost:
+        send = reviewed.authority.commit_and_verify
+
+        def lose(*args):
+            send(*args)
+            raise TimeoutError
+
+        monkeypatch.setattr(reviewed.authority, "commit_and_verify", lose)
+        with pytest.raises(graph.NativeGraphOutcomeUnverified):
+            reviewed.confirm()
+        assert reviewed.saved()["status"] == "unknown"
+    else:
+        assert reviewed.confirm()["created_node_id"] == "ent:1"
+
+    withdraw()
+    hidden = graph.operation(reviewed.identity, reviewed.principal, receipt_only=True)
+    assert hidden["status"] == "committed" and reviewed.saved()["status"] == "committed"
+    assert (
+        "graph" not in hidden
+        and "creation" not in hidden
+        and "created_node_id" not in hidden
+    )
+    assert "Écho" not in str(hidden) and "ent:1" not in str(hidden)
+    assert isinstance(chat.committed_reply(hidden, "graph_add"), chat.HiddenCommit)
+    for public in (reviewed.lookup(), reviewed.confirm(), reviewed.prepare()):
+        assert public["status"] == "committed" and "graph" in public
+        assert "created_node_id" not in public and "creation" not in public
+    assert reviewed.seen.count("history") == 4 and reviewed.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("status", ["prepared", "unknown", "committed"])
+def test_no_historical_commit_never_dispatches_after_withdrawal(
+    reviewed, withdraw, status
+):
+    if status == "unknown":
+        reviewed.store.mark_unknown(
+            reviewed.request.operation_id, updated_at=graph._now()
+        )
+    elif status == "committed":
+        reviewed.confirm()
+        reviewed.published = None
+    withdraw()
+    if status == "committed":
+        with pytest.raises(graph.NativeGraphOutcomeUnverified):
+            reviewed.lookup()
+        assert reviewed.saved()["status"] == "committed"
+    elif status == "unknown":
+        result = reviewed.lookup()
+        assert result["status"] == "unknown" and "recovery_action" not in result
+        assert reviewed.confirm()["status"] == "unknown"
+    else:
+        assert reviewed.confirm()["code"] == "source_withdrawn"
+        assert reviewed.saved()["status"] == "rejected"
+
+
+@pytest.mark.parametrize("issue", ["mismatch", "denied", "missing_source"])
+def test_withdrawal_cannot_override_authority_or_journal(
+    reviewed, withdraw, monkeypatch, issue
+):
+    reviewed.confirm()
+    withdraw()
+    if issue == "mismatch":
+        reviewed.published = replace(reviewed.published, child_revision_id="other")
+    else:
+
+        def refuse(*args, **kwargs):
+            if issue == "denied":
+                raise PermissionError
+            raise ValueError("missing source publication")
+
+        monkeypatch.setattr(reviewed.authority, "read_withdrawn_change", refuse)
+    with pytest.raises(graph.NativeGraphOutcomeUnverified):
+        reviewed.lookup()
+    assert reviewed.saved()["status"] == "committed"
+    assert reviewed.seen.count("commit") == 1
