@@ -230,6 +230,11 @@ def _additional_delimiter(fragment):
     return False
 
 
+def _literal_content(value):
+    # Formatting alone cannot make a page title independent body evidence.
+    return "".join(char for char in value.casefold() if char.isalnum())
+
+
 @dataclass(frozen=True)
 class LiteralAppend:
     candidates: dict[UUID, str]
@@ -246,10 +251,18 @@ class LiteralAppend:
         # infer a destination from quoting or use a title alone as content.
         delimiters = (("“", "”"), ("‘", "’"), ('"', '"'), ("'", "'"))
         pair = (before[-1:], after[:1])
-        if (pair not in delimiters
-                or any(map(_additional_delimiter, (before[:-1], self.text, after[1:])))
-                or any(self.text.strip().casefold() == title.strip().casefold()
-                       for title in self.candidates.values())):
+        if pair in delimiters:
+            fragments = (before[:-1], self.text, after[1:])
+        else:
+            # Compare the typed value to the complete supplied block. An
+            # arbitrary substring could be part of the destination clause.
+            _, separator, block = message.partition("\n")
+            if not separator or block.strip("\r\n") != self.text:
+                raise Conflict("No complete literal append block")
+            fragments = (message,)
+        content = _literal_content(self.text)
+        if (any(map(_additional_delimiter, fragments)) or not content
+                or content in map(_literal_content, self.candidates.values())):
             raise Conflict("No independent literal append evidence")
         outside = mentioned_pages(before, titles) | mentioned_pages(after, titles)
         inside = mentioned_pages(self.text, titles)

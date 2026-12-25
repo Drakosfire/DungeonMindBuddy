@@ -71,7 +71,8 @@ def test_combining_marks_stay_with_the_word(word):
 
 
 def test_competing_titles_use_literal_append_arguments():
-    from apps.live_control_server.services.conversation_document_edit import _literal_schema
+    from apps.live_control_server.services.conversation_document_edit import _MULTIPLE, _literal_schema
+    assert "copy the entire block after the first line" in _MULTIPLE
     fields = _literal_schema()["properties"]
     assert fields["operation"]["enum"] == ["append", "clarify"]
     assert fields["target"]["enum"] == ["named", "unresolved"]

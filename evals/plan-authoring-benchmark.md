@@ -448,6 +448,11 @@ change, stable campaign and session, both inverses after reload and no duplicate
 on replay. A changed campaign or stale page must prevent the edit. Controlled
 action tests do not establish model choice or signed-in coverage.
 
+For an append that mentions another page in the body, bind the named destination
+and exact replacement separately. Exercise quoted text and a separate unquoted block, check
+the referenced page stays untouched and reverse the append. Competing targets
+and partial quoted passages must leave both pages unchanged.
+
 **Regression only.** These frozen cases start from a genuine prior suggestion or requested preview. Preserve voluntary acceptance and its recovery. Never require this exchange on the direct path or teach Buddy to ask for the words “Do it.” Score the historical sequence independently of [ACT-1 through ACT-7](#act-show-and-undo).
 
 [Signed-in P7b evidence](../Docs/Reports/REPORT-pi-conversation.md#p7b-signed-in-save-and-readback) covers the unnamed save and eventual citation only. [P7c](../Docs/Reports/REPORT-pi-conversation.md#p7c-signed-in-link-checks) verified the titled link after reload and exposed a repeated approval failure. [P7d](../Docs/Reports/REPORT-pi-conversation.md#p7d-production-verification) passed fresh approval in the same Build thread after reload. A read-only deployment overlap does not establish lost write recovery. Score an identical retry separately from a new turn approving the same change. Both must link to the original accepting turn. Check that a new instruction can still select ordinary work and a later edit cannot redirect the highlight. Record immediate and post-publication lookup separately.
