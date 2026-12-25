@@ -460,7 +460,7 @@ class PlanJevDispatch:
             raise ValueError("Domain requires an unconsumed opening")
         ballot = copy(self)
         ballot._sdk_preparation = ExitStack()
-        policy = "segmented_v1" if self.session_opening else "make_v2"
+        policy = "segmented_v1" if self.session_opening else "change_v3"
         ballot.parent = self.parent.model_copy(update={"domain_menu": policy})
         ballot.domain_step = "domain_v1"
         ballot._world_request = prepare_domain_v1(self._world_request)
