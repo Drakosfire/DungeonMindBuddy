@@ -334,6 +334,56 @@ def _creation(visible, record, saved):
     return graph.AdmittedGraphCreation(visible.entity_id, name.value.value)
 
 
+def _display_edit(context, source, payload, visible, relationship):
+    """Use only Core's admitted facts from the exact, current saved child."""
+    if (
+        visible.current_revision_id != visible.child_revision_id
+        or source.request.expected_parent_revision_id != payload["expected_revision_id"]
+    ):
+        return None
+    node = edge = None
+    if payload["kind"] == "connect":
+        relationship = visible.assertion
+    else:
+        if len(visible.assertions) != 2:
+            return None
+        names, terms = set(), set()
+        for row in visible.assertions:
+            if row.subject_entity_id != visible.entity_id:
+                return None
+            if row.predicate == "dnd5e:name" and row.value.kind == "literal":
+                names.add(row.value.value)
+            elif row.predicate == "dnd5e:classification" and row.value.kind == "term_ref":
+                terms.add(row.value.term)
+        if names != {payload["name"]} or len(terms) != 1:
+            return None
+        node = {
+            "id": visible.entity_id,
+            "name": graph._display_name(visible.entity_id, names),
+            "kind": graph._node_kind(terms),
+            "presentation": {
+                "recorded_names": sorted(names),
+                "classification_terms": sorted(terms),
+            },
+        }
+    if relationship is not None:
+        # Connected creation returns the edge assertion under the same
+        # admission pin as the new object.
+        claim = relationship
+        if claim.value.kind != "entity_ref":
+            return None
+        edge = {
+            "id": claim.assertion_id,
+            "source_id": claim.subject_entity_id,
+            "target_id": claim.value.entity_id,
+            "predicate": graph._edge_label(claim.predicate),
+        }
+    return graph.DisplayEdit(
+        visible.source_epoch, context.head.domain_contract_ref,
+        context.head.semantic_profile_ref, node, edge,
+    )
+
+
 def _committed(
     record, database, context, source, review, saved, principal, bound, receipt_only
 ):
@@ -378,7 +428,8 @@ def _committed(
     if receipt_only:
         # The saved child and the current admission pin can differ on replay.
         result["admitted_revisions"] = graph.AdmittedGraphRevisions(
-            payload["expected_revision_id"], saved.child_revision_id, visible.current_revision_id
+            payload["expected_revision_id"], saved.child_revision_id, visible.current_revision_id,
+            _display_edit(context, source, payload, visible, relationship),
         )
     if payload["kind"] == "connect":
         edge = visible.assertion

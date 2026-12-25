@@ -185,11 +185,15 @@ def presentation_records(
     global _last_overview
     # Object lists need the same admitted facts as the canvas, without detail lookup indexes.
     reuse_graph_proof = reuse_graph_proof or isinstance(scope, ObjectIndexRequest)
-    bound, read, _, pin, profile = _pinned(
+    bound, read, access, pin, profile = _pinned(
         scope, principal,
         parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
         reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
     )
+    if conditional is not None and conditional.display_requested:
+        from .native_graph_display import begin
+
+        conditional.display_base = begin(principal, pin, access)
     share = reuse_graph_proof and principal.auth_method != "hosted_guest"
     if share or conditional is not None:
         basis = (

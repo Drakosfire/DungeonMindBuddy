@@ -36,6 +36,7 @@ from dungeonmind.domain.errors import (
     StaleParentRevisionError,
 )
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import CODEC as RECORD_REVIEW
+from .native_graph_display import DisplayEdit
 from .graph_writer import ConnectObjects, CreateAndConnect, CreateNamedObject, GraphWriteBinding, compile_graph_write
 from worldkeeper.application.commit import (
     CommitAuthorityIntegrityFailure,
@@ -544,6 +545,8 @@ def _graph_envelope(
             "The selected native World graph is unavailable or its readback could not be verified.",
             503,
         ) from None
+    if conditional is not None and conditional.display_requested:
+        conditional.finish_display()
     if conditional is not None and conditional.matched:
         _assert_binding(bound, principal, authorize_after_read=authorize_after_binding)
         return None
@@ -1377,6 +1380,7 @@ class AdmittedGraphRevisions:
     expected_revision_id: str
     committed_revision_id: str
     verified_revision_id: str
+    display: DisplayEdit | None = None
 
 
 @dataclass(frozen=True)

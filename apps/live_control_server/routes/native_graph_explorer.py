@@ -18,6 +18,7 @@ from apps.live_control_server.models.native_graph_explorer import (
 from apps.live_control_server.services.agent_graph_auth import (
     NativeGraphPrincipal,
 )
+from apps.live_control_server.services import native_graph_display as display
 from apps.live_control_server.services import native_graph_explorer as service
 from apps.live_control_server.services.hosted_native_graph_access import (
     HostedGuestGraphPrincipal,
@@ -85,6 +86,12 @@ class _ConditionalGraph:
         self.proof = None
         self.matched = False
         self.provenance_checked = False
+        self.display_requested = False
+        self.display_base = None
+        self.display_token = None
+
+    def finish_display(self):
+        self.display_token = display.finish(self.display_base)
 
     def matches(self, basis, reader):
         with self._lock:
@@ -119,6 +126,8 @@ def graph(
 ):
     validator = request.headers.get("x-buddy-graph-projection") if body.compact else None
     conditional = _ConditionalGraph(principal, body.managed_world_id, validator) if validator else None
+    if conditional is not None:
+        conditional.display_requested = request.headers.get("x-buddy-graph-display") == "1"
     options = {"conditional": conditional} if conditional else {}
     if request.headers.get("x-buddy-graph-timing") != "1":
         result = _call(lambda payload, owner: service.graph(payload, owner, **options), body, principal, service_guards_read=True)
@@ -153,13 +162,16 @@ def graph(
 
 
 def _conditional_projection(result, validator: str | None, response: Response, conditional=None):
+    display_headers = {}
+    if conditional is not None and conditional.display_token:
+        display_headers["x-buddy-graph-display"] = conditional.display_token
     if conditional is not None and conditional.matched:
         return Response(status_code=204, headers={
-            "x-buddy-graph-projection": validator, "cache-control": "private, no-store",
+            **display_headers, "x-buddy-graph-projection": validator, "cache-control": "private, no-store",
         })
     if validator is None:
         return result
-    representation = JSONResponse(result)
+    representation = JSONResponse(result, headers=display_headers)
     digest = sha256(representation.body).hexdigest()
     if conditional is not None:
         conditional.remember(digest)
@@ -184,7 +196,7 @@ def prepare(
     return _call(service.prepare, body, principal)
 
 
-def _operation_response(operation, body, principal, representation):
+def _operation_response(operation, body, principal, representation, display_token=None):
     if representation != "change-v1":
         return _call(operation, body, principal)
 
@@ -194,7 +206,11 @@ def _operation_response(operation, body, principal, representation):
         # carry the established recovery instructions for the same operation ID.
         if result["status"] != "committed" or "graph" in result:
             return result
-        return _change_receipt(result)
+        receipt = _change_receipt(result)
+        update = display.advance(display_token, actor, receipt, result.get("admitted_revisions"))
+        if update is not None:
+            receipt["display"] = update
+        return receipt
 
     return _call(change, body, principal)
 
@@ -240,8 +256,9 @@ def confirm(
         NativeGraphPrincipal, Depends(native_graph_explorer_dependency)
     ],
     representation: Annotated[str | None, Header(alias="X-Buddy-Graph-Response")] = None,
+    display_token: Annotated[str | None, Header(alias="X-Buddy-Graph-Display")] = None,
 ):
-    return _operation_response(service.confirm, body, principal, representation)
+    return _operation_response(service.confirm, body, principal, representation, display_token)
 
 
 @router.post("/operations/read")
@@ -251,5 +268,6 @@ def read_operation(
         NativeGraphPrincipal, Depends(native_graph_explorer_dependency)
     ],
     representation: Annotated[str | None, Header(alias="X-Buddy-Graph-Response")] = None,
+    display_token: Annotated[str | None, Header(alias="X-Buddy-Graph-Display")] = None,
 ):
-    return _operation_response(service.operation, body, principal, representation)
+    return _operation_response(service.operation, body, principal, representation, display_token)

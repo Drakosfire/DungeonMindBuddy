@@ -67,6 +67,31 @@ at `verified_revision_id`, which may have advanced. These IDs permit
 targeted readback. They do not certify the contents of an older canvas.
 Recover a lost reply through the same operation ID.
 
+#### Incremental display after a verified save
+
+A GM can request a display token with `X-Buddy-Graph-Display: 1` on
+a compact graph read that uses `X-Buddy-Graph-Projection`. Keep the
+opaque response header only with the exact display returned or
+revalidated by that read. A 204 revalidates the cached projection.
+Discard the token whenever the display, actor or World changes.
+
+Send the token in `X-Buddy-Graph-Display` alongside `change-v1` on
+confirmation or same-ID recovery. The server checks the principal,
+binding, World scope, parent, verified child, descriptors, Core source
+epoch and APP 0294 document and map generations. An eligible response
+adds `display` with a replacement `token` and nullable `node` and `edge`
+in the expanded canvas format. For creation, add the new node and its
+two represented assertions. For a connection, add the directed edge
+and one represented assertion. Apply both together for connected creation.
+
+Require the matching operation, revision, IDs and existing endpoints
+before applying the update. Never apply it to an incomplete listing.
+Discard the old projection validator and graph digest. Use the verified
+revision for the next edit and request a full read for canonical export.
+A missing, expired or mismatched token, a worker change or a visibility
+change can omit the display. In that case refresh the graph independently
+of the verified save. Never retry a write to refresh the display.
+
 ### G4 — Create a missing endpoint inline
 
 From object details, search permitted objects. Offer explicit creation beside
