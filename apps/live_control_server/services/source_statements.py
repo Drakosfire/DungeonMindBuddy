@@ -229,7 +229,7 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
     return logical, quote
 
 
-def _payload(request, repo, space, access):
+def _payload(request, repo, space, access, *, record_receipt=None):
     if (request.source_admission_id is None) == (request.source_evidence_extension_id is None):
         _refuse("statement_source_invalid", "Choose exactly one admitted source proof")
     proof = {"evidence_ref_id": request.evidence_ref_id}
@@ -246,6 +246,7 @@ def _payload(request, repo, space, access):
         request.start_byte,
         request.end_byte,
         request.clause_sha256,
+        record_receipt=record_receipt,
     )
     for order in request.source_order:
         for side in ("before", "after"):
@@ -258,6 +259,7 @@ def _payload(request, repo, space, access):
                 getattr(order, side + "_start"),
                 getattr(order, side + "_end"),
                 getattr(order, side + "_sha256"),
+                record_receipt=record_receipt,
             )
     return {
         "schema": mapping.SCHEMA,
@@ -307,7 +309,7 @@ def _validate_payload(payload):
         or not payload["quote"]
     ):
         _refuse("statement_payload_invalid", "Invalid source correspondence")
-    StatementSelection(
+    selection = StatementSelection(
         managed_world_id=clause["world"],
         campaign_id=clause["campaign"],
         expected_parent_revision_id="validated-separately",
@@ -340,6 +342,7 @@ def _validate_payload(payload):
     ):
         _refuse("statement_payload_invalid", "Stored clause correspondence changed")
     transport.canonical(payload)
+    return selection
 
 
 def _unique(pairs):
@@ -362,6 +365,11 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
 
     statement = (read.get_entity_claim(statement_id) if isinstance(read, RetainedSelectiveQuery)
                  else EntityReadService().get_complete_entity(read, statement_id))
+    return _checked_bundle(repo, space, revision, campaign, statement_id, statement, access, open_passage)
+
+
+def _checked_bundle(repo, space, revision, campaign, statement_id, statement, access,
+                    open_passage=_open_statement_passage):
     if not statement.found:
         raise StatementUnavailableError("statement_bundle_unavailable", "Complete statement is unavailable")
     if statement.completeness.status != "complete":
@@ -474,6 +482,16 @@ def _recover(repo, space, payload, *, open_passage=_open_statement_passage, corr
         aggregate = get_prospective_publication(space, operation, repository=repo)
     if aggregate is None:
         return None
+    return _verified_result(
+        space, payload, aggregate, correspondence,
+        lambda revision, key: _bundle(
+            repo, space, revision, payload["clause"]["campaign"], key, open_passage=open_passage,
+        ),
+    )
+
+
+def _verified_result(space, payload, aggregate, correspondence, read_bundle):
+    operation = mapping.publication_id(payload["clause"])
     bindings = aggregate.prospective_result.results
     objects = [
         b
@@ -486,14 +504,7 @@ def _recover(repo, space, payload, *, open_passage=_open_statement_passage, corr
         _refuse(
             "statement_receipt_invalid", "Original statement mapping is unavailable"
         )
-    bundle = _bundle(
-        repo,
-        space,
-        aggregate.publication_receipt.published_revision_id,
-        payload["clause"]["campaign"],
-        objects[0].durable_id,
-        open_passage=open_passage,
-    )
+    bundle = read_bundle(aggregate.publication_receipt.published_revision_id, objects[0].durable_id)
     if correspondence is not None and bundle["payload"]["proof"] != payload["proof"]:
         _refuse("statement_receipt_invalid", "Selected evidence differs from original statement")
     if bundle["semantic_digest"] != semantic_digest(payload):
@@ -537,6 +548,12 @@ def prepare(request, principal):
     bound = native.binding(request.managed_world_id)
     space = bound["native_world_id"]
     repo = native.repository()
+    if type(repo) is native._GraphRepository and request.source_admission_id is not None:
+        from .record_statement_write import prepare_if_active
+
+        selected = prepare_if_active(repo, bound, request, principal)
+        if selected is not None:
+            return selected
     read, access, domain, profile = _context(
         repo, space, request.expected_parent_revision_id, request.campaign_id
     )
@@ -631,13 +648,17 @@ def confirm(request, principal):
     ):
         _refuse("statement_review_invalid", "Statement review authentication differs")
     payload = envelope["payload"]
-    _validate_payload(payload)
+    selection = _validate_payload(payload)
     bound = envelope["binding"]
     if native.binding(bound["managed_world_id"]) != bound:
         _refuse("statement_binding_changed", "Reviewed World binding changed")
     space = bound["native_world_id"]
     if payload["clause"]["world"] != space:
         _refuse("statement_review_invalid", "Statement World differs from review")
+    if "record_header_sha256" in envelope["parent_context"]:
+        from .record_statement_write import confirm_record
+
+        return confirm_record(native.repository(), bound, request, principal, selection)
     prepared = transport.decode_prepared(request.prepared)
     operation = mapping.publication_id(payload["clause"])
     if (

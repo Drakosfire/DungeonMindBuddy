@@ -1,0 +1,323 @@
+"""Review and confirm one statement over an existing record admission."""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from functools import partial
+
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+from dungeonmind.application.vnext.record_add import AddLookup, RecordLinkAdmissionDenied
+from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
+from dungeonmind.application.vnext.record_revision import RecordRevision
+from dungeonmind.application.vnext.records import ParsedEvidenceRef
+from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
+from dungeonmind.contracts.vnext.publication import KnowledgePublicationReceiptV2
+from dungeonmind.domain.errors import PersistenceUnavailableError
+from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
+from dungeonmind.infrastructure.postgres.record_admission import RecordAdmissionSelection, RecordAdmissionUse
+from dungeonmind.infrastructure.postgres.record_allocation import (
+    RecordAllocationSelection, read_record_allocation_if_active,
+)
+from dungeonmind.infrastructure.postgres.record_assertion import RecordAssertionProjection
+from dungeonmind.infrastructure.postgres.record_entity import open_record_object_if_active
+from dungeonmind.infrastructure.postgres.record_neighborhood import RecordTargetAdmission
+from dungeonmind.infrastructure.postgres.record_passage import open_record_passage_if_active
+from worldkeeper.application.authority import AuthorityIntegrityFailure, AuthorityUnavailable
+from worldkeeper.application.commit import WorldChangeCommitter
+from worldkeeper.application.preparation import WorldChangePreparer
+from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
+from worldkeeper.integrations.dungeonmind.record_commit import (
+    DungeonMindRecordCommitAuthority, RecordLinkRefused,
+)
+from worldkeeper.integrations.dungeonmind.record_prepare import DungeonMindRecordPreparationAuthority
+
+from ..integrations.dungeonmind import native_registry_source as native
+from ..integrations.dungeonmind.native_document_support import document_support_restrictions
+from ..integrations.worldkeeper import source_statements as mapping
+from ..integrations.worldkeeper.record_graph_review import encode_record_review
+from ..integrations.worldkeeper.record_statement_review import decode_statement_review
+from . import source_statements as service
+from .agent_graph_auth import NativeGraphPrincipal
+from .hosted_native_graph_access import require_explorer_access
+from .native_graph_record_assertion import _project
+
+
+@dataclass(frozen=True)
+class _Scope:
+    bound: dict
+    principal: NativeGraphPrincipal
+    campaign_id: str
+    revision_id: str
+    scope_mode: str = "campaign"
+
+    @property
+    def native_world_id(self):
+        return self.bound["native_world_id"]
+
+    def allowed(self):
+        service.require_native_graph_gm(self.principal)
+        managed = self.bound["managed_world_id"]
+        require_explorer_access(self.principal, managed)
+        if native.binding(managed) != self.bound:
+            service._refuse("statement_binding_changed", "Reviewed World binding changed")
+        return True
+
+    def options(self, key):
+        return dict(
+            space_id=self.native_world_id,
+            revision_id=self.revision_id,
+            authorize=lambda _, space, revision, selected: self.allowed()
+            and (space, revision, selected) == (self.native_world_id, self.revision_id, key),
+            project=partial(_project, self, self.principal),
+            source_projection=native.project_current_document_sources,
+        )
+
+
+@dataclass(frozen=True)
+class _Review:
+    scope: _Scope
+    payload: dict
+    receipt: NativeSourceAdmissionReceiptV2
+    evidence: ParsedEvidenceRef
+    parent: RecordRevision
+    projection: RecordAssertionProjection
+    epoch: int
+
+    @property
+    def operation(self):
+        return mapping.publication_id(self.payload["clause"])
+
+    @property
+    def context(self):
+        return dict(space_id=self.scope.native_world_id, revision_id=self.scope.revision_id,
+                    record_header_sha256=self.parent.header_sha256, source_epoch=self.epoch)
+
+    def decode(self, packet):
+        return decode_statement_review(
+            packet, payload=self.payload, parent_revision_id=self.scope.revision_id,
+            parent_header_sha256=self.parent.header_sha256, evidence=self.evidence,
+            source_receipt=self.receipt, domain_contract=self.projection.domain_contract,
+            semantic_profile=self.projection.semantic_profile,
+            audience_schema=self.parent.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        )
+
+    def source(self):
+        pin = RecordAdmissionSelection(
+            self.scope.native_world_id, self.scope.revision_id, self.epoch,
+            self.payload["proof"]["source_admission_id"], self.evidence.evidence_ref_id,
+            self.receipt.source_artifact_id, self.receipt.source_revision_id,
+            self.payload["clause"]["source_sha256"],
+        )
+
+        def allow(conn, selected):
+            if not self.scope.allowed() or selected != pin:
+                return False
+            restriction, = document_support_restrictions(
+                pin.space_id, [(self.receipt.origin, pin.body_sha256)]
+            )
+            return restriction is not False
+
+        return RecordAdmissionUse(pin, allow)
+
+    def targets(self):
+        pairs = {(mapping.ABOUT, key) for key in self.payload["referents"]}
+        if self.payload["reporter"]:
+            pairs.add((mapping.REPORTED_BY, self.payload["reporter"]))
+        return RecordTargetAdmission(
+            targets=frozenset(pairs), required_predicate="dnd5e:name",
+            request=self.projection.request, domain_policy=self.projection.domain_policy,
+            source_projection=native.project_current_document_sources,
+            authorize=lambda _, targets, predicate, scope: self.scope.allowed()
+            and targets == pairs and predicate == "dnd5e:name" and scope == self.projection.request,
+        )
+
+
+def _review(repo, bound, request, principal):
+    scope = _Scope(bound, principal, request.campaign_id, request.expected_parent_revision_id)
+    key = request.evidence_ref_id
+    with open_record_passage_if_active(
+        repo.record_database, evidence_ref_id=key, **scope.options(key)
+    ) as selected:
+        if selected is None:
+            return None
+        access = selected.access
+        proof = dict(source_admission_id=request.source_admission_id, evidence_ref_id=key)
+        receipt = native.statement_admission(
+            repo, scope.native_world_id, access, proof, request.source_sha256
+        )
+        if receipt is None:
+            # A converted v1 admission retains its original proof format.
+            return None
+        parent = access.parsed.identity
+        if not isinstance(parent, RecordRevision):
+            service._refuse("statement_parent_stale", "Record parent required")
+        payload = service._payload(
+            request, repo, scope.native_world_id, access, record_receipt=receipt
+        )
+        service._validate_payload(payload)
+        return _Review(
+            scope, payload, receipt, access.parsed.get_evidence(key), parent,
+            _project(scope, principal, selected.head), selected.head.source_epoch,
+        )
+
+
+def _recover(repo, review, saved=None):
+    scope = review.scope
+    scope.allowed()
+    space = scope.native_world_id
+    head = repo.get_head(space)
+    if head is None:
+        service._refuse("statement_receipt_invalid", "Statement World unavailable")
+    pin = RecordAllocationSelection(space, head.head_revision_id, review.operation, "statement")
+    found = read_record_allocation_if_active(
+        repo.record_database, selection=pin,
+        authorize=lambda _, selected: scope.allowed() and selected == pin,
+    )
+    if found is None:
+        service._refuse("statement_receipt_invalid", "Statement storage changed")
+    aggregate = found.publication
+    if aggregate is None:
+        return None
+    receipt = aggregate.publication_receipt
+    if not isinstance(receipt, KnowledgePublicationReceiptV2):
+        service._refuse("statement_receipt_invalid", "Statement receipt format differs")
+    if saved is not None and (
+        saved.record_child is None
+        or saved.child_revision_id != receipt.published_revision_id
+        or saved.record_child.header_sha256 != receipt.header_sha256
+        or saved.record_child.command_sha256 != receipt.command_sha256
+    ):
+        service._refuse("statement_receipt_invalid", "Statement publication differs from commit")
+
+    def bundle(revision, key):
+        child = _Scope(scope.bound, scope.principal, scope.campaign_id, revision)
+        with open_record_object_if_active(
+            repo.record_database, entity_id=key, expand_related=False, **child.options(key)
+        ) as selected:
+            if selected is None:
+                service._refuse("statement_receipt_invalid", "Missing statement publication")
+            opened = service._checked_bundle(
+                repo, space, revision, scope.campaign_id, key, selected.complete, selected.support
+            )
+
+            # Match each client operation to its admitted assertion, including
+            # when a single entity plays both reporter and referent.
+            bindings = {item.client_op_id: item.durable_id for item in aggregate.prospective_result.results}
+            claims = {a.assertion_id: a for a in selected.complete.assertions if a.subject_entity_id == key}
+            payload = opened["payload"]
+            expected = {"qualified-payload": ("dnd5e:summary", None)}
+            for index, target in enumerate(payload["referents"]):
+                expected["about:" + str(index)] = (mapping.ABOUT, target)
+            if payload["reporter"]:
+                expected["reporter"] = (mapping.REPORTED_BY, payload["reporter"])
+            for name, pair in expected.items():
+                claim = claims.get(bindings.get(name))
+                if claim is None or (claim.predicate, getattr(claim.value, "entity_id", None)) != pair:
+                    service._refuse("statement_receipt_invalid", "Statement role binding differs")
+            return opened
+
+    result = service._verified_result(space, review.payload, aggregate, None, bundle)
+    if result["bundle"]["payload"]["proof"] != review.payload["proof"]:
+        service._refuse("statement_receipt_invalid", "Saved evidence differs from review")
+    scope.allowed()
+    return {"status": "committed", "recovered": saved is None, "result": result}
+
+
+def _prepare(repo, review):
+    scope = review.scope
+    service._head_matches(repo, scope.native_world_id, scope.revision_id)
+    gate = review.targets()
+    key = review.evidence.evidence_ref_id
+    lookup = AddLookup(scope.native_world_id, scope.revision_id,
+                       frozenset(target for _, target in gate.targets), frozenset(), frozenset({key}))
+    projection = review.projection
+
+    def allow(conn, selected):
+        if not scope.allowed() or selected != lookup:
+            return False
+        gate.check_selection(conn, selected, projection.domain_contract, projection.semantic_profile)
+        return True
+
+    pub = review.receipt.publication_receipt
+    source = RecordPublicationIntent(pub.space_id, pub.publication_id, pub.command_sha256, pub.header_sha256)
+    reader = partial(read_record_preparation, repo.record_database, source=review.source(), authorize=allow)
+    now = datetime.now(UTC)
+    preparer = WorldChangePreparer(
+        authority=DungeonMindRecordPreparationAuthority(reader, scope.revision_id, source),
+        domain_contract=projection.domain_contract, semantic_profile=projection.semantic_profile,
+        clock=lambda: now, prepared_id_factory=lambda: review.operation,
+    )
+    intent = mapping.intent(
+        scope.native_world_id, review.payload, key,
+        audience_schema=review.parent.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    )
+    encoded = encode_record_review(preparer.prepare_change(intent))
+    review.decode(encoded)
+    envelope = dict(
+        schema=service.PURPOSE, purpose=service.PURPOSE, principal=scope.principal.subject,
+        binding=scope.bound, payload=review.payload, parent_context=review.context,
+        prepared_digest=service.transport.digest(encoded), expires_at=(now + timedelta(hours=1)).isoformat(),
+    )
+    scope.allowed()
+    return dict(status="prepared", envelope=envelope, prepared=encoded,
+                token=service.sign_publication_intent(envelope))
+
+
+def prepare_if_active(repo, bound, request, principal):
+    try:
+        review = _review(repo, bound, request, principal)
+        if review is None:
+            return None
+        return _recover(repo, review) or _prepare(repo, review)
+    except AuthorityIntegrityFailure as exc:
+        if isinstance(exc.__cause__, RecordLinkAdmissionDenied):
+            service._refuse("statement_endpoint_unreviewable", "Reviewed endpoint unavailable")
+        raise service.StatementError("statement_review_invalid", "Review unavailable") from exc
+    except (PermissionError, AuthorityUnavailable) as exc:
+        raise service.StatementError("statement_source_invalid", "Selected passage unavailable") from exc
+
+
+def confirm_record(repo, bound, request, principal, selection):
+    """The caller already authenticated the principal, binding, packet and payload."""
+    if type(repo) is not native._GraphRepository:
+        service._refuse("statement_review_invalid", "Record authority required")
+    envelope = request.envelope
+    context = envelope["parent_context"]
+    selection = selection.model_copy(update={"expected_parent_revision_id": context["revision_id"]})
+    try:
+        review = _review(repo, bound, selection, principal)
+        if review is None or review.payload != envelope["payload"]:
+            service._refuse("statement_review_invalid", "Reviewed passage changed")
+        if context["record_header_sha256"] != review.parent.header_sha256:
+            service._refuse("statement_review_invalid", "Reviewed record parent changed")
+        prepared = review.decode(request.prepared)
+        recovered = _recover(repo, review)
+        if recovered is not None:
+            return recovered
+        if context != review.context:
+            service._refuse("statement_review_invalid", "Source authority changed")
+        if datetime.fromisoformat(envelope["expires_at"]) < datetime.now(UTC):
+            service._refuse("statement_review_expired", "Refresh expired uncommitted review")
+        service._head_matches(repo, review.scope.native_world_id, review.scope.revision_id)
+        plan = compile_prepared_change_to_dungeonmind(prepared)
+        expected = plan.prospective_contribution.model_dump_json()
+        authority = DungeonMindRecordCommitAuthority(
+            repo.record_database, review.source(),
+            lambda _, contribution: review.scope.allowed() and contribution.model_dump_json() == expected,
+            link_admission=review.targets(),
+        )
+        saved = WorldChangeCommitter(authority).commit_prepared_change(prepared, principal.subject)
+        result = _recover(repo, review, saved)
+        if result is not None:
+            return result
+        raise _unknown()
+    except RecordLinkRefused as exc:
+        raise service.StatementError("statement_endpoint_unreviewable", "Reviewed endpoint unavailable") from exc
+    except PermissionError as exc:
+        raise service.StatementError("statement_source_invalid", "Selected passage unavailable") from exc
+    except PersistenceUnavailableError as exc:
+        raise _unknown() from exc
+
+
+def _unknown():
+    return service.StatementError("statement_outcome_unknown", "Keep and retry the original prepared packet",
+                                  retry_original_packet=True)

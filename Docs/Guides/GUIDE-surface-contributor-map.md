@@ -212,6 +212,16 @@ for evidence interactions. Buddy owns pending work and review. DungeonMind
 owns durable World facts and provenance, with WorldKeeper coordinating the
 supported publication path.
 
+For a record-backed statement using a v2 admission, follow
+[statement preparation and confirmation](../../apps/live_control_server/services/record_statement_write.py).
+Keep the signed packet intact on an uncertain save. Retry it to verify
+the original operation and its admitted source before displaying the
+result. A changed parent requires fresh review for an unsaved edit.
+Record headers and legacy graph digests have distinct meanings. Converted
+v1 admissions and extension proofs still use their existing verifiers.
+The [HTTP regression tests](../../tests/test_record_statement_write.py)
+require a disposable Core fixture and isolated application state.
+
 Start with the [recap admission checks](../../tests/test_live_recap_ingest_api.py)
 and follow the source ingestion guide for the affected publication gate.
 

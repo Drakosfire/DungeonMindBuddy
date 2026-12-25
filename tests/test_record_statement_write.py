@@ -1,0 +1,176 @@
+"""Authenticated source statement writes in a disposable, converted Core database."""
+
+import hashlib
+import re
+from copy import deepcopy
+from dataclasses import replace
+
+import pytest
+from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+from dungeonmind.infrastructure.postgres import vnext_knowledge
+from dungeonmind.infrastructure.postgres.record_conversion import convert_record_history
+from dungeonmind.infrastructure.postgres.record_import import import_record_history
+from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+
+from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+from graph_memory.vnext.domain_runtime import (
+    dungeonbuddy_dnd5e_custom_predicate_profile,
+    dungeonbuddy_world_domain_contract,
+)
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
+from tests.test_source_statements import (
+    BODY, GM, NOW, extension_client, make_lane,
+)
+
+PREPARE = "/api/live/source-statements/prepare"
+CONFIRM = "/api/live/source-statements/confirm"
+
+
+@pytest.fixture
+def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch):
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    repo = native.repository()
+    db = repo.record_database
+    lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True)
+    space = lane.world.world_id
+    parent = lane.selection.expected_parent_revision_id
+    pin = dict(space_id=space, expected_head_revision_id=parent)
+    with db.transaction() as conn:
+        # Only the function-scoped synthetic database created by native_core_dsn.
+        if not re.fullmatch(r"dmb_recap_source_test_[a-f0-9]{12}", conn.info.dbname):
+            pytest.fail("requires an isolated Core fixture")
+        conn.execute("ALTER TABLE dungeonmind.knowledge_revisions DROP CONSTRAINT native_record_activation_pending")
+        conn.execute("ALTER TABLE dungeonmind.knowledge_graph_storage DROP CONSTRAINT graph_storage_activation_pending")
+    report = import_record_history(db, **pin)
+    assert convert_record_history(db, **pin) == report
+
+    raw = BODY.encode()
+    end = lane.selection.end_byte
+    request = NativeTextSourceAdmissionV1(
+        space_id=space, admission_id="source:statement", expected_parent_revision_id=parent, created_at=NOW,
+        body_text=BODY, expected_body_sha256=lane.selection.source_sha256, source_classification="test:authored_text",
+        authority="primary", visibility={"kind": "public"},
+        origin={"namespace": "test.document", "object_id": "second", "revision_id": "2"},
+        spans=[dict(client_ref=key, evidence_role="support", start_byte=start, end_byte=stop,
+                    expected_slice_sha256=hashlib.sha256(raw[start:stop]).hexdigest())
+               for key, start, stop in (("first", 0, end), ("second", end, len(raw)))],
+    )
+    source = RecordSourceCommand(request, dungeonbuddy_world_domain_contract(),
+                                 dungeonbuddy_dnd5e_custom_predicate_profile(), lambda *_: True)
+    intent = source.prepare(db)
+    source.dispatch(db, intent)
+    receipt = source.read(db, intent)
+
+    def advance(key):
+        other = request.model_copy(update=dict(
+            admission_id="source:" + key, expected_parent_revision_id=repo.get_head(space).head_revision_id,
+            origin=request.origin.model_copy(update=dict(object_id=key)),
+        ))
+        step = replace(source, request=other)
+        step.dispatch(db, step.prepare(db))
+        return repo.get_head(space).head_revision_id
+
+    parent = advance("between")
+    lane.selection = lane.selection.model_copy(update={
+        "expected_parent_revision_id": parent, "source_admission_id": request.admission_id,
+        "evidence_ref_id": receipt.bindings[0].evidence_ref_id,
+    })
+    for name in ("_read_revision", "_reconstruct", "_insert_revision", "_insert_artifact"):
+        monkeypatch.setattr(vnext_knowledge, name, lambda *_a, **_k: pytest.fail("snapshot path"))
+    with extension_client() as api:
+        yield lane, receipt, api, advance
+
+
+def _packet(api, body):
+    response = api.post(PREPARE, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "prepared"
+    return {key: response.json()[key] for key in ("envelope", "prepared", "token")}
+
+
+def test_save_replay_and_withdrawal(converted):
+    lane, receipt, api, advance = converted
+    space = lane.world.world_id
+    body = lane.selection.model_dump()
+    parent = body["expected_parent_revision_id"]
+    for change in (dict(evidence_ref_id=receipt.bindings[1].evidence_ref_id),
+                   dict(referents=["ent:missing"]), dict(source_sha256="0" * 64)):
+        assert api.post(PREPARE, json={**body, **change}).status_code == 409
+    packet = _packet(api, body)
+    other = _packet(api, body)
+    assert packet["prepared"]["parent"]["header_sha256"] != receipt.publication_receipt.header_sha256
+    altered = deepcopy(packet)
+    altered["envelope"]["payload"]["meaning"] = "different"
+    assert api.post(CONFIRM, json=altered).status_code == 409
+    assert lane.repo.get_head(space).head_revision_id == parent
+    reply = api.post(CONFIRM, json=packet)
+    assert reply.status_code == 200, reply.text
+    saved = reply.json()
+    assert saved["status"] == "committed" and not saved["recovered"]
+    result = saved["result"]
+    assert result["bundle"]["payload"] == packet["envelope"]["payload"]
+    assert len(result["bindings"]) == 4
+    child = result["receipt"]["published_revision_id"]
+    assert lane.repo.get_head(space).head_revision_id == child
+    later = advance("later")
+    for url, request in ((CONFIRM, packet), (CONFIRM, other), (PREPARE, body)):
+        replay = api.post(url, json=request)
+        assert replay.status_code == 200, replay.text
+        assert replay.json() == {**saved, "recovered": True}
+    assert api.post(PREPARE, json={**body, "meaning": "different"}).status_code == 409
+    assert lane.repo.get_head(space).head_revision_id == later
+    lane.repo.withdraw_native_source(space_id=space, source_artifact_id=receipt.source_artifact_id,
+                                     source_revision_id=receipt.source_revision_id)
+    unavailable = api.post(CONFIRM, json=packet)
+    assert unavailable.status_code == 409 and body["meaning"] not in unavailable.text
+
+
+def test_changed_parent_blocks_dispatch(converted):
+    lane, _, api, advance = converted
+    packet = _packet(api, lane.selection.model_dump())
+    current = advance("concurrent")
+    assert api.post(CONFIRM, json=packet).status_code == 409
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == current
+
+
+def test_one_person_in_both_roles_recovers_after_lost_result(converted, monkeypatch):
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from apps.live_control_server.services import record_statement_write as writer
+
+    lane, _, api, _ = converted
+    body = lane.selection.model_dump()
+    body["referents"] = [body["reporter"]]
+    packet = _packet(api, body)
+    with extension_client(replace(GM, subject="other")) as other:
+        assert other.post(CONFIRM, json=packet).status_code == 409
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == body["expected_parent_revision_id"]
+    recover = writer._recover
+
+    def interrupt(repo, review, saved=None):
+        if saved is not None:
+            raise PersistenceUnavailableError("lost response")
+        return recover(repo, review)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "_recover", interrupt)
+        failed = api.post(CONFIRM, json=packet)
+        assert failed.status_code == 409 and failed.json()["detail"]["retry_original_packet"]
+    child = lane.repo.get_head(lane.world.world_id).head_revision_id
+    assert child != body["expected_parent_revision_id"]
+    monkeypatch.setattr(writer.WorldChangeCommitter, "commit_prepared_change",
+                        lambda *_: pytest.fail("repeated dispatch"))
+    saved = api.post(CONFIRM, json=packet)
+    assert saved.status_code == 200 and saved.json()["recovered"], saved.text
+    assert saved.json()["result"]["receipt"]["published_revision_id"] == child
+
+
+def test_target_withdrawal_after_review_blocks_dispatch(converted):
+    lane, _, api, _ = converted
+    space = lane.world.world_id
+    packet = _packet(api, lane.selection.model_dump())
+    names = lane.repo.get_native_source_admission_receipt(space, "source:narrow")
+    lane.repo.withdraw_native_source(space_id=space, source_artifact_id=names.source_artifact_id,
+                                     source_revision_id=names.source_revision_id)
+    assert api.post(CONFIRM, json=packet).status_code == 409
+    assert api.post(PREPARE, json=lane.selection.model_dump()).status_code == 409
+    assert lane.repo.get_head(space).head_revision_id == lane.selection.expected_parent_revision_id
