@@ -301,6 +301,84 @@ describe("BuildIngestToolbar", () => {
       sessionStorage.clear();
     });
 
+    it("allows discarding a restored campaign draft after a World binding change", async () => {
+      sessionStorage.clear();
+      const user = userEvent.setup();
+      const record = {...saved.record,world_id:"eldyrwild",require_processing_intent:true,document_class:null};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved,record});
+      const first = renderToolbar();
+      await screen.findByRole("button", {name:"Worldbuilding", pressed:false});
+      await user.click(screen.getByRole("button",{name:"Recap"}));
+      await user.selectOptions(screen.getByLabelText("Campaign"),"winter-campaign");
+      await user.type(screen.getByLabelText("Session number"),"33");
+      first.unmount();
+      vi.mocked(campaigns.listBuildCampaigns).mockResolvedValueOnce({...catalog,binding:"b".repeat(64),campaign_ids:[]});
+      renderToolbar();
+      expect(await screen.findByText("Create campaign and apply details")).toBeDisabled();
+      await user.click(screen.getByText("Discard unsaved settings"));
+      expect(screen.queryByLabelText(/New campaign identifier/)).toBeNull();
+      expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      sessionStorage.clear();
+    });
+
+    it("offers explicit repair of a saved campaign missing from an empty catalog", async () => {
+      sessionStorage.clear();
+      const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+        document_class:"recap",recap_campaign_id:"winter-campaign",recap_session:8};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved,record});
+      vi.mocked(campaigns.listBuildCampaigns).mockResolvedValueOnce({...catalog,campaign_ids:[]});
+      const update = vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockResolvedValueOnce(record);
+      renderToolbar();
+      const id = await screen.findByLabelText(/New campaign identifier/);
+      expect(id).toHaveValue("winter-campaign");
+      expect(id).toHaveAttribute("readonly");
+      expect(update).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByText("Create campaign and apply details"));
+      expect(update).toHaveBeenCalledExactlyOnceWith(DOC_ID,{expected_revision:2, recap_session:8,
+        recap_campaign_id:"winter-campaign",register_recap_campaign:true,recap_binding:binding});
+      await waitFor(()=>expect(screen.getByLabelText("Campaign")).toHaveValue("winter-campaign"));
+    });
+
+    it.each(["owner","denied","conflict"])("registers the first campaign only by explicit owner action (%s)", async scenario => {
+      sessionStorage.clear();
+      const user = userEvent.setup();
+      const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true, document_class:null};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record});
+      const empty = {...catalog,campaign_ids:[],can_create:scenario !== "denied"};
+      const listing = vi.mocked(campaigns.listBuildCampaigns).mockResolvedValueOnce(empty);
+      const update = vi.mocked(liveApi.updateWorkspaceDocumentMetadata);
+      renderToolbar();
+      await screen.findByRole("button", {name:"Worldbuilding", pressed:false});
+      await user.click(screen.getByRole("button",{name:"Recap"}));
+      if (scenario === "denied") {
+        expect(await screen.findByText(/Ask the World owner/)).toBeVisible();
+        expect(screen.queryByLabelText(/New campaign identifier/)).toBeNull();
+        return;
+      }
+      const identifier = await screen.findByLabelText(/New campaign identifier/);
+      await user.type(screen.getByLabelText("Session number"),"33");
+      await user.type(identifier,"bad id");
+      const create = screen.getByText("Create campaign and apply details");
+      expect(create).toBeDisabled();
+      await user.clear(identifier);
+      await user.type(identifier,"winter-campaign");
+      expect(update).not.toHaveBeenCalled();
+      if (scenario === "conflict") {
+        listing.mockResolvedValueOnce(empty);
+        update.mockRejectedValueOnce(Error("conflict"));
+      } else update.mockResolvedValueOnce({...record,revision:3,document_class:"recap",
+          recap_campaign_id:"winter-campaign",recap_session:33});
+      await user.click(create);
+      await waitFor(()=>expect(listing).toHaveBeenCalledTimes(2));
+      expect(update).toHaveBeenCalledExactlyOnceWith(DOC_ID,{expected_revision:2,
+        recap_campaign_id:"winter-campaign", recap_session:33, recap_binding:binding, register_recap_campaign:true});
+      if (scenario === "conflict") expect(await screen.findByText(/Couldn’t confirm campaign creation/)).toBeVisible();
+      else expect(await screen.findByLabelText("Campaign")).toHaveValue("winter-campaign");
+      expect(screen.getByLabelText("Session number")).toHaveValue("33");
+      expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+      sessionStorage.clear();
+    });
+
     it.each([true, false])("flushes enrolled recap settings before an intentional R4 handoff, accepted=%s", async accepted => {
       sessionStorage.clear();
       const user = userEvent.setup();
