@@ -390,7 +390,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
             message_override="Create an NPC who fears bells.", hosted=boundary,
             writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
-    assert events == ["world", "context", "write", "complete"]
+    assert events == ["domain", "world", "context", "write", "complete"]
     assert turn.assistant_text == idea
     assert not turn.provenance.owner_reply and not turn.graph_write_receipt
 
