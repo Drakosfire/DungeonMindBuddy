@@ -6,10 +6,12 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 from psycopg.errors import LockNotAvailable, QueryCanceled
 
-from application_state.agent_conversation import passage_action, revision_output, revision_selection
+from application_state.agent_conversation import passage_action, revision_discovery, revision_output, revision_selection
 from application_state.content import pages
 from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
-from application_state.agent_conversation.passage_question import Correction, Passage, PassageProposal, PendingPassage
+from application_state.agent_conversation.passage_question import (
+    Correction, Passage, PassageProposal, PassageTitle, PendingPassage,
+)
 from application_state.agent_conversation.revision_destination import RevisionLeads
 from application_state.agent_conversation.surface_action_catalog import PASSAGE
 from application_state.agent_conversation.types import TurnResult
@@ -68,6 +70,18 @@ async def _resolve(adapter, calls, transport, pending, instruction):
     try:
         if instruction != pending.correction.user_utterance:
             raise ValueError("The original instruction changed")
+        if isinstance(pending, PassageTitle):
+            matches = set()
+            if not getattr(adapter.request, "authored_references", None):
+                _authorize(adapter, turn.world_id)
+                with pages.page_read_snapshot() as conn:
+                    matches = revision_discovery.matching_page_ids(conn, turn.world_id, turn.user_text)
+            if len(matches) == 1:
+                return PassageReply(question_turn=pending.question_turn, turn_id=turn.turn_id,
+                                    change="title", key=next(iter(matches)))
+            if bound or matches:
+                return PassageReply(question_turn=pending.question_turn, turn_id=turn.turn_id, change="unresolved")
+            return None
         return await passage_wording.interpret(_action(adapter, calls, transport), pending, turn, bound=bound)
     except Exception as exc:
         _LOG.warning("Passage response unavailable (%s)", type(exc).__name__)
@@ -80,24 +94,35 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     pending, _, preview = state
     world = turn.world_id
     previous = selected = None
-    if decision is None:
-        comparison = await direct_passage.compare(action, world_id=world, message=turn.user_text,
-            dialogue=dialogue, authorize=lambda scope: _authorize(adapter, scope))
+    if decision is None or isinstance(pending, PassageTitle):
+        named = None
+        origin = turn.turn_id
+        correction = Correction.model_validate(direct_passage._context(dialogue, turn.user_text))
+        if decision is not None:
+            decision.validate_for(pending, turn.turn_id)
+            if decision.change == "unresolved":
+                return "I need one unique page title.", pending.successor(turn, decision, pending)
+            origin, correction = pending.origin_turn, pending.correction
+            named = (turn.user_text, decision.key)
+        comparison = await direct_passage.compare(action, world_id=world, message=correction.user_utterance,
+            dialogue=dialogue, authorize=lambda scope: _authorize(adapter, scope), named=named)
         if isinstance(comparison, str):
+            question = None
+            if comparison in ("discovery_required", "discovery_limit"):
+                question = PassageTitle(origin_turn=origin, question_turn=turn.turn_id,
+                                        revision_id=str(origin), correction=correction)
             return {
                 "discovery_required": "I couldn’t find the original account. Which page tells that story?",
                 "discovery_limit": "Which page should I search for the original passage?",
                 "stale": _STALE,
                 "dirty": "A possible source has unsaved changes. I left it untouched.",
-            }.get(comparison, _UNAVAILABLE), None
-        correction = Correction.model_validate(direct_passage._context(dialogue, turn.user_text))
+            }.get(comparison, _UNAVAILABLE), question
         candidates = tuple(Passage(target=ref, **comparison.passages[f"passage{i}"])
                            for i, ref in enumerate(comparison.leads.passages, 1))
-        origin = turn.turn_id
         digest = comparison.leads.page_catalog_sha256
         if comparison.selected is None:
             try:
-                question = PendingPassage(origin_turn=origin, question_turn=origin, revision_id=digest,
+                question = PendingPassage(origin_turn=origin, question_turn=turn.turn_id, revision_id=digest,
                                            correction=correction, passages=candidates)
             except ValueError:
                 return "The accounts look identical. What distinguishes the one you want to change?", None

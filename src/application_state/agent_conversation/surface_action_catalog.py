@@ -129,12 +129,16 @@ class Capability:
     trace_links: frozenset[str] = frozenset()
     atomic: AtomicEffect | None = None
 
+    title_type: type | None = None
+
     def owns(self, payload):
-        return self.pending_type is not None and type(payload) in (self.pending_type, self.proposal_type)
+        return self.pending_type is not None and type(payload) in (self.pending_type, self.proposal_type, self.title_type)
 
     def restore(self, payload):
         if self.pending_type is None:
             raise ValueError("This operation has no pending question")
+        if self.title_type and payload.get("awaiting_title") is True:
+            return self.title_type.model_validate(payload)
         if self.proposal_type and payload.get("proposal") is True:
             return self.proposal_type.model_validate(payload)
         return self.pending_type.model_validate(payload)
@@ -174,7 +178,7 @@ PREPARE = Capability(
                         roster_commit.PreparedRoster, "prepared_roster"),
 )
 from . import passage_action
-from .passage_question import PendingPassage, PassageProposal, PassageReply
+from .passage_question import PendingPassage, PassageProposal, PassageReply, PassageTitle
 
 PASSAGE = Capability(
     passage_action.KEY,
@@ -185,7 +189,7 @@ PASSAGE = Capability(
     "The author asks to see the actual revision first.",
     "Replace only the selected original paragraph.",
     PendingPassage, PassageReply, passage_action.verified_change,
-    ("workspace", "build", "plan", "play"), proposal_type=PassageProposal,
+    ("workspace", "build", "plan", "play"), proposal_type=PassageProposal, title_type=PassageTitle,
     atomic=AtomicEffect(passage_action.Correct, passage_action.commit, passage_action.read_receipts,
                         passage_action.SavedPassageLink, "saved_passage"),
 )
