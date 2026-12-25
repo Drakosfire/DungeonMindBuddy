@@ -12,7 +12,7 @@ from application_state.agent_conversation.conversation_objective import Dispatch
 from application_state.agent_conversation.passage_question import Correction, Passage, PassageProposal, PendingPassage
 from application_state.agent_conversation.revision_destination import RevisionLeads
 from application_state.agent_conversation.surface_action_catalog import PASSAGE
-from application_state.agent_conversation.types import TurnFailure, TurnResult
+from application_state.agent_conversation.types import TurnResult
 from application_state.errors import (
     ApplicationStateConflictError, ApplicationStateNotFoundError, ApplicationStateValidationError,
 )
@@ -153,7 +153,7 @@ def _correction(dispatch, adapter, result):
 def execute_page(adapter, turn, decision, state, dialogue, calls, transport, *,
                  capability, prepare, command_for, unavailable):
     """Share the Page owner's admission, lease and terminal transaction."""
-    from .agent_turn_service import AgentTurnServiceError
+    from .agent_turn_service import SettledAccessDenial
 
     principal = adapter.native_principal
     actor = actor_key(principal.subject)
@@ -195,11 +195,7 @@ def execute_page(adapter, turn, decision, state, dialogue, calls, transport, *,
             _LOG.warning("Page revision rejected (%s)", type(exc).__name__)
             return complete(unavailable)
     except HTTPException as exc:
-        adapter.service.fail_turn(TurnFailure(world_id=current.world_id, conversation_id=current.conversation_id,
-            turn_id=current.turn_id, expected_revision=current.revision,
-            failure_code="conversation_access_unavailable"), interrupted=True)
-        raise AgentTurnServiceError("I couldn’t verify access to this World.",
-            code="conversation_access_unavailable", status_code=exc.status_code, provider_dispatched=bool(calls)) from exc
+        raise SettledAccessDenial.interrupt(adapter, current, status_code=exc.status_code, calls=calls) from exc
 
 
 def _no_journal(*args):

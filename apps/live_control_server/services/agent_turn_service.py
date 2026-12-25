@@ -417,6 +417,26 @@ class AgentTurnServiceError(ValueError):
         self.provider_dispatched = provider_dispatched
 
 
+class SettledAccessDenial(AgentTurnServiceError):
+    """An action owner already closed this attempt before returning to the runtime."""
+
+    @classmethod
+    def interrupt(cls, adapter, current, *, status_code, calls):
+        code = "conversation_access_unavailable"
+        # Closing the claim also closes its trace. Never reopen it to add a diagnostic.
+        try:
+            if adapter.context_capture is not None:
+                adapter.context_capture.observe(dict(kind="failure", phase="delivery", code=code))
+        except Exception:
+            logging.getLogger(__name__).warning("Access denial observation unavailable")
+        adapter.service.fail_turn(TurnFailure(
+            world_id=current.world_id, conversation_id=current.conversation_id,
+            turn_id=current.turn_id, expected_revision=current.revision, failure_code=code,
+        ), interrupted=True)
+        return cls("I couldn’t verify access to this World.", code=code, status_code=status_code,
+                   provider_dispatched=bool(calls))
+
+
 class _AnswerValidationFailure(AgentTurnServiceError):
     """A fixed, content-free classification of a rejected provider answer."""
 

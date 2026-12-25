@@ -1729,9 +1729,11 @@ def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
     chat.reversal = dict(target="previous", title=None)
     command = conversation_document_undo._command
     expected = []
+    attempts = []
 
     def intervene(*args, **kwargs):
         result = command(*args, **kwargs)
+        attempts.append(result.dispatch.turn_id)
         if change == "ownership":
             monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner", lambda world: "peer")
         else:
@@ -1746,6 +1748,10 @@ def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
     reply = chat.post("workspace", "Undo that.", previous=saved, status=403 if revoked else 200)
     if revoked:
         assert reply["code"] == "conversation_access_unavailable"
+        trace, = AgentConversationService().list_context_trace_attempts(
+            world_id=WORLD, turn_id=attempts[0])
+        assert trace.terminal_status == "interrupted"
+        assert [e.code for e in trace.observations if e.kind == "failure"] == [reply["code"]]
     else:
         assert "left the documents unchanged" in reply["assistant_text"]
         assert chat.post(repeat=True)["turn_id"] == reply["turn_id"]
