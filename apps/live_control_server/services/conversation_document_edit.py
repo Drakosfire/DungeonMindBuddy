@@ -134,6 +134,9 @@ def _matches_destination(patch, page, token, requests, campaigns, *, verified_pr
         ids.update(key for key in campaigns if create._mentioned(request, key))
         if ids.difference(patch.background_campaigns, {meta.recap_campaign_id}):
             return False
+    if (isinstance(patch, PreviousRecapArguments) and patch.destination_source == "instruction"
+            and patch.campaign is None and patch.session is None):
+        return False
     # A previous-result receipt already pins the page and its metadata before
     # inference. An exact echo adds no new destination or write authority.
     if patch.campaign is not None and not verified_previous and not any(

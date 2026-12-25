@@ -102,7 +102,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
             if "destination_source" in kwargs["schema"]["properties"]:
-                fields["destination_source"] = "instruction"
+                fields["destination_source"] = "instruction" if edit.get("campaign") or edit.get("session") else "receipt"
             reply = {**fields, **edit}
             if "original" in reply:
                 quote = reply.pop("original")
@@ -1766,7 +1766,9 @@ def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
 
 @pytest.mark.parametrize("campaign,session,literal,source,accepted", [
     ("C20", 32, "32", "receipt", True), ("C2", 32, "32", "receipt", False),
-    ("C20", 32, "32", "instruction", False),
+    (None, 32, "32", "instruction", False),
+    (None, None, None, "instruction", False),
+    (None, None, None, "receipt", True),
     ("C20", 31, "31", "receipt", False), ("C20", 32, "31", "receipt", False),
 ])
 def test_previous_recap_metadata_echo(chat, monkeypatch, campaign, session, literal, source, accepted):
