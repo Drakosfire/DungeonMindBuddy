@@ -1818,6 +1818,74 @@ describe("BuildSurfacePage", () => {
     expect(await screen.findByRole("article",{name:"Reviewed object details"})).toHaveTextContent("ent:glowkindle");
   });
 
+  it.each(["clean", "dirty", "typing during read", "switch World"])(
+    "handles a conversation receipt in the mounted Build editor (%s)", async scenario => {
+      const {observeDocumentReceipt} = await import("../agentInteraction/documentReceipt");
+      const auth = await import("../auth/HostedAuthGate");
+      const {buildPageStorage,buildDraftScope} = await import("./buildStudioActions");
+      const user = vi.spyOn(auth,"useHostedAuthStatus").mockReturnValue({
+        status:"authenticated",subject:"owner",displayName:null,
+      });
+      const hostedWorld = vi.spyOn(liveApi,"getHostedWorldContainer").mockImplementation(async world => ({
+        schema_version:"dmb_world_container_record_v1",world_id:world,name:world,source_root_relpath:"",created_at:"",
+      }));
+      const snapshot = (text:string, revision:number, world="eldyrwild") => {
+        const page = buildLongmontSnapshot(DOC_ID,"Watch",text);
+        page.record.world_id = world;
+        page.record.revision = page.loaded_revision = revision;
+        page.content_sha256 = page.committed_content_sha256 = "sha-"+text;
+        return page;
+      };
+      const original = snapshot("Dusk",2);
+      const world = original.record.world_id;
+      const read = vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(original);
+      const notice = {world,documentId:DOC_ID,turn:crypto.randomUUID(),undone:false};
+      const open = (id:string) => {
+        window.history.replaceState({}, "", "/build?world="+id+"&documentId="+DOC_ID);
+        return renderBuildPage({managedWorld:true});
+      };
+      try {
+        const view = open(world);
+        const canvas = await screen.findByTestId("build-markdown-editor");
+        await waitFor(()=>expect(canvas).toHaveTextContent("Dusk"));
+        const editor = (canvas.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+        const type = () => act(()=>{editor.commands.insertContentAt(1,"Private ");});
+        read.mockClear();
+        if (scenario==="dirty") type();
+        let finish!: (value:typeof original)=>void;
+        read.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+        act(()=>observeDocumentReceipt(notice));
+        expect(read).toHaveBeenCalledTimes(scenario==="dirty"?0:1);
+        if (scenario==="typing during read") type();
+        if (scenario==="switch World") {
+          view.unmount();
+          read.mockResolvedValue(snapshot("Elsewhere",2,"elsewhere"));
+          open("elsewhere");
+          await screen.findByText("Elsewhere");
+        }
+        if (scenario!=="dirty") await act(async()=>{finish(snapshot("Dawn",3));});
+        if (scenario==="clean") {
+          await screen.findByText("Dawn");
+          read.mockResolvedValue(snapshot("Dusk",4));
+          act(()=>observeDocumentReceipt({...notice,undone:true}));
+          await screen.findByText("Dusk");
+        } else if (scenario==="switch World") {
+          read.mockClear();
+          act(()=>observeDocumentReceipt({...notice,undone:true}));
+          expect(read).not.toHaveBeenCalled();
+          expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("Elsewhere");
+        } else {
+          read.mockClear();
+          act(()=>observeDocumentReceipt({...notice,undone:true}));
+          expect(read).not.toHaveBeenCalled();
+          const storage = buildPageStorage(buildDraftScope("authenticated","owner",world));
+          await waitFor(()=>expect(storage.getItem(workspaceDocumentStorageKey(DOC_ID))).toContain("Private"));
+          expect(canvas).toHaveTextContent("Private Dusk");
+          expect(editor.isDestroyed).toBe(false);
+        }
+      } finally { read.mockReset(); user.mockRestore(); hostedWorld.mockRestore(); }
+    });
+
   it("isolates a saved page and its recovery copies by hosted account and World", async () => {
     const auth = await import("../auth/HostedAuthGate");
     const {buildPageStorage,buildDraftScope} = await import("./buildStudioActions");
