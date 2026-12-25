@@ -553,7 +553,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const nodesById = useMemo(() => new Map(graphNodes?.map((node) => [node.id, node])), [graphNodes]);
   const graphRef = useRef<NativeGraph | null>(null);
   const [loading, setLoading] = useState(true);
-  const [savedRead, setSavedRead] = useState<SavedGraphRead | null>(null);
+  const [savedRead, setSavedReadState] = useState<SavedGraphRead | null>(null);
+  const savedReadRef = useRef<SavedGraphRead | null>(null);
+  const setSavedRead = useCallback((saved: SavedGraphRead | null) => {
+    savedReadRef.current = saved;
+    setSavedReadState(saved);
+  }, []);
   const [refreshing, setRefreshing] = useState(false);
   const [chronologyRefresh, setChronologyRefresh] = useState(0);
   const [draft, setDraft] = useState<DemoFormDraft>(EMPTY_DRAFT);
@@ -666,7 +671,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setActivePanel(null);
     setStorageWarning(false);
     setNotice(null);
-  }, [componentScope]);
+  }, [componentScope, setSavedRead]);
 
   useLayoutEffect(() => {
     if (detailGraphRef.current === graph) return;
@@ -887,7 +892,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setGraph(nextGraph);
     setSavedRead(null);
     setNotice(null);
-  }, []);
+  }, [setSavedRead]);
 
   function lookupOperation(operation: PendingNativeOperation) {
     return mode === "managed" && api.readChange
@@ -1127,6 +1132,16 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           if (mountedOwnerRef.current === owner) mountedOwnerRef.current = null;
         };
       }
+    // The workspace replaces the client when a conversation edit or Undo
+    // settles. Revalidate the display without reopening a verified write.
+    const saved = savedReadRef.current;
+    const pending = pendingRef.current;
+    if (saved && pending && saved.receipt.operation_id === pending.operation_id) {
+      void readSavedGraph(saved, pending, owner);
+      return () => {
+        if (mountedOwnerRef.current === owner) mountedOwnerRef.current = null;
+      };
+    }
     const controller = new AbortController();
     (api.readInitialGraph?.() ?? api.readGraph(controller.signal)).then(async (loadedGraph) => {
       if (!installReadGraph(loadedGraph, graphRequest, owner)) return;

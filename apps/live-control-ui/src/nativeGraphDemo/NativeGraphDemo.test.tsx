@@ -1673,7 +1673,7 @@ describe("NativeGraphDemo", () => {
     expect(api.confirm).not.toHaveBeenCalled();
   });
 
-  it("retains a verified save if the workspace refresh supersedes readback and fails", async () => {
+  it.each(["failed", "stale", "current"])("retains a verified save across a %s replacement read", async outcome => {
     const user = userEvent.setup();
     const late = deferred<NativeGraph>();
     const api = makeApi({
@@ -1686,16 +1686,25 @@ describe("NativeGraphDemo", () => {
     await user.type(screen.getByLabelText("Name"), "Mira");
     await user.click(screen.getByRole("button", { name: "Save object" }));
     await screen.findByText("Saved. Loading the current graph…");
-    const next = { ...api, readGraph: vi.fn().mockRejectedValueOnce(new Error("unavailable")).mockResolvedValueOnce(createdGraph) };
+    const readGraph = vi.fn().mockResolvedValue(createdGraph);
+    if (outcome === "failed") readGraph.mockRejectedValueOnce(new Error("unavailable"));
+    if (outcome === "stale") readGraph.mockResolvedValueOnce(graph);
+    const next = { ...api, readGraph, readChange: vi.fn(), readInitialGraph: vi.fn().mockResolvedValue(graph) };
     view.rerender(<SurfaceContextProvider>
       <header className="app-chrome-header"><SurfaceContextHost /></header>
       <NativeGraphDemo api={next} mode="managed" stateScopeId="managed:test" embedded />
     </SurfaceContextProvider>);
-    expect(await screen.findByRole("alert")).toHaveTextContent("The change was saved");
-    await user.click(screen.getByRole("button", { name: "Reload graph" }));
+    if (outcome !== "current") {
+      expect(await screen.findByRole("alert")).toHaveTextContent("The change was saved");
+      expect(screen.queryByText("Lantern Inn")).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Reload graph" }));
+    }
     await screen.findByText("Saved. The current graph is ready.");
     await act(async () => late.resolve(graph));
     expect(screen.getByRole("button", { name: "Find an object · 4 loaded" })).toBeVisible();
+    expect(next.readGraph).toHaveBeenCalledTimes(outcome === "current" ? 1 : 2);
+    expect(next.readInitialGraph).not.toHaveBeenCalled();
+    expect(next.readChange).not.toHaveBeenCalled();
     expect(api.confirmChange).toHaveBeenCalledTimes(1);
     expect(api.readOperation).not.toHaveBeenCalled();
   });
