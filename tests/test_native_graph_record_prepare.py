@@ -212,7 +212,7 @@ def test_binding_changed_inside_source_transaction(flow, monkeypatch):
     assert "review" not in flow.seen
 
 
-def _prepare_worldkeeper(flow, monkeypatch):
+def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
     from dungeonmind.application.vnext.native_source_admission import (
         plan_source_record_revision,
     )
@@ -238,8 +238,22 @@ def _prepare_worldkeeper(flow, monkeypatch):
         }
     )
 
+    if connect:
+        request = graph.NativeGraphExplorerConnectRequest(
+            **flow.current,
+            operation_id=request.operation_id,
+            expected_revision_id=parent.revision_id,
+            kind="connect",
+            source_id="entity:A",
+            target_id="entity:B",
+            predicate="visited",
+        )
+
     def read(db, *, space_id, expected_revision_id, authorize):
-        assert authorize(None, case.space, parent.revision_id)
+        assert authorize(None, case.space, expected_revision_id)
+        if connect and flow.receipt:
+            flow.head.revision_id = flow.child.revision_id
+        assert expected_revision_id in (None, flow.head.revision_id)
         return flow.head
 
     def prepare(source, db):
@@ -291,7 +305,7 @@ def _prepare_worldkeeper(flow, monkeypatch):
             flow.child,
             source_intent,
             AddDependencies(
-                selected, frozenset(), frozenset(), tuple(flow.parts.evidence)
+                selected, entity_ids, frozenset(), tuple(flow.parts.evidence)
             ),
         )
 
@@ -322,7 +336,17 @@ def _prepare_worldkeeper(flow, monkeypatch):
     )
     monkeypatch.setattr(graph.native, "record_database", lambda: "database")
     monkeypatch.setattr(commit, "read_record_head_if_active", select)
-    result = graph.prepare(request, principal)
+    if connect:
+        with flow.store.atomic():
+            result = service.prepare_record_change(
+                request,
+                principal,
+                store=flow.store,
+                database="database",
+                bound=flow.current,
+            )
+    else:
+        result = graph.prepare(request, principal)
     assert result["status"] == "prepared"
     review = service.recovery.reopen_record_review(
         flow.saved(),
@@ -786,7 +810,7 @@ def link(flow, monkeypatch):
     flow.edge = SimpleNamespace(
         source_id="entity:A",
         target_id="entity:B",
-        assertion_id="edge:one",
+        assertion_id="asrt:one",
         predicate="dungeonbuddy.custom:visited",
     )
 
@@ -1064,3 +1088,161 @@ def test_withdrawal_cannot_override_authority_or_journal(
         reviewed.lookup()
     assert reviewed.saved()["status"] == "committed"
     assert reviewed.seen.count("commit") == 1
+
+
+@pytest.fixture
+def reviewed_link(link, monkeypatch):
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+    from worldkeeper.application.authority import (
+        CommitAuthorityWitness,
+        CommitResultBinding,
+    )
+    from worldkeeper.application.contracts import RecordChildProof
+
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    _prepare_worldkeeper(link, monkeypatch, connect=True)
+    plan = link.review
+    (operation,) = plan.prepared_operations
+    proof = RecordChildProof("d" * 64, "e" * 64)
+    child = record_revision_id(proof.header_sha256)
+    edge = link.edge
+    witness = CommitAuthorityWitness(
+        plan.space_id,
+        plan.prepared_change_id,
+        plan.expected_parent_revision_id,
+        child,
+        None,
+        (CommitResultBinding(operation.client_op_id, "assertion", edge.assertion_id),),
+        proof,
+    )
+    link.published = None
+    link.visible = True
+    link.claim = SimpleNamespace(
+        assertion_id=edge.assertion_id,
+        subject_entity_id=edge.source_id,
+        predicate=operation.predicate,
+        value=SimpleNamespace(entity_id=edge.target_id),
+    )
+
+    def send(writer, prepared):
+        assert prepared == plan and link.saved()["status"] == "unknown"
+        link.seen.append("commit")
+        gate = writer.link_admission
+        assert gate.request.revision_id == plan.expected_parent_revision_id
+        assert gate.authorize(None, link.endpoints.entity_ids, gate.request)
+        assert not gate.authorize(None, frozenset({"other"}), gate.request)
+        assert not gate.allow_links((edge,))
+        reverse = SimpleNamespace(
+            source_id=edge.target_id, target_id=edge.source_id, predicate=edge.predicate
+        )
+        assert gate.allow_links((reverse,))
+        link.published = commit.WorldChangeCommitter.verified_change_from_witness(
+            plan, witness
+        )
+        if link.lost:
+            raise TimeoutError
+        return witness
+
+    def lookup(writer, prepared):
+        assert prepared == plan
+        link.seen.append("lookup")
+        return link.published
+
+    def visible(db, *, selection, request, authorize, source_intent, **kw):
+        assert selection.assertion_id == edge.assertion_id
+        assert (selection.source_id, selection.target_id) == (
+            edge.source_id,
+            edge.target_id,
+        )
+        assert selection.predicate == operation.predicate
+        assert request.revision_id is None
+        assert (
+            source_intent.expected_published_revision_id
+            == plan.expected_parent_revision_id
+        )
+        assert authorize(None, selection, request)
+        assert not authorize(None, replace(selection, target_id="other"), request)
+        if link.visible:
+            return SimpleNamespace(
+                space_id=plan.space_id,
+                current_revision_id="later",
+                child_revision_id=child,
+                assertion=link.claim,
+            )
+
+    def resolve(confirm=False):
+        with link.store.atomic():
+            return commit.resolve_link(
+                link.saved(), link.current, link.principal, link.store, confirm=confirm
+            )
+
+    link.resolve = resolve
+    link.authority = commit.DungeonMindRecordCommitAuthority
+    monkeypatch.setattr(link.authority, "commit_and_verify", send)
+    monkeypatch.setattr(link.authority, "read_prepared_change", lookup)
+    monkeypatch.setattr(commit, "read_admitted_record_relationship", visible)
+    return link
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_internal_link_confirmation_verifies_visibility_without_redispatch(
+    reviewed_link, lost
+):
+    case = reviewed_link
+    assert case.resolve()["status"] == "prepared" and "commit" not in case.seen
+    if lost:
+        case.lost = True
+        with pytest.raises(graph.NativeGraphOutcomeUnverified):
+            case.resolve(True)
+        assert case.saved()["status"] == "unknown"
+        result = case.resolve()
+    else:
+        result = case.resolve(True)
+    assert (
+        result["status"] == "committed"
+        and result["assertion_id"] == case.edge.assertion_id
+    )
+    assert "graph" not in result and "created_node_id" not in result
+    assert case.resolve(True) == result
+    case.visible = False
+    hidden = case.resolve()
+    assert hidden["status"] == "committed" and case.edge.assertion_id not in str(hidden)
+    assert case.seen.count("commit") == 1
+
+
+def test_internal_link_conflict_is_distinct_from_loss_of_access(
+    reviewed_link, monkeypatch
+):
+    from worldkeeper.integrations.dungeonmind.record_commit import RecordLinkRefused
+
+    case = reviewed_link
+
+    def deny(*args):
+        raise PermissionError
+
+    monkeypatch.setattr(case.authority, "commit_and_verify", deny)
+    with pytest.raises(graph.NativeGraphOutcomeUnverified):
+        case.resolve(True)
+    assert case.saved()["status"] == "unknown"
+
+    def refuse(*args):
+        raise RecordLinkRefused
+
+    monkeypatch.setattr(case.authority, "commit_and_verify", refuse)
+    assert case.resolve(True)["code"] == "connection_changed"
+    assert case.saved()["status"] == "rejected"
+
+
+@pytest.mark.parametrize(
+    "field", ["assertion_id", "subject_entity_id", "predicate", "target"]
+)
+def test_internal_link_requires_the_original_directed_assertion(reviewed_link, field):
+    case = reviewed_link
+    if field == "target":
+        case.claim.value.entity_id = "other"
+    else:
+        setattr(case.claim, field, "other")
+    with pytest.raises(graph.NativeGraphOutcomeUnverified):
+        case.resolve(True)
+    assert case.saved()["status"] == "committed"
