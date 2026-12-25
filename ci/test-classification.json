@@ -864,6 +864,7 @@
       "tests/test_native_graph_explorer_storage.py",
       "tests/test_native_graph_inspection.py",
       "tests/test_native_graph_record_admission.py",
+      "tests/test_native_graph_record_assertion.py",
       "tests/test_native_graph_record_prepare.py",
       "tests/test_native_graph_record_recovery.py",
       "tests/test_native_graph_record_review.py",
