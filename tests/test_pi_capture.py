@@ -593,7 +593,7 @@ def test_domain_without_action_choice_is_a_partial_capture():
         pc._loop_events(record, "What next?", None, True, 2)
 
 
-@pytest.mark.parametrize("version", ["segmented_v1", "make_v2", "change_v3"])
+@pytest.mark.parametrize("version", ["segmented_v1", "make_v2", "change_v3", "document_v4"])
 @pytest.mark.parametrize("domain", ["change", "imagine"])
 def test_action_menu_follows_registered_domain(version, domain):
     from application_state.agent_conversation.jev_retrieval_contract import prepare_decision

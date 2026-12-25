@@ -43,7 +43,7 @@ def _opening(parent):
 
 def bind_domain_v1(parent, request: bytes, response: str) -> DomainLinkV1:
     """Recompute from the original parent, exact provider body and retained GE result."""
-    question = prepare_domain_v1(_opening(parent))
+    question = prepare_domain_v1(_opening(parent), menu=parent.domain_menu)
     validate_choice_wire(question, request, descriptions=True, ordered_state=True)
     wire = strict_json(request)
     criteria = wire["questions"]["domain"]["criteria"]
@@ -73,13 +73,13 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
         for question in opening.questions
     )
     action = opening.model_copy(update={"questions": questions})
-    if parent.domain_menu in ("segmented_v1", "make_v2", "change_v3"):
+    if parent.domain_menu in ("segmented_v1", "make_v2", "change_v3", "document_v4"):
         from .domain_menu import segment_action
         action = segment_action(action, link.selected)
-        if parent.domain_menu in ("make_v2", "change_v3") and link.selected == "make":
+        if parent.domain_menu in ("make_v2", "change_v3", "document_v4") and link.selected == "make":
             from .make_action import describe_make
             return describe_make(action)
-        if parent.domain_menu == "change_v3" and link.selected == "change":
+        if parent.domain_menu in ("change_v3", "document_v4") and link.selected == "change":
             from .change_action import describe_change
             return describe_change(action)
     return action

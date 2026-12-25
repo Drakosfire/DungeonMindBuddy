@@ -1802,3 +1802,40 @@ def test_change_wording_keeps_authorized_menu_and_replays_previous_versions(doma
         assert old.questions == new.questions
     with pytest.raises(ValueError, match="original Domain"):
         prepare_action_v1(action, old_link)
+
+
+@pytest.mark.parametrize("domain", ["make", "run", "change", "imagine"])
+def test_new_document_domain_replays_original_criteria_and_preserves_action(domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    source, _, _ = _domain_pair()
+    source = source.model_copy(update={"capabilities": ("write_document", "edit_document")})
+    opening = prepare_decision(source)
+    def ballot(version):
+        parent = source.model_copy(update={"domain_menu": version})
+        parent = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+        decision = prepare_domain_v1(opening, menu=version)
+        question, = decision.questions
+        request = dict(model=decision.model, state=decision.state, questions={
+            "domain": dict(type="choice", instructions=question.question, criteria=question.option_descriptions)})
+        vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in question.options})
+        response = result(answers={"domain": vote}).model_dump_json()
+        wire = json.dumps(request).encode()
+        link = bind_domain_v1(parent, wire, response)
+        action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return parent, decision, wire, response, prepare_action_v1(action, link)
+
+    old, original, previous, response, before = ballot("change_v3")
+    new, revised, current, _, after = ballot("document_v4")
+    assert original == prepare_domain_v1(opening)
+    assert original.state == revised.state and before == after
+    a, b = original.questions[0], revised.questions[0]
+    assert a.options == b.options and a.question == b.question
+    assert {k for k in a.options if a.option_descriptions[k] != b.option_descriptions[k]} == {"make", "run"}
+    assert "new document" in b.option_descriptions["make"]
+    assert ("write_document" in before.questions[0].options) == (domain == "make")
+    with pytest.raises(ValueError):
+        bind_domain_v1(old, current, response)
+    with pytest.raises(ValueError):
+        bind_domain_v1(new, previous, response)

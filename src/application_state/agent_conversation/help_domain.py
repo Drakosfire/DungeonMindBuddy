@@ -25,13 +25,23 @@ def _domains_v1():
     }
 
 
-def prepare_domain_v1(opening: DecisionRequest) -> DecisionRequest:
+def prepare_domain_v1(opening: DecisionRequest, *, menu: str | None = None) -> DecisionRequest:
     """Reuse the compiled conversation exactly. Do not reveal the downstream menu."""
     if (opening.provider != PROVIDER or opening.model != MODEL or opening.max_transport_retries != 0
             or opening.state.get("surface") not in ("world", "play")
             or not any(q.name == "requested_work" for q in opening.questions)):
         raise ValueError("Expected a World or Play work opening")
     domains = _domains_v1()
+    if menu == "document_v4":
+        domains["make"] = (
+            "Help me Make. Produce a new artifact or piece of content. Creating a new document "
+            "from existing conversation or draft text belongs here, even if the text stays unchanged. "
+            "Exploring a concept belongs to Imagine and editing an existing document to Change."
+        )
+        domains["run"] = (
+            "Help me Run. Operate the game or interface, or advance an activity. "
+            "Saving content as a new document belongs to Make. Editing existing content belongs to Change."
+        )
     question = ChoiceDecisionQuestion(
         name="domain", question="What kind of help is the user asking for right now?",
         options=tuple(domains), option_descriptions=domains,
