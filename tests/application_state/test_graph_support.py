@@ -1,5 +1,7 @@
 """A cached native graph must not outlive APP document and map support."""
 
+from uuid import uuid4
+
 import psycopg
 import pytest
 from alembic import command
@@ -7,6 +9,7 @@ from alembic import command
 from application_state import authority, cli, media
 from application_state.content import pages
 from application_state.graph_support import graph_support_generation
+from application_state.ingest.document_support_work import current_document_support_policy
 from application_state.map_publication import readable_map_origins
 from application_state.world_catalog import service
 from application_state.world_catalog.types import NativeGraphBindingRecord
@@ -82,6 +85,35 @@ def test_page_support_is_transactional_and_world_scoped(catalog):
             assert new.local != saved.local and new.shared == saved.shared
             saved = new
     assert _read("hill") == other
+
+
+def test_visibility_write_straddling_registration_invalidates_shared_support(catalog):
+    # Seed a pre-catalog page. Normal creation requires a registered World.
+    item, revision = uuid4(), uuid4()
+    with psycopg.connect(catalog) as conn:
+        pages._insert_page(conn, item, "bay", "Cove", None, pages.PageMetadata(visibility_state="player_safe"))
+        conn.execute("""INSERT INTO content.work_revision
+            (work_revision_id,work_object_id,world_id,revision_n,markdown,content_sha256,created_at)
+            VALUES (%s,%s,'bay',1,'',repeat('a',64),now())""", (revision, item))
+        conn.execute("UPDATE content.work_object SET current_revision_id=%s WHERE work_object_id=%s",
+                     (revision, item))
+
+    def visibility():
+        return current_document_support_policy("native:bay", [item])[item, "a" * 64].visibility
+
+    with psycopg.connect(catalog) as writer:
+        writer.execute("UPDATE content.page_metadata SET visibility_state='internal' WHERE work_object_id=%s",
+                       (item,))
+        binding = NativeGraphBindingRecord(
+            native_world_id="native:bay", binding_version=3, status="active",
+            validated_at="2026-10-20T04:05:06Z", validated_head_revision_id="rev:start",
+        )
+        service.save_world(_world("bay", binding=binding), expected_revision=0)
+        before = _read("bay")
+        assert visibility() == "player_safe"
+    after = _read("bay")
+    assert before.local == after.local and before.shared != after.shared
+    assert visibility() == "internal"
 
 
 def test_map_display_checks_shared_asset_and_world_links(catalog):
