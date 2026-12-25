@@ -195,8 +195,8 @@ Confirmation and operation lookup verify the original child and current
 visibility together. Buddy returns both result IDs only when the directed
 edge and endpoints appear on both canvases and the original canvas is
 complete. If the result cannot be identified, the verified commit stands.
-A retry uses the original operation ID. The conversation recovery path
-for a combined change currently uses these same canvases.
+A retry uses the original operation ID. Conversation can use the smaller
+receipt described below.
 
 ### Internal connection confirmation
 
@@ -252,6 +252,15 @@ current source access. Missing or conflicting names use the same labels
 as the graph. The receipt retains the source object and assertion ID for
 Undo. A hidden or withdrawn edge returns no names or IDs. A duplicate
 found during preparation requires no journal entry or canvas.
+
+For a single creation with a relationship, Core admits both parts and
+the current names of the two endpoints in one read snapshot. Buddy
+displays the names in the verified direction. Missing and competing
+names use the same placeholders as the current canvas. The saved node ID
+always identifies the new object, including when it is the target. If the
+creation or edge is hidden, the conversation shows neither result ID.
+Preparation, confirmation and recovery reuse the same operation ID.
+Chained creation still uses its original recovery path.
 
 The internal receipt carries no canvas. The managed HTTP endpoints keep
 their usual graph responses. Clients cannot select this internal response

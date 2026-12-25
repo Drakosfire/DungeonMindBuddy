@@ -10,6 +10,7 @@ from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionRecei
 from dungeonmind.infrastructure.postgres.record_connected import ConnectedCreation
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 from dungeonmind.infrastructure.postgres.record_link_strings import (
+    read_admitted_connected_strings,
     read_admitted_link_strings,
 )
 from dungeonmind.infrastructure.postgres.record_neighborhood import (
@@ -252,8 +253,13 @@ def _visible(
         graph._assert_binding(bound, principal)
         return selected == selection and scope == projection
 
-    if payload["kind"] == "connect" and revision is None:
-        return read_admitted_link_strings(
+    if payload["kind"] in ("connect", "create_and_connect") and revision is None:
+        strings = (
+            read_admitted_connected_strings
+            if payload["kind"] == "create_and_connect"
+            else read_admitted_link_strings
+        )
+        return strings(
             database,
             selection=selection,
             request=projection,
@@ -354,11 +360,12 @@ def _committed(
             else "The change is committed, but its object isn't visible."
         )
         return result
-    relationship = None
+    relationship = labels = None
     if record["request"]["kind"] == "create_and_connect":
+        if receipt_only:
+            labels, visible = visible, visible.result
         relationship, visible = visible.relationship, visible.creation
-    labels = None
-    if receipt_only and record["request"]["kind"] == "connect":
+    elif receipt_only and record["request"]["kind"] == "connect":
         labels, visible = visible, visible.relationship
     if (
         visible.space_id != bound["native_world_id"]
@@ -424,6 +431,7 @@ def _committed(
             current,
             bound,
             principal,
+            labels,
         )
     if receipt_only:
         result["creation"] = _creation(visible, record, saved)
@@ -433,7 +441,7 @@ def _committed(
 
 
 def _connected_result(
-    result, payload, context, visible, edge, saved, current, bound, principal
+    result, payload, context, visible, edge, saved, current, bound, principal, labels
 ):
     intent = _connected_intent(payload, context)
     created = visible.entity_id
@@ -449,6 +457,22 @@ def _connected_result(
         or edge.predicate != intent.predicate
     ):
         raise ValueError("unexpected connected creation relationship")
+
+    if labels is not None:
+        names = {
+            created: graph._display_name(created, set(labels.created_values)),
+            intent.existing_id: graph._display_name(
+                intent.existing_id, set(labels.existing_values)
+            ),
+        }
+        result["connected_creation"] = graph.AdmittedGraphConnectedCreation(
+            created,
+            edge.assertion_id,
+            names[source],
+            payload["predicate"],
+            names[target],
+        )
+        return result
 
     exact = (
         current
@@ -549,8 +573,6 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
         model = graph.NativeGraphExplorerConnectRequest
     elif record["request"]["kind"] == "create_and_connect":
         model = graph.NativeGraphExplorerCreateAndConnectRequest
-        # Existing conversation recovery expects the canvas for this operation.
-        receipt_only = False
     else:
         model = graph.NativeGraphExplorerCreateRequest
     has_endpoint = model is not graph.NativeGraphExplorerCreateRequest
