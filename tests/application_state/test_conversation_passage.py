@@ -65,7 +65,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             answers = {}
             for name, question in fields.items():
                 if name == "domain":
-                    vote = "change"
+                    vote = "make" if getattr(scenario, "vote", None) == "write_document" else "change"
                 elif name == "requested_work":
                     vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
                 elif name == "source_scope":
@@ -455,7 +455,7 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
     trace, = AgentConversationService().list_context_trace_attempts(
         world_id=WORLD, turn_id=UUID(saved["turn_id"]))
     domain, opening, writer = read_transcript(trace)["calls"]
-    assert json.loads(domain["response"])["answers"]["domain"]["choice"] == "change"
+    assert json.loads(domain["response"])["answers"]["domain"]["choice"] == "make"
     assert json.loads(opening["request"])["state"]["user_utterance"] == message
     assert json.loads(opening["response"])["answers"]["requested_work"]["choice"] == "write_document"
     assert json.loads(writer["request"]) == wire
