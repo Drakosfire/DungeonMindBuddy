@@ -560,18 +560,64 @@ def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, st
     return reader
 
 
+def test_plain_page_read_scope(application_state_dsn, tmp_path):
+    from types import SimpleNamespace
+    from uuid import UUID
+    from application_state.content import pages
+    from apps.live_control_server.services import build_related_pages as related
+    from tests.page_fixtures import create_page_fixture, save_page
+
+    def create(title):
+        return create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+            require_processing_intent=True, authority_state="draft", visibility_state="internal")
+
+    create("Unsaved")
+    legacy = pages.create_page(world_id="managed", title="Legacy", require_processing_intent=False)
+    legacy_id = legacy.page.work_object_id
+    old = save_page(tmp_path, str(legacy_id), "Another courier.")
+    assert old.document_class is None and not old.require_processing_intent
+    assert not pages.saved_paragraph_matches("managed", {legacy_id: old.revision}, {"courier"})
+    with pages.page_read_snapshot() as conn:
+        assert pages.read_selected_page_body_in_transaction(
+            conn, legacy_id, world_id="managed", object_revision=old.revision,
+            title=old.title, visibility="internal") is None
+
+    page = save_page(tmp_path, create("Dawn Courier").document_id, "The courier arrived at dawn.")
+    request = SimpleNamespace(owner_scope=SimpleNamespace(world_id="managed"), primary_work=None, world_question=True)
+    pointer, = related.discover_world_pages(request)
+    assert pointer.document_id == UUID(page.document_id) and pointer.recap is None
+    assert related.materialize(pointer)["markdown"] == "The courier arrived at dawn."
+    request.world_question = False
+    assert not related.discover(request)
+    with pages.page_read_snapshot() as conn:
+        assert pages.saved_prose_snapshot(conn, pointer.document_id, world_id="managed") is None
+        for world, revision, expected in [
+            ("managed", page.revision, True), ("other", page.revision, False),
+            ("managed", page.revision + 1, False),
+        ]:
+            body = pages.read_selected_page_body_in_transaction(
+                conn, pointer.document_id, world_id=world, object_revision=revision,
+                title=page.title, visibility="internal")
+            assert (body is not None) == expected
+    save_page(tmp_path, page.document_id, "The courier arrived at noon.")
+    with pytest.raises(ValueError, match="changed"):
+        related.materialize(pointer)
+
+
 @pytest.mark.parametrize("hosted,surface", [
     *((hosted, surface) for hosted in (False, True) for surface in ("plan", "workspace", "play", "build")),
     ("inspect", "plan"), ("inspect", "build"),
 ])
-def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request, hosted):
+@pytest.mark.parametrize("plain", [False, True])
+def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request, hosted, plain):
     from tests.page_fixtures import create_page_fixture, save_page
     title = "Canals ![Bridge](dmb-media:private-cover)"
     text = ("![Plan](dmb-media:private-map)\n\nNévé hid the [silver bell]"
             "(/build?documentId=22222222-2222-4222-8222-222222222222).")
     for title, text in [(title, text), ("Forest", "A private red herring.")]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
-            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class=None if plain else "lore", require_processing_intent=plain,
             authority_state="draft", visibility_state="internal")
         save_page(tmp_path, page.document_id, text)
     from contextlib import nullcontext
