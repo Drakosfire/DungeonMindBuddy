@@ -507,7 +507,7 @@ function NativeGraphDemoContext({
           <div className="native-demo-context__menu-actions">
             <SurfaceContextAction disabled={!canRefresh || loading || refreshing || hasPendingOperation} onClick={() => { dismissMenu(); onRefresh(); }}>Refresh</SurfaceContextAction>
             <SurfaceContextAction disabled={!graph || hasPendingOperation} onClick={() => { dismissMenu(); onPanelChange(activePanel === "info" ? null : "info"); }}>Info</SurfaceContextAction>
-            <SurfaceContextAction disabled={!graph || refreshing || (graph.graph_sha256 === null && hasPendingOperation)} onClick={() => { dismissMenu(); onExport(); }}>Export snapshot</SurfaceContextAction>
+            <SurfaceContextAction disabled={!graph || loading || refreshing || (graph.graph_sha256 === null && hasPendingOperation)} onClick={() => { dismissMenu(); onExport(); }}>Export snapshot</SurfaceContextAction>
           </div>
         </SurfaceContextPopover>
       </div>
@@ -1150,6 +1150,13 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       }
     // The workspace replaces the client when a conversation edit or Undo
     // settles. Revalidate the display without reopening a verified write.
+    if (graphRef.current?.graph_sha256 === null) {
+      // Undo can remove a fact without changing the revision. Do not
+      // display the old incremental result while rechecking its visibility.
+      graphRef.current = null;
+      setGraph(null);
+      setNotice(null);
+    }
     const saved = savedReadRef.current;
     const pending = pendingRef.current;
     if (saved && pending && saved.receipt.operation_id === pending.operation_id) {
@@ -1706,7 +1713,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }
 
   const exportSnapshot = useCallback(async () => {
-    if (!graph) return;
+    if (!graph || loading || refreshing) return;
     let full = graph;
     if (graph.graph_sha256 === null) {
       if (pendingRef.current || refreshControllerRef.current) return;
@@ -1754,7 +1761,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     } catch (error) {
       setNotice({ kind: "error", text: `The snapshot could not be downloaded: ${describeError(error)}` });
     }
-  }, [api, graph, installServerGraph, layout, mode, worldTitle]);
+  }, [api, graph, installServerGraph, layout, loading, mode, refreshing, worldTitle]);
   const refreshFromContext = useCallback(() => { void refreshGraph(); }, [refreshGraph]);
 
   const neighborhoodContent = viewFocusId && graph ? <div className="world-graph-canvas__neighborhood" role="group" aria-label="Neighborhood controls">

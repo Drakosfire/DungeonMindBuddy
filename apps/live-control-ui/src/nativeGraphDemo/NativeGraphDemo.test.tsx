@@ -1711,6 +1711,33 @@ describe("NativeGraphDemo", () => {
     expect(await screen.findByText(/Latest graph revision loaded/)).toBeVisible();
   });
 
+  it("keeps a replacement read after Undo in control of the display and export", async () => {
+    const user = userEvent.setup();
+    const next = { ...createdGraph, graph_sha256: null };
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValue(graph),
+      confirmChange: vi.fn(async operation => ({ ...savedCreate(operation), display: { base: graph, next } })),
+    });
+    const view = renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test" });
+    await user.click(await screen.findByRole("button", { name: "Graph tools" }));
+    await user.click(screen.getByRole("button", { name: "Add object" }));
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    const replacement = deferred<NativeGraph>();
+    const readGraph = vi.fn().mockReturnValue(replacement.promise);
+    view.rerender(<SurfaceContextProvider>
+      <header className="app-chrome-header"><SurfaceContextHost /></header>
+      <NativeGraphDemo api={{ ...api, readGraph }} mode="managed" stateScopeId="managed:test" embedded />
+    </SurfaceContextProvider>);
+    expect(graphAction("Export snapshot")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Mira, /i })).toBeNull();
+    await act(async () => replacement.resolve(graph));
+    expect(screen.getByRole("button", { name: "Find an object · 3 loaded" })).toBeVisible();
+    expect(graphAction("Refresh")).toBeEnabled();
+    expect(readGraph).toHaveBeenCalledTimes(1);
+  });
+
   it("announces a verified save before readback and retries only the display after failure", async () => {
     const user = userEvent.setup();
     const refresh = deferred<NativeGraph>();
