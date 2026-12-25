@@ -249,4 +249,12 @@ Signed-in production, same two questions in order in a fresh conversation in the
 
 The second reply reopened revision 4 before and after reload with the exact sentence “The courier arrived at dawn.” Prior and new first questions took different routes. The production result verifies the explicit World route only. This is a signed-in workflow check, separate from Elderwyld benchmark scores.
 
-**Open Action conflict.** In the first request the Action state supplied only surface world and the utterance. The focused-page option in surface_action_catalog.py asks about work in focus but cannot compare a named title against the open title. Test the existing Right Action saved-page distinction across a named different page, the focused page and an explicit World request. Preserve title metadata separately from body access. Do not silently redirect the chosen Action downstream.
+**Original Action conflict.** In the first request the Action state supplied only surface world and the utterance. The focused-page option in surface_action_catalog.py asks about work in focus but cannot compare a named title against the open title. Test the existing Right Action saved-page distinction across a named different page, the focused page and an explicit World request. Preserve title metadata separately from body access. Do not silently redirect the chosen Action downstream.
+
+## Named records and the open page
+
+#8984 and serving #8985 (5db22bcb160, activation 51699633331) distinguish named records from explicit focus in three Action descriptions. Reconstructing the retained Elderwyld opening preserved Domain and changed Action from 5399 to 5548 bytes. None of the 122 retained Right Action inputs offered this focus choice. No new benchmark score.
+
+Signed-in isolated Build, two fresh conversations on the same unrelated page. The identical named question moved from focused work (90%) to World lookup (87%). Buddy answered dawn and reopened the exact revision 4 sentence before and after reload. Trace 4.2s versus 3.0s for the earlier miss. Four Jev calls used 8066 input and 1592 output tokens, Luna 1054 and 112. Estimated uncached list cost $0.000500 versus $0.000223. Single observations only.
+
+The explicit open-page question correctly selected Remember → Read saved work but returned an inability to verify the bell count in 2.1s despite “twice” on screen. Clipboard export failed on that turn. Inspect saved origin resolution and writer delivery separately before assigning cause. Keep both chats.
