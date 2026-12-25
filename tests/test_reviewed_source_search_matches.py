@@ -204,3 +204,19 @@ def test_reviewed_matches_use_first_readable_emitted_anchor(monkeypatch):
     matches = inspection._reviewed_search_matches([hit], result, evidence, "world", object())
     assert emitted.scans == 1
     assert [(m.assertion_id, m.evidence_ref_ids) for m in matches] == [("a", ["1"]), ("b", ["1"])]
+
+    def forbid_snapshot(*args, **kwargs):
+        pytest.fail("record search must stay on the scoped publication reader")
+
+    monkeypatch.setattr(prospective, "get_prospective_publication", forbid_snapshot)
+    verified = []
+
+    def check(publication_id, assertion_id):
+        verified.append((publication_id, assertion_id))
+        return "rev:scoped" if assertion_id == "a" else None
+
+    scoped = inspection._reviewed_search_matches(
+        [hit], result, evidence, "world", None, publication_revision=check,
+    )
+    assert verified == [("publication", "a"), ("publication", "b")]
+    assert [(m.assertion_id, m.publication_revision_id) for m in scoped] == [("a", "rev:scoped")]

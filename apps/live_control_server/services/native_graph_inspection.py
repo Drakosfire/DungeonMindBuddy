@@ -1128,7 +1128,7 @@ def shared_evidence(request, principal):
     )
 
 
-def _reviewed_search_matches(hits, result, evidence_by_id, space, repository):
+def _reviewed_search_matches(hits, result, evidence_by_id, space, repository, *, publication_revision=None):
     from hashlib import sha256
 
     from graph_memory.retrieval.models import WorldGraphNativeReviewedSourceObservationMatch
@@ -1158,16 +1158,6 @@ def _reviewed_search_matches(hits, result, evidence_by_id, space, repository):
             if not isinstance(text, str) or len(ids) != 1 or not isinstance(ids[0], str):
                 continue
             publication_id = ids[0]
-            if publication_id not in publications:
-                publications[publication_id] = get_prospective_publication(
-                    space, publication_id, repository=repository,
-                )
-            publication = publications[publication_id]
-            if publication is None or not any(
-                binding.result_kind == "assertion" and binding.durable_id == assertion.assertion_id
-                for binding in publication.prospective_result.results
-            ):
-                continue
             if first_readable is None:
                 first_readable = {}
                 for emitted in result.source_anchors:
@@ -1180,6 +1170,22 @@ def _reviewed_search_matches(hits, result, evidence_by_id, space, repository):
             evidence = evidence_by_id.get(anchor.evidence_ref_id)
             if evidence is None:
                 continue
+            if publication_revision is not None:
+                revision = publication_revision(publication_id, assertion.assertion_id)
+                if revision is None:
+                    continue
+            else:
+                if publication_id not in publications:
+                    publications[publication_id] = get_prospective_publication(
+                        space, publication_id, repository=repository,
+                    )
+                publication = publications[publication_id]
+                if publication is None or not any(
+                    binding.result_kind == "assertion" and binding.durable_id == assertion.assertion_id
+                    for binding in publication.prospective_result.results
+                ):
+                    continue
+                revision = publication.publication_receipt.published_revision_id
             excerpt = text[:768]
             matches.append(WorldGraphNativeReviewedSourceObservationMatch(
                 assertion_id=assertion.assertion_id,
@@ -1189,7 +1195,7 @@ def _reviewed_search_matches(hits, result, evidence_by_id, space, repository):
                 text_length=len(text), text_sha256=sha256(text.encode("utf-8")).hexdigest(),
                 entity_kind=node.kind,
                 publication_id=publication_id,
-                publication_revision_id=publication.publication_receipt.published_revision_id,
+                publication_revision_id=revision,
                 source_artifact_id=evidence.source_artifact_id,
                 source_revision_id=evidence.source_revision_id,
                 evidence_ref_ids=[anchor.evidence_ref_id],
@@ -1231,7 +1237,9 @@ def _search_response(request, bound, head, pin, rows, include_source_pins):
         truncated = list(dict.fromkeys([*truncated, "nodes"]))
     evidence_by_id = rows.evidence_by_id
     observations = _reviewed_search_matches(
-        selection.hits, result, evidence_by_id, pin.native_world_id, native.read_repository()
+        selection.hits, result, evidence_by_id, pin.native_world_id,
+        native.read_repository() if rows.publication_revision is None else None,
+        publication_revision=rows.publication_revision,
     )
     for match in observations:
         if "reviewed_source_observation" not in reasons[match.subject_node_id]:

@@ -869,7 +869,13 @@ def test_search_visible_seeds_and_source_pins(inspection, monkeypatch, fault):
         entities = records.EntityReadService()
         complete = entities.get_complete_entities(read, ids)
         subjects = entities.get_entities(read, ids)
-        result = RecordSearchDisplay(matches, complete, subjects, access.source_view)
+        result = RecordSearchDisplay(
+            matches,
+            complete,
+            subjects,
+            access.source_view,
+            lambda *_: pytest.fail("unexpected publication"),
+        )
         if fault == "binding":
             inspection.bound["binding_version"] += 1
         if fault == "pin":

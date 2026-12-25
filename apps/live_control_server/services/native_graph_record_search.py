@@ -1,5 +1,6 @@
 """Select visible seeds and ranked hits before requesting display records."""
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -45,6 +46,7 @@ class SearchRows:
     complete: dict[str, CompleteEntityLookupResult]
     subjects: dict[str, EntityLookupResult]
     source_reader: KnowledgeSourceReader
+    publication_revision: Callable[[str, str], str | None] | None = None
 
     @property
     def evidence_by_id(self):
@@ -148,7 +150,11 @@ def open_search(bound, pin, principal, request):
             if rows is not None:
                 selection = select(rows.matches)
                 ids = selection.ids
-                if len(rows.complete) != len(ids) or len(rows.subjects) != len(ids):
+                if (
+                    len(rows.complete) != len(ids)
+                    or len(rows.subjects) != len(ids)
+                    or not callable(rows.publication_revision)
+                ):
                     raise InspectionUnavailable("native_inspection_search_unavailable")
                 for key, complete, subject in zip(
                     ids, rows.complete, rows.subjects, strict=True
@@ -168,6 +174,7 @@ def open_search(bound, pin, principal, request):
                     dict(zip(ids, rows.complete, strict=True)),
                     dict(zip(ids, rows.subjects, strict=True)),
                     rows.source_reader,
+                    rows.publication_revision,
                 )
                 return
     yield _snapshot_rows(bound, pin, principal, request)
