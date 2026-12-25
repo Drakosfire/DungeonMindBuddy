@@ -518,26 +518,11 @@ def review(operation_id, world, request, principal):
     )
     if proposal is None:
         raise ValueError("Unknown source proposal")
-    if selected.source_evidence_extension_id is None:
-        if selected.source_admission_id != extraction.source_admission_id:
-            raise ValueError("Review changed the extraction source admission")
-        # statements.prepare authenticates the selected sibling membership, source
-        # pair, current access and exact clause before any review is stored.
-    else:
-        extension = repo.get_native_source_evidence_extension_receipt(
-            space, selected.source_evidence_extension_id
-        )
-        root = repo.get_native_source_admission_receipt(space, extraction.source_admission_id)
-        if (
-            extension is None or root is None
-            or extension.original_admission_id != extraction.source_admission_id
-            or extension.source_artifact_id != root.source_artifact_id
-            or extension.source_revision_id != root.source_revision_id
-        ):
-            raise ValueError("Review extension belongs to another original source")
-        # This relation is necessary, never sufficient: statements.prepare below
-        # authenticates Core's root fingerprint/publication, current access,
-        # extension membership and exact selected source bytes before any review save.
+    if (
+        selected.source_evidence_extension_id is None
+        and selected.source_admission_id != extraction.source_admission_id
+    ):
+        raise ValueError("Review changed the extraction source admission")
     raw = material["source"].encode("utf-8")
     if not any(
         unit["start_byte"]
@@ -554,7 +539,13 @@ def review(operation_id, world, request, principal):
     _ancestry(
         repo, space, extraction.read_revision_id, selected.expected_parent_revision_id
     )
-    packet = jsonable_encoder(statements.prepare(selected, principal))
+    # Bind the extraction to the same admission that authenticates the exact
+    # selected span. Identical source bytes alone do not establish identity.
+    if selected.source_evidence_extension_id is None:
+        prepared = statements.prepare(selected, principal)
+    else:
+        prepared = statements.prepare(selected, principal, extension_root=extraction.source_admission_id)
+    packet = jsonable_encoder(prepared)
     decision = {
         "decision_id": key,
         "intent": intent,

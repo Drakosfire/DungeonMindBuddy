@@ -35,6 +35,7 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
     lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True)
     space = lane.world.world_id
     admission = lane.selection.source_admission_id
+    original = lane.selection
     first_end = lane.selection.end_byte
     if scenario.startswith("extension-"):
         from tests.test_source_statements import extension_request, extension_selection, service
@@ -125,6 +126,8 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
         intent = step.prepare(db)
         step.dispatch(db, intent)
         lane.extra = step.read(db, intent).model_dump(mode="json")
+        lane.original = original
+        lane.extraction = lane.selection
         lane.selection = extension_selection(lane, lane.extra)
         if scenario == "record-v2":
             lane.selection = lane.selection.model_copy(update={"expected_parent_revision_id": advance("after-extension")})
@@ -523,3 +526,48 @@ def test_save_from_record_extension_and_reopen_at_original_child(converted):
                                      source_revision_id=root.source_revision_id)
     refused = api.post(CONFIRM, json=packet)
     assert refused.status_code == 409 and packet["envelope"]["payload"]["quote"] not in refused.text
+
+
+@pytest.mark.parametrize("converted, wrong_root", [
+    ("record-v1", False), ("record-v2", False), ("record-v2", True),
+], indirect=["converted"])
+def test_review_proposal_from_exact_admission_after_record_extension(converted, wrong_root, monkeypatch):
+    from types import SimpleNamespace
+
+    from tests.test_source_statement_proposals import Wire, client, produce, review_body, review_url, url
+
+    lane, root, _, advance = converted
+    space = lane.world.world_id
+    # Proposal acquisition still assembles the authorized name catalog.
+    lane.allow_catalog_reads()
+    source = lane.original if wrong_root else lane.extraction
+    assert source.source_sha256 == lane.selection.source_sha256
+    wire = Wire()
+    with client(monkeypatch, wire) as api:
+        req, record = produce(api, SimpleNamespace(selection=source))
+        assert record["state"] == "completed" and len(wire.requests) == 1
+        decision = review_body(lane, record)
+        parent = lane.repo.get_head(space)
+        response = api.post(review_url(req), json=decision)
+        assert lane.repo.get_head(space) == parent
+        if wrong_root:
+            assert response.status_code == 409 and "another original source" in response.text
+            assert api.get(url(req)).json()["reviews"] == []
+            assert len(wire.requests) == 1
+            return
+        assert response.status_code == 200, response.text
+        packet = response.json()["prepared_packet"]
+        assert packet["status"] == "prepared"
+        assert packet["prepared"]["parent"]["source_publication_id"] == lane.extra["extension_id"]
+        confirmation = {key: packet[key] for key in ("prepared", "envelope", "token")}
+        saved = api.post(CONFIRM, json=confirmation)
+        assert saved.status_code == 200, saved.text
+        latest = advance("after-review")
+        assert api.post(review_url(req), json=decision).json() == response.json()
+        assert api.post(CONFIRM, json=confirmation).json() == {**saved.json(), "recovered": True}
+        assert lane.repo.get_head(space).head_revision_id == latest
+        lane.repo.withdraw_native_source(space_id=space, source_artifact_id=root.source_artifact_id,
+                                         source_revision_id=root.source_revision_id)
+        refused = api.post(review_url(req), json=decision)
+        assert refused.status_code == 409 and packet["envelope"]["payload"]["quote"] not in refused.text
+        assert len(wire.requests) == 1

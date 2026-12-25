@@ -232,6 +232,10 @@ publication separately from the reviewed parent. Core verifies the original
 admission, whether it predates conversion or was saved on record storage.
 Readback uses the extension’s evidence ID, span and epoch. An unrelated
 later edit cannot substitute a new passage or trigger another source save.
+A proposal stays attached to the original extraction admission. Check that
+identity against the authenticated extension before saving a decision,
+even if the text and its digest match another admission. Replaying a saved
+decision rechecks access to the original proposal without calling the provider.
 Creating a new extension is a separate publication.
 The [HTTP regression tests](../../tests/test_record_statement_write.py)
 require a disposable Core fixture and isolated application state.

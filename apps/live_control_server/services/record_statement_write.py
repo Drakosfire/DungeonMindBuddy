@@ -332,11 +332,16 @@ def _prepare(repo, review):
                 token=service.sign_publication_intent(envelope))
 
 
-def prepare_if_active(repo, bound, request, principal):
+def prepare_if_active(repo, bound, request, principal, *, extension_root=None):
     try:
         review = _review(repo, bound, request, principal)
         if review is None:
             return None
+        if extension_root is not None and (
+            review.extension is None or review.extension.original_admission_id != extension_root
+            or review.receipt.publication_receipt.publication_id != extension_root
+        ):
+            service._refuse("statement_source_invalid", "Review extension belongs to another original source")
         return _recover(repo, review) or _prepare(repo, review)
     except AuthorityIntegrityFailure as exc:
         if isinstance(exc.__cause__, RecordLinkAdmissionDenied):

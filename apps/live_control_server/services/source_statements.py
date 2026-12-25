@@ -571,7 +571,7 @@ def _head_matches(repo, space, revision):
         )
 
 
-def prepare(request, principal):
+def prepare(request, principal, *, extension_root=None):
     require_native_graph_gm(principal)
     bound = native.binding(request.managed_world_id)
     space = bound["native_world_id"]
@@ -579,9 +579,19 @@ def prepare(request, principal):
     if type(repo) is native._GraphRepository:
         from .record_statement_write import prepare_if_active
 
-        selected = prepare_if_active(repo, bound, request, principal)
+        selected = prepare_if_active(repo, bound, request, principal, extension_root=extension_root)
         if selected is not None:
             return selected
+    if extension_root is not None:
+        extension = repo.get_native_source_evidence_extension_receipt(space, request.source_evidence_extension_id)
+        root = repo.get_native_source_admission_receipt(space, extension_root)
+        if (
+            extension is None or root is None
+            or extension.original_admission_id != extension_root
+            or extension.source_artifact_id != root.source_artifact_id
+            or extension.source_revision_id != root.source_revision_id
+        ):
+            raise ValueError("Review extension belongs to another original source")
     read, access, domain, profile = _context(
         repo, space, request.expected_parent_revision_id, request.campaign_id
     )
