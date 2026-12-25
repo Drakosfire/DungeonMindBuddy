@@ -119,6 +119,19 @@ Graph sends through the shared workspace surface. The catalog previously exclude
 
 ## Downstream register
 
+### Document authoring today
+
+Checked main `ec4e57ae820` against [serving source](https://github.com/Drakosfire/DungeonMindBuddy/tree/6f6b982589cd6cc70fa8bd559eb18b85a54fa966). The document services and destination resolver matched. Use the rows below for current behavior and the original register for the failure hypotheses.
+
+| Baseline row | Current boundary | Evidence and remaining work |
+| --- | --- | --- |
+| 03 · Create | [Creation](../../apps/live_control_server/services/conversation_document.py) resolves composition, copy, blank or missing input after Action. Copy checks the observed turn and exact saved reply. | [Session 32 and hosted results](#creation-writer-boundary). Keep refresh versus outstanding creation in Right Action. A correct no-write reply alone cannot prove correct routing. |
+| 04 · Destination | The same service keeps admitted exchanges for composition. Its discussion check limits which prior GM requests can supply campaign and session identity. | [Typed recap](REPORT-typed-arguments.md#typed-recap-delivery) saved in isolated Elderwyld. The signed-in test World lacked a campaign. Signed-in recap persistence remains unproven by that check. |
+| 05 · Edit | [Edit](../../apps/live_control_server/services/conversation_document_edit.py) uses prior exchanges and a typed target. Buddy resolves body IDs on the admitted revision and still requires a unique span. | [Hosted selection](#document-edit-by-selection) verified a follow-up and Undo. The [Elderwyld comparison](REPORT-typed-arguments.md#typed-document-edit) predates body IDs. Measure the current selector on that same journey, including extra input and time. |
+| 06 · Undo | [Undo](../../apps/live_control_server/services/conversation_document_undo.py) resolves previous, named or unresolved. [Receipt resolution](../../src/application_state/agent_conversation/document_destination.py) checks a named target against the request and the eligible previous result. | [Conversational Undo](#session-32-edit-and-reversal) and the later [button check](#document-edit-by-selection) exercise different entry points. Keep skipped changes, wrong actors and intervening revisions separate from success evidence. |
+
+### Original findings and verification requirements
+
 Paths below are relative to [services](../../apps/live_control_server/services/) or [agent_conversation](../../src/application_state/agent_conversation/). Numbers refer to the baseline. **Conflict** identifies another intent decision or silent substitution. **Inspect** requires effect or trace proof before changing a rule. **Keep** identifies a necessary boundary. Each row gives the verification needed for closure.
 
 | ID and disposition | Source and behavior | Required proof |
