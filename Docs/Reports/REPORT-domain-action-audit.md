@@ -631,3 +631,16 @@ Both copies kept the new recap unchanged through discussion, a wording preferenc
 | #9116 | Changed only the selected word at anchor 59. Conversational Undo restored the original Markdown exactly. | 6 turns, 22 calls |
 
 Checked the 51 neighboring versions after each turn, reopened conversation text, and compared each exported request and response with the offline transport record. Undoing the setup creation restored the original page set in both copies. The private Trace Explorer comparison starts on the edit. The separate six-turn file includes Undo. Keep these simulations separate from the original live results and signed-in checks.
+
+### Build refresh and unsaved writing
+
+[Four mounted cases](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.test.tsx#L1822) in [#9121](https://github.com/Drakosfire/DungeonMindBuddy/pull/9121) use controlled document reads with the Build editor and conversation receipt listener.
+
+| State when the receipt arrives | Observed result |
+| --- | --- |
+| Clean editor | The edit displayed Dawn. Undo triggered one new read of the original ID and restored Dusk. |
+| Already typing | The receipt skipped the refresh. Private Dusk survived Undo and the scoped browser draft retained the new text. |
+| Typing while the read was pending | The late snapshot did not overwrite Private Dusk. The scoped draft retained the new text after Undo. |
+| Another World opened the same document ID during refresh | The second editor kept Elsewhere. The first World’s Undo triggered no read there. |
+
+These checks cover editor synchronization. Signed-in verification on a populated copy still requires independent confirmation of campaign bindings, document versions and isolation from the original. The [guest demo copy](../../apps/live_control_server/native_graph_demo/service.py#L682) establishes a Core graph binding only for that demo. It provides no proof of signed-in Build document coverage.
