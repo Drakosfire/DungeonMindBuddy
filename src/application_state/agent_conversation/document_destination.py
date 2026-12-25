@@ -232,9 +232,11 @@ class LiteralAppend:
         before, _, after = message.partition(self.text)
         # Verify the complete verbatim field supplied by the writer. Never
         # infer a destination from quoting or use a title alone as content.
-        if (not any(before.endswith(left) and after.startswith(right)
-                    and left not in self.text and right not in self.text
-                    for left, right in (("“", "”"), ("‘", "’"), ('"', '"')))
+        delimiters = (("“", "”"), ("‘", "’"), ('"', '"'))
+        pair = (before[-1:], after[:1])
+        if (pair not in delimiters
+                or any(mark in before[:-1] or mark in after[1:] or mark in self.text
+                       for bounds in delimiters for mark in bounds)
                 or any(self.text.strip().casefold() == title.strip().casefold()
                        for title in self.candidates.values())):
             raise Conflict("No independent literal append evidence")

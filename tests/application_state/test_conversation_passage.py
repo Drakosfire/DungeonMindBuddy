@@ -1648,7 +1648,7 @@ def test_competing_append(chat, message):
 
 
 @pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated",
-                                  "swapped", "bare", "quoted_target", "fragment"])
+                                  "swapped", "bare", "quoted_target", "fragment", "nested", "alternatives"])
 def test_competing_append_refuses(chat, case):
     chat.vote = "edit_document"
     message = "Append ‘See Maelthor.’ to Mirathorn."
@@ -1664,6 +1664,10 @@ def test_competing_append_refuses(chat, case):
         message = "Append See Maelthor. to “Mirathorn”"
     if case == "fragment":
         message = "Append ‘See Maelthor. Or wait.’ to Mirathorn."
+    if case == "nested":
+        message = "Append “He said ‘See Maelthor.’ and left.” to Mirathorn."
+    if case == "alternatives":
+        message = "Append ‘See Maelthor.’ or ‘See the courier.’ to Mirathorn."
     swapped = case in ("swapped", "quoted_target")
     chat.edit = dict(target="named", title="Maelthor" if swapped or case == "reversed" else "Mirathorn",
                      operation="append", original="", requires_recap=case == "campaign",
