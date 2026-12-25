@@ -49,6 +49,27 @@ try{
   await card.getByText('Exact serialized response',{exact:true}).click()
   assert.equal(await card.locator('pre:visible').textContent(),text)
  }
+ const done='event: response.completed\r\ndata: {"type":"response.completed","response":{"status":"completed","output":[]}}\r\n\r\n'
+ for(const [response,completed] of [[done,true],[done+'data: [DONE]\n\n',true],[partial,false],
+  [stream,false],[done.replace('"completed"','"incomplete"'),false],[done+partial,false]]){
+  await page.reload()
+  await page.setContent(readFileSync('src/planSurface/components/TraceExplorer.html','utf8'))
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',
+   calls:[{model:'Writer',provider_attempt_id:'w',api_mode:'responses',phase:'interrupted',request:'{}',response}],
+   trace:{schema:'dmb_turn_context_trace_v1',terminal_status:'completed',observations:[]},
+   gaps:['w · interrupted','other · interrupted']}))
+  await page.locator('#parse').click()
+  await page.locator('#next').click()
+  for(const node of [display,page.locator('#warning')]){
+   const text=await node.innerText()
+   assert.match(text,/Stream capture interrupted/)
+   assert.equal(text.includes('Model response completed'),completed)
+   assert.equal(text.includes('Completion unconfirmed'),!completed)
+  }
+  assert.match(await page.locator('#warning').innerText(),/other · interrupted/)
+  await display.getByText('Exact serialized response',{exact:true}).click()
+  assert.equal(await display.locator('pre:visible').textContent(),response)
+ }
  const proposal={kind:'context_snapshot',snapshot_kind:'provider_response',elapsed_ms:2,
   materials:[{item_id:'unvalidated-provider-answer:w:hash',text:'proposed'}]}
  const failures=['plan_writer_completion_rejected','build_jev_delivery_failure'].map((code,i)=>({kind:'failure',code,phase:'delivery',elapsed_ms:3+i}))

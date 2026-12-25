@@ -95,6 +95,21 @@ function element(parent,tag,value,css){
 }
 const pretty=value=>typeof value==='string'?value:JSON.stringify(value,null,2)
 const parse=value=>{try{return typeof value==='string'?JSON.parse(value):value}catch{return null}}
+// Provider completion and HTTP stream capture are separate observations.
+function streamResult(raw){
+ if(typeof raw!=='string')return null
+ const lines=raw.trimEnd().split(/\r?\n/)
+ if(/^data:\s*\[DONE\]$/.test(lines.at(-1)))lines.pop()
+ const line=lines.filter(l=>l.startsWith('data:')).at(-1)
+ const frame=line&&parse(line.slice(5))
+ return frame?.type==='response.completed'&&obj(frame.response)?frame.response:null
+}
+function callStatus(call){
+ if(call.phase!=='interrupted'||call.api_mode!=='responses')return call.phase
+ return streamResult(call.response)?.status==='completed'
+  ?'Model response completed · Stream capture interrupted'
+  :'Stream capture interrupted · Completion unconfirmed'
+}
 function detail(parent,label,value,open=false){
  const node=element(parent,'details')
  node.open=open
@@ -196,7 +211,11 @@ function read(text){
  sequence.push(op?{group:'reply',name:source.outcome,text:pretty(source.result)}:{group:'reply',name:'Buddy reply',text:t.exchange?.assistant_text})
  bundle=data;trace=t;allSteps=sequence;steps=groupRetrieval(foldCheckpoints(sequence));index=0
  $('info').textContent=op?[source.world_id??'Private',source.operation,source.outcome].join(' · '):[t.world_id,t.attempt!=null?'Attempt '+t.attempt:null,t.terminal_status,t.started_at,t.trace_id].filter(Boolean).join(' · ')
- $('warning').textContent=list(data.gaps).join('\n')
+ $('warning').textContent=list(data.gaps).map(gap=>{
+  const call=byId.get(gap.split(' · ')[0])
+  return call?.api_mode==='responses'&&call.phase==='interrupted'&&gap===call.provider_attempt_id+' · interrupted'
+   ?call.model+' · '+callStatus(call)+' · '+call.provider_attempt_id:gap
+ }).join('\n')
  $('workspace').hidden=false;$('import').hidden=true;$('view').selectedIndex=0
  $('flow').replaceChildren()
  steps.forEach((s,i)=>{
@@ -422,9 +441,7 @@ function inspectModel(box,s){
   frames.forEach((frame,i)=>field(box,(i+1)+' · '+(frame?.role??frame?.type??'Message'),frame?.content??frame))
   }
   if(body?.tools?.length)field(box,'tools',body.tools)
-  const completed=typeof call.response==='string'&&!output?call.response.split(/\r?\n/).filter(l=>l.startsWith('data:'))
-    .map(l=>parse(l.slice(5))).find(e=>e?.type==='response.completed')?.response:null
-  const result=completed??output
+  const result=output??streamResult(call.response)
   if(result!=null){
    element(box,'h3','Model response')
    for(const item of list(result.output)){
@@ -656,7 +673,7 @@ function renderStep(s,mode,parent=$('display')){
    return
   }
   explainResolution()
-  element(box,'p',[c.provider,c.api_mode,c.phase,c.provider_attempt_id].filter(Boolean).join(' · '),'note')
+  element(box,'p',[c.provider,c.api_mode,callStatus(c),c.provider_attempt_id].filter(Boolean).join(' · '),'note')
   const duration=u?.duration_ms??c.elapsed_ms
   const cost=u?.cost_usd??s.output?.observation?.cost_usd
   const estimate=u?.provider==='typesafe'&&/^(typesafe-ai[/])?jev-1[.](13|14)[.]0$/.test(c.model)&&Number.isFinite(u?.input_tokens)?u.input_tokens*.042/1000000:null
