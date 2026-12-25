@@ -1,0 +1,197 @@
+"""A cached native graph must not outlive APP document and map support."""
+
+import psycopg
+import pytest
+from alembic import command
+
+from application_state import authority, cli, media
+from application_state.content import pages
+from application_state.graph_support import graph_support_generation
+from application_state.map_publication import readable_map_origins
+from application_state.world_catalog import service
+from application_state.world_catalog.types import NativeGraphBindingRecord
+from tests.application_state.database_fixture import empty_app_state
+from tests.application_state.test_world_catalog_postgres import _world
+from tests.integration.test_media_catalog_postgres import png
+
+
+@pytest.fixture
+def catalog(application_state_dsn):
+    for name in ("harbor", "hill"):
+        binding = NativeGraphBindingRecord(
+            native_world_id=f"native:{name}", binding_version=3, status="active",
+            validated_at="2026-10-20T04:05:06Z", validated_head_revision_id="rev:start",
+        )
+        service.save_world(_world(name, binding=binding), expected_revision=0)
+    return application_state_dsn
+
+
+def _read(world="harbor"):
+    result = graph_support_generation(world, f"native:{world}", 3)
+    assert result is not None
+    return result
+
+
+def test_binding_and_missing_tokens_fail_closed(catalog):
+    original = _read()
+    assert graph_support_generation("harbor", "native:hill", 3) is None
+    assert graph_support_generation("harbor", "native:harbor", 4) is None
+    with psycopg.connect(catalog, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.world_native_binding SET status='inactive' WHERE world_id='harbor'")
+        assert graph_support_generation("harbor", "native:harbor", 3) is None
+        conn.execute("UPDATE workspace.world_native_binding SET status='active' WHERE world_id='harbor'")
+        assert _read() != original
+        conn.execute("DELETE FROM workspace.graph_support_generation WHERE world_id='harbor'")
+        assert graph_support_generation("harbor", "native:harbor", 3) is None
+        conn.execute("DELETE FROM workspace.graph_support_generation WHERE world_id IS NULL")
+        assert graph_support_generation("hill", "native:hill", 3) is None
+
+
+def test_page_support_is_transactional_and_world_scoped(catalog):
+    other = _read("hill")
+    before = _read()
+    page = pages.create_page(world_id="harbor", title="Port")
+    item = page.page.work_object_id
+    assert _read() != before
+    before = _read()
+    snapshot = pages.snapshot_page(str(item), world_id="harbor")
+    pages.commit_page(
+        str(item), "New facts", world_id="harbor", expected_revision=page.page.object_revision,
+        expected_working_copy_revision=snapshot.working_copy_revision,
+    )
+    saved = _read()
+    assert saved != before
+    with psycopg.connect(catalog) as writer:
+        writer.execute("UPDATE content.work_object SET title='Renamed' WHERE work_object_id=%s", (item,))
+        writer.commit()
+        assert _read() == saved
+        for statement in (
+            "UPDATE content.work_revision SET content_sha256=repeat('b',64)",
+            "UPDATE content.page_metadata SET recap_source_revision_floor=1",
+            "UPDATE content.page_metadata SET visibility_state='player_safe'",
+            "UPDATE content.work_object SET status='discarded'",
+        ):
+            sql = statement + " WHERE work_object_id=%s"
+            writer.execute(sql, (item,))
+            assert _read() == saved
+            writer.rollback()
+            assert _read() == saved
+            writer.execute(sql, (item,))
+            writer.commit()
+            new = _read()
+            assert new.local != saved.local and new.shared == saved.shared
+            saved = new
+    assert _read("hill") == other
+
+
+def test_map_display_checks_shared_asset_and_world_links(catalog):
+    old, other = _read(), _read("hill")
+    asset = media.stage_image(png(), "hosted_world:harbor", {})["asset_id"]
+    current = _read()
+    assert old.shared != current.shared == _read("hill").shared
+    assert old.local == current.local
+    with psycopg.connect(catalog, autocommit=True) as conn:
+        conn.execute("""INSERT INTO media.graph_depiction
+            (world_id,native_world_id,binding_version,entity_id,asset_id)
+            VALUES ('harbor','native:harbor',3,'gate',%s)""", (asset,))
+        depicted = _read()
+        assert current.local != depicted.local
+        conn.execute("""INSERT INTO media.map_publication
+            (world_id,native_world_id,binding_version,entity_id,asset_id,origin_id,
+             content_sha256,region_id,state,parent_revision_id)
+            VALUES ('harbor','native:harbor',3,'gate',%s,'label',
+                    repeat('a',64),repeat('b',64),'ready','parent')""", (asset,))
+        published = _read()
+        assert published.local != depicted.local
+        assert _read("hill").local == other.local
+        assert readable_map_origins("native:harbor", {"label"}) == {"label": "a" * 64}
+        conn.execute("UPDATE media.storage SET state=state WHERE asset_id=%s", (asset,))
+        assert _read() == published
+        conn.execute("UPDATE media.storage SET state='unknown', fence=gen_random_uuid() WHERE asset_id=%s", (asset,))
+        assert not readable_map_origins("native:harbor", {"label"})
+        assert _read().shared != published.shared
+        conn.execute("DELETE FROM media.graph_depiction WHERE asset_id=%s", (asset,))
+        assert _read().local != published.local
+        before = _read()
+        conn.execute("TRUNCATE media.map_publication")
+        assert _read().shared != before.shared
+
+
+def test_purge_and_recreation_cannot_reuse_a_token(catalog):
+    before = _read()
+    record = service.get_world("harbor").record
+    with psycopg.connect(catalog) as conn:
+        conn.execute("DELETE FROM workspace.world_access_grant WHERE world_id='harbor'")
+        conn.execute("DELETE FROM workspace.world_native_binding WHERE world_id='harbor'")
+        conn.execute("DELETE FROM workspace.managed_world WHERE world_id='harbor'")
+        assert not conn.execute(
+            "SELECT FROM workspace.graph_support_generation WHERE world_id='harbor'"
+        ).fetchall()
+    service.save_world(record, expected_revision=0)
+    assert _read().local != before.local
+
+
+def test_world_catalog_truncate_resets_the_shared_token(catalog):
+    old = _read()
+    record = service.get_world("harbor").record
+    with psycopg.connect(catalog) as conn:
+        conn.execute("TRUNCATE workspace.managed_world CASCADE")
+    service.save_world(record, expected_revision=0)
+    current = _read()
+    assert current.shared != old.shared and current.local != old.local
+
+
+def test_upgrade_backfills_and_rollback_preserves_saved_work(catalog):
+    page = pages.create_page(world_id="harbor", title="Retained port")
+    old = _read()
+    config = cli.alembic_config()
+    command.downgrade(config, "20261220_0293")
+    with psycopg.connect(catalog) as conn:
+        assert conn.execute("SELECT to_regclass('workspace.graph_support_generation')").fetchone() == (None,)
+        assert conn.execute("SELECT title FROM content.work_object WHERE work_object_id=%s",
+                            (page.page.work_object_id,)).fetchone() == ("Retained port",)
+    command.upgrade(config, "head")
+    assert _read().local != old.local
+    assert _read().shared != old.shared
+    assert service.get_world("harbor").record.name == "Elderwyld"
+
+
+def test_restore_retains_support_and_reinstalls_triggers(catalog, application_state_database, tmp_path):
+    pages.create_page(world_id="harbor", title="Retained port")
+    old = _read()
+    backup = tmp_path / "support.dump"
+    authority.backup_authority(source_dsn=catalog, out_path=backup)
+    with empty_app_state(application_state_database) as target:
+        report = authority.restore_authority(source_dsn=None, target_dsn=target, backup_path=backup)
+        assert report.ready and not report.mismatches
+        assert _read() == old
+        pages.create_page(world_id="harbor", title="New page")
+        assert _read().local != old.local
+
+
+def test_restored_runtime_can_observe_but_not_forge_generations(catalog):
+    from pathlib import Path
+
+    grant = (Path(__file__).resolve().parents[2] / "deploy/production/grant-graph-support.sql").read_text()
+    with psycopg.connect(catalog) as conn, conn.transaction(force_rollback=True):
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").fetchone():
+            conn.execute("CREATE ROLE dmb_app_runtime NOLOGIN")
+        conn.execute("GRANT USAGE ON SCHEMA workspace TO dmb_app_runtime")
+        conn.execute("REVOKE ALL ON workspace.graph_support_generation FROM dmb_app_runtime")
+        conn.execute(grant)
+        conn.execute(grant)
+        with conn.transaction(force_rollback=True):
+            conn.execute("GRANT UPDATE(generation) ON workspace.graph_support_generation TO dmb_app_runtime")
+            with pytest.raises(psycopg.errors.RaiseException, match="read-only"), conn.transaction():
+                conn.execute(grant)
+        conn.execute("GRANT SELECT, UPDATE(status) ON workspace.world_native_binding TO dmb_app_runtime")
+        conn.execute("SET LOCAL ROLE dmb_app_runtime")
+        assert conn.execute(
+            "SELECT generation FROM workspace.graph_support_generation WHERE world_id='harbor'"
+        ).fetchone() == (_read().local,)
+        conn.execute("UPDATE workspace.world_native_binding SET status='inactive' WHERE world_id='harbor'")
+        assert conn.execute(
+            "SELECT generation FROM workspace.graph_support_generation WHERE world_id='harbor'"
+        ).fetchone() != (_read().local,)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+            conn.execute("UPDATE workspace.graph_support_generation SET generation=DEFAULT")

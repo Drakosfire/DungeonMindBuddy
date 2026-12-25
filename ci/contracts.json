@@ -51,6 +51,7 @@
         "tests/test_ownership_ci_partition.py",
         "tests/test_surface_native_build_ordinary.py",
         "tests/application_state/test_world_catalog_postgres.py",
+        "tests/application_state/test_graph_support.py",
         "tests/application_state/test_world_catalog_cutover_migration.py",
         "tests/application_state/test_authored_pages_postgres.py",
         "tests/application_state/test_document_ingest_work_postgres.py",
