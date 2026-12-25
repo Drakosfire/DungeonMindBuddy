@@ -1291,7 +1291,7 @@ def plan_subject_search(request, principal):
     )
     from .native_graph_reads import _navigation_labels
 
-    if request.revision_pin is None or request.seed_node_ids:
+    if not (request.revision_pin or "").strip() or request.seed_node_ids:
         raise ValueError("Plan subject search requires a pinned query without seeds")
     bound, head, pin = _shared_retrieval_pin(request, principal)
     hits, completeness, subjects = navigation_subjects(bound, pin, principal, request)

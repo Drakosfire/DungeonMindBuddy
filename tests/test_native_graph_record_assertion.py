@@ -913,6 +913,29 @@ def test_search_visible_seeds_and_source_pins(inspection, monkeypatch, fault):
             retrieve()
 
 
+@pytest.mark.parametrize("revision", [None, "", "  "])
+def test_navigation_requires_a_revision_before_lookup(monkeypatch, revision):
+    from graph_memory.retrieval.models import WorldGraphSearchRequest
+
+    request = WorldGraphSearchRequest.model_validate(
+        dict(
+            schema="dmb_world_graph_search_request_v1",
+            worldId="world",
+            scopeMode="world",
+            campaignId="",
+            revisionPin=revision,
+            queryText="Object",
+        )
+    )
+    monkeypatch.setattr(
+        inspection_service,
+        "_shared_retrieval_pin",
+        lambda *_: pytest.fail("must not default to head"),
+    )
+    with pytest.raises(ValueError, match="requires a pinned query"):
+        inspection_service.plan_subject_search(request, gm)
+
+
 @pytest.mark.parametrize(
     "fault", ["none", "revision", "unproven", "missing", "binding"]
 )
