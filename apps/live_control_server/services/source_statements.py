@@ -168,25 +168,27 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
         bindings = extension.bindings
     else:
         _refuse("statement_source_invalid", "Choose exactly one admitted source proof")
-    opened = open_passage(access, proof["evidence_ref_id"])
+    invalid = "Source proof does not match the selected admitted revision"
     if (
         receipt is None
         or receipt.space_id != space
         or receipt.origin is None
         or repo.get_publication_receipt(space, receipt.admission_id)
         != receipt.publication_receipt
-        or opened is None
-        or opened.pin.content_sha256 != source_sha256
+        or not any(b.evidence_ref_id == proof["evidence_ref_id"] for b in bindings)
+    ):
+        _refuse("statement_source_invalid", invalid)
+    opened = open_passage(access, proof["evidence_ref_id"])
+    if opened is None:
+        # Preserve the public error while distinguishing an unavailable read
+        # from an invalid source receipt or mismatched passage.
+        raise StatementUnavailableError("statement_source_invalid", invalid)
+    if (
+        opened.pin.content_sha256 != source_sha256
         or opened.pin.source_artifact_id != receipt.source_artifact_id
         or opened.pin.source_revision_id != receipt.source_revision_id
-        or not any(
-            b.evidence_ref_id == proof["evidence_ref_id"] for b in bindings
-        )
     ):
-        _refuse(
-            "statement_source_invalid",
-            "Source proof does not match the selected admitted revision",
-        )
+        _refuse("statement_source_invalid", invalid)
     if not opened.pin.start_byte <= start < end <= opened.pin.end_byte:
         _refuse(
             "statement_span_invalid",

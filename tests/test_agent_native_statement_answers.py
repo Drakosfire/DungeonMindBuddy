@@ -871,15 +871,34 @@ def test_statement_rejects_unverified_proof_before_dispatch(
     assert wire.requests == []
 
 
-def test_statement_unavailable_original_passage_remains_a_gap(lane, monkeypatch):
+@pytest.mark.parametrize("valid_receipt", [True, False])
+def test_statement_unavailable_original_passage_requires_valid_receipt(lane, monkeypatch, valid_receipt):
+    from types import SimpleNamespace
     from apps.live_control_server.services import source_statements as statements
 
     commit(lane)
+    selected = selection_for(lane)
+    opened = []
 
-    def unavailable(*args, **kwargs):
-        raise statements.StatementUnavailableError("statement_source_unavailable", "Unavailable")
+    def unavailable(access, evidence_id):
+        opened.append(evidence_id)
+        return SimpleNamespace(status="unavailable")
 
-    monkeypatch.setattr(statements, "_recover", unavailable)
-    frame = build_frame(selection_for(lane), GM)
+    def reopen_original(*args):
+        # Leave the selected subject readable. Only the original read loses access.
+        monkeypatch.setattr(statements, "open_admitted_native_text", unavailable)
+        if not valid_receipt:
+            monkeypatch.setattr(lane.repo, "get_native_source_admission_receipt", lambda *_: None)
+        return None
+
+    monkeypatch.setattr(statements.native, "converted_publication", reopen_original)
+    if not valid_receipt:
+        with pytest.raises(statements.StatementError) as exc:
+            build_frame(selected, GM)
+        assert exc.value.code == "statement_source_invalid"
+        assert not opened
+        return
+    frame = build_frame(selected, GM)
+    assert len(opened) == 1
     assert frame.status == "partial" and not frame.supports
     assert frame.gap_codes == ["statement_correspondence_unavailable"]
