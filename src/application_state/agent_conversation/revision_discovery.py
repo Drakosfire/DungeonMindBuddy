@@ -163,6 +163,27 @@ def title_labels(titles):
     return labels
 
 
+def matching_page_ids(conn, world_id, title):
+    """Treat the full answer as one title. Visible and stored spellings compete."""
+    titles = pages.saved_prose_titles(conn, world_id, direct=True)
+    labels = title_labels(titles)
+    name = " ".join(title.casefold().split())
+    return {key for key, raw in titles.items() if name and
+            name in (" ".join((raw or "").casefold().split()), labels.get(key, "").casefold())}
+
+
+def named_original_leads(conn, world_id, title, document_id):
+    if matching_page_ids(conn, world_id, title) != {document_id}:
+        return "stale"
+    saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id, direct=True)
+    if not saved or saved.recap_session is not None:
+        return "stale"
+    leads = _leads([(document_id, saved, [(0, len(saved.markdown.encode()), set(terms(saved.markdown)))])])
+    if isinstance(leads, RevisionLeads):
+        return leads.model_copy(update={"page_catalog_sha256": pages.prose_catalog_digest(conn, world_id, direct=True)})
+    return leads
+
+
 def direct_page_leads(conn, world_id, search):
     """Titles and prose can each nominate passages. Neither can authorize a change."""
     words = set(terms(" ".join(search)))
