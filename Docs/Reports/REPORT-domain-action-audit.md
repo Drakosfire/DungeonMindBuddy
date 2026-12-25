@@ -302,3 +302,22 @@ The edit probability moved from 32% to 88%. The longer successful trace includes
 A subsequent two-tab check exposed a second problem. Both editors subscribe to watchDocumentReceipts in BuildSurfaceShell.tsx. When one stored a refresh the other could treat that same receipt as a competing draft. The hook test reproduced the stale follower on a7d24bf0e86. #8999 and #9000 now compare recovery identity under the existing document lock. Only timestamps may differ. Tests alternate which tab processes the edit and Undo first. Both branches passed 187 workspace tests and typechecking.
 
 [Release 893e581f100](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51708359534) passed activation. In signed-in production both fresh tabs showed the changed second sentence without reload. The initiating tab became unavailable during trace inspection. The second tab recovered the saved receipt and a new peer opened on the changed text. Undo from the second tab restored the exact original in both remaining editors without a conflict warning. The saved trace showed edit_document and 3.4 s. No complete export was verified for this last check. Real unsaved draft protection was tested locally.
+
+### Named document previews and follow-ups
+
+Signed-in Build, isolated test World, same two-sentence page at revision 12. Each release received a direct request to preview replacing the second occurrence of a word, a separate request for advice about rhythm, then a follow-up requesting both sentences without saving or repeating the title. All traces retained. The first divergence was the Action vote. The original-account correction path asked which page to use even though the page was named in the request or dialogue.
+
+| Release and request | Action | Result | Trace seconds | Jev in/out | Luna in/out | Estimated USD |
+| --- | --- | --- | ---: | --- | --- | ---: |
+| #9004 preview | preview_revise_passage 57% | clarification, miss | 1.0 | 2293/361 | no call | 0.000096 |
+| #9004 advice | read_source 84% | cited page | 6.5 | 6382/1300 | 1826/400 | 0.000651 |
+| #9004 follow-up | preview_revise_passage 59% | clarification, miss | 1.1 | 2706/369 | no call | 0.000114 |
+| #9010 preview | preview_document 95% | cited original and previewed change | 4.8 | 8303/1630 | 1093/355 | 0.000636 |
+| #9010 advice | read_source 68% | cited page and compared cadence | 6.1 | 6401/1308 | 1826/355 | 0.000629 |
+| #9010 follow-up | preview_document 94% | both sentences, only requested word changed | 4.4 | 8458/1514 | 1512/336 | 0.000674 |
+
+Estimates use $0.042 per million Jev input tokens and $0.10/$0.50 per million Luna input/output tokens. The successful previews ran four Jev calls and a writer, compared with two Jev calls for each earlier clarification. No edit or Undo appeared. The editor retained the original wording. This is one observed sequence per release. The percentages are individual model votes.
+
+#9007 verifies discovery without an edit. #9009 and [#9010 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51713749926) add a read-only choice to eligible menus while preserving older readers. Offline Elderwyld replay preserved the Domain request and reproduced identical Action bytes on main and serving. The Action request grew from 5910 to 5988 bytes with one option and three changed descriptions. No new Elderwyld grade follows from this replay.
+
+#9011–#9013 restore the shared conversation toolbar and growing input. In an assigned thread an unseen restored lookup key no longer creates a persistent blank message. The exact lookup continues. A later network failure restores manual checking. The regression recovered a late reply without reposting, then delivered a new question. This does not establish why the original Send lacked a saved outcome.
