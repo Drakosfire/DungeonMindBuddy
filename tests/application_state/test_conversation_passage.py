@@ -1632,6 +1632,8 @@ def test_document_title_question(chat, mode):
 
 @pytest.mark.parametrize("message", [
     "Append ‘See Maelthor.’ to Mirathorn.",
+    "At the end of Mirathorn add this paragraph:\nSee Maelthor.",
+    "Mirathorn needs this at the bottom\r\n\r\nSee Maelthor.",
     "[TEST] Append “See Maelthor.” to Mirathorn.",
     "At the end of Mirathorn add this paragraph: “See Maelthor.”",
 ])
@@ -1651,7 +1653,8 @@ def test_competing_append(chat, message):
 
 
 @pytest.mark.parametrize("case", ["conflict", "invented", "reversed", "duplicate", "campaign", "repeated",
-                                  "swapped", "bare", "quoted_target", "fragment", "nested", "alternatives", "outer_single", "corner"])
+                                  "bare", "unquoted_conflict", "partial_block", "indent", "swapped_clause",
+                                  "swapped", "swapped_period", "quoted_target", "fragment", "nested", "alternatives", "outer_single", "corner"])
 def test_competing_append_refuses(chat, case):
     chat.vote = "edit_document"
     message = "Append ‘See Maelthor.’ to Mirathorn."
@@ -1661,7 +1664,13 @@ def test_competing_append_refuses(chat, case):
         message += " Or Maelthor?"
     if case == "repeated":
         message += " See Maelthor."
-    if case == "bare":
+    if case == "unquoted_conflict":
+        message = "Append See Maelthor. to Mirathorn or Maelthor."
+    if case == "indent":
+        message = "Append this to Mirathorn.\n    See Maelthor."
+    if case == "partial_block":
+        message = "Append this to Mirathorn.\nSee Maelthor.\nKeep going."
+    if case in ("bare", "swapped_period", "swapped_clause"):
         message = "Append See Maelthor. to Mirathorn."
     if case == "quoted_target":
         message = "Append See Maelthor. to “Mirathorn”"
@@ -1675,10 +1684,14 @@ def test_competing_append_refuses(chat, case):
         message = """Append 'He said "See Maelthor." and left.' to Mirathorn."""
     if case == "alternatives":
         message = "Append ‘See Maelthor.’ or ‘See the courier.’ to Mirathorn."
-    swapped = case in ("swapped", "quoted_target")
+    swapped = case in ("swapped", "swapped_period", "swapped_clause", "quoted_target")
     chat.edit = dict(target="named", title="Maelthor" if swapped or case == "reversed" else "Mirathorn",
                      operation="append", original="", requires_recap=case == "campaign",
                      replacement="Mirathorn" if swapped else "See Maelthor!" if case == "invented" else "See Maelthor.")
+    if case == "swapped_clause":
+        chat.edit["replacement"] = "to Mirathorn."
+    if case == "swapped_period":
+        chat.edit["replacement"] = "Mirathorn."
     other = chat.read(chat.unrelated)
     saved = chat.post("plan", message)
     assert "saved_document" not in saved and chat.read().markdown == OLD
