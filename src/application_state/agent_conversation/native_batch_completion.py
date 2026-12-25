@@ -150,17 +150,23 @@ def terminal_passage_closure(receipt, execution, observations):
         sequence=len(settled.events), selection_event_id=selection.event_id, read_event_ids=reads)
 
 
+def settled_search_handles(selection, after):
+    """Only completed lexical navigation owned by this ballot, never source reads."""
+    from .native_corpus import NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1, native_corpus_search_handle
+
+    observed_searches = {e.authorization_event_id for e in after if type(e) is NativeBodySearchObservedV1}
+    return {native_corpus_search_handle(e.query_sha256) for e in after
+            if type(e) is NativeBodySearchAuthorizedV1 and e.event_id in observed_searches
+            and e.provider_attempt_id == selection.controller_attempt_id}
+
+
 def _settled_scheduler_navigation(selection, handles, after):
     from re import fullmatch
 
     from .build_saved_statblock import BuildSavedStatblockReadV1
-    from .native_corpus import NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1, native_corpus_search_handle
     from .plan_jev_rules_lookup import RULES_HANDLE
 
-    observed_searches = {e.authorization_event_id for e in after if type(e) is NativeBodySearchObservedV1}
-    applied = {native_corpus_search_handle(e.query_sha256) for e in after
-               if type(e) is NativeBodySearchAuthorizedV1 and e.event_id in observed_searches
-               and e.provider_attempt_id == selection.controller_attempt_id}
+    applied = settled_search_handles(selection, after)
     applied.update(e.handle for e in after if type(e) is BuildSavedStatblockReadV1
                    and e.selection_event_id == selection.event_id)
     # App admits each saved block against its selected handle and rejects
