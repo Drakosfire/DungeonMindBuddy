@@ -152,3 +152,17 @@ it('asks for a new hint after rejecting all choices or finding no verified match
   fireEvent.click(search)
   expect(send).toHaveBeenCalledWith('Westbridge',{action:'search',question_turn:'new'})
 })
+
+it('labels an edit destination as a write and sends its title as a bound answer',()=>{
+  const send=vi.fn()
+  const question={question_turn:'new',choices:[],surfaces:['plan','build','workspace'],mode:'edit_title',
+    prompt:'Which saved document should I edit?',preview:'Enter the exact page title to apply your requested edit.',consequence:''}
+  mount(vi.fn(),{askUser:{question,world:'world',send}})
+  const apply=screen.getByRole('button',{name:'Apply edit'})
+  expect(apply).toBeDisabled()
+  expect(screen.queryByText('Search again')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Document title'),{target:{value:' Lantern Check '}})
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(apply)
+  expect(send).toHaveBeenCalledWith('Lantern Check',{action:'text',question_turn:'new'})
+})
