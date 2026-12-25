@@ -142,6 +142,27 @@ def titled_page_leads(conn, world_id, proposal, title, *, clarification=False):
     return _leads([(document, saved, [(0, len(saved.markdown.encode()), words)])])
 
 
+def title_labels(titles):
+    """Search readable title text only. Keep the stored titles for snapshot checks."""
+    from markdown_it import MarkdownIt
+
+    parser = MarkdownIt("commonmark")
+    labels = {}
+    for key, title in titles.items():
+        if not title:
+            continue
+        parts = []
+        for token in parser.parseInline(title)[0].children:
+            if token.type in ("text", "code_inline"):
+                parts.append(token.content)
+            elif token.type in ("image", "softbreak", "hardbreak"):
+                parts.append(" ")
+        label = " ".join("".join(parts).split())
+        if label:
+            labels[key] = label
+    return labels
+
+
 def direct_page_leads(conn, world_id, search):
     """Titles and prose can each nominate passages. Neither can authorize a change."""
     words = set(terms(" ".join(search)))
@@ -150,7 +171,7 @@ def direct_page_leads(conn, world_id, search):
     if len(words) > 1024:
         return "discovery_limit"
     titles = pages.saved_prose_titles(conn, world_id)
-    named = {key for key, title in titles.items() if not words.isdisjoint(terms(title or ""))}
+    named = {key for key, label in title_labels(titles).items() if not words.isdisjoint(terms(label))}
     if len(named) > MAX_REVISION_LEADS:
         return "discovery_limit"
     matches = pages.search_saved_prose(conn, world_id, words, tokenize=terms, limit=MAX_REVISION_LEADS)

@@ -91,7 +91,7 @@ async def compare(action, *, world_id, message, dialogue, authorize):
         with pages.page_read_snapshot() as conn:
             titles = pages.saved_prose_titles(conn, world_id)
         # A title nominates candidates only. Keep co-mentioned titles together.
-        names = [title for title in titles.values() if title and title.strip()]
+        names = revision_discovery.title_labels(titles).values()
         search = [message]
         for text in (message, *(row["earlier_request"] for row in reversed(context["completed_exchanges"]))):
             named = [title for title in names
