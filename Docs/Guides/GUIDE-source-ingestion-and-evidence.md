@@ -126,7 +126,9 @@ The internal [preparation service](../../apps/live_control_server/services/nativ
 runs inside the actor and World's locked App journal transaction. Call it
 only on a registered record World for a new person or location or an exact
 retry before review. Route existing reviews and terminal rows to operation
-lookup. The public route still uses the snapshot writer.
+lookup. The Graph service chooses the writer from the authorized World
+after checking the operation ID. A selection failure stops the request.
+Existing snapshot reviews keep their original codec.
 
 For a new request, Buddy checks the expected revision and object kind
 before reserving anything. It saves the request and any worker recovery
@@ -141,6 +143,22 @@ submitted operations. Buddy checks the journal readback before returning
 a review. A prepared response confirms no person or location has been
 published by this step. Confirmation and verified readback are separate.
 
+## Confirming a record-backed Add
+
+The [confirmation service](../../apps/live_control_server/services/native_graph_record_commit.py)
+reopens the source and exact reviewed change and checks the compiled
+contribution inside Core transactions. A read can reconcile a lost reply.
+Only confirmation can dispatch. A stale parent rejects the change. If
+verification is unavailable, retain the same operation ID.
+
+The App journal checkpoints the verified commit before constructing the
+canvas. Failure to render does not erase the save. The existing managed
+Graph endpoints return the current canvas. Buddy includes the created ID
+only if Core admits the exact saved object both at its child and at the
+canvas revision and the ID occurs on the canvas. A committed response can
+therefore omit the ID. The record writer handles standalone people and
+locations only. Database activation constraints remain in place.
+
 ## Reopening Graph reviews
 
 The [record review codec](../../apps/live_control_server/integrations/worldkeeper/record_graph_review.py)
@@ -152,8 +170,7 @@ independent values to the decoder. It checks the full source and parent
 proofs, evidence binding and requested operations, then returns a prepared
 WorldKeeper change. Only verified commit readback establishes a save.
 
-The shipping Graph route still uses the snapshot codec. Its signed packets
-keep their original format. A missing record dependency or a damaged
+Signed snapshot packets keep their original format. A missing record dependency or a damaged
 review cannot trigger a new publication. Keep the operation ID for recovery.
 The [codec tests](../../tests/test_native_graph_record_review.py) exercise
 the record path when the installed WorldKeeper exposes record proofs.

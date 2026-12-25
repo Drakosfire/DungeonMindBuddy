@@ -212,7 +212,7 @@ def test_binding_changed_inside_source_transaction(flow, monkeypatch):
     assert "review" not in flow.seen
 
 
-def test_exact_worldkeeper_packet_reopens_from_the_reserved_source(flow, monkeypatch):
+def _prepare_worldkeeper(flow, monkeypatch):
     from dungeonmind.application.vnext.native_source_admission import (
         plan_source_record_revision,
     )
@@ -304,14 +304,25 @@ def test_exact_worldkeeper_packet_reopens_from_the_reserved_source(flow, monkeyp
         managed_world_id="example", operation_id=request.operation_id
     )
     principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
-    with flow.store.atomic():
-        result = service.prepare_record_create(
-            request,
-            principal,
-            store=flow.store,
-            database="database",
-            bound=flow.current,
+    from contextlib import nullcontext
+
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    def select(db, *, space_id, expected_revision_id, authorize):
+        assert authorize(None, case.space, None) and not authorize(
+            None, "foreign", None
         )
+        return flow.head
+
+    monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
+    monkeypatch.setattr(
+        graph.native,
+        "read_repository",
+        lambda: graph.native.GraphReadRepository("database"),
+    )
+    monkeypatch.setattr(graph.native, "record_database", lambda: "database")
+    monkeypatch.setattr(commit, "read_record_head_if_active", select)
+    result = graph.prepare(request, principal)
     assert result["status"] == "prepared"
     review = service.recovery.reopen_record_review(
         flow.saved(),
@@ -324,10 +335,18 @@ def test_exact_worldkeeper_packet_reopens_from_the_reserved_source(flow, monkeyp
         graph_schema=flow.head.graph_schema,
         authorize=lambda *_: True,
     )
+    flow.request, flow.identity, flow.principal = request, identity, principal
+    flow.review = review
+    return flow
+
+
+def test_exact_worldkeeper_packet_reopens_from_the_reserved_source(flow, monkeypatch):
+    _prepare_worldkeeper(flow, monkeypatch)
+    review = flow.review
     assert review.record_parent.header_sha256 == flow.child.header_sha256
     assert review.expected_parent_revision_id == flow.child.revision_id
     assert review.dungeonmind_publication_id == graph._publication_id(
-        request.operation_id, "editor", flow.current
+        flow.request.operation_id, "editor", flow.current
     )
 
 
@@ -353,3 +372,337 @@ def test_never_save_a_review_after_a_failed_boundary(flow, monkeypatch, issue):
         )
     assert flow.saved()["status"] == "unknown"
     assert flow.saved()["prepared"] is None
+
+
+@pytest.fixture
+def reviewed(flow, monkeypatch):
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+    from worldkeeper.application.authority import (
+        CommitAuthorityWitness,
+        CommitResultBinding,
+    )
+    from worldkeeper.application.contracts import RecordChildProof
+
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    _prepare_worldkeeper(flow, monkeypatch)
+    review = flow.review
+    proof = RecordChildProof("d" * 64, "e" * 64)
+    child = record_revision_id(proof.header_sha256)
+    witness = CommitAuthorityWitness(
+        review.space_id,
+        review.prepared_change_id,
+        review.expected_parent_revision_id,
+        child,
+        None,
+        (
+            CommitResultBinding("new-object", "entity", "ent:1"),
+            CommitResultBinding("new-object-name", "assertion", "asrt:1"),
+            CommitResultBinding("new-object-classification", "assertion", "asrt:2"),
+        ),
+        proof,
+    )
+    flow.authority = commit.DungeonMindRecordCommitAuthority
+    flow.published = None
+    flow.visible = True
+
+    def current(db, *, space_id, expected_revision_id, authorize):
+        assert expected_revision_id is None and authorize(None, space_id, None)
+        return flow.head
+
+    def send(writer, prepared):
+        assert flow.saved()["status"] == "unknown"
+        assert prepared == review
+        exact = commit.compile_prepared_change_to_dungeonmind(
+            prepared
+        ).prospective_contribution
+        assert writer.authorize(None, exact)
+        assert not writer.authorize(None, exact.model_copy(update={"items": []}))
+        flow.seen.append("commit")
+        flow.published = commit.WorldChangeCommitter.verified_change_from_witness(
+            prepared, witness
+        )
+        return witness
+
+    def lookup(writer, prepared):
+        assert prepared == review
+        flow.seen.append("lookup")
+        return flow.published
+
+    def visible(db, *, selection, request, authorize, source_intent, **kw):
+        assert selection.entity_id == "ent:1"
+        assert selection.assertion_ids == {"asrt:1", "asrt:2"}
+        assert request.revision_id == "current"
+        assert source_intent.expected_published_revision_id == flow.child.revision_id
+        assert authorize(None, selection, request)
+        assert not authorize(None, replace(selection, entity_id="ent:other"), request)
+        if flow.visible:
+            return SimpleNamespace(
+                space_id=review.space_id,
+                current_revision_id="current",
+                child_revision_id=child,
+                entity_id="ent:1",
+            )
+
+    def canvas(*args):
+        assert flow.saved()["status"] == "committed"
+        return {
+            "graph": {
+                "revision_id": "current",
+                "nodes": [{"id": "ent:1"}, {"id": "ent:other"}],
+            }
+        }
+
+    monkeypatch.setattr(service.admission, "_read_head", current)
+    monkeypatch.setattr(flow.authority, "commit_and_verify", send)
+    monkeypatch.setattr(flow.authority, "read_prepared_change", lookup)
+    monkeypatch.setattr(commit, "read_admitted_record_object", visible)
+    monkeypatch.setattr(graph, "_graph_envelope", canvas)
+    flow.confirm = lambda: graph.confirm(flow.identity, flow.principal)
+    flow.lookup = lambda: graph.operation(flow.identity, flow.principal, resume=True)
+    flow.prepare = lambda: graph.prepare(flow.request, flow.principal)
+    return flow
+
+
+def test_confirm_replay_checks_the_same_commit_and_current_visibility(reviewed):
+    case = reviewed
+    assert case.prepare()["status"] == case.lookup()["status"] == "prepared"
+    assert "commit" not in case.seen
+    saved = case.confirm()
+    assert saved["status"] == "committed" and saved["created_node_id"] == "ent:1"
+    assert len(saved["graph"]["graph"]["nodes"]) == 2
+    assert case.lookup() == case.confirm() == case.prepare() == saved
+    case.visible = False
+    assert "created_node_id" not in case.lookup()
+    assert case.seen.count("commit") == 1
+
+
+def test_lost_confirmation_reconciles_before_dispatch(reviewed, monkeypatch):
+    case = reviewed
+    send = case.authority.commit_and_verify
+
+    def lose(writer, prepared):
+        send(writer, prepared)
+        raise TimeoutError
+
+    monkeypatch.setattr(case.authority, "commit_and_verify", lose)
+    with pytest.raises(
+        graph.NativeGraphExplorerError, match="verification unavailable"
+    ):
+        case.confirm()
+    assert case.saved()["status"] == "unknown"
+    assert case.lookup()["created_node_id"] == "ent:1"
+    assert case.saved()["status"] == "committed"
+    assert case.seen.count("commit") == 1
+
+
+def test_missing_receipt_does_not_dispatch_on_read(reviewed):
+    case = reviewed
+    case.store.mark_unknown(case.request.operation_id, updated_at=graph._now())
+    result = case.lookup()
+    assert result["status"] == "unknown"
+    assert result["recovery_action"] == "retry_confirm"
+    assert "commit" not in case.seen
+    assert case.confirm()["status"] == "committed"
+    case.published = None
+    with pytest.raises(graph.NativeGraphExplorerError):
+        case.confirm()
+    assert case.seen.count("commit") == 1
+
+
+def test_stale_confirmation_is_terminal(reviewed, monkeypatch):
+    def stale(*args):
+        raise graph.PreparedChangeStale("moved")
+
+    monkeypatch.setattr(reviewed.authority, "commit_and_verify", stale)
+    result = reviewed.confirm()
+    assert result["status"] == "rejected" and result["code"] == "stale_revision"
+    assert reviewed.confirm() == reviewed.lookup() == result
+
+
+def test_record_review_cannot_be_sent_after_binding_change(reviewed):
+    reviewed.current["binding_version"] += 1
+    assert reviewed.confirm()["status"] == "unknown"
+    assert "commit" not in reviewed.seen
+
+
+def test_managed_http_routes_keep_canvas_and_operation_contract(reviewed):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes import native_graph_explorer as routes
+
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: (
+        reviewed.principal
+    )
+    prefix = "/api/live/native-graph-explorer/"
+    with TestClient(app) as client:
+        prepared = client.post(prefix + "prepare", json=reviewed.request.model_dump())
+        assert prepared.status_code == 200
+        assert prepared.json()["status"] == "prepared"
+        assert "created_node_id" not in prepared.json()
+        key = reviewed.identity.model_dump()
+        saved = client.post(prefix + "confirm", json=key)
+        assert saved.status_code == 200
+        result = saved.json()
+        assert result["schema"] == "dmb_native_graph_explorer_v1"
+        assert result["status"] == "committed"
+        assert result["operation_id"] == key["operation_id"]
+        assert result["created_node_id"] == "ent:1"
+        assert len(result["graph"]["graph"]["nodes"]) == 2
+        assert client.post(prefix + "operations/read", json=key).json() == result
+
+
+def test_failed_selector_does_not_fall_back_to_snapshot(flow, monkeypatch):
+    from contextlib import nullcontext
+
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    def fail(*args, **kwargs):
+        raise TimeoutError
+
+    monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
+    monkeypatch.setattr(
+        graph.native,
+        "read_repository",
+        lambda: graph.native.GraphReadRepository("database"),
+    )
+    monkeypatch.setattr(commit, "read_record_head_if_active", fail)
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        graph.prepare(
+            flow.request, graph.NativeGraphPrincipal("editor", "gm", "local_operator")
+        )
+    assert error.value.code == "native_preparation_unavailable"
+    assert flow.saved() is None
+
+
+def test_access_revoked_on_commit_readback_prevents_display(reviewed, monkeypatch):
+    def deny(*args):
+        raise graph.NativeGraphExplorerError("access_denied", "Denied", 403)
+
+    send = reviewed.authority.commit_and_verify
+
+    def revoke(writer, plan):
+        result = send(writer, plan)
+        monkeypatch.setattr(graph, "_require_access", deny)
+        return result
+
+    monkeypatch.setattr(reviewed.authority, "commit_and_verify", revoke)
+    with pytest.raises(graph.NativeGraphExplorerError) as error:
+        reviewed.confirm()
+    assert error.value.status == 403
+    assert reviewed.saved()["status"] == "unknown"
+
+
+def test_canvas_limit_after_commit_is_recoverable_without_republishing(
+    reviewed, monkeypatch
+):
+    def oversized(*args):
+        raise graph.NativeGraphExplorerError(
+            "native_graph_response_limit", "Canvas too large.", 413
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(graph, "_graph_envelope", oversized)
+        with pytest.raises(graph.NativeGraphExplorerError) as error:
+            reviewed.confirm()
+        assert error.value.status == 503 and error.value.code == "receipt_unavailable"
+        assert reviewed.saved()["status"] == "committed"
+    assert reviewed.lookup()["created_node_id"] == "ent:1"
+    assert reviewed.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize(
+    "code,status", [("access_denied", 403), ("binding_changed", 409)]
+)
+def test_conversation_cannot_infer_rejection_from_failed_post_commit_access(
+    reviewed, monkeypatch, code, status
+):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    events = []
+
+    def denied(*args):
+        raise graph.NativeGraphExplorerError(code, "Access changed", status)
+
+    def complete(*args, **kwargs):
+        return reviewed.confirm()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(graph, "_graph_envelope", denied)
+        patch.setattr(chat.pi_graph_connect, "execute", complete)
+        with pytest.raises(chat.GraphWriteUnverified) as error:
+            chat.execute(
+                SimpleNamespace(step=None, tool="graph_add"),
+                principal=reviewed.principal,
+                world_id="example",
+                turn_id="test",
+                observe=events.append,
+            )
+        assert error.value.__cause__.status == status
+        assert [event["stage"] for event in events] == ["unknown"]
+        assert reviewed.saved()["status"] == "committed"
+    assert reviewed.lookup()["created_node_id"] == "ent:1"
+    assert reviewed.seen.count("commit") == 1
+
+
+def test_hosted_revocation_releases_claim_without_rejecting_save(reviewed, monkeypatch):
+    from fastapi import HTTPException
+
+    from apps.live_control_server.services import (
+        conversation_graph_write as chat,
+    )
+    from apps.live_control_server.services import (
+        hosted_native_graph_access as hosted,
+    )
+    from apps.live_control_server.services.agent_turn_service import (
+        AgentTurnServiceError,
+    )
+
+    events, failures = [], []
+    turn = SimpleNamespace(
+        world_id="example",
+        conversation_id=uuid4(),
+        turn_id=uuid4(),
+        revision=3,
+        effect_root=uuid4(),
+    )
+    fence = SimpleNamespace(
+        turn=turn,
+        trace=None,
+        renewer=SimpleNamespace(renew_now=lambda: None),
+        stop=lambda: (turn, None),
+        service=SimpleNamespace(fail_turn=failures.append),
+    )
+
+    def denied(*args):
+        raise hosted._denied()
+
+    def complete(*args, **kwargs):
+        return reviewed.confirm()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(graph, "_graph_envelope", denied)
+        patch.setattr(chat.pi_graph_connect, "execute", complete)
+        with pytest.raises(AgentTurnServiceError) as error:
+            chat.complete_claim(
+                fence,
+                SimpleNamespace(step=None, tool="graph_add"),
+                principal=reviewed.principal,
+                calls=[],
+                transport=None,
+                capture=SimpleNamespace(observe=events.append),
+            )
+        assert error.value.code == "conversation_graph_write_unverified"
+        assert [event["stage"] for event in events] == ["unknown"]
+        assert len(failures) == 1 and failures[0].turn_id == turn.turn_id
+        assert failures[0].expected_revision == turn.revision
+        assert failures[0].failure_code == error.value.code
+        with pytest.raises(HTTPException) as direct:
+            reviewed.confirm()
+        assert direct.value.status_code == 403
+        assert reviewed.saved()["status"] == "committed"
+    assert reviewed.lookup()["created_node_id"] == "ent:1"
+    assert reviewed.seen.count("commit") == 1

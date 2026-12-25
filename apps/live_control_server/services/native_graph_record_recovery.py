@@ -200,13 +200,18 @@ def reconcile_record_commit(
     finally:
         graph._assert_binding(bound, principal, authorize_after_read=True)
     if status == "committed":
-        if verified is None:
-            raise ValueError("Graph commit missing from authority")
-        expected = graph.canonical_json(asdict(verified))
-        if (
-            record["committed_json"] != expected
-            or graph.canonical_json(record["committed"]) != expected
-            or record["committed_sha256"] != graph.sha256_text(expected)
-        ):
-            raise ValueError("Graph commit readback differs from journal")
+        verify_saved_commit(record, verified)
     return verified
+
+
+def verify_saved_commit(record, verified):
+    """Compare the complete App receipt with WorldKeeper's independent readback."""
+    if verified is None:
+        raise ValueError("Graph commit missing from authority")
+    expected = graph.canonical_json(asdict(verified))
+    if (
+        record["committed_json"] != expected
+        or graph.canonical_json(record["committed"]) != expected
+        or record["committed_sha256"] != graph.sha256_text(expected)
+    ):
+        raise ValueError("Graph commit readback differs from journal")
