@@ -159,6 +159,19 @@ canvas revision and the ID occurs on the canvas. A committed response can
 therefore omit the ID. The record writer handles standalone people and
 locations only. Database activation constraints remain in place.
 
+### Conversation receipts
+
+For a standalone Add, conversation requests a receipt during confirmation,
+replay and recovery. Core verifies the exact saved child and the currently
+visible object in one read transaction. Buddy takes the name only from
+the admitted assertion identified by the committed name binding. It must
+match the reviewed name and belong to the created object. If the object
+is hidden the reply withholds its name and ID.
+
+The internal receipt carries no canvas. The managed HTTP endpoints keep
+their usual graph responses. Clients cannot select this internal response
+by adding a field to the HTTP request.
+
 ## Reopening Graph reviews
 
 The [record review codec](../../apps/live_control_server/integrations/worldkeeper/record_graph_review.py)

@@ -1641,8 +1641,9 @@ def test_add_recovery_and_duplicate_name(explorer, monkeypatch):
     context = dict(trace=None, transport=wire, calls=[], renew=lambda: None)
     confirm = graph.confirm
 
-    def lose(*args):
-        assert confirm(*args)["status"] == "committed"
+    def lose(*args, **kwargs):
+        assert kwargs.get("receipt_only") is True
+        assert confirm(*args, **kwargs)["status"] == "committed"
         raise graph.NativeGraphExplorerError("lost", "lost", 503)
 
     monkeypatch.setattr(graph, "confirm", lose)
