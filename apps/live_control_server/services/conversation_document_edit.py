@@ -1,5 +1,6 @@
 """One bounded body edit under the existing Page transaction."""
 
+from enum import StrEnum
 from hashlib import sha256
 from unicodedata import category
 
@@ -19,8 +20,16 @@ from . import conversation_document as create, conversation_passage as owner
 from .conversation_opening import Binding
 
 _UNAVAILABLE = "I couldn’t safely apply that edit. The document was left unchanged."
-_ASK_TARGET = "Which saved document should I change?"
-_ASK_PASSAGE = "Which passage should I change, and how?"
+
+
+class _EditQuestion(StrEnum):
+    """Persisted question replies on rejected edit transitions, including older turns."""
+
+    TARGET = "Which saved document should I change?"
+    PASSAGE = "Which passage should I change, and how?"
+    SEPARATE_TITLE = "Which document should I edit? Please name it separately from the text."
+
+
 _INSTRUCTIONS = (
     "The selected action is edit_document. Resolve one body edit to the supplied saved document. "
     "Use user_utterance and completed_exchanges together. Follow the GM's accepted correction, "
@@ -143,7 +152,7 @@ def _pending_requests(conn, turn, observed, pairs):
         return None
     pending = []
     for (_, user, reply, rejected), pair in zip(rows, reversed(pairs)):
-        if not rejected or reply not in (_ASK_TARGET, _ASK_PASSAGE):
+        if not rejected or reply not in _EditQuestion:
             break
         if pair != dict(earlier_request=user, earlier_reply=reply):
             return None
@@ -160,7 +169,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         try:
             kind, page, history = resolve_edit(conn, turn, actor_key(adapter.native_principal.subject), observed)
         except ApplicationStateConflictError:
-            return _ASK_TARGET, None
+            return _EditQuestion.TARGET.value, None
         # A quoted title may be part of the patch rather than the destination.
         # Establish any previous-result alternative before sending the writer input.
         if kind == "named" and observed:
@@ -210,7 +219,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         schema=_schema(), name="edit_document", effort="low",
         validate=lambda raw: (_resolve_edit(raw, source.markdown, spans), {}))
     if patch.target == "unresolved":
-        return _ASK_TARGET, None
+        return _EditQuestion.TARGET.value, None
     # A previous-result claim must pass the journal's full receipt check.
     if patch.title != page.title or patch.target not in (kind, "previous"):
         return _UNAVAILABLE, None
@@ -220,7 +229,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             return "That document has no matching campaign and session binding. I left it unchanged.", None
         return "That recap doesn’t match the campaign or session. I left it unchanged.", None
     if patch.operation == "clarify":
-        return _ASK_PASSAGE, None
+        return _EditQuestion.PASSAGE.value, None
     if patch.operation == "unsupported":
         return "I can edit the saved document’s text here. Its metadata and unsaved draft are unchanged.", None
     selector = patch.target
@@ -229,7 +238,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement)):
             selector = "previous"
     if selector == "previous" and not history:
-        return "Which document should I edit? Please name it separately from the text.", None
+        return _EditQuestion.SEPARATE_TITLE.value, None
     body, presentation = patch.apply(source.markdown, layout)
     if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
         return _UNAVAILABLE, None
