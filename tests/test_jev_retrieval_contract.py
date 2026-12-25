@@ -1458,6 +1458,13 @@ def test_named_record_focus_changes_only_action_criteria(origin):
             type(parent).model_validate(current.model_dump(by_alias=True) | patch)
 
 
+def test_pending_revision_excludes_named_record_focus():
+    parent, _, _ = _domain_pair(revision_surface="world")
+    assert parent.source_scope is None and parent.revision_objective is not None
+    with pytest.raises(ValidationError, match="Focus criteria"):
+        type(parent).model_validate(parent.model_dump(by_alias=True) | dict(focus_scope="reference_v1"))
+
+
 def test_domain_link_rejects_modified_request_and_invalid_response():
     from application_state.agent_conversation.domain_link import bind_domain_v1
 
