@@ -1891,3 +1891,39 @@ def test_append_campaign_requires_gm_provenance(prior, accepted):
         patch, page, True, [f"In “{title}”, append exactly:\n{text}"], ["C20", "C2"],
         literal=literal, exchanges=[dict(earlier_request=prior, earlier_reply="C20")],
     ) is accepted
+
+
+@pytest.mark.parametrize("case", ["label", "campaign", "both", "current_conflict", "wrong_session",
+                                  "wrong_label", "previous_conflict"])
+def test_single_named_recap_proof(chat, monkeypatch, case):
+    _bind_campaigns(monkeypatch)
+    title = "Session 31 - Crossing"
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title=title, kind="recap", session=31,
+                         session_literal="31", background_campaigns=[], campaign="C20", markdown=OLD)
+    saved = chat.post("workspace", f"Save a Session 31 recap in C20 titled {title}. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    before = chat.read(doc)
+    prior = chat.discuss(saved, "Actually dawn instead of dusk. Don't edit yet.")
+    chat.vote = "edit_document"
+    previous = case == "previous_conflict"
+    target = "that Session 32 recap" if previous else f"“{title}”"
+    if case == "current_conflict":
+        target += " in C2"
+    chat.edit = dict(target="previous" if previous else "named", title=title, operation="replace",
+                     original="dusk", replacement="dawn", destination_source="instruction",
+                     campaign=None if case == "label" or previous else "C20",
+                     session=32 if case == "wrong_session" else 31,
+                     session_literal={"campaign": "31", "wrong_label": "Session 32",
+                                      "wrong_session": "Session 32"}.get(case, "Session 31"))
+    result = chat.post("plan", f"Apply that correction to {target}.", previous=prior)
+    if case in ("label", "campaign", "both"):
+        assert result.get("saved_document", {}).get("document_id") == doc, result["assistant_text"]
+        assert chat.read(doc).markdown == NEW
+        chat.undo(result)
+    else:
+        assert "saved_document" not in result
+        assert chat.read(doc) == before
+    assert chat.read(doc).markdown == OLD
+    assert pages.snapshot_page(doc, world_id=WORLD).metadata == pages.PageMetadata(
+        document_class="recap", recap_campaign_id="C20", recap_session=31)
