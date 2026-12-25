@@ -2039,7 +2039,7 @@ def test_passage_search_clarification(chat, incomplete):
     assert result["user_question"]["mode"] == "preview_title"
     chat.calls.clear()
     follow = chat.post("build", "Mirathorn", previous=result)
-    assert chat.calls == [("passage1",), ("writer",)]
+    assert chat.calls == [("writer",)]
     assert chat.input["original_paragraph"] == OLD
     assert chat.input["user_utterance"] == "Preview a correction. Arrival was dawn."
     assert NEW in follow["user_question"]["preview"]
@@ -2077,7 +2077,7 @@ def test_passage_title_answer(chat, mode):
         assert result["user_question"]["mode"] == "edit_title"
         assert not chat.calls and chat.read().markdown == OLD
         return
-    assert chat.calls == [("passage1",), ("writer",)]
+    assert chat.calls == ([("writer",)] if mode == "preview" else [("passage1",), ("writer",)])
     assert chat.input["user_utterance"] == instruction
     if mode == "late":
         assert "saved_passage" not in result and chat.read().markdown == OLD
