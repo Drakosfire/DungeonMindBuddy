@@ -170,8 +170,12 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                     return super().execute(adapter, **kwargs)
 
             answer = getattr(scenario, "discussion_reply", "A bell rings beneath the river whenever a stranger lies.")
+            segments = [dict(kind="discussion", text=answer)]
+            if getattr(scenario, "cite_preview", False):
+                segments[:0] = [dict(kind="related_page_claim", text=text, passage_id="p1.1")
+                                for text in (NEW, "The courier arrived at dawn.")]
             writer = WriterWire(None, json.dumps(dict(schema="dmb_surface_evidence_answer_v8",
-                answer_segments=[dict(kind="discussion", text=answer)],
+                answer_segments=segments,
                 limitations=[], requested_detail_gaps=[])))
             scenario.discussion_calls = []
             scenario.answer = "new"
@@ -1415,7 +1419,7 @@ def test_title_inside_patch_followup(chat, monkeypatch, restricted):
 
 @pytest.mark.parametrize("mode", ["same", "claim", "different", "stale", "content", "world",
                                   "unbound", "multiple", "competing", "action", "other_claim",
-                                  "navigation", "unfinished_search", "foreign_search", "body"])
+                                  "navigation", "unfinished_search", "foreign_search", "body", "wrong_read", "wrong_family"])
 def test_previous_edit_through_saved_preview(monkeypatch, mode):
     """Use the retained World discovery → ballot → read shape from Session 32."""
     from hashlib import sha256
@@ -1433,7 +1437,7 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
     read = RelatedPageRead(event_id=uuid4(), sequence=13, read_id=uuid4(), page=page, markdown=OLD,
                            selection_event_id=uuid4() if mode == "unbound" else ballot.event_id)
     events = [first, ballot, read]
-    if mode in ("navigation", "unfinished_search", "foreign_search", "body"):
+    if mode in ("claim", "navigation", "unfinished_search", "foreign_search", "body", "wrong_read", "wrong_family"):
         from application_state.agent_conversation.native_corpus import (
             NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1, native_corpus_search_handle,
         )
@@ -1458,12 +1462,18 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
     execution = SimpleNamespace(events=events, policy=SimpleNamespace(action=action))
     prior = types.Turn.model_construct(graph_context_execution=execution)
     monkeypatch.setattr(repository, "get_turn", lambda *_: prior)
-    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: {"attachments": [{"kind": "completion"}]})
-    kind = {"claim": "related_page_claim", "other_claim": "session_record_claim"}.get(mode, "discussion")
-    pins = destination._discussion(None, WORLD, uuid4(), "discussion" if kind == "discussion" else "source_grounded",
+    attachments = [{"kind": "completion"}]
+    if mode in ("claim", "wrong_read", "wrong_family"):
+        attachments.append(dict(kind="citation", segment_index=0,
+                                family="session_record" if mode == "wrong_family" else "related_page",
+                                read_id=str(uuid4() if mode == "wrong_read" else read.read_id)))
+    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: {"attachments": attachments})
+    kind = "related_page_claim" if len(attachments) > 1 else (
+        "session_record_claim" if mode == "other_claim" else "discussion")
+    pins = destination._discussion(None, WORLD, uuid4(), "discussion" if kind == "discussion" else "authored_grounded",
                                    [{"kind": kind}])
     if mode in ("unbound", "multiple", "competing", "action", "other_claim",
-                "unfinished_search", "foreign_search", "body"):
+                "unfinished_search", "foreign_search", "body", "wrong_read", "wrong_family"):
         assert pins is None
         return
     assert pins == [page]
@@ -1478,8 +1488,8 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
             destination._verify_reads(pins, previous)
 
 
-@pytest.mark.parametrize("preview_title", ["Mirathorn", "Maelthor"])
-def test_edit_after_world_page_preview(chat, preview_title, monkeypatch):
+@pytest.mark.parametrize(("preview_title", "cite"), [("Mirathorn", False), ("Maelthor", False), ("Mirathorn", True)])
+def test_edit_after_world_page_preview(chat, preview_title, cite, monkeypatch):
     from application_state.agent_conversation.types import NativeCorpusUnavailableV1
 
     def pages_only(world_id, *args, **kwargs):
@@ -1491,10 +1501,16 @@ def test_edit_after_world_page_preview(chat, preview_title, monkeypatch):
     saved = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
     assert saved["saved_document"]
     chat.vote = "preview_document"
+    chat.cite_preview = cite
     chat.preview_title = preview_title
     chat.included = []
     preview = chat.discuss(saved, "What if we cut the opening?")
     assert chat.included == [preview_title]
+    if cite:
+        assert NEW in preview["assistant_text"]
+        chat.cite_preview = False
+        chat.vote = "discuss"
+        preview = chat.discuss(preview, "Actually I prefer noon to dawn.")
     assert chat.read().markdown == NEW
     chat.vote = "edit_document"
     chat.edit = dict(target="previous", title="Mirathorn", operation="replace", original="dawn", replacement="noon")
