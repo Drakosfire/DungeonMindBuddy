@@ -1381,7 +1381,7 @@ def test_domain_reuses_full_world_context_independent_of_action_menu():
         prepare_domain_v1(domain)
 
 
-def test_domain_requires_a_complete_unambiguous_vote_without_a_majority_threshold():
+def test_domain_requires_a_complete_top_vote_without_a_majority_threshold():
     from application_state.agent_conversation.help_domain import selected_domain_v1
 
     def vote(weights, selected="understand"):
@@ -1459,6 +1459,29 @@ def _domain_pair(*, revision_surface=None):
     answer = ChoiceDecisionAnswer(selected="decide", probabilities={k: float(k == "decide") for k in q.options})
     response = result(answers={"domain": answer}).model_dump_json()
     return parent, request, response
+
+
+@pytest.mark.parametrize("selected", ["remember", "run"])
+def test_domain_tie_keeps_only_the_selected_menu(selected):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    parent, _, _ = _domain_pair()
+    parent = parent.model_copy(update={"domain_menu": "document_v4", "capabilities": ("undo_document",)})
+    decision = prepare_domain_v1(prepare_decision(parent), menu=parent.domain_menu)
+    q, = decision.questions
+    request = dict(model=decision.model, state=decision.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})
+    # Observed Home vote. The provider chooses the primary, never dictionary order.
+    weights = dict(remember=.38, understand=.01, imagine=0, decide=0, make=.04, change=.19, run=.38)
+    vote = ChoiceDecisionAnswer(selected=selected, probabilities=weights)
+    response = result(answers={"domain": vote}).model_dump_json()
+    link = bind_domain_v1(parent, json.dumps(request).encode(), response)
+    assert link.selected == selected
+    action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+    work = prepare_action_v1(action, link).questions[0]
+    assert ("undo_document" in work.options) == (selected == "run")
+    assert "discuss" in work.options and "edit_document" not in work.options
 
 
 def test_domain_link_preserves_context_and_scope_without_repeating_host_fields():

@@ -55,6 +55,11 @@ def selected_domain_v1(result: DecisionResult) -> str:
     weights = result.answers["domain"].probabilities
     if (not weights or weights.keys() != _domains_v1().keys() or primary not in weights
             or any(not isfinite(p) or not 0 <= p <= 1 for p in weights.values())
-            or not weights[primary] or any(p >= weights[primary] for k, p in weights.items() if k != primary)):
-        raise ValueError("Expected a unique primary and all seven domain weights")
+            or not weights[primary] or weights[primary] != max(weights.values())):
+        raise ValueError("Expected a top-ranked primary and all seven domain weights")
+    # Jev may report equal rounded weights with an explicit primary. Keep
+    # existing unique-winner receipts readable and never union tied menus.
+    if (sum(p == weights[primary] for p in weights.values()) > 1
+            and abs(sum(weights.values()) - 1) > 0.02):
+        raise ValueError("Invalid tied domain distribution")
     return primary
