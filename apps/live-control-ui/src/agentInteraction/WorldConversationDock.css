@@ -167,3 +167,24 @@
   border-radius: var(--ui-radius-sm);
   font: inherit;
 }
+
+.world-conversation-dock .world-plan-agent-conversation__composer textarea {
+  field-sizing: content;
+  box-sizing: border-box;
+  overflow-y: auto;
+  resize: none;
+}
+.world-conversation-session nav .surface-navbar-icon {
+  position: relative;
+  min-inline-size: 2.25rem;
+}
+.world-conversation-session nav .surface-navbar-icon:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  inset: 100% auto auto 0;
+  white-space: nowrap;
+  padding: .35rem .5rem;
+  background: var(--ui-background-app);
+  color: var(--ui-text-primary);
+  z-index: 2;
+}
