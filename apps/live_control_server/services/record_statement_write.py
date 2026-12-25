@@ -277,8 +277,6 @@ def _recover(repo, review, saved=None):
             return opened
 
     result = service._verified_result(space, review.payload, aggregate, None, bundle)
-    if result["bundle"]["payload"]["proof"] != review.payload["proof"]:
-        service._refuse("statement_receipt_invalid", "Saved evidence differs from review")
     scope.allowed()
     restriction, = document_support_restrictions(
         space, [(review.receipt.origin, review.payload["clause"]["source_sha256"])]

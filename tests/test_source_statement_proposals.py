@@ -1479,8 +1479,9 @@ def test_recovered_review_requires_exact_proof_on_replay(extension_lane, monkeyp
         assert len(wire.requests) == 1
 
 
+@pytest.mark.parametrize("competing_save", ["before_review", "before_confirmation"])
 def test_recovery_cannot_store_another_admission_for_the_same_document(
-    extension_lane, application_state_dsn, monkeypatch
+    extension_lane, application_state_dsn, monkeypatch, competing_save
 ):
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
@@ -1494,8 +1495,10 @@ def test_recovery_cannot_store_another_admission_for_the_same_document(
     first = lane.selection
     root = lane.repo.get_native_source_admission_receipt(space, first.source_admission_id)
     extra = source_statements.extend_source_evidence(extension_request(lane), GM)["receipt"]
-    lane.selection = extension_selection(lane, extra)
-    _, saved = commit(lane)
+    competing = extension_selection(lane, extra)
+    if competing_save == "before_review":
+        lane.selection = competing
+        commit(lane)
 
     # A second admission preserves the document identity, bytes and meaning.
     # A different source revision and span still require their own proof.
@@ -1504,7 +1507,7 @@ def test_recovery_cannot_store_another_admission_for_the_same_document(
         semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
         request=NativeTextSourceAdmissionV1(
             space_id=space, admission_id="other-root",
-            expected_parent_revision_id=saved["result"]["receipt"]["published_revision_id"],
+            expected_parent_revision_id=lane.repo.get_head(space).head_revision_id,
             created_at=NOW, body_text=BODY, expected_body_sha256=first.source_sha256,
             source_classification="dungeonbuddy.source:worldbuilding",
             authority="primary", visibility={"kind": "labels_any", "labels": [GM_LABEL]},
@@ -1525,9 +1528,24 @@ def test_recovery_cannot_store_another_admission_for_the_same_document(
         lane.selection = extension_selection(lane, added)
         head = lane.repo.get_head(space)
         response = api.post(review_url(req), json=review_body(lane, record))
+        if competing_save == "before_confirmation":
+            assert response.status_code == 200, response.text
+            decision = response.json()
+            packet = decision["prepared_packet"]
+            assert packet["status"] == "prepared"
+            lane.selection = competing.model_copy(update={"expected_parent_revision_id": head.head_revision_id})
+            _, winner = commit(lane)
+            head = lane.repo.get_head(space)
+            assert head.head_revision_id == winner["result"]["receipt"]["published_revision_id"]
+            response = api.post("/api/live/source-statements/confirm", json={
+                key: packet[key] for key in ("envelope", "prepared", "token")
+            })
+            assert api.get(url(req)).json()["reviews"] == [decision]
+        else:
+            assert api.get(url(req)).json()["reviews"] == []
         assert response.status_code == 409, response.text
-        assert "another evidence proof" in response.text
-        assert api.get(url(req)).json()["reviews"] == []
+        assert response.json()["detail"]["code"] == "statement_receipt_invalid"
+        assert extra["extension_id"] not in response.text
         assert lane.repo.get_head(space) == head and len(wire.requests) == 1
 
 

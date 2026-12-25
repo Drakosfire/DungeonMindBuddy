@@ -235,7 +235,8 @@ later edit cannot substitute a new passage or trigger another source save.
 A proposal stays attached to the original extraction admission. Check that
 identity against the authenticated extension before saving a decision,
 even if the text and its digest match another admission. A recovered save
-must have the same evidence proof as the decision. Replaying a saved
+must have the same evidence proof as the decision, even if another save
+wins between review and confirmation. Replaying a saved
 decision rechecks access to the original proposal without calling the provider.
 Creating a new extension is a separate publication.
 The [HTTP regression tests](../../tests/test_record_statement_write.py)

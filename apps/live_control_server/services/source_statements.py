@@ -533,7 +533,9 @@ def _verified_result(space, payload, aggregate, correspondence, read_bundle):
             "statement_receipt_invalid", "Original statement mapping is unavailable"
         )
     bundle = read_bundle(aggregate.publication_receipt.published_revision_id, objects[0].durable_id)
-    if correspondence is not None and bundle["payload"]["proof"] != payload["proof"]:
+    # Another admission of the same logical clause can win after review.
+    # Match the exact evidence on every recovery and post-commit readback.
+    if bundle["payload"]["proof"] != payload["proof"]:
         _refuse("statement_receipt_invalid", "Selected evidence differs from original statement")
     if bundle["semantic_digest"] != semantic_digest(payload):
         _refuse(
