@@ -120,6 +120,27 @@ displayed predicate in the requested direction, using the same label as
 the full Graph catalogue. The result reports whether that link already
 exists. It cannot confirm a pending save or authorize a new one.
 
+## Preparing a standalone Add on records
+
+The internal [preparation service](../../apps/live_control_server/services/native_graph_record_prepare.py)
+runs inside the actor and World's locked App journal transaction. Call it
+only on a registered record World for a new person or location or an exact
+retry before review. Route existing reviews and terminal rows to operation
+lookup. The public route still uses the snapshot writer.
+
+For a new request, Buddy checks the expected revision and object kind
+before reserving anything. It saves the request and any worker recovery
+pointer together, then checkpoints the uncertain outcome before source
+dispatch. An interrupted retry checks the original source first. Its
+publication can itself have advanced the head. If the source is absent,
+only the original parent permits dispatch of that exact command.
+
+WorldKeeper may request just the evidence bound to that source. The
+review must name the verified source revision as parent and match the
+submitted operations. Buddy checks the journal readback before returning
+a review. A prepared response confirms no person or location has been
+published by this step. Confirmation and verified readback are separate.
+
 ## Reopening Graph reviews
 
 The [record review codec](../../apps/live_control_server/integrations/worldkeeper/record_graph_review.py)

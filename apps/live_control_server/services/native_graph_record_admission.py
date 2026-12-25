@@ -1,7 +1,7 @@
 """Check a new Graph Add or link against a registered record World.
 
-Call only after ruling out an existing journal operation. A replay may have
-advanced the head itself. This check neither reserves nor publishes.
+Check the journal before admission. An interrupted source may have advanced
+the head itself. This check neither reserves nor publishes.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def _read_head(database, **kwargs):
     return read_record_head(database, **kwargs)
 
 
-def _inspect_head(request, principal, bound, database):
+def _inspect_head(request, principal, bound, database, *, resuming=False):
     graph._require_access(principal, request.managed_world_id)
     payload = graph._normalize_request(request)
     if (
@@ -78,8 +78,12 @@ def _inspect_head(request, principal, bound, database):
             "binding_changed", "The selected World binding changed.", 409
         )
 
+    # An interrupted admission may have advanced the head. Its original
+    # expected parent stays on the source command and is checked on dispatch.
+    expected = None if resuming else request.expected_revision_id
+
     def authorize(connection, space, revision):
-        if space != request.native_world_id or revision != request.expected_revision_id:
+        if space != request.native_world_id or revision != expected:
             return False
         graph._assert_binding(bound, principal)
         return True
@@ -88,7 +92,7 @@ def _inspect_head(request, principal, bound, database):
         head = _read_head(
             database,
             space_id=request.native_world_id,
-            expected_revision_id=request.expected_revision_id,
+            expected_revision_id=expected,
             authorize=authorize,
         )
     except KnowledgeStaleParentRevisionError as exc:
@@ -101,7 +105,7 @@ def _inspect_head(request, principal, bound, database):
         graph._assert_binding(bound, principal, authorize_after_read=True)
     if (
         head.space_id != request.native_world_id
-        or head.revision_id != request.expected_revision_id
+        or (expected is not None and head.revision_id != expected)
         or head.graph_schema
         not in ("dm_vnext_graph_v1", graph.NATIVE_AUDIENCE_GRAPH_SCHEMA)
     ):
@@ -118,13 +122,16 @@ def inspect_record_create(
     principal: graph.NativeGraphPrincipal,
     bound: dict,
     database,
+    resuming: bool = False,
 ) -> RecordCreateContext:
-    """Check the exact requested head and profile before a new reservation."""
+    """Check the requested head for a new Add, or current metadata for source recovery."""
     graph._require_gm(principal)
     if not isinstance(request, graph.NativeGraphExplorerCreateRequest):
         raise ValueError("standalone Graph Add required")
     bound = dict(bound)
-    payload, head, domain, profile = _inspect_head(request, principal, bound, database)
+    payload, head, domain, profile = _inspect_head(
+        request, principal, bound, database, resuming=resuming
+    )
     graph._validate_write_capability(
         payload, {"graph": {"capabilities": graph._profile_capabilities(profile)}}
     )
