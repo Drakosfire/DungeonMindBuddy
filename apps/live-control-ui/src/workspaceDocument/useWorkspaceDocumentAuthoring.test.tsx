@@ -1637,13 +1637,40 @@ describe("useWorkspaceDocumentAuthoring", () => {
 
 describe("saved passage refresh", () => {
   const committed = (revision: number) => {
-    const text = revision === 1 ? "Two lamps." : "Four lamps.";
+    const text = revision !== 2 ? "Two lamps." : "Four lamps.";
     const digest = String(revision).repeat(64);
     const base = buildSnapshot();
     return buildSnapshot({record:{...base.record,world_id:"world",revision,content_status:"committed"},
       loaded_revision:revision, markdown:text, committed_markdown:text,
       content_sha256:digest, committed_content_sha256:digest});
   };
+
+  it("adopts the same clean receipt in both tabs for edit and Undo", async () => {
+    localStorage.clear();
+    const key = workspaceDocumentStorageKey(BUILD_DOC_ID);
+    const readSnapshot = vi.fn().mockResolvedValue(committed(1));
+    const open = () => renderHook(() => useWorkspaceDocumentAuthoring({
+      documentId: BUILD_DOC_ID, surface: "build", kind: "worldbuilding_source", readSnapshot,
+    }));
+    const first = open();
+    await waitFor(() => expect(first.result.current.phase).toBe("ready_clean"));
+    const peer = open();
+    await waitFor(() => expect(peer.result.current.phase).toBe("ready_clean"));
+    for (const revision of [2, 3]) {
+      const next = committed(revision);
+      readSnapshot.mockResolvedValue(next);
+      const [leader, follower] = revision === 2 ? [first, peer] : [peer, first];
+      await act(async () => { await leader.result.current.refreshSavedPassage("world", () => true); });
+      const saved = localStorage.getItem(key);
+      await act(async () => { await follower.result.current.refreshSavedPassage("world", () => true); });
+      expect(localStorage.getItem(key)).toBe(saved);
+      for (const tab of [first, peer]) {
+        expect(tab.result.current.snapshot?.markdown).toBe(next.markdown);
+        expect(tab.result.current.snapshot?.loaded_revision).toBe(revision);
+        expect(tab.result.current.statusLabel).not.toBe("Local copy needs attention");
+      }
+    }
+  });
 
   it.each([false, true])("preserves a conversation refresh across a clean peer open (peer edit %s)", async edited => {
     localStorage.clear();
