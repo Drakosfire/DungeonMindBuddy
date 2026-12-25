@@ -75,6 +75,7 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch):
         "expected_parent_revision_id": parent, "source_admission_id": request.admission_id,
         "evidence_ref_id": receipt.bindings[0].evidence_ref_id,
     })
+    monkeypatch.setattr(repo, "_read_record_graph", lambda *_: pytest.fail("whole record graph"))
     for name in ("_read_revision", "_reconstruct", "_insert_revision", "_insert_artifact"):
         monkeypatch.setattr(vnext_knowledge, name, lambda *_a, **_k: pytest.fail("snapshot path"))
     with extension_client() as api:
@@ -174,3 +175,48 @@ def test_target_withdrawal_after_review_blocks_dispatch(converted):
     assert api.post(CONFIRM, json=packet).status_code == 409
     assert api.post(PREPARE, json=lane.selection.model_dump()).status_code == 409
     assert lane.repo.get_head(space).head_revision_id == lane.selection.expected_parent_revision_id
+
+
+def test_epoch_change_between_dispatch_and_worldkeeper_readback(converted, monkeypatch):
+    from worldkeeper.integrations.dungeonmind.record_commit import DungeonMindRecordCommitAuthority
+
+    lane, _, api, advance = converted
+    packet = _packet(api, lane.selection.model_dump())
+    witness = DungeonMindRecordCommitAuthority._read_witness
+    committed = []
+
+    def change_epoch(self, prepared, command, intent):
+        child = lane.repo.get_head(lane.world.world_id).head_revision_id
+        assert child == intent.expected_published_revision_id
+        committed.append(child)
+        advance("after-dispatch")
+        return witness(self, prepared, command, intent)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DungeonMindRecordCommitAuthority, "_read_witness", change_epoch)
+        reply = api.post(CONFIRM, json=packet)
+        assert reply.status_code == 409 and reply.json()["detail"]["retry_original_packet"]
+        assert lane.selection.meaning not in reply.text
+    recovered = api.post(CONFIRM, json=packet)
+    assert recovered.status_code == 200 and recovered.json()["recovered"], recovered.text
+    assert committed == [recovered.json()["result"]["receipt"]["published_revision_id"]]
+
+
+def test_integrity_details_do_not_escape_routes(converted, monkeypatch):
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+    from apps.live_control_server.services import record_statement_write as writer
+
+    lane, _, api, _ = converted
+    body = lane.selection.model_dump()
+    packet = _packet(api, body)
+
+    def corrupt(*args, **kwargs):
+        raise PersistenceIntegrityError("internal proof details")
+
+    monkeypatch.setattr(writer, "open_record_passage_if_active", corrupt)
+    for route, request in ((PREPARE, body), (CONFIRM, packet)):
+        response = api.post(route, json=request)
+        assert response.status_code == 409
+        assert "internal proof details" not in response.text
+        assert body["meaning"] not in response.text
+    assert lane.repo.get_head(lane.world.world_id).head_revision_id == body["expected_parent_revision_id"]

@@ -11,7 +11,7 @@ from dungeonmind.application.vnext.record_revision import RecordRevision
 from dungeonmind.application.vnext.records import ParsedEvidenceRef
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
 from dungeonmind.contracts.vnext.publication import KnowledgePublicationReceiptV2
-from dungeonmind.domain.errors import PersistenceUnavailableError
+from dungeonmind.domain.errors import DungeonMindError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
 from dungeonmind.infrastructure.postgres.record_admission import RecordAdmissionSelection, RecordAdmissionUse
 from dungeonmind.infrastructure.postgres.record_allocation import (
@@ -22,7 +22,10 @@ from dungeonmind.infrastructure.postgres.record_entity import open_record_object
 from dungeonmind.infrastructure.postgres.record_neighborhood import RecordTargetAdmission
 from dungeonmind.infrastructure.postgres.record_passage import open_record_passage_if_active
 from worldkeeper.application.authority import AuthorityIntegrityFailure, AuthorityUnavailable
-from worldkeeper.application.commit import WorldChangeCommitter
+from worldkeeper.application.commit import (
+    CommittedChangeVerificationIntegrityFailure, PreparedChangeConflict, PreparedChangeStale,
+    WorldChangeCommitter,
+)
 from worldkeeper.application.preparation import WorldChangePreparer
 from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
 from worldkeeper.integrations.dungeonmind.record_commit import (
@@ -272,7 +275,9 @@ def prepare_if_active(repo, bound, request, principal):
         if isinstance(exc.__cause__, RecordLinkAdmissionDenied):
             service._refuse("statement_endpoint_unreviewable", "Reviewed endpoint unavailable")
         raise service.StatementError("statement_review_invalid", "Review unavailable") from exc
-    except (PermissionError, AuthorityUnavailable) as exc:
+    except service.StatementError:
+        raise
+    except (PermissionError, AuthorityUnavailable, DungeonMindError, ValueError) as exc:
         raise service.StatementError("statement_source_invalid", "Selected passage unavailable") from exc
 
 
@@ -305,17 +310,30 @@ def confirm_record(repo, bound, request, principal, selection):
             lambda _, contribution: review.scope.allowed() and contribution.model_dump_json() == expected,
             link_admission=review.targets(),
         )
-        saved = WorldChangeCommitter(authority).commit_prepared_change(prepared, principal.subject)
-        result = _recover(repo, review, saved)
+        try:
+            saved = WorldChangeCommitter(authority).commit_prepared_change(prepared, principal.subject)
+        except (PreparedChangeConflict, PreparedChangeStale) as exc:
+            # Another confirmation can win between the lookup and the locked write.
+            recovered = _recover(repo, review)
+            if recovered is not None:
+                return recovered
+            raise service.StatementError("statement_parent_stale", "Refresh the statement review") from exc
+        try:
+            result = _recover(repo, review, saved)
+        except (PermissionError, DungeonMindError, ValueError) as exc:
+            # The write returned but its displayable result is unverified.
+            raise _unknown() from exc
         if result is not None:
             return result
         raise _unknown()
     except RecordLinkRefused as exc:
         raise service.StatementError("statement_endpoint_unreviewable", "Reviewed endpoint unavailable") from exc
-    except PermissionError as exc:
-        raise service.StatementError("statement_source_invalid", "Selected passage unavailable") from exc
-    except PersistenceUnavailableError as exc:
+    except (PersistenceUnavailableError, CommittedChangeVerificationIntegrityFailure) as exc:
         raise _unknown() from exc
+    except service.StatementError:
+        raise
+    except (PermissionError, DungeonMindError, ValueError) as exc:
+        raise service.StatementError("statement_source_invalid", "Selected passage unavailable") from exc
 
 
 def _unknown():
