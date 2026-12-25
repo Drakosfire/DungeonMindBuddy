@@ -153,7 +153,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
     (settings.needsBinding && fields.campaign !== page.recap_campaign_id));
   const change = (campaign:string, session:string, selected = false) => settings.change({
     mode:"recap", campaign, session, binding:selected ? listing?.binding ?? "" : fields.binding ||
-      (campaign === page.recap_campaign_id ? listing?.binding ?? "" : ""),
+      (campaign === page.recap_campaign_id && campaigns.includes(campaign) ? listing?.binding ?? "" : ""),
   });
   const modes = <div role="group" className="build-source-mode-toggle" aria-label="Document type">
       <button type="button" className="build-source-mode-toggle__button" aria-pressed={fields.mode === "worldbuilding"}
@@ -167,8 +167,9 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
   const sameSession = documents?.filter(item => item.world_id === worldId && item.status === "active" &&
     item.document_id !== documentId && item.recap_campaign_id === fields.campaign &&
     item.recap_session === Number(fields.session));
-  const identifier = pinned || newCampaign.trim();
-  const firstCampaign = listing?.can_create && !campaigns.length && !fields.campaign;
+  const identifier = pinned || fields.campaign || newCampaign.trim();
+  const firstCampaign = listing?.can_create && !campaigns.length;
+  const staleRegistration = !!fields.binding && fields.binding !== listing?.binding;
   const setup = <>
     {recap && <fieldset disabled={registering} className="build-recap-settings"><legend>Recap details</legend>
       {!firstCampaign && <label>Campaign<select aria-label="Campaign" value={reselect ? "" : fields.campaign} onChange={e => change(e.target.value,fields.session,true)}>
@@ -176,7 +177,7 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
         {campaignLabels(campaigns).map(({id,label}) => <option key={id} value={id} disabled={!!pinned && id !== pinned}>{label}</option>)}
       </select></label>}
       {firstCampaign && <label>New campaign identifier
-        <input value={pinned || newCampaign} readOnly={!!pinned} maxLength={128}
+        <input value={pinned || fields.campaign || newCampaign} readOnly={!!pinned || !!fields.campaign} maxLength={128}
           onChange={event=>setNewCampaign(event.target.value)} />
         Start with a letter or digit. Use letters, digits, dots, underscores or hyphens.
       </label>}
@@ -184,7 +185,8 @@ export function BuildProcessing({worldId, documentId, documents, result}: {
       {suggestion && !fields.session && <button type="button" onClick={() => change(fields.campaign,suggestion)}>Use session {suggestion} from title</button>}
       {!!sameSession?.length && <p role="status">Other pages for this session · {sameSession.map(item=>item.title).join(", ")}</p>}
       {firstCampaign && listing ? <>
-        <button type="button" disabled={!settings.canRegister || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(identifier)}
+        {staleRegistration && <p role="alert">The World binding changed. Discard the unsaved settings and choose again.</p>}
+        <button type="button" disabled={staleRegistration || !settings.canRegister || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(identifier)}
           onClick={async () => {
             setRegistering(true);
             setRegistrationError(false);

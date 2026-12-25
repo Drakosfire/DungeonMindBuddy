@@ -153,11 +153,11 @@ export function useBuildSettings(canvas: Canvas) {
 
   if (!ready || !fields || revision === undefined) return undefined;
   // Registration is a one-shot owner action. Never persist it in recovered autosave fields.
-  const canRegister = recap && !fields.campaign && validSession(fields.session) &&
+  const canRegister = recap && validSession(fields.session) &&
     !busy && !failed && !offline && !changed && !unreadable && !storageError &&
     draft.title === undefined && canvas.phase === "ready_clean";
   async function registerCampaign(id:string, binding:string) {
-    if (!canRegister || latest.current.record?.revision !== revision || activeKey.current !== key) return false;
+    if (!canRegister || (fields?.binding && fields.binding !== binding) || latest.current.record?.revision !== revision || activeKey.current !== key) return false;
     const result = await latest.current.updateDocumentMetadata({
       recap_campaign_id:id, recap_session:Number(fields!.session), recap_binding:binding,
       register_recap_campaign:true,
@@ -165,7 +165,7 @@ export function useBuildSettings(canvas: Canvas) {
     if (!result.ok || activeKey.current !== key) return false;
     setBasis(result.value.revision);
     setDraft(next => {
-      if (next.mode !== "recap" || next.campaign || next.session !== draft.session) return next;
+      if (next.mode !== "recap" || next.campaign !== draft.campaign || next.session !== draft.session) return next;
       return next.title === undefined ? {} : {title:next.title};
     });
     return true;
