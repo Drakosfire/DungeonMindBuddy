@@ -1,4 +1,4 @@
-"""Resolve only a unique named Page or a recent saved result through plain discussion."""
+"""Resolve only a unique named Page or a recent saved result through discussion and verified same-page reads."""
 from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError as Conflict
@@ -7,28 +7,53 @@ from .revision_destination import named_original
 
 
 
-def _plain_discussion(conn, world, key):
+def _discussion(conn, world, key, context, segments):
+    """Return required page pins, an empty list for plain chat, or None at a boundary."""
     from . import repository, types
+    from .build_related_pages import plan_handle, records
     from .native_retrieval import NativeRetrievalSelectedV1
     from .saved_outcome import project_saved_turn
 
     prior = repository.get_turn(conn, world, key)
     if not isinstance(prior, types.Turn) or not prior.graph_context_execution:
-        return False
+        return None
     execution = prior.graph_context_execution
     if not isinstance(getattr(execution.policy.action, "intent", None), types.WorldQuestionIntentV1):
-        return False
+        return None
     choices = [e for e in execution.events if isinstance(e, NativeRetrievalSelectedV1)]
-    if len(choices) != 1 or type(choices[0]) is not NativeRetrievalSelectedV1:
-        return False
-    choice = choices[0]
-    if (choice.operation != "finish_retrieval" or choice.world_action or choice.preview_capability
-            or choice.saved_origin or choice.draft_origin or choice.graph_guidance or choice.revision_destination):
-        return False
+    if not choices or type(choices[0]) is not NativeRetrievalSelectedV1 or any(
+            c.world_action or c.preview_capability or c.saved_origin or c.draft_origin
+            or c.graph_guidance or c.revision_destination for c in choices):
+        return None
+    reads = records(execution)
+    kinds = {s.get("kind") for s in segments}
+    if not reads:
+        if (len(choices) != 1 or choices[0].operation != "finish_retrieval"
+                or context != "discussion" or kinds != {"discussion"}):
+            return None
+    else:
+        if (len(reads) != 1 or not kinds <= {"discussion", "related_page_claim"}
+                or context not in ("discussion", "source_grounded")
+                or choices[0].operation != "discover_more"):
+            return None
+        read, = reads
+        selected = [c for c in choices if c.selected_handles]
+        if (len(selected) != 1 or selected[0].event_id != read.selection_event_id
+                or selected[0].selected_handles != [plan_handle(read.page)]):
+            return None
     outcome = project_saved_turn(prior, client_turn_id=None, retry_context=None, retry_lineage=None)
-    return (not any(outcome.get(k) for k in ("accent_preview", "saved_statblocks", "saved_passage",
+    if (not any(outcome.get(k) for k in ("accent_preview", "saved_statblocks", "saved_passage",
                                              "saved_document", "prepared_roster", "graph_write_receipt"))
-            and [item["kind"] for item in outcome["attachments"]] == ["completion"])
+            and [item["kind"] for item in outcome["attachments"]] == ["completion"]):
+        return [r.page for r in reads]
+    return None
+
+
+def _verify_reads(pins, previous):
+    for page in pins:
+        if (page.world_id, page.document_id, page.registry_revision, page.content_sha256) != (
+                previous.world_id, previous.document_id, previous.object_revision, previous.content_sha256):
+            raise Conflict("Discussion read a different document or revision")
 
 
 def _prior_rows(conn, turn):
@@ -67,6 +92,7 @@ def _recent_save(conn, turn, observed, *, undo):
     if not first or first[0] != observed:
         raise Conflict("Previous answer changed")
     discussion = []
+    pins = []
     pending = []
     restored = None
     for key, status, user, reply, context, segments, claimed in chain((first,), remaining):
@@ -110,11 +136,13 @@ def _recent_save(conn, turn, observed, *, undo):
                         restored = inverse.after
                     discussion.append(_restored_pair(conn, turn.world_id, key, inverse))
                     continue
-            return key, [(user, reply), *reversed(discussion)], restored
-        if (context != "discussion" or not segments
-                or any(segment.get("kind") != "discussion" for segment in segments)
-                or not _plain_discussion(conn, turn.world_id, key)):
+            return key, [(user, reply), *reversed(discussion)], restored, pins
+        if not segments:
             break
+        pages = _discussion(conn, turn.world_id, key, context, segments)
+        if pages is None:
+            break
+        pins.extend(pages)
         discussion.append((user, reply))
     raise Conflict("No recent document receipt")
 
@@ -156,7 +184,7 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None):
     if not observed or (named is None and any(
             named_original(turn.user_text, {key: title}) for key, title in titles.items())):
         raise Conflict("No unique document")
-    saved, history, restored = _recent_save(conn, turn, observed, undo=undo)
+    saved, history, restored, pins = _recent_save(conn, turn, observed, undo=undo)
     if undo:
         # Match button Undo lock order. Lock the selected original before the Page.
         if not conn.execute("""SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s
@@ -183,6 +211,7 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None):
             raise Conflict("Undo cannot cross a document switch")
         prove_restored(original, restored, _intervening(conn, original, restored))
         previous = restored
+    _verify_reads(pins, previous)
     if len(history) > 1:
         # Discussion of another page is not authorization to resume this one.
         for text in (text for pair in history[1:] for text in pair):
