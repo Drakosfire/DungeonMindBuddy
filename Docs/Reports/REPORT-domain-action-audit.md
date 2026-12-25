@@ -341,3 +341,45 @@ Across the seven Make requests, median Action latency was 202 vs 187 ms, p95 259
 was $0.003661434. Single observations do not establish speed. No writer, save, Undo
 or chained action ran. Hold the rewrite. Test whether distinguishing an instruction
 from supplied material first recovers the notes case without losing named creation.
+
+### Request first in Make
+
+Adopt the revised instruction for document-capable World Make ballots only.
+Keep the initial #9022 variant held. [#9025](https://github.com/Drakosfire/DungeonMindBuddy/pull/9025)
+isolated the instruction against that experiment. [Registration #397](https://github.com/Drakosfire/DungeonOverMind/pull/397)
+and completed receipt 6bb1b1503bd76883df6d77a5 cover seven new Jev Action calls.
+The control, Domain votes and 20 unchanged cases come from ff877d95ddfd030c7364a408.
+No full second dispatch or fresh estimate of control variability.
+
+| Elderwyld measure | Deployed 7d9cf9a58fc | New Make wording |
+|---|---:|---:|
+| Correct Make choices | 6/7 | 7/7 |
+| Correct across the schedule including retained cases | 26/27 | 27/27 |
+| Discuss on notes after completed refresh | 62% | 78% |
+| Write on notes for pending creation | 99% | 99% |
+| Write on named prep | 20% | 84% |
+| Write with explicit save | 97% | 100% |
+| Discuss with explicit chat destination | 55% | 55% |
+| Make Action median / p95 ms | 202 / 259 | 164 / 462 |
+| Make Action input / output tokens | 11,366 / 997 | 10,277 / 997 |
+| Gateway reported Make Action cost | $0.000477372 | $0.000431634 |
+
+All seven winners exceeded 50%. The p95 is the maximum of seven observations.
+The secondary result vote still chose develop_in_chat on named prep. It has
+no authority over standalone document creation. The 27 reconstructed requests
+matched the measured inputs byte for byte. No downstream effect is scored here.
+
+[#9026](https://github.com/Drakosfire/DungeonMindBuddy/pull/9026) and serving
+[#9027](https://github.com/Drakosfire/DungeonMindBuddy/pull/9027) shipped in
+[run 51725078576](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51725078576).
+In signed-in Build on a separate test World, Buddy kept brainstorming in chat.
+A follow-up requesting a named outline without repeating the premise or saying
+save selected Make → write_document (95% Action). Both Jev requests and Luna
+contained the first reply. Provider timings were 399, 325 and 2,144 ms, with a
+3.5 s trace window. The receipt opened a saved page. Reload retained the absent
+owner of the lantern secret and two questions. The creation receipt showed Undone
+after Undo. This tests one conversational creation, not a second independent
+action, the actual Elderwyld write, or the extended cross-surface edit sequence.
+
+Preserve the versioned readers if disabling the new policy. Continue 4D with
+the existing Elderwyld correction, explicit application and reversal sequence.
