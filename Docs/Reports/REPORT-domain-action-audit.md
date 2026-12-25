@@ -166,6 +166,10 @@ On the serving tree 410 frontend and 33 controlled database tests passed. These 
 
 Investigate the redundant single-excerpt choice separately from title routing. The first unsent title also disappeared as Build finished loading. Re-entered once before Send. Reproduce draft loss independently. No Elderwyld benchmark credit.
 
+### Single-paragraph preview after a title reply
+
+Signed-in smoke on #9170 in the isolated test World repeated the #9164 Home request and Riverglass follow-up in Build. The title turn went straight to Luna (254 input, 70 output, 2.888 s trace window). This avoided the earlier Jev comparison and extra user choice. Total flow latency was not compared. The preview survived reload with Three still in the editor. Apply changed it to Seven. Undo reported interruption. Check Undo confirmed restoration and Three persisted after reload. The cause of the interruption remains unknown. Direct writes and competing paragraphs retain comparison. This check adds no Elderwyld benchmark credit.
+
 ### Formatted titles and tied Domain votes
 
 [Visible titles #9146](https://github.com/Drakosfire/DungeonMindBuddy/pull/9146) [deployed as #9147](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51794648476). Discovery and narrowing use readable inline text. The previous code missed a formatted title on narrowing and accepted four link or image metadata terms as leads. The plain control passed. Both updated trees passed 169 controlled tests, including distinct IDs for matching labels.
