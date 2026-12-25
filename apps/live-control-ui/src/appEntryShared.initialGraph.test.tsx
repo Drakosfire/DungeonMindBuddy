@@ -175,7 +175,7 @@ it("detaches a read taken during an interrupted confirmation", async () => {
   readGraph.mockResolvedValueOnce("initial").mockResolvedValueOnce("before commit").mockResolvedValueOnce("after commit");
   const client = warmClient();
   const pending = client().confirmChange!(operation);
-  await expect(client().readInitialGraph!()).resolves.toBe("before commit");
+  await expect(client().readGraph()).resolves.toBe("before commit");
   fail(new Error("connection lost"));
   await expect(pending).rejects.toThrow("connection lost");
   await expect(client().readInitialGraph!()).resolves.toBe("after commit");
@@ -198,5 +198,31 @@ it("reuses a legacy canvas only when recovery did not overlap Undo", async () =>
   finish();
   await pending;
   await expect(client().readInitialGraph!()).resolves.toBe("after Undo");
+  expect(readGraph).toHaveBeenCalledTimes(2);
+});
+
+it("opens Graph during confirmation without installing a late pre-commit read", async () => {
+  let finish!: () => void;
+  let late!: (value: string) => void;
+  confirmChange.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ status: "verified_change", operation_id: "one", change: null });
+  }));
+  readGraph.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }))
+    .mockResolvedValueOnce("after save");
+  function Control() {
+    const api = useContext(WarmWorldGraph);
+    return api && <button onClick={() => void api.confirmChange!(operation)}>Save</button>;
+  }
+  const view = render(<WarmWorldGraphProvider worldId="world"><Control /></WarmWorldGraphProvider>);
+  fireEvent.click(await screen.findByText("Save"));
+  view.rerender(<WarmWorldGraphProvider worldId="world">
+    <ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" />
+  </WarmWorldGraphProvider>);
+  expect(screen.getByText("loading")).toBeTruthy();
+  expect(readGraph).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); });
+  expect(await screen.findByText("after save")).toBeTruthy();
+  await act(async () => { late("before save"); });
+  expect(screen.getByText("after save")).toBeTruthy();
   expect(readGraph).toHaveBeenCalledTimes(2);
 });

@@ -41,7 +41,13 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
       });
       return result;
     };
-    const readInitialGraph = () => warmRead && !warmRead.signal?.aborted ? warmRead.result : readGraph();
+    const changes = new Set<Promise<void>>();
+    function readInitialGraph(): GraphRead {
+      // A newly mounted Graph must not take a pre-commit promise while
+      // another visit is still confirming or recovering the operation.
+      if (changes.size) return Promise.all(changes).then(readInitialGraph);
+      return warmRead && !warmRead.signal?.aborted ? warmRead.result : readGraph();
+    }
     const rememberGraph = (graph: Awaited<GraphRead>, started: number) => {
       if (!lifetime.signal.aborted && generation === started) warmRead = { result: Promise.resolve(graph) };
     };
@@ -50,6 +56,9 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
       // from before and during the request, even when the response is lost.
       forgetGraph();
       const started = generation;
+      let release!: () => void;
+      const settled = new Promise<void>(resolve => { release = resolve; });
+      changes.add(settled);
       let snapshot: Awaited<GraphRead> | undefined;
       try {
         const result = await request();
@@ -59,6 +68,8 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
         const reusable = generation === started && !warmRead;
         forgetGraph();
         if (snapshot && reusable) rememberGraph(snapshot, generation);
+        changes.delete(settled);
+        release();
       }
     }
     const { confirmChange, readChange } = owned.api;
@@ -94,7 +105,8 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
 
   const initial = current?.worldId === worldId ? current.api.readInitialGraph : undefined;
   useEffect(() => {
-    if (warmOnEntry && !deferGraphWarmupForTiming) void initial?.();
+    // Speculative warmup can fail. A mounted Graph handles its own read errors.
+    if (warmOnEntry && !deferGraphWarmupForTiming) void initial?.().catch(() => undefined);
   }, [initial, warmOnEntry]);
 
   return <WarmWorldGraph.Provider value={current?.worldId === worldId ? current.api : null}>
