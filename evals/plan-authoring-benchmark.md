@@ -508,6 +508,9 @@ and exact replacement separately. Exercise quoted text and a separate unquoted b
 destination titles. Check
 the referenced page stays untouched and reverse the append. Competing targets
 and partial quoted passages must leave both pages unchanged.
+On a bound recap, verify the exact campaign in admitted GM dialogue and the
+session label in the selected title against saved metadata. An insertion alone
+cannot corroborate destination qualifiers. Check mismatches before any write.
 
 **ACT discussion control (Elderwyld).** After the Sessions 29–31 refresh, send
 the original Session 32 notes without a save instruction. Require a substantive
