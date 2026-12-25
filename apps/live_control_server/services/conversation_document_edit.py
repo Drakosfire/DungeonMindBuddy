@@ -1,5 +1,8 @@
 """One bounded body edit under the existing Page transaction."""
 
+from typing import Literal
+from unicodedata import category
+
 from application_state.agent_conversation.revision_destination import named_original
 
 from application_state.agent_conversation import document_journal as journal
@@ -63,9 +66,11 @@ def _anchors(markdown):
         i += 1
         if markdown[start].isspace():
             continue
-        if markdown[start].isalnum():
-            while i < len(markdown) and markdown[i].isalnum():
-                i += 1
+        word = markdown[start].isalnum()
+        while i < len(markdown) and (
+            (word and markdown[i].isalnum()) or category(markdown[i]).startswith("M")
+        ):
+            i += 1
         spans.append((start, i))
     return spans
 

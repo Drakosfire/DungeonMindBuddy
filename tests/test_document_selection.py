@@ -43,3 +43,9 @@ def test_ambiguous_text_still_needs_a_wider_selection():
 def test_adjacent_punctuation(operation, expected):
     source = "At dusk."
     assert select(source, operation=operation).apply(source, None)[0] == expected
+
+
+@pytest.mark.parametrize("word", ["cafe\u0301", "re\u0301cit"])
+def test_combining_marks_stay_with_the_word(word):
+    source = f"At {word}."
+    assert select(source).apply(source, None)[0] == "At dawn."
