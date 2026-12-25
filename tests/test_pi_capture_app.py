@@ -193,9 +193,9 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     summary = pc.verify(path, *args, **options)
     assert summary["events"][:2] == ["domain", "world"]
     assert summary["domain_provider_attempt_id"] != summary["opening_provider_attempt_id"]
-    assert summary["domain"] == "imagine"
+    assert summary["domain"] == ("change" if placement else "imagine")
     assert len(summary["domain_probabilities"]) == 7
-    assert summary["domain_probabilities"]["imagine"] == 1
+    assert summary["domain_probabilities"][summary["domain"]] == 1
     if evidence == "direct":
         from copy import deepcopy
         data = json.loads((path / "pi-capture.json").read_bytes())

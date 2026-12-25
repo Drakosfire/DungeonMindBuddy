@@ -423,7 +423,7 @@ class PlanJevDispatch:
         parent = self.parent
         if self.domain_evidence:
             parent = parent.model_copy(update={"request_id": self.domain_step.decision_request_id})
-        payload = parent.model_dump_json(by_alias=True, exclude={"parent_attempt_id", "scope_sha256"})
+        payload = parent.model_dump_json(by_alias=True, exclude={"parent_attempt_id", "scope_sha256", "domain_menu"})
         return sha256(payload.encode()).hexdigest()
 
     def world_menu(self):
@@ -460,6 +460,7 @@ class PlanJevDispatch:
             raise ValueError("Domain requires an unconsumed opening")
         ballot = copy(self)
         ballot._sdk_preparation = ExitStack()
+        ballot.parent = self.parent.model_copy(update={"domain_menu": "segmented_v1"})
         ballot.domain_step = "domain_v1"
         ballot._world_request = prepare_domain_v1(self._world_request)
         return ballot
@@ -807,6 +808,8 @@ class PlanJevDispatch:
                 self.domain_vote = bind_domain_v1(self.parent, self.prepared.body, raw)
                 self.domain_evidence = dict(domain_request_json=self.prepared.body.decode(), domain_response_json=raw)
                 return self.domain_vote
+            from application_state.agent_conversation.domain_menu import check_segment
+            check_segment(self.parent, self.domain_step, result)
             if type(self.authorization) is NativePlanAuthorScopeAuthorizedV1:
                 return self._acknowledge_author_scope(result, raw)
             preparation.enter_context(measure("controller_selection_preparation"))

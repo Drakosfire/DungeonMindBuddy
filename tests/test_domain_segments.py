@@ -22,6 +22,8 @@ def test_subset(domain):
     parent = ballot(domain, offers)
     snapshot = parent.model_dump()
     narrow = segment_action(parent,domain)
+    from application_state.agent_conversation.domain_menu import segment_action as runtime_segment
+    assert runtime_segment(parent, domain) == narrow
     work,scope = narrow.questions
     assert parent.model_dump() == snapshot and scope == parent.questions[1] and narrow.state == parent.state
     assert tuple(k for k in offers if k in work.options) == work.options == tuple(work.option_descriptions)

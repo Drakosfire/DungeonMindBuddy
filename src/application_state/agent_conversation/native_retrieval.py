@@ -633,6 +633,8 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(
             result, parent.revision_objective, capabilities=parent.capabilities):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
+    from .domain_menu import check_segment
+    check_segment(parent, auth.domain_step, result)
     selected = decode_selection(parent, result)
     from .jev_retrieval_contract import selected_draft_origin, selected_saved_origin, selected_world_action
     from .surface_action_catalog import graph_guidance, preview_capability

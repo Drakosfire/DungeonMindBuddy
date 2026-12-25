@@ -38,11 +38,14 @@ class Wire(httpx2.AsyncBaseTransport):
         body = json.loads(request.content)
         if list(body["questions"]) == ["domain"]:
             criteria = body["questions"]["domain"]["criteria"]
-            assert "make" in criteria
+            work = self.opening or self.selected
+            domain = ("make" if work in {"graph_create_and_connect", "graph_add"}
+                      else "understand" if work == "how_to_connect" else "change")
+            assert domain in criteria
             return httpx2.Response(200, request=request, json={"model": body["model"],
                 "usage": {"input_tokens": 80, "output_tokens": 10},
-                "answers": {"domain": {"type": "choice", "choice": "make", "confidence": 1,
-                    "probabilities": {k: float(k == "make") for k in criteria}}}})
+                "answers": {"domain": {"type": "choice", "choice": domain, "confidence": 1,
+                    "probabilities": {k: float(k == domain) for k in criteria}}}})
         if list(body["questions"]) == ["relationship_binding"]:
             question = body["questions"]["relationship_binding"]
             assert set(question["criteria"]) == {"matched", "clarify"}
@@ -68,7 +71,9 @@ class Wire(httpx2.AsyncBaseTransport):
             assert "cancel_connection" not in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             choices = {"operation": work, "requested_work": work, "source_scope": "exclude",
                        "source_use": "conversation_only", "source_need": "anchored"}
-            assert "graph_connect" in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
+            if "requested_work" in body["questions"]:
+                assert ("graph_connect" in body["questions"]["requested_work"]["criteria"]) == (
+                    work not in {"graph_create_and_connect", "graph_add", "how_to_connect"})
             return httpx2.Response(200, request=request, json={"model": body["model"],
                 "usage": {"input_tokens": 132, "output_tokens": 14},
                 "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
