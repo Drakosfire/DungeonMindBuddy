@@ -171,6 +171,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
 
             answer = getattr(scenario, "discussion_reply", "A bell rings beneath the river whenever a stranger lies.")
             segments = [dict(kind="discussion", text=answer)]
+            if getattr(scenario, "proposal_preview", False):
+                segments = [dict(kind="proposal", text=answer, label="invented_idea")]
             if getattr(scenario, "cite_preview", False):
                 segments[:0] = [dict(kind="related_page_claim", text=text, passage_id="p1.1")
                                 for text in (NEW, "The courier arrived at dawn.")]
@@ -1488,8 +1490,11 @@ def test_previous_edit_through_saved_preview(monkeypatch, mode):
             destination._verify_reads(pins, previous)
 
 
-@pytest.mark.parametrize(("preview_title", "cite"), [("Mirathorn", False), ("Maelthor", False), ("Mirathorn", True)])
-def test_edit_after_world_page_preview(chat, preview_title, cite, monkeypatch):
+@pytest.mark.parametrize(("preview_title", "cite", "proposal"), [
+    ("Mirathorn", False, False), ("Maelthor", False, False), ("Mirathorn", True, False),
+    ("Mirathorn", False, True), ("Maelthor", False, True), ("Mirathorn", True, True),
+])
+def test_edit_after_world_page_preview(chat, preview_title, cite, proposal, monkeypatch):
     from application_state.agent_conversation.types import NativeCorpusUnavailableV1
 
     def pages_only(world_id, *args, **kwargs):
@@ -1501,6 +1506,7 @@ def test_edit_after_world_page_preview(chat, preview_title, cite, monkeypatch):
     saved = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
     assert saved["saved_document"]
     chat.vote = "preview_document"
+    chat.proposal_preview = proposal
     chat.cite_preview = cite
     chat.preview_title = preview_title
     chat.included = []
@@ -1508,6 +1514,8 @@ def test_edit_after_world_page_preview(chat, preview_title, cite, monkeypatch):
     assert chat.included == [preview_title]
     if cite:
         assert NEW in preview["assistant_text"]
+    if cite or proposal:
+        chat.proposal_preview = False
         chat.cite_preview = False
         chat.vote = "discuss"
         preview = chat.discuss(preview, "Actually I prefer noon to dawn.")
