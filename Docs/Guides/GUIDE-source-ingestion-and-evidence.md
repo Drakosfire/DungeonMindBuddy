@@ -126,12 +126,12 @@ displayed predicate in the requested direction, using the same label as
 the full Graph catalogue. The result reports whether that link already
 exists. It cannot confirm a pending save or authorize a new one.
 
-## Preparing a standalone Add or Connect on records
+## Preparing an Add or Connect on records
 
 The internal [preparation service](../../apps/live_control_server/services/native_graph_record_prepare.py)
 runs inside the actor and World's locked App journal transaction. Call it
 only on a registered record World for a standalone creation, a directed
-link or an exact retry before review. Route existing reviews and terminal
+link, a single creation with a relationship or an exact retry before review. Route existing reviews and terminal
 rows to operation lookup. After checking the operation ID, Buddy chooses
 the writer for the authorized World. A selection failure stops the request.
 Existing snapshot reviews keep their original codec.
@@ -146,7 +146,14 @@ visibility and duplicates at the exact source revision before saving
 the review. An endpoint can lose its last visible source without a
 revision change. Recheck visibility before showing the endpoint IDs
 again on a saved review. The managed service uses this path for standalone
-Add and Connect. A combined creation with a relationship is separate.
+Add and Connect.
+
+For a single combined creation, the internal service validates the new
+object kind and checks the existing endpoint before reservation and again
+at the source revision. Only that endpoint and the new evidence may be
+requested by WorldKeeper. The direction is part of the saved request.
+A chained creation needs its own recovery binding and cannot use this
+path. The managed route for combined creation is unchanged.
 
 Buddy saves the request and any worker recovery pointer together, then
 checkpoints the uncertain outcome before source dispatch. On retry,

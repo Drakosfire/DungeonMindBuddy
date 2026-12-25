@@ -233,7 +233,7 @@ def _public_record_route(flow, monkeypatch):
     monkeypatch.setattr(commit, "read_record_head_if_active", select)
 
 
-def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
+def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
     from dungeonmind.application.vnext.native_source_admission import (
         plan_source_record_revision,
     )
@@ -272,7 +272,7 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
 
     def read(db, *, space_id, expected_revision_id, authorize):
         assert authorize(None, case.space, expected_revision_id)
-        if connect and flow.receipt:
+        if (connect or connected) and flow.receipt:
             flow.head.revision_id = flow.child.revision_id
         assert expected_revision_id in (None, flow.head.revision_id)
         return flow.head
@@ -321,6 +321,12 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
             frozenset(),
             evidence_ref_ids,
         )
+        if connected:
+            assert entity_ids == {"entity:A"}
+            assert not authorize(None, replace(selected, entity_ids=frozenset()))
+            assert not authorize(
+                None, replace(selected, entity_ids=entity_ids | {"entity:B"})
+            )
         assert authorize(None, selected) and source.authorize(None, source.request)
         return RecordPreparation(
             flow.child,
@@ -340,7 +346,17 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
     )
     principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
     _public_record_route(flow, monkeypatch)
-    result = graph.prepare(request, principal)
+    if connected:
+        with flow.store.atomic():
+            result = service.prepare_record_change(
+                request,
+                principal,
+                store=flow.store,
+                bound=flow.current,
+                database="database",
+            )
+    else:
+        result = graph.prepare(request, principal)
     assert result["status"] == "prepared"
     review = service.recovery.reopen_record_review(
         flow.saved(),
@@ -1455,3 +1471,87 @@ def test_conversation_duplicate_uses_admitted_endpoints_without_canvas(
     assert result["status"] == "already_exists" and "graph" not in result
     assert "select" in link.seen and link.saved() is None
     assert {"turn", "checkpoint", "pin", "publish"}.isdisjoint(link.seen)
+
+
+@pytest.fixture
+def connected(link, monkeypatch):
+    link.request = graph.NativeGraphExplorerCreateAndConnectRequest(
+        **(link.request.model_dump() | {"kind": "create_and_connect"}),
+        existing_id="entity:A",
+        predicate=" visited ",
+        new_object_end="source",
+    )
+    link.endpoints.entity_ids = frozenset({"entity:A"})
+
+    def select(db, *, request, entity_ids, authorize, **kwargs):
+        assert entity_ids == {"entity:A"} and authorize(None, entity_ids, request)
+        assert not authorize(None, entity_ids | {"entity:B"}, request)
+        link.seen.append(request.revision_id)
+        return link.endpoints
+
+    def review(db, source, pin, receipt, payload, *args):
+        assert payload["existing_id"] == "entity:A"
+        assert payload["predicate"] == "visited"
+        link.seen.append("review")
+        return {"review": "combined"}
+
+    monkeypatch.setattr(service.admission, "_read_endpoints", select)
+    monkeypatch.setattr(service, "_review", review)
+    return link
+
+
+@pytest.mark.parametrize("end", ["source", "target"])
+def test_connected_review_reopens_with_one_existing_endpoint(
+    connected, monkeypatch, end
+):
+    connected.request = connected.request.model_copy(update={"new_object_end": end})
+    _prepare_worldkeeper(connected, monkeypatch, connected=True)
+    assert connected.review.expected_parent_revision_id == connected.child.revision_id
+    assert connected.saved()["request"]["new_object_end"] == end
+    assert connected.seen.count(connected.child.revision_id) == 1
+
+
+def test_connected_lost_source_reply_does_not_repeat_write(connected):
+    connected.lost = True
+    assert connected.run(connected.request)["status"] == "prepared"
+    seen = connected.seen
+    assert seen.index("rev:1") < seen.index("turn") < seen.index("publish")
+    assert seen.index("publish") < seen.index("review") < seen.index("rev:source")
+    assert seen.count("publish") == 1
+    with pytest.raises(graph.NativeGraphExplorerError) as exc:
+        connected.run(connected.request.model_copy(update={"new_object_end": "target"}))
+    assert exc.value.code == "operation_id_conflict"
+
+
+def test_connected_requires_visible_endpoint_before_reservation(connected):
+    connected.endpoints.entity_ids = frozenset()
+    with pytest.raises(graph.NativeGraphExplorerError) as exc:
+        connected.run(connected.request)
+    assert exc.value.code == "unknown_endpoint"
+    assert connected.saved() is None and "publish" not in connected.seen
+
+
+def test_connected_rechecks_visibility_at_source_revision(connected, monkeypatch):
+    review = service._review
+
+    def withdrawn(*args):
+        result = review(*args)
+        connected.endpoints.entity_ids = frozenset()
+        return result
+
+    monkeypatch.setattr(service, "_review", withdrawn)
+    assert connected.run(connected.request)["code"] == "stale_revision"
+    assert connected.saved()["prepared"] is None
+    assert connected.seen.count("publish") == 1
+
+
+def test_connected_rejects_chained_operations_before_reservation(connected):
+    chained = graph.ChainedCreation(
+        **connected.request.model_dump(),
+        next_operation_id=str(uuid4()),
+        next_target_id="entity:B",
+        next_predicate="knows",
+    )
+    with pytest.raises(ValueError, match="single connected creation"):
+        connected.run(chained)
+    assert connected.saved() is None and "publish" not in connected.seen

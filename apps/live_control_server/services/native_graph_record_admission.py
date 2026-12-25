@@ -59,6 +59,11 @@ class RecordCreateContext(RecordWriteContext):
 
 
 @dataclass(frozen=True)
+class RecordConnectedContext(RecordWriteContext):
+    """A new object linked to one existing, visible endpoint."""
+
+
+@dataclass(frozen=True)
 class RecordLinkContext(RecordWriteContext):
     already_connected: bool
 
@@ -171,11 +176,47 @@ def inspect_record_link(
     graph._require_gm(principal)
     if not isinstance(request, graph.NativeGraphExplorerConnectRequest):
         raise ValueError("standalone Graph link required")
+    head, domain, profile, payload, value = _inspect_endpoints(
+        request,
+        principal,
+        bound,
+        database,
+        resuming=resuming,
+        ids=frozenset((request.source_id, request.target_id)),
+    )
+    return RecordLinkContext(
+        head, domain, profile, graph._existing_edge(payload, value)
+    )
+
+
+def inspect_record_connected(
+    request: graph.NativeGraphExplorerCreateAndConnectRequest,
+    *,
+    principal: graph.NativeGraphPrincipal,
+    bound: dict,
+    database,
+    resuming: bool = False,
+) -> RecordConnectedContext:
+    """Check the object kind and the visible endpoint of a single creation."""
+    graph._require_gm(principal)
+    if type(request) is not graph.NativeGraphExplorerCreateAndConnectRequest:
+        raise ValueError("single connected creation required")
+    head, domain, profile, _, _ = _inspect_endpoints(
+        request,
+        principal,
+        bound,
+        database,
+        resuming=resuming,
+        ids=frozenset((request.existing_id,)),
+    )
+    return RecordConnectedContext(head, domain, profile)
+
+
+def _inspect_endpoints(request, principal, bound, database, *, resuming, ids):
     bound = dict(bound)
     payload, head, domain, profile = _inspect_head(
         request, principal, bound, database, resuming=resuming
     )
-    ids = frozenset((request.source_id, request.target_id))
     projection = build_dungeonbuddy_projection_request(
         DungeonBuddyVNextProjectionInput(
             world_id=head.space_id,
@@ -231,9 +272,7 @@ def inspect_record_link(
         }
     }
     graph._validate_write_capability(payload, value)
-    return RecordLinkContext(
-        head, domain, profile, graph._existing_edge(payload, value)
-    )
+    return head, domain, profile, payload, value
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-"""Prepare a named object or a directed link on a registered record World under the App journal lock."""
+"""Prepare a named object, a directed link or both on a registered record World under the App journal lock."""
 
 from __future__ import annotations
 
@@ -74,11 +74,12 @@ def _review(database, source, pin, receipt, payload, principal, bound, context):
     (binding,) = receipt.bindings
     parent = receipt.publication_receipt.published_revision_id
     space = bound["native_world_id"]
-    endpoints = (
-        frozenset((payload["source_id"], payload["target_id"]))
-        if payload["kind"] == "connect"
-        else frozenset()
-    )
+    if payload["kind"] == "connect":
+        endpoints = frozenset((payload["source_id"], payload["target_id"]))
+    elif payload["kind"] == "create_and_connect":
+        endpoints = frozenset((payload["existing_id"],))
+    else:
+        endpoints = frozenset()
     lookup = AddLookup(
         space, parent, endpoints, frozenset(), frozenset({binding.evidence_ref_id})
     )
@@ -129,8 +130,13 @@ def _review(database, source, pin, receipt, payload, principal, bound, context):
 
 def link_available(request, parent, principal, bound, database):
     """Verify current admission at the exact revision produced by the source."""
+    inspect = (
+        admission.inspect_record_connected
+        if type(request) is graph.NativeGraphExplorerCreateAndConnectRequest
+        else admission.inspect_record_link
+    )
     try:
-        selected = admission.inspect_record_link(
+        selected = inspect(
             request.model_copy(update={"expected_revision_id": parent}),
             principal=principal,
             bound=bound,
@@ -140,7 +146,10 @@ def link_available(request, parent, principal, bound, database):
         if exc.code in ("stale_revision", "unknown_endpoint"):
             return False
         raise
-    return not selected.already_connected
+    return (
+        isinstance(selected, admission.RecordConnectedContext)
+        or not selected.already_connected
+    )
 
 
 def _stale(store, operation):
@@ -164,8 +173,12 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
         inspect = admission.inspect_record_create
     elif type(request) is graph.NativeGraphExplorerConnectRequest:
         inspect = admission.inspect_record_link
+    elif type(request) is graph.NativeGraphExplorerCreateAndConnectRequest:
+        inspect = admission.inspect_record_connected
     else:
-        raise ValueError("expected a standalone Graph Add or Connect")
+        raise ValueError(
+            "expected a standalone Graph Add or Connect or a single connected creation"
+        )
     bound = dict(bound)
     graph._require_access(principal, request.managed_world_id)
     if (store.principal_subject, store.managed_world_id) != (
@@ -238,9 +251,9 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
 
     parent = receipt.publication_receipt.published_revision_id
     # Existence in the prepared plan alone cannot prove current visibility.
-    if isinstance(context, admission.RecordLinkContext) and not link_available(
-        request, parent, principal, bound, database
-    ):
+    if isinstance(
+        context, (admission.RecordLinkContext, admission.RecordConnectedContext)
+    ) and not link_available(request, parent, principal, bound, database):
         return _stale(store, operation)
     store.mark_prepared(
         operation,
