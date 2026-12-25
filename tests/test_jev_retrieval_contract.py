@@ -1635,11 +1635,11 @@ class ToolArgumentOwnership(unittest.TestCase):
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
 
-    def test_previous_recap_qualifiers_have_a_typed_source(self):
-        from apps.live_control_server.services.conversation_document_edit import PreviousRecapArguments, _schema
-        schema = _schema(PreviousRecapArguments)
+    def test_resolved_recap_qualifiers_have_a_typed_source(self):
+        from apps.live_control_server.services.conversation_document_edit import RecapEditArguments, _schema
+        schema = _schema(RecapEditArguments)
         self.assertIn("destination_source", schema["required"])
-        self.assertEqual(schema["properties"]["destination_source"]["enum"], ["instruction", "receipt"])
+        self.assertEqual(schema["properties"]["destination_source"]["enum"], ["instruction", "document"])
         self.assertNotIn("destination_source", _schema()["properties"])
 
     def test_competing_titles_use_literal_append_arguments(self):

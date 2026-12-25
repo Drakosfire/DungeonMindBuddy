@@ -71,8 +71,8 @@ class EditArguments(PatchFields):
     background_campaigns: list[str]
 
 
-class PreviousRecapArguments(EditArguments):
-    destination_source: Literal["instruction", "receipt"]
+class RecapEditArguments(EditArguments):
+    destination_source: Literal["instruction", "document"]
 
 
 def _anchors(markdown):
@@ -119,7 +119,7 @@ def _schema(contract=EditArguments):
     return schema
 
 
-def _matches_destination(patch, page, token, requests, campaigns, *, verified_previous):
+def _matches_destination(patch, page, token, requests, campaigns):
     if not token:
         for request in requests[1:]:
             ids = create._series_ids(request, campaigns)
@@ -134,18 +134,19 @@ def _matches_destination(patch, page, token, requests, campaigns, *, verified_pr
         ids.update(key for key in campaigns if create._mentioned(request, key))
         if ids.difference(patch.background_campaigns, {meta.recap_campaign_id}):
             return False
-    if (isinstance(patch, PreviousRecapArguments) and patch.destination_source == "instruction"
+    if (isinstance(patch, RecapEditArguments) and patch.destination_source == "instruction"
             and patch.campaign is None and patch.session is None):
         return False
-    # A previous-result receipt already pins the page and its metadata before
-    # inference. An exact echo adds no new destination or write authority.
-    if patch.campaign is not None and not verified_previous and not any(
+    # Only the single verified page contract can inherit metadata. A
+    # competing-title selection never saw a page and cannot use this proof.
+    inherited = isinstance(patch, RecapEditArguments) and patch.destination_source == "document"
+    if patch.campaign is not None and not inherited and not any(
             create._mentioned(request, patch.campaign) for request in requests):
         return False
     if patch.campaign is not None and patch.campaign != meta.recap_campaign_id:
         return False
     if patch.session is not None or patch.session_literal is not None:
-        echo = verified_previous and patch.session_literal == str(meta.recap_session)
+        echo = inherited and patch.session_literal == str(meta.recap_session)
         if patch.session != meta.recap_session or not (echo or create._session_supported(patch, requests)):
             return False
     return True
@@ -334,12 +335,12 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 "Do not apply a change meant for a different page."
             )
         contract = EditArguments
-        if kind == "previous" and token and not pending and decision is None:
-            contract = PreviousRecapArguments
+        if token:
+            contract = RecapEditArguments
             instructions += (
                 " Set destination_source to instruction if the GM specifies a campaign or session "
-                "for the edit, even when it conflicts with document. Copy only those supplied qualifiers. "
-                "Use receipt for an unqualified reference to the previous result. Leave its qualifiers null."
+                "in the current or pending edit, even if it conflicts with document. Copy only those qualifiers. "
+                "Use document when neither instruction specifies a campaign or session. Leave both qualifiers null."
             )
         args, patch = await create.resolve_arguments(action, context, instructions=instructions,
             document_writer=adapter.budget["providerRoles"]["writer"],
@@ -360,9 +361,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 return ask_title(_EditQuestion.SEPARATE_TITLE)
             selector = "previous"
     requests = [turn.user_text, *pending]
-    if not _matches_destination(args, page, token, requests, campaigns,
-                                verified_previous=isinstance(args, PreviousRecapArguments)
-                                and args.destination_source == "receipt" and args.target == "previous"):
+    if not _matches_destination(args, page, token, requests, campaigns):
         if not token:
             return "That document has no matching campaign and session binding. I left it unchanged.", None
         return "That recap doesn’t match the campaign or session. I left it unchanged.", None
