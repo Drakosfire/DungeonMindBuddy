@@ -25,7 +25,7 @@ NEW = "The courier reached the crossing at dawn."
 
 
 @pytest.fixture
-def chat(application_state_dsn, tmp_path, monkeypatch):
+def chat(application_state_dsn, tmp_path, monkeypatch, request):
     service = AgentConversationService()
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     monkeypatch.setattr(agent, "_conversation_service", lambda _: service)
@@ -44,7 +44,14 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
         save_page(tmp_path, page.document_id, body)
         return page.document_id
 
-    doc = add("Mirathorn", OLD)
+    if getattr(request, "param", None) == "plain":
+        page = create_page_fixture(tmp_path, world_id=WORLD, campaign_id=WORLD, title="Mirathorn",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+            require_processing_intent=True, authority_state="draft", visibility_state="internal")
+        doc = page.document_id
+        save_page(tmp_path, doc, OLD)
+    else:
+        doc = add("Mirathorn", OLD)
     unrelated = add("Maelthor", "Keep the lantern lit.")
     calls = []
     scenario = SimpleNamespace(preview=False, answer="excerpt_1", replacement=NEW, calls=calls,
@@ -1951,3 +1958,31 @@ def test_single_named_campaign_speaker(chat, monkeypatch, speaker):
         assert chat.read().markdown == NEW
         chat.undo(result)
         assert chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+@pytest.mark.parametrize("changed", [False, True])
+def test_plain_original_preview_apply_undo(chat, changed):
+    def current(expected):
+        page = pages.snapshot_page(chat.doc, world_id=WORLD)
+        assert page.metadata.document_class is None and page.require_processing_intent
+        assert page.committed_revision.markdown == expected
+        return page.page.object_revision
+
+    before = current(OLD)
+    chat.preview = True
+    saved = chat.post("workspace", "Preview only. " + MESSAGE)
+    assert "user_question" in saved, saved["assistant_text"]
+    assert NEW in saved["user_question"]["preview"]
+    assert current(OLD) == before
+    if changed:
+        chat.save(OTHER)
+    applied = chat.post("build", "Apply", previous=saved, answer=dict(action="apply"))
+    if changed:
+        assert "saved_passage" not in applied and current(OTHER) == before + 1
+        return
+    assert applied["saved_passage"]["document_id"] == chat.doc
+    assert applied["saved_passage"]["change"]["after"] == NEW
+    assert current(NEW) == before + 1
+    assert chat.undo(applied) == chat.undo(applied)
+    assert current(OLD) == before + 2

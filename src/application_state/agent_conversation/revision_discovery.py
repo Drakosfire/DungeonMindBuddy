@@ -170,18 +170,18 @@ def direct_page_leads(conn, world_id, search):
         return "discovery_required"
     if len(words) > 1024:
         return "discovery_limit"
-    titles = pages.saved_prose_titles(conn, world_id)
+    titles = pages.saved_prose_titles(conn, world_id, direct=True)
     named = {key for key, label in title_labels(titles).items() if not words.isdisjoint(terms(label))}
     if len(named) > MAX_REVISION_LEADS:
         return "discovery_limit"
-    matches = pages.search_saved_prose(conn, world_id, words, tokenize=terms, limit=MAX_REVISION_LEADS)
+    matches = pages.search_saved_prose(conn, world_id, words, tokenize=terms, limit=MAX_REVISION_LEADS, direct=True)
     if matches is None:
         return "discovery_limit"
     candidates = dict(matches)
     if len(named | candidates.keys()) > MAX_REVISION_LEADS:
         return "discovery_limit"
     for key in sorted(named - candidates.keys()):
-        saved = pages.saved_prose_snapshot(conn, key, world_id=world_id)
+        saved = pages.saved_prose_snapshot(conn, key, world_id=world_id, direct=True)
         if not saved or saved.title != titles[key] or saved.recap_session is not None:
             return "stale"
         candidates[key] = saved
@@ -190,7 +190,7 @@ def direct_page_leads(conn, world_id, search):
                      set(terms(saved.markdown)) if key in named else words)])
                    for key, saved in candidates.items())
     if isinstance(leads, RevisionLeads):
-        return leads.model_copy(update={"page_catalog_sha256": pages.prose_catalog_digest(conn, world_id)})
+        return leads.model_copy(update={"page_catalog_sha256": pages.prose_catalog_digest(conn, world_id, direct=True)})
     return leads
 
 

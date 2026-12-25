@@ -26,7 +26,8 @@ def discover(monkeypatch):
         searches[uuid4()] = (catalog, {"section": {"courier"}})
         return key
 
-    def read(conn, key, *, world_id):
+    def read(conn, key, *, world_id, direct=False):
+        assert not direct, "Historical discovery must keep its original scope"
         assert world_id == "river"
         reads.append(key)
         return saved.get(key)

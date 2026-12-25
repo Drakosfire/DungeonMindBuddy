@@ -777,7 +777,7 @@ _PROSE_FIELDS = """
            (draft.work_object_id IS NOT NULL AND draft.markdown IS DISTINCT FROM revision.markdown) AS dirty,
            revision.markdown, revision.content_sha256
 """
-# Keep plain saved page lookup separate from original-passage edits.
+# Enrolled Build pages can be saved before the GM selects a processing type.
 _SAVED_READ_CLASS = """
     AND (metadata.document_class <> ''
          OR (metadata.document_class IS NULL AND metadata.require_processing_intent))
@@ -798,21 +798,27 @@ _COMMITTED_PROSE_SCOPE = """
 
 
 _PROSE_SCOPE = _COMMITTED_PROSE_SCOPE + " AND metadata.document_class <> '' "
-_PROSE_SEARCH_SCOPE = _PROSE_SCOPE + """
-    AND metadata.recap_session IS NULL
-    AND metadata.visibility_state IN ('internal', 'player_safe')
-"""
 
 
-def saved_prose_titles(conn, world_id):
+def _passage_scope(*, direct):
+    # Owner-directed corrections can use the same committed plain pages as
+    # World reads. Historical citation/offer flows retain their typed scope.
+    scope = _COMMITTED_PROSE_SCOPE + _SAVED_READ_CLASS if direct else _PROSE_SCOPE
+    return scope + """
+        AND metadata.recap_session IS NULL
+        AND metadata.visibility_state IN ('internal', 'player_safe')
+    """
+
+
+def saved_prose_titles(conn, world_id, *, direct=False):
     """Read titles only, within the same scope as original page discovery."""
-    return dict(conn.execute("SELECT page.work_object_id, page.title " + _PROSE_SEARCH_SCOPE, (world_id,)))
+    return dict(conn.execute("SELECT page.work_object_id, page.title " + _passage_scope(direct=direct), (world_id,)))
 
 
-def prose_catalog_digest(conn, world_id):
+def prose_catalog_digest(conn, world_id, *, direct=False):
     """A new, changed or withdrawn page can change which originals compete."""
     rows = conn.execute("SELECT page.work_object_id, page.current_revision_id, page.object_revision "
-                        + _PROSE_SEARCH_SCOPE + " ORDER BY page.work_object_id", (world_id,))
+                        + _passage_scope(direct=direct) + " ORDER BY page.work_object_id", (world_id,))
     return sha256_utf8("\n".join(f"{page}:{revision}:{number}" for page, revision, number in rows))
 
 
@@ -822,10 +828,11 @@ def _checked_prose(row):
     return SavedProseSnapshot.model_validate(row)
 
 
-def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str) -> SavedProseSnapshot | None:
+def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str, direct=False) -> SavedProseSnapshot | None:
     """One statement keeps the saved text and both revision counters coherent at READ COMMITTED."""
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(_PROSE_FIELDS + _PROSE_SCOPE + " AND page.work_object_id = %s", (world_id, document_id))
+        scope = _passage_scope(direct=True) if direct else _PROSE_SCOPE
+        cur.execute(_PROSE_FIELDS + scope + " AND page.work_object_id = %s", (world_id, document_id))
         row = cur.fetchone()
     return None if row is None else _checked_prose(row)
 
@@ -867,7 +874,7 @@ def saved_paragraph_matches(world_id, revisions, words, *, recaps=None):
         return {key: hits for key, revision, hits in rows if hits and revisions[key] == revision}
 
 
-def search_saved_prose(conn, world_id, words, *, tokenize, limit):
+def search_saved_prose(conn, world_id, words, *, tokenize, limit, direct=False):
     """Stream potential matches. Only Buddy's tokenizer determines eligibility."""
     if not words:
         return []
@@ -877,7 +884,7 @@ def search_saved_prose(conn, world_id, words, *, tokenize, limit):
     matches = []
     with conn.cursor(name="revision_" + uuid4().hex, row_factory=dict_row) as cur:
         cur.itersize = 4
-        cur.execute(_PROSE_FIELDS + _PROSE_SEARCH_SCOPE + """
+        cur.execute(_PROSE_FIELDS + _passage_scope(direct=direct) + """
             AND (octet_length(revision.markdown) <> char_length(revision.markdown)
                  OR revision.markdown COLLATE "C" ILIKE ANY (%s::text[]))
             ORDER BY page.work_object_id

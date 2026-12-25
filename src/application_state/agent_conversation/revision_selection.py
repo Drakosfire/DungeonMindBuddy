@@ -93,12 +93,12 @@ def validate_selection_history(execution):
             raise ValueError("An unfinished revision ballot cannot be bypassed")
 
 
-def current_passages(conn, world_id, leads):
+def current_passages(conn, world_id, leads, *, direct=False):
     from application_state.content.pages import saved_prose_snapshot
     pages, passages = {}, {}
     for i, ref in enumerate(leads.passages, 1):
         if ref.document_id not in pages:
-            pages[ref.document_id] = saved_prose_snapshot(conn, ref.document_id, world_id=world_id)
+            pages[ref.document_id] = saved_prose_snapshot(conn, ref.document_id, world_id=world_id, direct=direct)
         saved = pages[ref.document_id]
         if saved is None or saved.recap_session is not None:
             return "unavailable"
