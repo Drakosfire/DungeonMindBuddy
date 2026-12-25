@@ -2018,3 +2018,26 @@ def test_plain_original_direct_commit(chat, tmp_path, competitor):
     assert ("saved_passage" in saved) == (not competitor)
     page = pages.snapshot_page(chat.doc, world_id=WORLD)
     assert page.committed_revision.markdown == (OLD if competitor else NEW)
+
+
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_passage_search_clarification(chat, incomplete):
+    from application_state.agent_conversation.revision_destination import MAX_REVISION_LEADS
+
+    before = chat.read()
+    if incomplete:
+        for number in range(MAX_REVISION_LEADS + 1):
+            chat.add(f"Dispatch {number}", "The courier waited.")
+    prior = chat.discuss(None, "Tell me about the courier." if incomplete else "Tell me about unicorns.")
+    chat.preview = True
+    chat.calls.clear()
+    result = chat.post("workspace", "Preview a correction. Arrival was dawn.", previous=prior)
+    assert result["assistant_text"] == ("Which page should I search for the original passage?" if incomplete
+        else "I couldn’t find the original account. Which page tells that story?")
+    assert chat.calls == [("domain",), ("requested_work", "source_scope")]
+    assert chat.read() == before
+    follow = chat.post("build", "Mirathorn", previous=result)
+    assert chat.input["original_paragraph"] == OLD
+    assert chat.input["completed_exchanges"][-1]["earlier_request"] == "Preview a correction. Arrival was dawn."
+    assert NEW in follow["user_question"]["preview"]
+    assert chat.read() == before
