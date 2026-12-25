@@ -367,3 +367,24 @@ links keep their original `graph_sha256`. A record link has
 `record_header_sha256` instead. The original v1 receipt still requires
 the original graph digest and parent. Reading intervening links does not
 require reconstructing their graphs.
+
+## Reviewing a saved proposal after another edit
+
+The [proposal service](../../apps/live_control_server/services/source_statement_proposals.py)
+reopens the extraction revision under the current reader's authority. It
+reconstructs the original domain and profile references, including their
+schema versions, from that admitted revision. The proposal still needs the
+authorized name catalog. Reopening it does not require a second snapshot
+for those references.
+
+A review uses the same verified extraction and checks the path back from
+the proposed parent using publication headers on record storage. A valid
+path proves descent only. Statement preparation still checks the current
+parent, the selected evidence and the exact change. Buddy checks access
+and the World binding again before saving a new decision. Replaying the
+same decision reopens the original evidence and returns the stored packet
+without a new generation or publication. A changed intent or unavailable
+source prevents replay.
+
+These read checks do not enable preparation or publication of new
+record-backed statements.

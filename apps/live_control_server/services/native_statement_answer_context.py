@@ -128,8 +128,8 @@ def _publication_links(repo, space, revision_id, child):
         cursor = row["parent_revision_id"]
 
 
-def _ancestry(repo, space, revision_id, receipt):
-    child = receipt["published_revision_id"]
+def publication_path(repo, space, revision_id, child):
+    """Verify every link between an admitted selection and its required ancestor."""
     rows, seen, cursor = [], set(), revision_id
     for row in _publication_links(repo, space, revision_id, child):
         if (cursor is None or cursor in seen or row["space_id"] != space
@@ -140,7 +140,13 @@ def _ancestry(repo, space, revision_id, receipt):
         cursor = row["parent_revision_id"]
     if not rows or rows[-1]["revision_id"] != child:
         raise ValueError("Read revision is not descended from publication")
-    if (receipt["space_id"] != space or cursor != receipt["expected_parent_revision_id"]
+    return rows
+
+
+def _ancestry(repo, space, revision_id, receipt):
+    rows = publication_path(repo, space, revision_id, receipt["published_revision_id"])
+    if (receipt["space_id"] != space
+            or rows[-1]["parent_revision_id"] != receipt["expected_parent_revision_id"]
             or not rows[-1].get("graph_sha256")
             or rows[-1].get("graph_sha256") != receipt["graph_payload_sha256"]):
         raise ValueError("Native original receipt/header differs")

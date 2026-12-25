@@ -3,6 +3,9 @@
 from hashlib import sha256
 
 from dungeonmind.application.vnext import EntityReadService, open_admitted_native_text
+from dungeonmind.contracts.semantic_profile import SemanticProfileRef
+from dungeonmind.contracts.vnext.domain import DomainContractRef
+from dungeonmind.domain.errors import PersistenceIntegrityError
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 
@@ -24,6 +27,7 @@ from graph_memory.extraction.qualified_statement_proposals import (
 from graph_memory.extraction.statement_source_catalog import CONTRACT, catalog
 
 from . import source_statements as statements
+from .native_statement_answer_context import publication_path
 
 MODEL = "gpt-6-luna"
 SCHEMA_NAME = "qualified_source_propositions_v3"
@@ -63,9 +67,20 @@ def _acquire(request, principal):
         raise ValueError("Managed World binding differs from request")
     repo = statements.native.repository()
     space = bound["native_world_id"]
-    read, access, _, _ = statements._context(
-        repo, space, request.read_revision_id, request.campaign_id
-    )
+    try:
+        read, access, _, _ = statements._context(
+            repo, space, request.read_revision_id, request.campaign_id
+        )
+    except (PersistenceIntegrityError, PermissionError) as exc:
+        raise ValueError("Proposal revision unavailable") from exc
+    identity = access.parsed.identity
+    pin = (space, request.read_revision_id)
+    if (
+        (access.space_id, access.revision_id) != pin
+        or (identity.space_id, identity.revision_id) != pin
+        or read.parsed.identity != identity
+    ):
+        raise ValueError("Proposal revision differs from selected World or revision")
     opened = open_admitted_native_text(access, request.evidence_ref_id)
     if opened.status != "available" or opened.body_sha256 != request.source_sha256:
         raise ValueError("Admitted source is unavailable or changed")
@@ -98,14 +113,18 @@ def _acquire(request, principal):
                     "completeness": jsonable_encoder(admitted.completeness),
                 }
             )
-    snapshot = repo.get_revision(space, request.read_revision_id)
+    # The saved packet includes the schema versions omitted by parsed references.
     authority = {
         "binding": {
             key: bound[key]
             for key in ("managed_world_id", "native_world_id", "binding_version")
         },
-        "domain": jsonable_encoder(snapshot.revision.domain_contract_ref),
-        "profile": jsonable_encoder(snapshot.revision.semantic_profile_ref),
+        "domain": DomainContractRef.model_validate(
+            identity.domain_contract_ref, from_attributes=True
+        ).model_dump(mode="json"),
+        "profile": SemanticProfileRef.model_validate(
+            identity.semantic_profile_ref, from_attributes=True
+        ).model_dump(mode="json"),
     }
     packet = {
         "source": body,
@@ -144,6 +163,8 @@ def _acquire(request, principal):
             "end_byte": sibling.span_end_byte,
             "span_sha256": sibling.span_sha256,
         })
+    if statements.native.binding(request.managed_world_id) != bound:
+        raise ValueError("World binding changed while reading proposal evidence")
     return repo, space, packet, extents
 
 
@@ -188,13 +209,13 @@ def _view(record, extents):
     return {**record, "review_eligibility": eligibility}
 
 
-def get(operation_id, world, principal):
+def _load_proposal(operation_id, world, principal):
     require_native_graph_gm(principal)
     record = store.read(operation_id, principal.subject, world)
     if record is None:
         raise ApplicationStateNotFoundError("Proposal operation is unavailable")
     request = ProposalRequest.model_validate_json(canonical(record["intent"]))
-    _, _, material, extent = _acquire(request, principal)
+    repo, space, material, extent = _acquire(request, principal)
     saved = record["input"]
     if record["state"] == "failed":
         if "contract" not in saved:
@@ -232,7 +253,11 @@ def get(operation_id, world, principal):
         and parse(record["raw_output"], saved["source_catalog"]) != record["result"]
     ):
         raise ValueError("Retained proposal output changed")
-    return _view(record, extent)
+    return _view(record, extent), repo, space, material
+
+
+def get(operation_id, world, principal):
+    return _load_proposal(operation_id, world, principal)[0]
 
 
 async def produce(request, principal, *, transport=None):
@@ -431,22 +456,16 @@ async def produce(request, principal, *, transport=None):
 
 
 def _ancestry(repo, space, original, selected):
-    seen, cursor = set(), selected
-    while cursor is not None:
-        if cursor == original:
-            return
-        if cursor in seen:
-            raise ValueError("Native ancestry cycle")
-        seen.add(cursor)
-        snapshot = repo.get_revision(space, cursor)
-        if snapshot is None:
-            break
-        cursor = snapshot.revision.parent_revision_id
-    raise ValueError("Review parent does not descend from extraction revision")
+    if selected == original:
+        return  # The extraction revision has already been admitted.
+    try:
+        publication_path(repo, space, selected, original)
+    except PermissionError as exc:
+        raise ValueError("Review ancestry unavailable") from exc
 
 
 def review(operation_id, world, request, principal):
-    record = get(operation_id, world, principal)
+    record, repo, space, material = _load_proposal(operation_id, world, principal)
     intent = {
         "proposal_id": request.proposal_id,
         "selection": request.selection.model_dump(
@@ -487,7 +506,6 @@ def review(operation_id, world, request, principal):
     )
     if proposal is None:
         raise ValueError("Unknown source proposal")
-    repo, space, material, _ = _acquire(extraction, principal)
     if selected.source_evidence_extension_id is None:
         if selected.source_admission_id != extraction.source_admission_id:
             raise ValueError("Review changed the extraction source admission")
@@ -534,5 +552,13 @@ def review(operation_id, world, request, principal):
     }
     from apps.live_control_server.services.hosted_native_graph_access import require_explorer_access
 
-    saved = store.change(record, review=decision, authorize=lambda: require_explorer_access(principal, world))
+    def authorize_review():
+        require_explorer_access(principal, world)
+        current = statements.native.binding(world)
+        if any(current.get(k) != v for k, v in material["authority"]["binding"].items()):
+            raise ValueError("World binding changed during proposal review")
+        if packet["status"] == "prepared" and packet["envelope"]["binding"] != current:
+            raise ValueError("Reviewed packet has a different World binding")
+
+    saved = store.change(record, review=decision, authorize=authorize_review)
     return next(r for r in saved["reviews"] if r["decision_id"] == key)

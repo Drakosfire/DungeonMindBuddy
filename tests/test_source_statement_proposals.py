@@ -1568,3 +1568,119 @@ def test_unavailable_sibling_refuses_before_provider_or_claim(
         assert response.status_code == 409, response.text
     assert not wire.requests
     assert store.read(req.operation_id, GM.subject, req.managed_world_id) is None
+
+
+def test_proposal_authority_uses_exact_admitted_revision(lane, monkeypatch):
+    req = request_for(lane)
+    revision = lane.repo.get_revision(
+        req.managed_world_id, req.read_revision_id
+    ).revision
+    context = source_statements._context
+
+    def admitted(*args, **kwargs):
+        pinned = context(*args, **kwargs)
+        monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("second snapshot"))
+        return pinned
+
+    monkeypatch.setattr(source_statements, "_context", admitted)
+    _, _, packet = service.source(req, GM)
+    assert packet["authority"]["domain"] == revision.domain_contract_ref.model_dump(mode="json")
+    assert packet["authority"]["profile"] == revision.semantic_profile_ref.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("failure", ["pin", "binding"])
+def test_proposal_mixed_authority_refused_before_claim(lane, monkeypatch, failure):
+    req, wire = request_for(lane), Wire()
+    context = source_statements._context
+    native = source_statements.native
+    bound = native.binding(req.managed_world_id)
+
+    def changed(*args, **kwargs):
+        read, access, domain, profile = context(*args, **kwargs)
+        if failure == "pin":
+            access = replace(access, revision_id="other")
+        else:
+            monkeypatch.setattr(native, "binding", lambda _: bound | {"binding_version": 2})
+        return read, access, domain, profile
+
+    monkeypatch.setattr(source_statements, "_context", changed)
+    with client(monkeypatch, wire) as c:
+        response = c.post("/api/live/source-statements/proposals", json=req.model_dump(mode="json"))
+    assert response.status_code == 409, response.text
+    assert not wire.requests
+    assert service.store.read(req.operation_id, GM.subject, req.managed_world_id) is None
+
+
+@pytest.mark.parametrize("fault", [None, "world", "missing", "parent", "denied"])
+def test_proposal_review_uses_only_the_verified_publication_path(lane, monkeypatch, fault):
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+    from dungeonmind.infrastructure.postgres.record_lineage import PublicationLink
+
+    req = request_for(lane)
+    space = req.managed_world_id
+    revision = lane.repo.get_revision(space, req.read_revision_id).revision
+    ancestor = PublicationLink(
+        space, revision.revision_id, revision.parent_revision_id, revision.domain_contract_ref,
+        revision.semantic_profile_ref, revision.graph_payload_sha256, None,
+    )
+    digest = "a" * 64
+    selected = record_revision_id(digest)
+    link = replace(ancestor, revision_id=selected, parent_revision_id=ancestor.revision_id,
+                   record_header_sha256=digest, graph_payload_sha256=None)
+    if fault == "world":
+        link = replace(link, space_id="foreign")
+    if fault == "parent":
+        link = replace(link, parent_revision_id="foreign")
+
+    def retained(repo, world, tip, root):
+        assert (repo, world, tip, root) == (lane.repo, space, selected, revision.revision_id)
+        if fault == "denied":
+            raise PermissionError
+        return (link,) if fault == "missing" else (link, ancestor)
+
+    monkeypatch.setattr(source_statements.native, "retained_lineage", retained)
+    monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("snapshot walk"))
+    if fault:
+        with pytest.raises(ValueError):
+            service._ancestry(lane.repo, space, req.read_revision_id, selected)
+    else:
+        service._ancestry(lane.repo, space, req.read_revision_id, selected)
+
+
+@pytest.mark.parametrize("change", [None, "packet", "binding"])
+def test_review_reuses_one_extraction_and_rechecks_binding_at_save(lane, monkeypatch, change):
+    wire = Wire()
+    with client(monkeypatch, wire) as c:
+        req, record = produce(c, lane)
+        body = review_body(lane, record)
+        reads = []
+        acquire = service._acquire
+        prepare = source_statements.prepare
+        native = source_statements.native
+
+        def counted(request, principal):
+            reads.append(request.read_revision_id)
+            return acquire(request, principal)
+
+        def prepared(*args):
+            result = prepare(*args)
+            if change == "packet":
+                result["envelope"]["binding"]["binding_version"] = 2
+            if change == "binding":
+                bound = native.binding(req.managed_world_id)
+                monkeypatch.setattr(native, "binding", lambda _: bound | {"binding_version": 2})
+            return result
+
+        monkeypatch.setattr(service, "_acquire", counted)
+        monkeypatch.setattr(source_statements, "prepare", prepared)
+        response = c.post(review_url(req), json=body)
+        assert reads == [req.read_revision_id]
+        assert len(wire.requests) == 1
+        stored = service.store.read(req.operation_id, GM.subject, req.managed_world_id)
+        if change:
+            assert response.status_code == 409, response.text
+            assert stored["reviews"] == []
+            assert stored["revision"] == record["revision"]
+        else:
+            assert response.status_code == 200, response.text
+            assert stored["reviews"] == [response.json()]
