@@ -161,10 +161,12 @@ def _open_native_binding_repository(_native_world_id: str) -> Any:
 def _validate_native_binding_head(
     world_id: str, repository_factory: NativeGraphAuthorityValidator,
 ) -> str:
+    from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
     from dungeonmind.application.vnext.materialization import (
         NATIVE_AUDIENCE_GRAPH_SCHEMA,
         NATIVE_VNEXT_GRAPH_SCHEMA,
     )
+    from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 
     try:
         repository = repository_factory(world_id)
@@ -174,7 +176,23 @@ def _validate_native_binding_head(
         revision_id = head.head_revision_id
         if head.space_id != world_id or not isinstance(revision_id, str) or not revision_id.strip():
             raise WorldGraphBindingError("Native Graph head identity is invalid.", status_code=502)
-        stored = repository.get_revision(world_id, revision_id)
+
+        # The GM route authorizes binding. Limit Core's metadata read to this
+        # exact World and head before making the managed World claim.
+        database = getattr(repository, "record_database", None)
+        revision = None
+        if database is not None:
+            revision = read_record_head_if_active(
+                database,
+                space_id=world_id,
+                expected_revision_id=revision_id,
+                authorize=lambda _conn, space, pin: space == world_id and pin == revision_id,
+            )
+        if revision is None:
+            stored = repository.get_revision(world_id, revision_id)
+            revision = stored.revision if stored is not None else None
+    except KnowledgeStaleParentRevisionError as exc:
+        raise WorldGraphBindingError("Native Graph head changed. Retry binding.") from exc
     except WorldGraphBindingError:
         raise
     except Exception as exc:
@@ -182,10 +200,10 @@ def _validate_native_binding_head(
             "Native Graph authority could not be verified.", status_code=503,
         ) from exc
 
-    if stored is None or (
-        stored.revision.space_id != world_id
-        or stored.revision.revision_id != revision_id
-        or stored.revision.graph_schema not in {NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA}
+    if revision is None or (
+        revision.space_id != world_id
+        or revision.revision_id != revision_id
+        or revision.graph_schema not in {NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA}
     ):
         raise WorldGraphBindingError("Native Graph head revision is invalid.", status_code=502)
     return revision_id
