@@ -35,7 +35,8 @@ def _discussion(conn, world, key, context, segments):
             return None
     else:
         if (len(reads) != 1 or not kinds <= {"discussion", "related_page_claim"}
-                or context not in ("discussion", "source_grounded")
+                or context not in ("discussion", "source_grounded", "authored_grounded")
+                or (context == "authored_grounded" and "related_page_claim" not in kinds)
                 or choices[0].operation != "discover_more"):
             return None
         read, = reads
