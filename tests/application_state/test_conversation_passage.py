@@ -102,7 +102,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
             if "destination_source" in kwargs["schema"]["properties"]:
-                fields["destination_source"] = "instruction" if edit.get("campaign") or edit.get("session") else "receipt"
+                fields["destination_source"] = "instruction" if edit.get("campaign") or edit.get("session") else "document"
             reply = {**fields, **edit}
             if "original" in reply:
                 quote = reply.pop("original")
@@ -1765,11 +1765,11 @@ def test_chat_undo_rechecks_after_resolution(chat, monkeypatch, change):
 
 
 @pytest.mark.parametrize("campaign,session,literal,source,accepted", [
-    ("C20", 32, "32", "receipt", True), ("C2", 32, "32", "receipt", False),
+    ("C20", 32, "32", "document", True), ("C2", 32, "32", "document", False),
     (None, 32, "32", "instruction", False),
     (None, None, None, "instruction", False),
-    (None, None, None, "receipt", True),
-    ("C20", 31, "31", "receipt", False), ("C20", 32, "31", "receipt", False),
+    (None, None, None, "document", True),
+    ("C20", 31, "31", "document", False), ("C20", 32, "31", "document", False),
 ])
 def test_previous_recap_metadata_echo(chat, monkeypatch, campaign, session, literal, source, accepted):
     _bind_campaigns(monkeypatch)
@@ -1790,3 +1790,34 @@ def test_previous_recap_metadata_echo(chat, monkeypatch, campaign, session, lite
     if accepted:
         assert result["saved_document"]["document_id"] == doc
     assert chat.read(doc).markdown == (NEW if accepted else OLD)
+
+
+@pytest.mark.parametrize("mode", ["named", "answer", "wrong_session", "wrong_campaign"])
+def test_named_recap_metadata_echo(chat, monkeypatch, mode):
+    _bind_campaigns(monkeypatch)
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title="Crossing", kind="recap", session=32,
+                         session_literal="32", background_campaigns=[], campaign="C20", markdown=OLD)
+    saved = chat.post("workspace", "Save a Session 32 recap for C20. " + OLD)
+    doc = saved["saved_document"]["document_id"]
+    prior = chat.discuss(saved, "The courier left at dawn instead of dusk. Don't edit yet.")
+    chat.vote = "edit_document"
+    request = "Apply that correction to Crossing."
+    if mode != "named":
+        chat.edit = dict(target="unresolved", title="", operation="clarify", original="", replacement="")
+        qualifier = {"wrong_session": "Session 31 ", "wrong_campaign": "C2 "}.get(mode, "")
+        prior = chat.post("workspace", f"Apply that correction to the {qualifier}recap. Crossing or Mirathorn?",
+                          previous=prior)
+        assert prior["user_question"]
+        request = "Crossing"
+    chat.edit = dict(target="named", title="Crossing", operation="replace", original="dusk",
+                     replacement="dawn", requires_recap=False, campaign="C20", session=32, session_literal="32")
+    chat.edit["destination_source"] = "instruction" if mode.startswith("wrong") else "document"
+    if mode == "wrong_session":
+        chat.edit["campaign"] = None
+    result = chat.post("workspace", request, previous=prior)
+    if mode.startswith("wrong"):
+        assert "saved_document" not in result and chat.read(doc).markdown == OLD
+    else:
+        assert result["saved_document"]["document_id"] == doc
+        assert chat.read(doc).markdown == NEW
