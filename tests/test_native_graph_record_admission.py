@@ -559,7 +559,9 @@ def action_lookup(create, monkeypatch):
     _, head, current, seen = create
     principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
     repo = graph.native.GraphReadRepository("database")
-    case = SimpleNamespace(change=None, seen=seen)
+    case = SimpleNamespace(
+        change=None, seen=seen, head=head, message="Who knows Ada and Eve?"
+    )
 
     def inspect(database, *, space_id, expected_revision_id, authorize):
         assert database == "database" and (space_id, expected_revision_id) == (
@@ -582,7 +584,7 @@ def action_lookup(create, monkeypatch):
     ):
         assert database == "database"
         assert query == admission.RecordMatchQuery(
-            "Who knows Ada and Eve?",
+            case.message,
             "dnd5e:name",
             "dnd5e:classification",
             "dnd5e:summary",
@@ -611,7 +613,17 @@ def action_lookup(create, monkeypatch):
             terms=(("a", "dnd5e:npc"), ("b", "dnd5e:location")),
             details=(("a", " a  pilot "), ("b", ' {"source": "private"}')),
         )
-        if case.change == "epoch":
+        if case.change == "withdrawn":
+            result.names = ()
+            result.terms = ()
+            result.details = ()
+        elif case.change == "stale":
+            raise KnowledgeStaleParentRevisionError(
+                space_id="space:A",
+                expected_parent_revision_id="rev:1",
+                actual_head_revision_id="rev:2",
+            )
+        elif case.change == "epoch":
             head.source_epoch += 1
         elif case.change == "revision":
             result.head.revision_id = "rev:2"
@@ -656,7 +668,6 @@ def test_action_candidates_use_scoped_matches_and_recheck_head(action_lookup):
         dict(id="c", kind="object", presentation=dict(recorded_names=["Eve"])),
     ]
     assert action_lookup.seen.count("head") == 2
-    assert action_lookup.read(if_changed_from=("space:A", 7, "rev:1")) is None
     assert action_lookup.seen.count("matches") == 1
     assert action_lookup.seen[-1] == "access"
 
@@ -666,6 +677,7 @@ def test_action_candidates_use_scoped_matches_and_recheck_head(action_lookup):
     [
         ("epoch", "stale_revision"),
         ("revision", "stale_revision"),
+        ("stale", "stale_revision"),
         ("deactivate", "stale_revision"),
         ("binding", "binding_changed"),
         ("access", "revoked"),
@@ -679,4 +691,64 @@ def test_action_candidates_never_fall_back_or_disclose_stale_names(
     with pytest.raises(graph.NativeGraphExplorerError) as error:
         action_lookup.read()
     assert error.value.code == code
+    if code == "stale_revision":
+        assert error.value.status == 409
     assert "Ada" not in str(error.value) and "private" not in str(error.value)
+
+
+def test_repeated_hint_rechecks_fixed_name_after_withdrawal(action_lookup):
+    import asyncio
+
+    from application_state.agent_conversation.connect_objective import (
+        Continuation,
+        Participant,
+        PendingIdentity,
+    )
+    from apps.live_control_server.services import pi_graph_connect as actions
+
+    pending = PendingIdentity(
+        origin_turn=uuid4(),
+        question_turn=uuid4(),
+        native_world_id="space:A",
+        binding_version=7,
+        revision_id="rev:1",
+        missing="target",
+        fixed=Participant(object_id="a", name="Ada"),
+        predicate="protects",
+        alternatives=(),
+        rejected=("old",),
+    ).searched(uuid4(), "Westbridge", (), "rev:1")
+    action_lookup.message = "Westbridge\nAda"
+
+    def repeat(question):
+        turn = uuid4()
+        action = actions.GraphConnect(
+            {},
+            None,
+            graph.NativeGraphExplorerOperationRequest(
+                managed_world_id="example", operation_id=str(uuid4())
+            ),
+            graph.NativeGraphPrincipal("editor", "gm", "local_operator"),
+            lambda: None,
+            None,
+            [],
+        )
+        action.command = actions.ConnectRequest(
+            "Westbridge",
+            pending=question,
+            turn_id=turn,
+            continuation=Continuation(
+                question_turn=question.question_turn, turn_id=turn, change="search"
+            ),
+        )
+        result = asyncio.run(action.invoke(action.bound_call()))
+        assert action.query is None
+        return action.question, result
+
+    question, _ = repeat(pending)
+    assert question.pending.no_match and "Ada" in question.text
+    action_lookup.head.source_epoch += 1
+    action_lookup.change = "withdrawn"
+    question, (status, reply) = repeat(question.pending)
+    assert status == "unbound" and question is None and "Ada" not in reply
+    assert action_lookup.seen.count("matches") == 2

@@ -669,8 +669,8 @@ def action_candidates(
         if context is not None:
             head, profile = context.head, context.profile
             revision = head.revision_id
-            if if_changed_from == (head.space_id, bound["binding_version"], revision):
-                return None
+            # A repeated hint carries only a revision. Source withdrawal can
+            # hide its fixed endpoint without advancing that revision.
             matches = admission.action_matches(
                 context, bound, principal, message, _namesakes
             )

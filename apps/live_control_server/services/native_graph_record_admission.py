@@ -304,17 +304,22 @@ def action_matches(context: RecordNameScope, bound, principal, message, namesake
         graph._assert_binding(bound, principal)
         return selected == query and projection == scope
 
-    result = read_visible_record_matches(
-        context.database,
-        query=query,
-        request=scope,
-        domain_contract=context.domain,
-        semantic_profile=context.profile,
-        domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
-        source_projection=project_current_document_sources,
-        authorize=authorize,
-        detail_subjects=namesakes,
-    )
+    try:
+        result = read_visible_record_matches(
+            context.database,
+            query=query,
+            request=scope,
+            domain_contract=context.domain,
+            semantic_profile=context.profile,
+            domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+            source_projection=project_current_document_sources,
+            authorize=authorize,
+            detail_subjects=namesakes,
+        )
+    except KnowledgeStaleParentRevisionError as exc:
+        raise graph.NativeGraphExplorerError(
+            "stale_revision", "The Graph changed. Refresh and retry.", 409
+        ) from exc
     # Withdrawal can advance the source epoch without changing the revision.
     if result.head != head or _active_head(context.database, bound, principal) != head:
         raise graph.NativeGraphExplorerError(

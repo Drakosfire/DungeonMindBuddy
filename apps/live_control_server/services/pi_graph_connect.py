@@ -549,7 +549,9 @@ class GraphConnect(GraphAction):
             if hits is not None:
                 return self.stop(refresh_choices(command, current["graph"], hits))
             revision = current["graph"]["revision_id"]
-            if changed and revision == pending.revision_id and pending.searched_before(command.message):
+            # Record Worlds re-admit the fixed name even on a repeated hint.
+            # Once verified, keep the previous no-match without another search.
+            if revision == pending.revision_id and pending.searched_before(command.message):
                 return self.stop(ask_identity(pending.searched(command.turn_id, command.message, (), revision)))
             # Inspect already admitted every name matching the hint. A broad
             # surname search can truncate even when the exact records are here.

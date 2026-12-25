@@ -112,8 +112,9 @@ with the message. A ranked subset could hide a second match. In a record
 World, Core reads the names, their subjects’ classifications and summaries
 for namesakes in one database snapshot. Buddy checks the head and source
 epoch again before returning results and checks access and binding on exit.
-A failed read stops the request. Snapshot Worlds keep their existing
-predicate lookup.
+A repeated hint still requires a visible fixed endpoint because withdrawal
+can change visibility at the same revision. A failed read stops the request.
+Snapshot Worlds keep their existing predicate lookup.
 
 ### Checking a dependent link
 
