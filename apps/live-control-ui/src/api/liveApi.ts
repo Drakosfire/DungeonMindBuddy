@@ -579,7 +579,9 @@ export function getWorldTurnOutcome(world: string, turn: string, conversation: s
   const query = new URLSearchParams({client_turn_id: turn});
   if (conversation) query.set("expected_conversation_id", conversation);
   if (options?.statusOnly) query.set("view", "status");
-  return apiFetch(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversations/turn-outcome?${query}`, {signal:options?.signal});
+  return apiFetch(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversations/turn-outcome?${query}`, {
+    signal:options?.signal, headers:{"X-Buddy-Loose-Ends":"1"},
+  });
 }
 
 export async function getWorldAgentTurnContextTrace(worldId: string, turnId: string, signal?: AbortSignal) {

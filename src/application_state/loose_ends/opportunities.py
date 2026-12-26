@@ -7,18 +7,18 @@ from uuid import UUID
 
 from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field, StrictInt, StringConstraints, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from application_state.agent_conversation.model_markdown import project_retained_source_markdown
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
 from application_state.play import repository as runs
-from application_state.play.edition_service import read_context_snapshot
+from application_state.play import edition_service
 from application_state.unit_of_work import checked_unit_of_work
 
 from . import history_scan, scene_pins
 from .history_scan_types import ExactEvidence, HistoricalAnalysis
 from .service import _require_world, _THREADS
-from .types import LedgerInput, Note, Reason, Title
+from .types import LedgerInput, Note, Reason, SceneContext, Title
 
 _CONTEXT_WORDS = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
 _COMMON = frozenset("after also and are been before bring but can could did does each for from had has have how into "
@@ -58,13 +58,6 @@ reason the idea fits now, and an explicitly proposed scene action. Keep speculat
 connections inside the idea. Choose recap observation IDs for facts the proposal
 depends on, and a tracked record ID if this is about an existing tracked item.
 Leave the list empty when there is no relevant suggestion. Use only supplied IDs."""
-
-
-class SceneContext(LedgerInput):
-    surface: scene_pins.Surface
-    work_id: UUID
-    scene_id: Annotated[str, StringConstraints(pattern=scene_pins.SCENE_PATTERN)]
-    source_revision: StrictInt | UUID
 
 
 class Request(LedgerInput):
@@ -130,7 +123,7 @@ def _rank(terms: set[str], words: set[str], query_grams: list[set[str]], frequen
     return sum(1 / frequency.get(word, 1) for word in words & terms), approximate
 
 
-def _scene(conn, world_id: str, target: SceneContext | None) -> tuple[str | None, str]:
+def scene_context(conn, world_id: str, target: SceneContext | None, *, lock: bool = False) -> tuple[str | None, str]:
     if target is None:
         return None, ""
     from apps.live_control_server.services.plan_playable_body_target import (
@@ -139,18 +132,27 @@ def _scene(conn, world_id: str, target: SceneContext | None) -> tuple[str | None
     from apps.live_control_server.services.play_run_edition_structure import EditionStructureError, parse_playable_structure
 
     if target.surface == "prep":
-        source = scene_pins.prep_source(conn, world_id, target.work_id)
+        source = scene_pins.prep_source(conn, world_id, target.work_id, lock=lock)
         revision, markdown = source.object_revision, source.revision.markdown
+        digest = source.revision.content_sha256
     else:
         run = runs.get_run(conn, target.work_id)
         if run is None or run.world_id != world_id or run.campaign_id is not None:
             raise ApplicationStateNotFoundError("Session not found in this World.")
         if run.lifecycle_status != "active":
             raise ApplicationStateConflictError("Reopen this session from Trash before looking for opportunities.")
-        source = read_context_snapshot(run_id=str(target.work_id), world_id=world_id).content
-        revision = UUID(source.edition_revision_id or source.origin.playable_work_revision_id)
+        if lock:
+            state = edition_service._locked_state(conn, target.work_id, world_id)
+            source = edition_service._content(state, world_id)
+            run_revision = state[0].run_revision
+        else:
+            snapshot = edition_service.read_context_snapshot(run_id=str(target.work_id), world_id=world_id)
+            source, run_revision = snapshot.content, snapshot.run.run_revision
+        revision = (run_revision if isinstance(target.source_revision, int)
+                    else UUID(source.edition_revision_id or source.origin.playable_work_revision_id))
         markdown = source.markdown
-    if revision != target.source_revision:
+        digest = source.content_sha256
+    if revision != target.source_revision or (target.source_digest is not None and digest != target.source_digest):
         raise ApplicationStateConflictError("The saved card changed. Reopen it to look for opportunities.")
     try:
         title = parse_playable_structure(markdown).scene_labels().get(target.scene_id)
@@ -235,12 +237,12 @@ def suggest(world_id: str, request: Request, *, owner_subject: str | None, autho
     try:
         with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
             _require_world(cur, world_id, owner_subject)
-            scene_title, scene_text = _scene(conn, world_id, request.scene)
+            scene_title, scene_text = scene_context(conn, world_id, request.scene)
             def admit_context():
                 authorize()
                 cur.execute("SELECT workspace.check_world_write(%s, false)", (world_id,))
                 _require_world(cur, world_id, owner_subject)
-                if request.scene and _scene(conn, world_id, request.scene) != (scene_title, scene_text):
+                if request.scene and scene_context(conn, world_id, request.scene) != (scene_title, scene_text):
                     raise ApplicationStateConflictError("The saved card changed during discovery.")
 
             admit_context()
