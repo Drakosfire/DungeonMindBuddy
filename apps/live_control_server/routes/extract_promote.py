@@ -796,6 +796,7 @@ def post_extract_promote_confirm(
 # Native WK packets use their own authenticated confirmation; never classic promote.
 def _native_recap_operation(body, request, principal, operation):
     from dungeonmind.domain.errors import DungeonMindError, PersistenceUnavailableError
+    from worldkeeper.integrations.dungeonmind.record_commit import RecordLookupUnavailable
     from worldkeeper.application.preparation import InvalidWorldChange
     from worldkeeper.application.commit import (
         PreparedChangeIntegrityFailure, PreparedChangeStale, PreparedChangeConflict,
@@ -826,6 +827,11 @@ def _native_recap_operation(body, request, principal, operation):
             if hasattr(exc, field):
                 detail[field] = getattr(exc, field)
         raise HTTPException(status, detail=detail) from exc
+    except RecordLookupUnavailable as exc:
+        raise HTTPException(503, detail={"code": "native_recap_commit_authority_unavailable",
+                                         "retry_original_packet": True}) from exc
+    except PermissionError as exc:
+        raise HTTPException(409, detail={"code": "candidate_support_unavailable"}) from exc
     except PersistenceUnavailableError as exc:
         raise HTTPException(503, detail={"code": exc.code, "message": str(exc)}) from exc
     except (ValueError, ApplicationStateError, NativeRecapError, NativeWorldSourceAdmissionError, DungeonMindError, InvalidWorldChange) as exc:
