@@ -242,6 +242,25 @@ def test_recap_and_episode_scopes_match_full_search_after_conversion(
     _forbid_export(monkeypatch, lane)
     assert discover() == expected
 
+    from contextlib import contextmanager
+
+    original = record_graph_discovery.open_record_assertions_if_active
+
+    @contextmanager
+    def substituted(*args, **kwargs):
+        with original(*args, **kwargs) as opened:
+            if target == "support":
+                yield replace(opened, support=replace(opened.support, space_id="world:other"))
+            else:
+                first, *rest = opened.results
+                identity = replace(first.identity, revision_id="revision:other")
+                yield replace(opened, results=(replace(first, identity=identity), *rest))
+
+    monkeypatch.setattr(record_graph_discovery, "open_record_assertions_if_active", substituted)
+    for target in ("support", "result"):
+        with pytest.raises(ValueError, match="evidence"):
+            discover()
+
 
 def test_source_pair_rejects_rollback_or_substituted_owner(converted, monkeypatch):
     from dataclasses import replace

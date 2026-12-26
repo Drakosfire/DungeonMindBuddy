@@ -119,10 +119,13 @@ class RecordDiscovery:
         with open_record_assertions_if_active(
             self.records.repo.record_database, assertion_ids=keys, **self._options(keys)
         ) as opened:
-            if opened is None or opened.support.source_view.epoch != self.head.source_epoch:
+            pin = self.head.space_id, self.head.revision_id
+            if (opened is None or opened.support.source_view.epoch != self.head.source_epoch
+                    or (opened.support.space_id, opened.support.revision_id) != pin):
                 raise ValueError("Graph discovery lost its evidence scope")
             for key, result in zip(keys, opened.results, strict=True):
-                if (result.requested_assertion_id != key
+                if ((result.identity.space_id, result.identity.revision_id) != pin
+                        or result.requested_assertion_id != key
                         or (result.assertion is not None and result.assertion.assertion_id != key)):
                     raise ValueError("Graph discovery received different evidence")
             return opened.results
