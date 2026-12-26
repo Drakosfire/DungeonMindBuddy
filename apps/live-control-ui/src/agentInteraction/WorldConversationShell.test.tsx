@@ -2791,6 +2791,28 @@ it.each(["build","plan","play"] as const)("keeps typing through %s admission wit
   expect(input()).toHaveValue("");
 });
 
+it.each(["idle","loading"] as const)("keeps a message typed over the Build opening (%s) separate from the starter",async status=>{
+  const {BuildEmptyLanding}=await import("../buildSurface/BuildSurfaceShell");
+  const host=(page:"saved"|"empty"|"pending")=><StrictMode>
+    <WorldWorkspaceLayout route="build" pageAdmitted Conversation={RegisteredWorldConversation}>
+      {page!=="saved" ? <BuildEmptyLanding authenticated loadStatus={page==="empty"?"empty":status} saving={false}
+        worldId={scope.world} draftScope="test" actionsHost={null}/> : <SavedBuild revision={1}/>}
+    </WorldWorkspaceLayout>
+  </StrictMode>;
+  const view=render(host("empty"));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Unsent starter text"}});
+  view.rerender(host("pending"));
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"Riverglass"}});
+  expect(input()).toHaveValue("Riverglass");
+  view.rerender(host("saved"));
+  expect(input()).toHaveValue("Riverglass");
+  expect(requests).toHaveLength(0);
+  view.rerender(host("empty"));
+  expect(input()).toHaveValue("Unsent starter text");
+});
+
 it("does not move pending Build typing to an unrelated Prep admission",()=>{
   const view=render(shell("build",false));
   const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
