@@ -199,17 +199,18 @@ def test_kill_after_graph_commit(
     assert graph.graph(read, principal)["graph"] == after
     epochs = []
 
-    def withdraw(source, *, expected_head, authorize):
-        authorize()
-        epoch = explorer.lane.repo.withdraw_native_source(
-            space_id=source.space_id, source_artifact_id=source.source_artifact_id,
-            source_revision_id=source.source_revision_id)
+    from apps.live_control_server.services import native_graph_record_undo
+
+    withdraw_link = native_graph_record_undo.withdraw_link
+
+    def withdraw(*args, **kwargs):
+        epoch = withdraw_link(*args, **kwargs)
         epochs.append(epoch)
         if len(epochs) == 1 and draft:
             raise graph.NativeGraphExplorerError("unconfirmed", "Lost receipt", 503)
         return epoch
 
-    monkeypatch.setattr(graph.native, "withdraw_support", withdraw)
+    monkeypatch.setattr(native_graph_record_undo, "withdraw_link", withdraw)
     if draft:
         assert chat.client.post(path).status_code == 503
     from concurrent.futures import ThreadPoolExecutor
