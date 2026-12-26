@@ -60,10 +60,10 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const count=items.length;
     return <>
       {standard&&[...items,...simple].flatMap(item=>{
-        const interval=item.sense??(item.speed?.expires==='elapsed'?item.speed:null);
+        const interval=item.roll_grant??item.sense??(item.speed?.expires==='elapsed'?item.speed:null);
         const elapsed=!!interval;
         const applies=item.speed && speedWinners.get(item.speed.action)===item;
-        const both=(item.condition||(elapsed&&applies))&&item.source_id===id&&item.target_ids.includes(id)&&item.target_ids.length>1;
+        const both=(item.condition||item.roll_grant||(elapsed&&applies))&&item.source_id===id&&item.target_ids.includes(id)&&item.target_ids.length>1;
         return (both?[true,false]:[false]).map(whole=>{
         const cast=active.some(child=>child.owner_id===item.id&&child.stages);
         const selfOnly=both&&!whole;
