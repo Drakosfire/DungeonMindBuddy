@@ -76,6 +76,18 @@ def test_automatic_document_retry(application_state_dsn, native_core_dsn, tmp_pa
     with pytest.raises(ValueError, match="operation identity"):
         worker.commit_automatic_candidate(repo,replace(prepared, candidate_id="other"), binding=binding,source_fence=forbidden)
     from apps.live_control_server.services import automatic_markdown_commit as commit
+    if not converted:
+        _, other = _committed_source(tmp_path, world=world, provisioned=True, markdown="Unrelated page.\n")
+        _admit(tmp_path, other.document_id)
+        with pytest.raises(worker.AutomaticPublicationPinChanged):
+            worker.commit_automatic_candidate(repo,prepared,binding=binding,source_fence=forbidden)
+        assert len(counts) == 2
+        deferred = worker._mark(prepared, "deferred", "native_pin_changed")
+        context, same = worker.register_candidate_support(repo, admission, spans, source_fence=fence)
+        assert same == refs
+        prepared = worker.prepare_automatic_candidate(
+            repo, context, deferred, operations, refs, binding=binding, assessment={},
+        )
     with monkeypatch.context() as patch:
         def lost(row):
             raise ConnectionError("lost journal response")

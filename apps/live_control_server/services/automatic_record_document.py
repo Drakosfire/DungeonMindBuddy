@@ -198,7 +198,18 @@ def commit(repo, binding, context, packet, source_fence, producer, operation_id)
         receipt = records.receipt(repo, pin.space_id, pin.admission_id, lambda: _allowed(binding))
         if receipt is None:
             raise
-        past = authority.read_withdrawn_change(prepared, source_receipt=receipt)
+        try:
+            past = authority.read_withdrawn_change(prepared, source_receipt=receipt)
+        except CommitAuthorityIntegrityFailure:
+            # A different document can advance the epoch before this packet
+            # is dispatched. A stale pin prevents any later first dispatch.
+            # Only a confirmed miss can discard the operation. An unreadable
+            # or conflicting receipt leaves the original packet recoverable.
+            head = current(repo, binding)
+            if (head is not None and head.source_epoch > pin.source_epoch
+                    and repo.get_publication_receipt(pin.space_id, operation_id) is None):
+                raise AutomaticPublicationPinChanged("Document source authority changed") from None
+            raise
         if past is None:
             raise AutomaticPublicationPinChanged("Document support was withdrawn")
         return past.committed
