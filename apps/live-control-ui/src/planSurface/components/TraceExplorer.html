@@ -474,6 +474,15 @@ function showCardChoice(box,plan,edit){
           previous.parent===target.parent&&plan.previous_card!==edit.position){
   element(box,'p','Move “'+previous.title+'” before')
   element(box,'blockquote',parent.title+' › '+target.title)
+ }else if(bound&&parent?.parent===null&&
+          ((edit.target==='named'&&plan.previous_card===null)||
+           (edit.target==='previous'&&previous&&plan.previous_card===edit.position))&&
+          ((edit.operation==='rename_card'&&edit.replacement===''&&typeof edit.card_title==='string'&&edit.card_title.trim())||
+           (edit.operation==='replace_card_body'&&edit.card_title===''&&typeof edit.replacement==='string'&&edit.replacement.trim()))){
+  element(box,'p',edit.operation==='rename_card'?'Proposed title change':'Proposed body replacement')
+  element(box,'blockquote',parent.title+' › '+target.title)
+  if(edit.operation==='rename_card')element(box,'p','New title · '+edit.card_title)
+  else detail(box,'Proposed text',edit.replacement)
  }else element(box,'p','Card destination unavailable in the recorded outline')
 }
 function showPageChoice(box,doc,edit){
@@ -514,6 +523,41 @@ function showEditReceipt(box){
  if(Object.hasOwn(trace,'terminal_status')&&trace.terminal_status!=='completed')return
  const doc=bundle.benchmark_saved_document
  const saved=trace.exchange?.saved_document
+ if(saved?.kind==='combat_note'){
+  if(trace.terminal_status!=='completed'||!trace.turn_id||saved.turn_id!==trace.turn_id||
+     !saved.encounter_id||!saved.participant_id||saved.field!=='notes'||!Number.isSafeInteger(saved.revision)||
+     saved.revision<2||typeof saved.change?.before!=='string'||typeof saved.change.after!=='string')return
+  element(box,'h3','Participant notes · '+saved.participant_id)
+  element(box,'p','Encounter '+saved.encounter_id)
+  element(box,'p',saved.change.before+' → '+saved.change.after)
+  if(saved.change.undo)element(box,'strong','Undone before this export.')
+  detail(box,'Combat record',saved)
+  return
+ }
+ if(saved?.kind==='play_field'){
+  const scene=saved.field==='scene_note'
+  if(trace.terminal_status!=='completed'||!trace.turn_id||saved.turn_id!==trace.turn_id||!saved.run_id||
+     !Number.isSafeInteger(saved.run_revision)||saved.run_revision<1||!Number.isSafeInteger(saved.review_revision)||
+     saved.review_revision<0||(scene?!/^scene:[a-z0-9][a-z0-9._-]{0,127}$/.test(saved.scene_id):
+     saved.field!=='closing_reflections'||saved.scene_id!==null||saved.review_revision<2)||
+     typeof saved.change?.before!=='string'||typeof saved.change.after!=='string')return
+  element(box,'h3',scene?'Scene notes · '+saved.scene_id:'Closing reflections')
+  element(box,'p',saved.change.before+' → '+saved.change.after)
+  if(saved.change.undo)element(box,'strong','Undone before this export.')
+  detail(box,'Play record',saved)
+  return
+ }
+ if(saved?.kind==='chat_draft'){
+  if(trace.terminal_status!=='completed'||!trace.turn_id||saved.turn_id!==trace.turn_id||
+     !saved.producer_turn_id||saved.producer_turn_id===trace.turn_id||!Number.isSafeInteger(saved.draft_number)||
+     saved.draft_number<1||!Number.isSafeInteger(saved.revision)||saved.revision<=saved.draft_number||
+     typeof saved.change?.before!=='string'||typeof saved.change.after!=='string')return
+  element(box,'h3','Chat draft '+saved.draft_number)
+  element(box,'p',saved.change.before+' → '+saved.change.after)
+  if(saved.change.undo)element(box,'strong','Undone before this export.')
+  detail(box,'Draft record',saved)
+  return
+ }
  if(saved!=null){
   if(trace.terminal_status!=='completed'||!trace.turn_id||trace.turn_id!==saved.turn_id||
      !saved.document_id||!saved.work_revision_id||typeof saved.title!=='string'||typeof saved.change?.after!=='string')return
