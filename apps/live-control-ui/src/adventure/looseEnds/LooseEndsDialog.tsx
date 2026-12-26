@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LiveApiError } from "../../api/liveTransport";
 import { decisionLabels, LooseEndForm, type Editor } from "./LooseEndForm";
 import { HistoryScopePanel } from "./HistoryScopePanel";
+import { OpportunitiesPanel } from "./OpportunitiesPanel";
 import {
   changeLooseEnd, listLooseEnds, readLooseEnd, threadStatuses,
   type DecisionAction, type LedgerCommand, type Thread, type ThreadDetail, type ThreadStatus,
@@ -47,7 +48,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; stale: boolean }>();
   const [notice, setNotice] = useState("");
-  const [view, setView] = useState<"ledger" | "coverage">("ledger");
+  const [view, setView] = useState<"ledger" | "coverage" | "opportunities">("ledger");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [scope, setScope] = useState("");
@@ -94,15 +95,16 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
   }
 
   function select(id?: string) {
-    if (!leaveEditor()) return;
+    if (!leaveEditor()) return false;
     setEditor(undefined);
     setDirty(false);
     setSaveError(undefined);
     setNotice("");
-    if (selected === id) return;
+    if (selected === id) return true;
     setDetail(undefined);
     setDetailError(undefined);
     setSelected(id);
+    return true;
   }
 
   function edit(next: Editor) {
@@ -178,9 +180,15 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
     <nav className="loose-ends-view" aria-label="Loose ends views">
       <button type="button" aria-pressed={view === "ledger"} onClick={() => setView("ledger")}>Ledger</button>
       <button type="button" aria-pressed={view === "coverage"} onClick={() => setView("coverage")}>Recap coverage</button>
+      <button type="button" aria-pressed={view === "opportunities"} onClick={() => setView("opportunities")}>Opportunities</button>
     </nav>
     </div>
     <HistoryScopePanel worldId={worldId} active={view === "coverage"} />
+    {view === "opportunities" && <OpportunitiesPanel worldId={worldId} onOpenThread={id => {
+      if (!select(id)) return;
+      refreshList(value => value + 1);
+      setView("ledger");
+    }} />}
     <div className="loose-ends-layout" hidden={view !== "ledger"} data-detail-open={detailOpen}>
       <section className="loose-ends-list" aria-label="World loose ends">
         <button type="button" className="loose-ends-primary" onClick={() => edit({ kind: "create", newId: crypto.randomUUID() })}>＋ New loose end</button>

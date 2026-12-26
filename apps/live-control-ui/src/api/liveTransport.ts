@@ -240,13 +240,16 @@ const playersPath = /^\/api\/live\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/players(\/s
 
 const looseEndsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?$/;
 
-const looseEndScenePinsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/scene-pins\/(?:prep|run)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/scene%3A[a-z0-9][a-z0-9._-]{0,127}$/;
+const looseEndScenePinsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/scene-pins\/(?:prep|run)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/scene%3A[a-z0-9][a-z0-9._-]{0,127}(?:\/(ideas)(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?)?$/;
+
+const looseEndOpportunitiesPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/opportunities$/;
 
 const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/history\/(catalog|review|latest|scans|scans\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/advance)$/;
 
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
-  if (playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path) || looseEndHistoryPath.test(path)) return true;
+  if (playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)
+      || looseEndHistoryPath.test(path) || looseEndOpportunitiesPath.test(path)) return true;
   if (mediaImportPath.test(path)) return body instanceof Blob;
   if (graphDepictionsPath.test(path)) return isGraphDepictionBody(requestBodyRecord(body));
   if (/^\/api\/live\/graph-authoring\/(?:native-manual|native-profile-transition)\/(?:context|prepare|confirm)$/.test(path)) {
@@ -421,7 +424,20 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     return method === "POST" && (operation === "review" ? Array.isArray(body?.campaigns)
       : typeof body?.review_digest === "string" && typeof body.scan_id === "string");
   }
-  if (looseEndScenePinsPath.test(path)) {
+  if (looseEndOpportunitiesPath.test(path)) {
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && typeof body?.focus === "string"
+      && (body.scene === null || isRecord(body.scene));
+  }
+  const scenePins = looseEndScenePinsPath.exec(path);
+  if (scenePins) {
+    if (scenePins[2]) return method === "DELETE" && init?.body == null;
+    if (scenePins[1]) {
+      const body = requestBodyRecord(init?.body);
+      return method === "GET" && init?.body == null
+        || method === "POST" && typeof body?.cue_id === "string"
+          && typeof body.title === "string" && typeof body.cue === "string";
+    }
     return method === "GET" && init?.body == null
       || method === "POST" && typeof requestBodyRecord(init?.body)?.pinned === "boolean";
   }

@@ -72,6 +72,20 @@ scope when processing and before reopening the result. If a recap has changed
 or been withdrawn, review coverage again. Historical findings are saved
 separately from the ledger. GM decisions use the ledger controls.
 
+## Contextual opportunities
+
+Open **Opportunities** in the Adventure ledger and describe what is coming
+up, or choose **Find opportunities** on a saved card in Prep or Run. Buddy
+uses the saved scene when selected, open tracking records and relevant
+observations from the latest completed historical scan. A past award or
+ordinary encounter can suggest a callback even if nobody tracked it.
+
+Each suggestion gives a reason it fits the current context. **Recorded
+evidence** opens exact saved recap lines. **Prep idea** is a proposal for play.
+Pin an idea as a cue on the selected card or track it as a ledger record.
+Both actions are explicit. Pinned ideas appear on the same card in Prep
+and Run and can be removed from either surface.
+
 ## Authority and verification
 
 [Buddy application state](../../src/application_state/README.md) owns the

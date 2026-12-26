@@ -1054,6 +1054,7 @@
       "tests/application_state/test_loose_end_scene_pins_http.py",
       "tests/application_state/test_loose_end_history_scope_http.py",
       "tests/application_state/test_loose_end_history_scan_http.py",
+      "tests/application_state/test_loose_end_opportunities_http.py",
       "tests/contracts/test_entity_tags.py",
       "tests/contracts/test_entity_taxonomy.py",
       "tests/contracts/test_schema_validation_batch.py",
