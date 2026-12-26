@@ -2052,15 +2052,15 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 return httpx.Response(200,request=req,headers={'content-type':'text/event-stream'},
                     content=''.join('data: '+json.dumps(e)+'\n\n' for e in events).encode())
             candidate = dict(schema=NATIVE_ANSWER_POLICY,
-                answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,supporting_quotes=[source_text(r) for r in sections])] if saved else []),
+                answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids)] if saved else []),
                 limitations=getattr(self, "limitations", []),
                 requested_detail_gaps=getattr(self, "detail_gaps", []), collaboration=self.review)
             if cite_optional_page and (current_work == 'discuss'
                     or (current_work == 'write_current_page' and self.adapter.request.build_write_capability is None)):
                 assert len(work['related_pages']) == len(optional_contents)
                 candidate['answer_segments'] = [dict(kind='related_page_claim',
-                    text='The saved source contains the relevant note.', read_id=related['selection'],
-                    supporting_quotes=[related['markdown']]) for related in work['related_pages']]
+                    text='The saved source contains the relevant note.',
+                    passage_id=next(iter(related['passages']))) for related in work['related_pages']]
             if current_work == "draft_in_conversation" and not saved_statblock and not candidate["answer_segments"]:
                 candidate["answer_segments"] = [dict(kind="proposal", label="invented_idea", text="Only the novices remain indoors.")]
             if getattr(self, "saved_offer", None):
