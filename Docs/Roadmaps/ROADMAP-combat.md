@@ -286,6 +286,38 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### Next · Persistent roll modifiers
+
+**Planned H4/H5 proof · Bless and Bane.** A cast should change later
+attacks and saving throws without asking the GM to classify it again.
+Keep the baseline at 339 roots, 40 constructed, Hideous Laughter partial,
+298 held and 39 live definitions until measured again.
+
+**Why now** · Of 72 held spells involving modifiers, 23 have at most
+three audit codes and no movement, zone or judgment flag. The sets
+overlap. Target two complete casts. [Prior target counts](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/target_scaling)
+and [roll interactions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/Plans/RulesGraph/srd-interactions.md)
+already exist independently.
+
+- **H4 dependency** · Derive one signed-die contribution from Gold.
+  RulesEngine selects active recipients and eligible rolls. Preserve
+  suppressed memberships and reject incomplete authority.
+- **H5 casting** · Use the statblock and tracker. Select up to three
+  targets plus one per higher slot. Apply Bless directly and Bane only
+  on failed Charisma saves. Spend once. Persist the cast, recipients,
+  concentration and one-minute duration against mechanical time.
+- **H5 consumption** · On supported attacks and saves show the source
+  and request each applicable d4 alongside the roll. Add for Bless,
+  subtract for Bane. Never ask again what a generated effect means.
+  Preserve manual rulings for untyped effects. Avoid double counting.
+
+Verify mixed saves, upcasting, duplicate suppression and resumption,
+opposing dice, individual removal, expiry and concentration loss.
+Replay signed-in disposable casts through reload and Undo, including
+slot refunds and subsequent rolls. Preserve all 40 constructions and
+report live admissions separately. Defer ability checks, AC changes,
+damage resistance grants, weapons, spatial automation and inference.
+
 #### Actor applicability · delivery goal
 
 **Delivery evidence** · Seven additional actor/action pairs verified on
