@@ -185,4 +185,25 @@ try {
  assert.doesNotMatch(await display.innerText(),/Saved document|added/)
  Object.assign(choice,{operation:'replace',first_id:1,last_id:1})
  assert.match(await inspectEdit(),/Anchor 1 “River”/)
+ const frame=JSON.parse(edit.request)
+ const adventure={title:'Adventure prep',cards:{parent:{title:'Encounters',parent:null},
+  a:{title:'Bridge',parent:'parent'},b:{title:'Gate',parent:'parent'}}}
+ const input=data=>{frame.input[0].content=JSON.stringify(data);edit.request=JSON.stringify(frame)}
+ input({adventure,document:doc})
+ Object.assign(choice,{operation:'insert_card',destination:'adventure',position:'parent',card_title:'Gate'})
+ assert.match(await inspectEdit(),/Adventure · Adventure prep\s+Insert “Gate” at the end of\s+Encounters/)
+ adventure.previous_card='b'
+ input({adventure})
+ Object.assign(choice,{operation:'move_card_before',position:'a'})
+ assert.match(await inspectEdit(),/Move “Gate” before\s+Encounters › Bridge/)
+ choice.position='b'
+ assert.match(await inspectEdit(),/Card destination unavailable/)
+ doc.paragraphs={p:{text:'Same words',heading_path:['Prep','Beats']}}
+ input({document:doc})
+ Object.assign(choice,{operation:'after',destination:'build',paragraph_id:'p'})
+ assert.match(await inspectEdit(),/Insert after\s+Prep › Beats\s+Same words/)
+ choice.paragraph_id='constructor'
+ assert.match(await inspectEdit(),/Paragraph unavailable/)
+ Object.assign(choice,{operation:'create_section',section_name:'Scenes'})
+ assert.match(await inspectEdit(),/Create section\s+Scenes/)
 }finally{await browser.close()}

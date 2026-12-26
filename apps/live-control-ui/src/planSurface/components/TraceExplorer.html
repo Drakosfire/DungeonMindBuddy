@@ -426,22 +426,64 @@ function otherVotes(box,questions,answers,primary,folded=false){
 }
 function showEditChoice(box,body,result){
  if(body?.text?.format?.name!=='edit_document')return
- const inputs=list(body.input).map(f=>parse(f?.content)).filter(f=>obj(f?.document))
+ const inputs=list(body.input).map(f=>parse(f?.content)).filter(f=>obj(f?.document)||obj(f?.adventure))
  if(inputs.length!==1)return
- const {document:doc,selected_source}=inputs[0]
+ const {document:doc,adventure,selected_source}=inputs[0]
  const texts=list(result?.output).filter(m=>m?.type==='message')
   .flatMap(m=>list(m.content)).filter(p=>p?.type==='output_text')
  const edit=texts.length===1?parse(texts[0].text):null
  element(box,'h3','Proposed document edit')
+ if(edit?.destination==='adventure'){
+  showCardChoice(box,adventure,edit)
+ }else if(!obj(doc)||edit?.destination==='unresolved'||(adventure&&edit?.destination!=='build')){
+  element(box,'p','Document destination unresolved.')
+ }else{
+  showPageChoice(box,doc,edit)
+ }
+ if(typeof selected_source==='string')detail(box,'Selected source material',selected_source)
+ element(box,'small','Model decision only. Check the reply and saved record for the outcome.')
+}
+function offered(map,key){
+ return obj(map)&&typeof key==='string'&&Object.hasOwn(map,key)?map[key]:null
+}
+function showCardChoice(box,plan,edit){
+ if(typeof plan?.title==='string')element(box,'strong','Adventure · '+plan.title)
+ const card=key=>{
+  const row=offered(plan?.cards,key)
+  return typeof row?.title==='string'&&row.title.trim()?row:null
+ }
+ const target=card(edit.position)
+ const parent=card(target?.parent)
+ const previous=card(plan?.previous_card)
+ if(edit.operation==='insert_card'&&target?.parent===null&&typeof edit.card_title==='string'&&edit.card_title.trim()){
+  element(box,'p','Insert “'+edit.card_title+'” at the end of')
+  element(box,'blockquote',target.title)
+  if(typeof edit.replacement==='string')detail(box,'Proposed text',edit.replacement)
+ }else if(edit.operation==='move_card_before'&&parent?.parent===null&&previous&&
+          previous.parent===target.parent&&plan.previous_card!==edit.position){
+  element(box,'p','Move “'+previous.title+'” before')
+  element(box,'blockquote',parent.title+' › '+target.title)
+ }else element(box,'p','Card destination unavailable in the recorded outline')
+}
+function showPageChoice(box,doc,edit){
  if(typeof doc.title==='string')element(box,'strong',doc.title)
- const operations={section_start:'Insert at start of section',section_end:'Insert at end of section',
+ const operations={create_section:'Create section',section_start:'Insert at start of section',section_end:'Insert at end of section',
   move_previous_before:'Move previous insertion before heading',before:'Insert before',after:'Insert after',
   replace:'Replace passage',append:'Append to page',rewrite:'Rewrite page',clarify:'Ask for clarification',unsupported:'Unsupported edit'}
  if(!edit||!Object.hasOwn(operations,edit.operation)){
   element(box,'p','No recognized edit decision captured.','note')
  }else{
   element(box,'p',operations[edit.operation])
-  if(['section_start','section_end','move_previous_before'].includes(edit.operation)){
+  if(edit.operation==='create_section'){
+   element(box,'blockquote',typeof edit.section_name==='string'?edit.section_name:'Section name unavailable')
+  }else if(['before','after'].includes(edit.operation)&&edit.paragraph_id!=null){
+   const paragraph=offered(doc.paragraphs,edit.paragraph_id)
+   const path=paragraph?.heading_path
+   if(typeof paragraph?.text==='string'&&Array.isArray(path)&&path.every(v=>typeof v==='string')){
+    if(path.length)element(box,'p',path.join(' › '))
+    element(box,'blockquote',paragraph.text)
+   }else element(box,'p','Paragraph unavailable in the recorded outline')
+  }else if(['section_start','section_end','move_previous_before'].includes(edit.operation)){
    const path=typeof edit.section_id==='string'&&obj(doc.sections)&&Object.hasOwn(doc.sections,edit.section_id)&&doc.sections[edit.section_id]
    element(box,'blockquote',Array.isArray(path)&&path.length&&path.every(v=>typeof v==='string'&&v.trim())
     ?path.join(' › '):'Section unavailable in the recorded outline')
@@ -452,12 +494,10 @@ function showEditChoice(box,body,result){
   }
   if(typeof edit.replacement==='string'&&edit.replacement)detail(box,'Proposed text',edit.replacement)
  }
- if(typeof selected_source==='string')detail(box,'Selected source material',selected_source)
  if(obj(doc.sections))fold(box,'Offered sections',node=>{
   for(const [id,path] of Object.entries(doc.sections))if(Array.isArray(path)&&path.every(v=>typeof v==='string'))
    element(node,'p',id+' · '+path.join(' › '))
  })
- element(box,'small','Model decision only. Check the reply and saved record for the outcome.')
 }
 function showEditReceipt(box){
  const doc=bundle.benchmark_saved_document
