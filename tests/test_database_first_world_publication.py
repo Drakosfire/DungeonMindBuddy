@@ -735,6 +735,12 @@ def test_native_first_world_mounted_local_http_uses_signed_protocol_and_recovers
             denied = await client.post(path + "/confirm", json=forged, headers=headers)
             assert denied.status_code == 409
             assert _native_core_counts(native_first_world_core_dsn) == before
+            with monkeypatch.context() as invalid:
+                invalid.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", "invalid")
+                unavailable = await client.post(path + "/confirm", json=confirm, headers=headers)
+                assert unavailable.status_code == 503
+                assert "native_first_world_storage_unavailable" in unavailable.text
+                assert _native_core_counts(native_first_world_core_dsn) == before
             published = await client.post(path + "/confirm", json=confirm, headers=headers)
             assert published.status_code == 200, published.text
             assert published.json()["activationStatus"] == "active"

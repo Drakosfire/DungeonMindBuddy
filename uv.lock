@@ -386,7 +386,7 @@ wheels = [
 [[package]]
 name = "dungeonmind"
 version = "0.1.0"
-source = { git = "https://github.com/Drakosfire/DungeonMind.git?rev=908045999ddab1d7402eee90f2f356080ee1e521#908045999ddab1d7402eee90f2f356080ee1e521" }
+source = { git = "https://github.com/Drakosfire/DungeonMind.git?rev=ce50c9e603e67289308d5a5e4bbe7d8e50c8453a#ce50c9e603e67289308d5a5e4bbe7d8e50c8453a" }
 dependencies = [
     { name = "cryptography" },
     { name = "pydantic" },
@@ -447,7 +447,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
     { name = "blake3", specifier = ">=0.3.3" },
     { name = "certifi" },
-    { name = "dungeonmind", extras = ["postgres"], git = "https://github.com/Drakosfire/DungeonMind.git?rev=908045999ddab1d7402eee90f2f356080ee1e521" },
+    { name = "dungeonmind", extras = ["postgres"], git = "https://github.com/Drakosfire/DungeonMind.git?rev=ce50c9e603e67289308d5a5e4bbe7d8e50c8453a" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "generationengine", extras = ["openai", "openrouter", "typesafe", "fal", "vercel"], git = "https://github.com/Drakosfire/GenerationEngine.git?rev=d7e1b9d7ca8bed8fde7ca4f9df6a0a3a574fb129" },
     { name = "httpx", specifier = ">=0.27.0" },
@@ -465,7 +465,7 @@ requires-dist = [
     { name = "sentence-transformers", marker = "extra == 'embedding'", specifier = ">=3.0" },
     { name = "tiktoken", specifier = "==0.14.0" },
     { name = "uvicorn", specifier = ">=0.30.0" },
-    { name = "worldkeeper", git = "https://github.com/Drakosfire/WorldKeeper.git?rev=3b7f9f79add47a919b315639c97606ff8efc7ed1" },
+    { name = "worldkeeper", git = "https://github.com/Drakosfire/WorldKeeper.git?rev=ebb9439857133af80d8e70c217db7958215c1b83" },
 ]
 provides-extras = ["embedding"]
 
@@ -2037,7 +2037,7 @@ wheels = [
 [[package]]
 name = "worldkeeper"
 version = "0.1.0"
-source = { git = "https://github.com/Drakosfire/WorldKeeper.git?rev=3b7f9f79add47a919b315639c97606ff8efc7ed1#3b7f9f79add47a919b315639c97606ff8efc7ed1" }
+source = { git = "https://github.com/Drakosfire/WorldKeeper.git?rev=ebb9439857133af80d8e70c217db7958215c1b83#ebb9439857133af80d8e70c217db7958215c1b83" }
 dependencies = [
     { name = "dungeonmind" },
 ]

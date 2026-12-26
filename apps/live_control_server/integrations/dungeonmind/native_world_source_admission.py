@@ -725,12 +725,14 @@ def admit_native_world_source(
                 from dungeonmind.infrastructure.postgres.record_first_publication import (
                     InitialPublication, PostgresFirstPublicationRepository,
                 )
-                selected = PostgresFirstPublicationRepository(
+                initial = PostgresFirstPublicationRepository(
                     records._database(repository),
                     InitialPublication(native_world_id, _stable_id("dmb-world-genesis", native_world_id), admission_id),
                 )
-                receipt = None
-            else:
+                if initial.accepts_source(head.head_revision_id):
+                    selected = initial
+            receipt = None
+            if selected is repository:
                 receipt = records.publish_if_active(repository, request, domain, profile, check, fence)
             if receipt is None:
                 receipt = publish_native_text_source_evidence(

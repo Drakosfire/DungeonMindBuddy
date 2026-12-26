@@ -130,3 +130,33 @@ def test_competing_record_publication_retries_the_same_campaign_page(
     with pytest.raises(native.NativeWorldSourceAdmissionError) as offline:
         native._descriptors(repo, space, saved.published_revision_id)
     assert offline.value.status_code == 503 and offline.value.code == "authority_unavailable"
+
+
+def test_reserved_world_continues_after_an_ordinary_record_admission(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch,
+):
+    from dungeonmind.infrastructure.postgres.record_first_publication import PostgresFirstPublicationRepository
+
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    world, original = _committed_source(tmp_path, provisioned=True)
+    first = _admit(tmp_path, original.document_id)
+    repo = native._repository()
+    convert_lane(native.records._database(repo), first.space_id, first.published_revision_id)
+    _, previous = _committed_source(tmp_path, world=world, provisioned=True, markdown="Before upgrade.\n")
+    # Reproduce the prior application, which always used the ordinary record writer.
+    with monkeypatch.context() as old:
+        old.setattr(PostgresFirstPublicationRepository, "accepts_source", lambda *_: False)
+        saved = _admit(tmp_path, previous.document_id)
+    assert native.get_world_container(world.world_id).native_graph_binding.status == "provisioning"
+    _, page = _committed_source(tmp_path, world=world, provisioned=True, markdown="After upgrade.\n")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("reserved record admission reopened a full graph")
+
+    monkeypatch.setattr(type(repo), "get_revision", forbidden)
+    monkeypatch.setattr(native, "publish_native_text_source_evidence", forbidden)
+    result = _admit(tmp_path, page.document_id)
+    assert result.state == "admitted" and result.published_revision_id != saved.published_revision_id
+    assert _admit(tmp_path, page.document_id) == result
+    assert _admit(tmp_path, previous.document_id) == saved
+    assert native.get_world_container(world.world_id).native_graph_binding.status == "provisioning"

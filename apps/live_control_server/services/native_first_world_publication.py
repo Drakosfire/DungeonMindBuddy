@@ -849,8 +849,14 @@ def _initial_writer(repo, plan):
     stage = plan.source_stage
     head = repo.get_head(space)
     if head is None:
-        if not config.new_world_record_storage():
-            return repo
+        try:
+            if not config.new_world_record_storage():
+                return repo
+        except config.WorldGraphAuthorityConfigurationError as exc:
+            raise ExtractPromoteError(
+                "New World storage is unavailable. Retry this review after configuration is corrected.",
+                code="native_first_world_storage_unavailable", status_code=503,
+            ) from exc
     elif source_owner.records.metadata(repo, space, head.head_revision_id) is None:
         return repo
     database = source_owner.records._database(repo)
