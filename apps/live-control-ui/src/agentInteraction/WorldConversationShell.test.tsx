@@ -195,7 +195,7 @@ beforeEach(()=>{
         choices:effect==="choice"?[{key:choiceKey,name:"Elira Vale",kind:"person",detail:"",
           view:{path:"/graph",parameter:"node",id:"person"}}]:[]}});
     }
-    if (effect==="unplaced") Object.assign(row,{build_chat_only:true});
+    if (effect==="unplaced" || effect==="document" || effect==="passage") Object.assign(row,{build_chat_only:true});
     if (effect==="accent" || effect==="bad-accent")
       Object.assign(row,{accent_preview:effect==="accent"?"sky":"invalid"});
     const chatDrafts=effect==="drafts";
@@ -3891,10 +3891,12 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   const link=await screen.findByRole("link",{name:"Open Session 32 ↗"});
   expect(link).toHaveAttribute("href","/build?world=world&documentId="+thread);
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/^Chat only[.]/)).toBeNull();
   view.unmount();
   const reloaded=render(fourth());
   expect(matching).toHaveBeenCalledTimes(1);
   const undo=await screen.findByRole("button",{name:"Undo"});
+  expect(screen.queryByText(/^Chat only[.]/)).toBeNull();
   const turn=saved[0].turn_id;
   expect(screen.getByRole("link",{name:"Show change ↗"})).toHaveAttribute(
     "href","/build?world=world&documentId="+thread+"&savedPassage="+turn);

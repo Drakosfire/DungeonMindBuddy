@@ -201,10 +201,10 @@ export function isConversationGraphWriteReceipt(value: unknown, provenance?: unk
     && (receipt.assertion_id === null || (typeof receipt.assertion_id === 'string' && receipt.assertion_id.length > 0));
 }
 const path=(world:string)=>'/api/live/agent/worlds/'+encodeURIComponent(world)+'/conversations';
-async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
+async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep,placement=false){
  const finishRequest=observe?.('active-message-request');
  let response: Response;
- try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}})); }
+ try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json',...(placement && {Accept:'application/json,application/vnd.buddy.placement-v1+json'})}})); }
  catch (error) { finishRequest?.(); throw error; }
  if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
  // An access refusal is final at headers. A delayed error body must never
@@ -480,7 +480,7 @@ export async function readActiveConversationMessages(world: string, before?: num
   observe?: ObserveHistoryStep): Promise<ActiveConversationMessages> {
   const q = new URLSearchParams({ limit: '50', retry_lineage: 'true' }); if (before !== undefined) q.set('before_sequence', String(before));
   let v: any, fallback = false;
-  try { v = await read(path(world) + '/active/messages?' + q, { signal }, observe); }
+  try { v = await read(path(world) + '/active/messages?' + q, { signal }, observe, true); }
   catch (error) {
     // A browser can keep this bundle after a rollback to the v4-only server.
     // Only its exact unsupported-selector response permits a display-only retry.
@@ -507,7 +507,7 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       || ('author_interaction' in t && (!['select_passage','clarify_query'].includes(t.author_interaction) || t.status !== 'interrupted'
         || t.provenance?.surface_id !== 'build' || t.provenance?.primary_work?.kind !== 'build'))
       || typeof t.user_text !== 'string' || !(t.assistant_text === null || typeof t.assistant_text === 'string') || t.provenance?.world_id !== world) throw new Error('Active message metadata is invalid.');
-    if (t.build_chat_only !== true || t.status !== 'completed' || 'build_suggestion_id' in t) delete t.build_chat_only;
+    if (t.build_chat_only !== true || t.status !== 'completed' || 'saved_document' in t || 'saved_passage' in t || 'build_suggestion_id' in t) delete t.build_chat_only;
     if ('accent_preview' in t && !accentPreview(t)) delete t.accent_preview;
     if ('prepared_roster' in t && !isPreparedRoster(t.prepared_roster,t))
       throw new Error('Saved combat preparation is invalid.');
