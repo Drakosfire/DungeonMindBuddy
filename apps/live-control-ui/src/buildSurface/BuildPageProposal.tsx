@@ -27,23 +27,25 @@ export function BuildPageProposal(props:Props) {
 }
 
 function InsertionPoint({placement}:{placement:CapturedBuildInsertion}) {
-  const split=useMemo(()=>{
+  const point=useMemo(()=>{
     const {editor,editorJson,basis}=placement;
-    if(editor.isDestroyed || JSON.stringify(editor.getJSON())!==editorJson
-      || typeof Intl.Segmenter!=='function')return null;
+    if(editor.isDestroyed || JSON.stringify(editor.getJSON())!==editorJson)return null;
     const {parent,parentOffset}=editor.state.doc.resolve(basis.caret);
-    if(!parent.isTextblock || !parentOffset || parentOffset===parent.content.size)return null;
-    // A ProseMirror inline atom occupies one UTF-16 position. Marks do not.
+    if(!parent.isTextblock)return null;
+    // ProseMirror coordinates use UTF-16 and count an inline atom as one position.
     const line=parent.content.textBetween(0,parent.content.size,'','\uFFFC');
-    const word=new Intl.Segmenter(undefined,{granularity:'word'}).segment(line).containing(parentOffset);
-    if(!word?.isWordLike||word.index===parentOffset)return null;
-    const at=parentOffset-word.index;
-    return [word.segment.slice(0,at),word.segment.slice(at)];
+    const word=typeof Intl.Segmenter==='function'
+      ? new Intl.Segmenter(undefined,{granularity:'word'}).segment(line).containing(parentOffset) : null;
+    const split=word?.isWordLike && word.index!==parentOffset;
+    const left=Array.from(line.slice(0,parentOffset)).slice(-36).join('');
+    const right=Array.from(line.slice(parentOffset)).slice(0,36).join('');
+    return {split,left,right,prefix:left.length<parentOffset,suffix:right.length+parentOffset<line.length};
   },[placement]);
-  if(!split)return null;
-  return <p role="note" style={{overflowWrap:'anywhere'}}>
-    Saving here will split “<bdi>{split[0]}<strong aria-label="insertion point">│</strong>{split[1]}</bdi>”.
-    {' '}Use Move to choose another spot.
+  if(!point)return null;
+  return <p role={point.split?"note":undefined} className="surface-insertion-context">
+    {point.split?'Saving here will split a word.':'Insert here'}
+    <bdi>{point.prefix?'…':''}{point.left}<strong aria-label="insertion point">│</strong>{point.right}{point.suffix?'…':''}</bdi>
+    {point.split && 'Use Move to choose another spot.'}
   </p>;
 }
 
@@ -309,7 +311,7 @@ function ScopedProposal({record,bridge,sourceKey,requestKey,onStatus,onComplete,
     {replacementControls}
     <button type="button" disabled={busy} onClick={recover}>Check insertion</button>{error?<p role="alert">{error}</p>:null}
   </section>;
-  if(placement&&review?.state==='editing')return <SurfacePageProposal editor={placement.editor} position={placement.proseTarget?.from??(wholePage?0:atEnd?placement.pageEndTarget!.end:placement.basis.caret)}
+  if(placement&&review?.state==='editing')return <SurfacePageProposal markInsertion={!fixedTarget&&!basisFor(review).selection} editor={placement.editor} position={placement.proseTarget?.from??(wholePage?0:atEnd?placement.pageEndTarget!.end:placement.basis.caret)}
     editorJson={placement.editorJson} placementId={record.action_id} onMove={fixedTarget||basisFor(review).selection ? undefined : move} busy={busy||conflict} revealKey={requestKey} onStale={()=>{if(running.current!==epoch.current){setPlacement(null);setError('The page changed. The saved suggestion is retained; request a new placement.');}}}>{controls}{citations}</SurfacePageProposal>;
   return error?<section aria-label="Suggestion placement unavailable" role="status"><p>{error}</p><p>The saved suggestion is retained.</p><blockquote>{text}</blockquote>{review&&replacementControls}</section>:null;
 }
