@@ -203,11 +203,14 @@ def test_only_a_saved_typed_link_can_supply_an_explicit_identity():
 
 
 def test_retry_recovers_a_committed_packet_without_requiring_current_source(monkeypatch):
-    prepared = SimpleNamespace(space_id="world", dungeonmind_publication_id="stable-id", producer=publication.PRODUCER)
     parent = {"space_id": "world", "revision_id": "parent", "source_epoch": 2}
     candidate = PublicationCandidate(1, "node", "keeper", "run", "Keeper", "prepared", 1, {
         "parent": parent, "binding": _BINDING, "prepared": {"packet": "original"},
     }, 3)
+    operation = publication._operation_id(candidate, 0, "world")
+    prepared = SimpleNamespace(
+        space_id="world", prepared_change_id=operation, dungeonmind_publication_id=operation, producer=publication.PRODUCER,
+    )
     receipt = None
     commits = []
     source_checks = []
@@ -240,16 +243,19 @@ def test_retry_recovers_a_committed_packet_without_requiring_current_source(monk
 
     assert result.state == "published"
     assert result.payload["result"] == {"child_revision_id": "child"}
-    assert commits == ["stable-id"]
+    assert commits == [operation]
     assert source_checks == ["locked"]
 
 
 def test_first_publication_cannot_commit_after_native_source_or_graph_pin_changes(monkeypatch):
-    prepared = SimpleNamespace(space_id="world", dungeonmind_publication_id="stable-id", producer=publication.PRODUCER)
     parent = {"space_id": "world", "revision_id": "parent", "source_epoch": 2}
     candidate = PublicationCandidate(1, "edge", "edge", "run", "near", "prepared", 1, {
         "parent": parent, "binding": _BINDING, "prepared": {"packet": "original"},
     }, 3)
+    operation = publication._operation_id(candidate, 0, "world")
+    prepared = SimpleNamespace(
+        space_id="world", prepared_change_id=operation, dungeonmind_publication_id=operation, producer=publication.PRODUCER,
+    )
     repository = SimpleNamespace(get_publication_receipt=lambda *_: None)
     monkeypatch.setattr(publication.transport, "decode_prepared", lambda _: prepared)
     monkeypatch.setattr(publication.transport, "verify_prepared_parent", lambda *_: None)

@@ -83,8 +83,9 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, b
 def _commit_snapshot(repository, candidate, parent, source_fence):
     prepared = transport.decode_prepared(candidate.payload["prepared"])
     transport.verify_prepared_parent(prepared, parent)
-    if (prepared.producer != PRODUCER
-            or prepared.prepared_change_id != _operation_id(candidate, candidate.generation - 1, prepared.space_id)):
+    operation = _operation_id(candidate, candidate.generation - 1, prepared.space_id)
+    if (prepared.producer != PRODUCER or prepared.prepared_change_id != operation
+            or prepared.dungeonmind_publication_id != operation):
         raise ValueError("Automatic publication operation identity changed")
 
     @contextmanager
