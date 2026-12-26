@@ -11,6 +11,7 @@ import './AttackCast.css';
 type Cover="none"|"half"|"three_quarters";
 type Ruling={defenses?:Record<string,string>;type_answer?:{tag:string;matches:boolean};remove?:string;condition_immune?:boolean;cover?:Cover;modifier?:number;advantage?:boolean;disadvantage?:boolean;scope:'character'|'monster';defense?:string;save?:number};
 type Attempt={
+  origin_ability?:string;
   roll_mode?:"shared"|"individual";requirements_checked?:boolean;willing?:boolean;consume_material?:boolean;slot?:number;sequences?:Record<string,number>;adjust?:Record<string,number>;
   actor:string;occurrence:string;version:string;cast:string;selected:boolean;
   targets:string[];rulings:Record<string,Ruling>;reviewed:Record<string,string>;
@@ -19,7 +20,7 @@ type Attempt={
 type Decision={timed?:boolean;requires_willing?:boolean;material?:{minimum_gp:number;consumed:boolean}|null;change?:{feet:number};seconds?:number;delayed?:{base:number;sides:number;trigger:string};next_attack?:{mode:"disadvantage"};perception?:"see_or_hear";terrain?:{terrain:string;extra_foot_per_foot:number};roll_pools?:{type:string;count:number;sides:number}[];mixed?:{types:string[];points?:number;height?:number;radius:number};type_save?:{type:string;op:'disadvantage'|'fail'};alternative?:{effect:'withers_and_dies'};object_damage?:{amount:'shared_roll';ignite?:'flammable'};blocked_hp?:string[];removal?:{mode:"one"|"all";names:string[]};matches?:Record<string,{choices:string[];restored:number}>;amount?:number;on_death?:{kind:"frozen_statue";until:"thawed"};selection?:{first_range_feet:number;secondary_from_first_feet:number;first_visible_required:boolean};current?:number;offer?:number;mode?:string;on_failure?:{name:string;until:string};on_hit?:{kind:'next_attack'}|{kind:'prevent';operation:'regain_hp'|'opportunity_attack'}|{kind:'reduce_speed';feet:number}|{kind:'condition';name:string};consequences?:{when:"failure"|"success"|"cast";kind:string;feet:number}[];direct?:{visible:boolean;blocked:string[];save_bonus:Record<Cover,number>};shared?:boolean;healing?:boolean;casting_time?:string;visible?:boolean;modifier?:number;dice_count?:number;shape?:string;extent?:number;maximum_cubes?:number;width?:number;area_effect?:ObjectEffect|null;area?:boolean;single?:boolean;components?:string;range?:string;radius?:number|null;ability?:string;options?:number[];kind:'temporary'|'replacement'|'slot'|'healing'|'targets'|'attack'|'damage'|'save'|'concentration';eligible:string[];target:string;
   count:number;index:number;bonus:number;dc:number;dice:Record<string,number>;optional:number|null;sides:number};
 export type Reply={pools?:Pool[]}&({status:'ask';decision:Decision;request:string;damage_type:string;bonus:number}|
-  {status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
+  {status:'choice';abilities:string[];origin:string}|{status:'feature';feature:string;bonus:number}|{status:'hold'|'invalid';reason?:string}|
   {status:'saved';record:CombatEncounterRecord});
 export type Offer={occurrence:string;name:string;paid:boolean};
 export type Casting={key:string;offers?:(actor:string,version:string)=>Promise<Offer[]>;inspect?:(body:Attempt)=>Promise<Reply>;send:(body:Attempt|{undo:string})=>Promise<Reply>};
@@ -137,6 +138,11 @@ function Wizard({actor,draft,name,version,occurrence,casting,storage,close,clear
     <header><strong>✧ {name} · {actor.name} <small>SRD 5.2.1</small></strong><button type="button" aria-label="Cancel cast" disabled={busy} onClick={cancel}>×</button></header>
     {error?<div role="alert">{error} <button disabled={busy} onClick={()=>void run(input)}>Retry</button></div>:
     <fieldset disabled={busy}>
+    {reply?.status==='choice'&&<>
+      <p>Which ability did you choose for {reply.origin}?</p>
+      {reply.abilities.map(ability=><button key={ability} type="button"
+        onClick={()=>void run({...input,origin_ability:ability})}>{ability}</button>)}
+    </>}
     {reply?.status==='feature'&&<>
       <p>The sheet shows +{reply.bonus} damage. Confirm the selected feature for this spell.</p>
       <button onClick={()=>void run({...input,selected:true})}>{reply.feature.replace('Invocation ','')} · +{reply.bonus}</button>
