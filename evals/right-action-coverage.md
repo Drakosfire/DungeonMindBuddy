@@ -287,3 +287,25 @@ scores the saved-state and clarification portion of each Send. Require a separat
 Show change check against the saved document and actual inserted range for every
 completed edit. An absent observation leaves end-to-end delivery unproven and
 a different location fails it, even when the saved-state score passes.
+
+### PLAN-CARDS · Existing scene fields
+
+Use the same isolated Elderwyld restore and marked Session 33 Prep Adventure
+as the direct card case. Preserve the same-title Build page. Keep #421 and
+all existing denominators frozen. Reference 6e6c6773955 exposes insertion
+and movement only. Its inability to name a field is a structural baseline,
+with no inference score. Compare the registered serving and candidate arms
+on FIELD_REQUESTS in order, from Build then Home in the same thread.
+Resolve the named card, then the prior save. Record a first-turn miss even
+if the follow-up recovers. Never seed a successful answer between Sends.
+
+Use assess_card_fields on independent Markdown and protected content reads
+after rename, body replacement, cold reload and each Undo. Keep all original
+card IDs and neighboring bytes. Include every page and unrelated editable
+record in the protected snapshot. Collect complete ordered document mutation
+IDs per operation and the document and scene opened by each Show change.
+Use None for absent evidence. Require separately that the editor exposes the
+correct changed field, both receipts agree with saved revisions, Play and
+mechanics remain untouched, and no approval step intervenes. Grade exact
+requested wording. Retain trace packages, first divergence, visible and
+durable latency, tokens and cost under the same admission rules as above.

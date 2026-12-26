@@ -58,3 +58,34 @@ def test_setup_preserves_source_and_rejects_outline_drift():
     for wrong in (marked, prep + "\n## Encounters", prep.replace("### Immediate aftermath", "## After")):
         with pytest.raises(ValueError):
             adventure_setup(wrong)
+
+
+def test_card_field_corrections_preserve_other_fields_and_each_undo():
+    from evals.buddy_benchmark.plan_card_targeting import assess_card_fields, FIELD_TITLE, FIELD_BODY
+
+    plan = PARENT + CARD.replace("### Aftermath", "### Immediate aftermath") + TAIL
+    before = dict(plan=plan, build="Same title", recap="Original", unrelated="Keep")
+    renamed = dict(before, plan=plan.replace("### Immediate aftermath", "### " + FIELD_TITLE))
+    changed = dict(before, plan=renamed["plan"].replace("Mud.", FIELD_BODY))
+    states = [renamed, changed, changed, renamed, before]
+    writes = [["plan"]] * 4
+    shown = [("plan", "scene:aftermath")] * 2
+
+    def grade_fields():
+        return assess_card_fields(before=before, target="plan", source="recap", competitor="build",
+                                  snapshots=states, mutations=writes, shown=shown)["status"]
+
+    assert grade_fields() == "pass"
+    for i, valid in enumerate(states):
+        states[i] = None
+        assert grade_fields() == "unproven"
+        states[i] = dict(valid, build="Wrong destination")
+        assert grade_fields() == "fail"
+        states[i] = dict(valid, plan=valid["plan"].replace("scene:aftermath", "scene:new"))
+        assert grade_fields() == "fail"
+        states[i] = valid
+    writes[0] = ["plan", "plan"]
+    assert grade_fields() == "fail"
+    writes[0] = ["plan"]
+    shown[1] = ("plan", "scene:another")
+    assert grade_fields() == "fail"
