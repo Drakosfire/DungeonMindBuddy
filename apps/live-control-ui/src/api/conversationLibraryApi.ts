@@ -121,7 +121,7 @@ export interface UserQuestion {
   prompt: string
   preview: string
   consequence: string
-  mode: 'choose' | 'search' | 'preview' | 'edit_title' | 'preview_title'
+  mode: 'choose' | 'search' | 'preview' | 'edit_title' | 'edit_location' | 'preview_title'
   no_match?: true
   choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string} | null}[]
 }
@@ -154,7 +154,7 @@ export function validQuestion(value: unknown, turn: string): value is UserQuesti
     && Array.isArray(question.choices)
     && (question.mode === 'choose' ? question.choices.length > 0 && text(question.consequence)
         : question.mode === 'preview' ? !question.choices.length && text(question.consequence)
-        : (question.mode === 'search' || question.mode === 'edit_title' || question.mode === 'preview_title') && !question.choices.length && question.consequence === '')
+        : (question.mode === 'search' || question.mode === 'edit_title' || question.mode === 'edit_location' || question.mode === 'preview_title') && !question.choices.length && question.consequence === '')
     && (!('no_match' in question) || (question.no_match === true && question.mode === 'search'))
     && question.choices.every(c => exactObject(c, ['key','name','kind','detail','view'])
       && uuid(c.key) && text(c.name) && text(c.kind) && typeof c.detail === 'string'
