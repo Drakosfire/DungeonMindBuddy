@@ -125,37 +125,38 @@ def _ground_findings(analysis, indexed, coverage) -> HistoricalAnalysis:
     return HistoricalAnalysis(findings=grounded)
 
 
+def exact_observation_lines(cur, world_id, indexed, keys, line_cache):
+    exact = {}
+    for key in keys:
+        row, observation = indexed[key]
+        ordinal = row["ordinal"]
+        if ordinal not in line_cache:
+            line_cache[ordinal] = _source_lines(cur, world_id, row)
+        ref = RecapReference.model_validate(row["reference"])
+        for line in observation.lines:
+            paragraph = line_cache[ordinal].get(line)
+            if paragraph is None:
+                raise ApplicationStateConflictError("A cited passage could not be reopened.")
+            exact[(ordinal, line)] = ExactEvidence(**ref.model_dump(), line=line, excerpt=paragraph)
+    return sorted(exact.items())
+
+
 def _evidence_for(cur, world_id, rows, coverage, analysis) -> list[Finding]:
     indexed = _indexed_observations(rows)
     analysis = _ground_findings(analysis, indexed, coverage)
     order = _campaign_order(coverage)
     line_cache = {}
 
-    def evidence(keys):
-        exact = {}
-        for key in keys:
-            row, observation = indexed[key]
-            ordinal = row["ordinal"]
-            if ordinal not in line_cache:
-                line_cache[ordinal] = _source_lines(cur, world_id, row)
-            ref = RecapReference.model_validate(row["reference"])
-            for line in observation.lines:
-                paragraph = line_cache[ordinal].get(line)
-                if paragraph is None:
-                    raise ApplicationStateConflictError("A cited passage could not be reopened.")
-                exact[(ordinal, line)] = ExactEvidence(**ref.model_dump(), line=line, excerpt=paragraph)
-        return [(key, exact[key]) for key in sorted(exact)]
-
     def session(item):
         return order[item.campaign_id], item.session
 
     findings = []
     for candidate in analysis.findings:
-        opening = evidence(candidate.onset)
+        opening = exact_observation_lines(cur, world_id, indexed, candidate.onset, line_cache)
         start_key, start = opening[0]
         associated = dict(opening)
         later = {}
-        for key, item in evidence(candidate.developments):
+        for key, item in exact_observation_lines(cur, world_id, indexed, candidate.developments, line_cache):
             if session(item) > session(start) or (key[0] == start_key[0] and key[1] > start_key[1]):
                 later[key] = item
             else:

@@ -1249,7 +1249,8 @@ export function PlayCurrentMomentCockpit({
                 planContextTarget={onPlanContextTarget}
                 sceneContextTarget={onSceneContextTarget}
                 privateCues={worldOwnedRun && <SceneLooseEndPins worldId={run.world_id} surface="run"
-                  workId={run.run_id} sceneId={currentScene.id} sourceRevision={run.playable_work_revision_id} />}
+                  workId={run.run_id} sceneId={currentScene.id}
+                  sourceRevision={deck.effectiveContent?.edition_revision_id ?? run.playable_work_revision_id} />}
                 identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
                 bodyTarget={onSceneBodyTarget}
@@ -1340,7 +1341,8 @@ export function PlayCurrentMomentCockpit({
                 planContextTarget={onPlanContextTarget}
                 sceneContextTarget={onSceneContextTarget}
                 privateCues={worldOwnedRun && <SceneLooseEndPins worldId={run.world_id} surface="run"
-                  workId={run.run_id} sceneId={inspectedScene.id} sourceRevision={run.playable_work_revision_id} />}
+                  workId={run.run_id} sceneId={inspectedScene.id}
+                  sourceRevision={deck.effectiveContent?.edition_revision_id ?? run.playable_work_revision_id} />}
                 identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
                 bodyTarget={onSceneBodyTarget}
