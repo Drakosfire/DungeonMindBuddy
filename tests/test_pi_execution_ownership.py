@@ -56,6 +56,7 @@ BOUNDARIES = {
     "services/build_pdf_statblock_extraction.extract_statblock": "GenerationClient",
     "services/build_related_pages.acquire_plan_page.snapshot": "authorize_saved_context",
     "services/conversation_passage._authorize": "authorize_saved_context",
+    "services/conversation_loose_ends._authorize": "authorize_saved_context",
     "services/world_inventory.snapshot": "authorize_saved_context",
     "services/conversation_placement._basis": "authorize_saved_context authorize_saved_context authorize_saved_context",
     "services/conversation_placement.prepare.access": "authorize_saved_context",
