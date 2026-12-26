@@ -19,7 +19,7 @@ Target = Literal["selection", "caret", "page_end", "page_body"] | BuildProseBoun
 class BuildPlacement:
     """Jev nominates an offered location. The host alone resolves its coordinates."""
 
-    def __init__(self, opening, editor: BuildWriteCapability, *, question, dialogue, title):
+    def __init__(self, opening, editor: BuildWriteCapability, *, question, dialogue, title, explicit_caret=False):
         from .native_retrieval import NativeRetrievalSelectedV1
 
         if type(opening) is not NativeRetrievalSelectedV1 or opening.world_action not in BUILD_SUGGESTIONS:
@@ -45,6 +45,16 @@ class BuildPlacement:
             if editor.page_body_offer:
                 locations["page_body"] = "Explicitly replace the entire page body."
             if self.catalog:
+                if explicit_caret:
+                    locations["explicit_caret"] = (
+                        "The GM explicitly asks to insert at the editor cursor or caret. "
+                        "No named destination or paragraph match is required. If a different "
+                        "location is also requested, choose unresolved."
+                    )
+                    locations["caret"] = (
+                        "No placement instructions at all. Never use this default for an explicit "
+                        "cursor, missing destination, or ambiguous reference."
+                    )
                 locations["before"] = "Insert immediately before a particular existing paragraph."
                 locations["after"] = "Insert immediately after a particular existing paragraph."
                 if editor.page_end_offer:
@@ -74,6 +84,10 @@ class BuildPlacement:
         target = answers["target"]
         if target == "unresolved":
             return None
+        if target == "explicit_caret":
+            # An uncertain paragraph match cannot invalidate a nominated editor point.
+            # A positive heading constraint still conflicts with that point.
+            return None if answers["scope"] == "named" else "caret"
         if target not in ("before", "after"):
             if self.catalog and answers["scope"] != "unscoped":
                 return None
