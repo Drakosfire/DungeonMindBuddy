@@ -12,7 +12,7 @@ from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import (
     CompetingPages, LiteralAppend, campaign, previous_edit_basis, resolve_edit,
 )
-from application_state.agent_conversation.document_patch import NewSection, Patch, PatchFields, SelectedPatch, SectionInsert
+from application_state.agent_conversation.document_patch import NewSection, ParagraphInsert, Patch, PatchFields, SelectedPatch, SectionInsert
 from application_state.content.document_outline import DocumentOutline
 from application_state.agent_conversation.document_move import InsertedBlocks
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
@@ -127,11 +127,24 @@ def _anchors(markdown):
     return spans
 
 
-def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None, insertion=None):
+def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None, insertion=None,
+                  paragraphs=None):
+    raw = dict(raw)
+    paragraph_id = raw.pop("paragraph_id", None) if paragraphs else None
     args = contract.model_validate(raw)
     first, last = args.first_id, args.last_id
     fields = args.model_dump(include=set(PatchFields.model_fields))
-    if args.operation == "create_section":
+    if paragraph_id is not None:
+        if (paragraph_id not in paragraphs or args.operation not in ("before", "after")
+                or first is not None or last is not None or args.section_id is not None
+                or args.section_name is not None or outline is None):
+            raise ValueError("Expected one offered paragraph and no competing target")
+        selected = paragraphs[paragraph_id]
+        if sum(candidate.identity == selected.identity for candidate in paragraphs.values()) != 1:
+            raise ValueError("The paragraph needs a distinct heading path")
+        edge = selected.start if args.operation == "before" else selected.end
+        patch = ParagraphInsert(**fields, original=selected.text, outline=outline, boundary=edge)
+    elif args.operation == "create_section":
         if (outline is None or not args.section_name or args.section_id is not None
                 or first is not None or last is not None):
             raise ValueError("Create a new section without an existing anchor")
@@ -604,6 +617,19 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                     "the exact previous_insertion. Never copy or rewrite it to simulate a move."
                 )
         schema = _schema(contract)
+        paragraphs = outline.paragraph_offers(source.markdown, context.get("pending_edit", turn.user_text)) if layout is None else {}
+        if paragraphs:
+            context["document"]["paragraphs"] = {
+                key: dict(text=p.text, heading_path=list(p.path)) for key, p in paragraphs.items()}
+            schema["properties"]["paragraph_id"] = {"type": ["string", "null"], "enum": [*paragraphs, None]}
+            schema["required"].append("paragraph_id")
+            instructions += (
+                " For a new block before or after a complete quoted paragraph, use before or after with "
+                "paragraph_id from document.paragraphs. Override word anchors for this operation. Supply only "
+                "the new content and leave both word IDs, section_id and section_name null. Use the heading_path "
+                "specified in the request or current placement answer to choose between identical paragraphs. "
+                "If multiple occurrences still match, clarify. Leave paragraph_id null for all other operations."
+            )
         if decision is None and kind == "named":
             with checked_unit_of_work() as conn:
                 adventure = scene.offer(conn, turn, actor, observed, context, page=page)
@@ -620,6 +646,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             instructions += caret.offer(schema, adventure=bool(adventure))
 
         def validate(raw):
+            if paragraphs and raw.get("paragraph_id") is None:
+                raw = {k: v for k, v in raw.items() if k != "paragraph_id"}
             if raw.get("section_name") is None and "section_name" in raw:
                 raw = {k: v for k, v in raw.items() if k != "section_name"}
             if adventure:
@@ -629,7 +657,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             if allow_cursor and raw.get("target") == "cursor":
                 return caret.CursorArguments.model_validate(raw), {}
             return _resolve_edit(raw, source.markdown, spans, contract=contract,
-                                 outline=outline, insertion=insertion), {}
+                                 outline=outline, insertion=insertion, paragraphs=paragraphs), {}
 
         result = await create.resolve_arguments(action, context, instructions=instructions,
             document_writer=adapter.budget["providerRoles"]["writer"],

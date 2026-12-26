@@ -183,3 +183,18 @@ def test_sibling_insert_rejects_ambiguous_move_and_accidental_nesting():
                           original="", section_id="section1", outline=DocumentOutline.capture(key, 1, prior))
     with pytest.raises(ValueError, match="absorbed"):
         patch.apply(prior, None)
+
+
+def test_quoted_paragraph_offers_skip_protected_nested_and_partial_matches():
+    from uuid import uuid4
+    from application_state.content.document_outline import DocumentOutline
+    source = ("---\ntitle: Côte\n---\n## Session\n\nAct\n\n- Actors\n\n::: note\n\nActors\n\n:::\n\n"
+              "```\nActors\n```\n\n### Players\n\nActors\n\n## Notes")
+    outline = DocumentOutline.capture(uuid4(), 7, source)
+    offers = outline.paragraph_offers(source, "Insert a clue after Actors.")
+    assert list(offers) == ["paragraph1"]
+    picked = offers["paragraph1"]
+    assert picked.path == ("Session", "Players")
+    assert source.encode()[picked.start:picked.end] == b"Actors\n\n"
+    with pytest.raises(ValueError):
+        outline.paragraph_offers(source + "!", "Actors")
