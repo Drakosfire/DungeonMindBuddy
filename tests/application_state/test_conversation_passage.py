@@ -208,6 +208,14 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             path = f"/api/live/agent/worlds/{WORLD}/conversation/turns/{turn['turn_id']}/saved-passage"
             return asyncio.run(send("GET", path, status=status))
 
+        def exported_document(turn):
+            path = f"/api/live/agent/worlds/{WORLD}/conversation/turns/{turn['turn_id']}/context-trace"
+            trace, = asyncio.run(send("GET", path))["attempts"]
+            bundle = asyncio.run(send("GET", f"{path}/{trace['trace_id']}/export"))
+            assert bundle["trace"]["turn_id"] == turn["turn_id"]
+            return bundle["trace"]["exchange"].get("saved_document")
+
+        scenario.exported_document = exported_document
         scenario.location = location
         scenario.stream = app, headers, real_resolver
         yield scenario
@@ -394,11 +402,13 @@ def test_document_creation(chat, surface):
     saved = chat.post(surface, "Save a new page called River. " + OLD)
     assert saved["assistant_text"] == "Created “River”."
     link = saved["saved_document"]
+    assert chat.exported_document(saved) == link
     assert chat.read(link["document_id"]).markdown == OLD
     assert chat.post(repeat=True)["saved_document"] == link
     assert library.read_active_messages(WORLD)["messages"][-1]["saved_document"] == link
     assert chat.undo(saved) == chat.undo(saved)
     assert chat.post(repeat=True)["saved_document"]["change"]["undo"]
+    assert chat.exported_document(saved) == chat.post(repeat=True)["saved_document"]
     assert len(pages.list_pages(world_id=WORLD)) == 2
     assert chat.calls == [("domain",), ("requested_work", "source_scope"), ("writer",)]
 
@@ -422,6 +432,7 @@ def test_document_no_effect(chat, mode):
     saved = chat.post("workspace", "Show me a potential page.")
     assert saved["assistant_text"] not in ("I saved the recap.", "What would you like to explore next?")
     assert "saved_document" not in saved
+    assert chat.exported_document(saved) is None
     assert chat.read().markdown == OLD
     assert len(pages.list_pages(world_id=WORLD)) == 2
 
@@ -2592,10 +2603,14 @@ def test_adventure_card_writer(chat, title):
     moved = chat.post("workspace", "Move that above the first encounter.", previous=saved)
     assert moved.get("saved_document"), moved["assistant_text"]
     assert chat.input["adventure"]["previous_card"] == "card3"
+    assert chat.exported_document(saved) == saved["saved_document"]
+    assert chat.exported_document(moved) == moved["saved_document"]
     current = service.snapshot_plan(key).markdown
     assert current.index("A gull calls.") < current.index("### Gate")
     chat.undo(moved)
     assert service.snapshot_plan(key).markdown == inserted
+    assert chat.exported_document(moved)["change"]["undo"]
+    assert chat.exported_document(saved) == saved["saved_document"]
     chat.undo(saved)
     assert service.snapshot_plan(key).markdown == start and chat.read().markdown == OLD
 

@@ -91,6 +91,7 @@ export function buddyTraceText(trace: BuddyTurnContextTrace, bundle?: TraceExpor
   const failures = trace.observations.filter(event => event.kind === 'failure' && event.phase !== 'trace_capture')
   // A JSON string avoids Markdown fences in user-authored captured prose closing the record block.
   const { exchange, ...captured } = trace
+  const saved = bundle?.trace.exchange?.saved_document
   const record = JSON.stringify(bundle ?? captured, null, 2).split('\n').map(line => `    ${line}`).join('\n')
   return [
     `# ${failed ? 'Reply error report' : 'How Buddy built this reply'}`,
@@ -103,6 +104,12 @@ export function buddyTraceText(trace: BuddyTurnContextTrace, bundle?: TraceExpor
     '## Buddy',
     utterance(trace.terminal_status === 'completed' ? exchange?.assistant_text : null,
       trace.terminal_status === 'completed' ? 'Saved reply unavailable.' : 'No completed reply for this attempt.'),
+    ...(saved && saved.turn_id === trace.turn_id && bundle?.trace.terminal_status === 'completed' ? [
+      '## Saved document',
+      utterance([saved.change.before ?? 'Created', saved.change.after].join(' → '), ''),
+      utterance(saved.work_revision_id, ''),
+      ...(saved.change.undo ? ['Undone before this export.'] : []),
+    ] : []),
     '## Execution timeline',
     'Each recorded observation is listed, including lifecycle and usage updates for the same provider call; do not sum those updates as separate charges.',
     ...trace.observations.map(event => `${event.sequence + 1}. ${(event.elapsed_ms / 1000).toFixed(1)}s · ${describe(event)}`),
