@@ -140,3 +140,17 @@ def test_receipt_recovers_after_lost_confirmation_without_redeleting(monkeypatch
     app.eligible = True
     cleanup.clean_one(app, None, SID, True)
     assert len(confirmations) == 1 and app.deleted
+
+
+def test_preview_rechecks_a_pending_intent(monkeypatch):
+    app = App()
+    saved = dict(head="head", digest="1" * 64,
+                 request=cleanup.canonical_sha256(GUEST.request("head").wire()))
+    app.data[cleanup.JOURNAL] = cleanup.json.dumps(saved)
+    previous = app.data.copy()
+    service = SimpleNamespace(receipt=lambda **kw: None, preview=lambda **kw: {"preview_sha256": "2" * 64})
+    monkeypatch.setattr(cleanup, "authority", lambda *a: (service, {}))
+    monkeypatch.setattr(cleanup, "verify_copy", lambda *a: None)
+    with pytest.raises(cleanup.Refused, match="stale_intent"):
+        cleanup.clean_one(app, None, SID, False)
+    assert previous == app.data and not app.deleted

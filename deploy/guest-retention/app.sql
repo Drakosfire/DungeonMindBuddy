@@ -8,7 +8,11 @@ GRANT SELECT ON workspace.hosted_world_admission,workspace.world_access_grant,wo
     TO dmb_guest_retention;
 GRANT EXECUTE ON FUNCTION application_state.guest_graph_id(text,text) TO dmb_guest_retention;
 GRANT INSERT ON application_state.index_graph_bindings TO dmb_guest_retention;
-GRANT UPDATE(status,archived_at) ON agent.conversation TO dmb_guest_retention;
+GRANT SELECT,DELETE ON agent.turn_context_trace,agent.turn_rules_execution,agent.turn_reviewed_action,
+    agent.composer_draft,agent.build_proposal_review,agent.build_proposal,agent.turn TO dmb_guest_retention;
+GRANT SELECT ON ingest.document_revision_work TO dmb_guest_retention;
+GRANT UPDATE(object_revision) ON content.work_object TO dmb_guest_retention;
+GRANT UPDATE(revision_n) ON content.work_revision TO dmb_guest_retention;
 GRANT UPDATE(last_seen_at) ON application_state.index_graph_sessions TO dmb_guest_retention;
 GRANT UPDATE(value) ON application_state.index_graph_bindings TO dmb_guest_retention;
 GRANT UPDATE(revision) ON workspace.managed_world TO dmb_guest_retention;

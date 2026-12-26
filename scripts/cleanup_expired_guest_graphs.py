@@ -9,7 +9,9 @@ import re
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import psycopg
-from application_state.world_catalog.purge_saved_work import _remove_conversations, _remove_sessions
+from application_state.world_catalog.purge import _TRIM
+from application_state.world_catalog.purge_content import CONVERSATION_CONFLICT
+from application_state.world_catalog.purge_saved_work import _remove_sessions
 from dungeonmind.contracts.vnext.deletion import DeletionRequest
 from dungeonmind.domain.canonical import canonical_sha256
 from dungeonmind.infrastructure.postgres import PostgresDatabase
@@ -90,32 +92,32 @@ def locked_guest(conn, sid):
     require(conn.execute("""
         SELECT FROM application_state.index_graph_bindings
          WHERE key IN ('space_id','source_snapshot')
-           AND application_state.guest_graph_id(key,value)=%(space)s
+           AND btrim(application_state.guest_graph_id(key,value),%(trim)s)=%(space)s
            AND (session_id<>%(sid)s OR key<>'space_id')
         UNION ALL SELECT FROM workspace.hosted_world_admission WHERE world_id=%(world)s
         UNION ALL SELECT FROM workspace.world_access_grant WHERE world_id=%(world)s
         UNION ALL SELECT FROM workspace.purge_operation WHERE world_id=%(world)s OR space_id=%(space)s
         UNION ALL SELECT FROM application_state.native_graph_explorer_operations
-            WHERE native_world_id=%(space)s OR managed_world_id=%(world)s
-        UNION ALL SELECT FROM media.map_publication WHERE native_world_id=%(space)s
-        UNION ALL SELECT FROM media.graph_depiction WHERE native_world_id=%(space)s
-        UNION ALL SELECT FROM public.character_draft WHERE native_world_id=%(space)s
-        UNION ALL SELECT FROM public.character_decision WHERE native_world_id=%(space)s
-        UNION ALL SELECT FROM public.player_sheet_revision WHERE native_world_id=%(space)s
-        UNION ALL SELECT FROM public.player_sheet_source WHERE native_world_id=%(space)s
-        UNION ALL SELECT FROM public.player_sheet_save WHERE native_world_id=%(space)s
-        UNION ALL SELECT FROM workspace.guest_release WHERE native_world_id=%(space)s
-        UNION ALL SELECT FROM workspace.guest_release_publication_receipt WHERE native_world_id=%(space)s
+            WHERE btrim(native_world_id,%(trim)s)=%(space)s OR managed_world_id=%(world)s
+        UNION ALL SELECT FROM media.map_publication WHERE btrim(native_world_id,%(trim)s)=%(space)s
+        UNION ALL SELECT FROM media.graph_depiction WHERE btrim(native_world_id,%(trim)s)=%(space)s
+        UNION ALL SELECT FROM public.character_draft WHERE btrim(native_world_id,%(trim)s)=%(space)s
+        UNION ALL SELECT FROM public.character_decision WHERE btrim(native_world_id,%(trim)s)=%(space)s
+        UNION ALL SELECT FROM public.player_sheet_revision WHERE btrim(native_world_id,%(trim)s)=%(space)s
+        UNION ALL SELECT FROM public.player_sheet_source WHERE btrim(native_world_id,%(trim)s)=%(space)s
+        UNION ALL SELECT FROM public.player_sheet_save WHERE btrim(native_world_id,%(trim)s)=%(space)s
+        UNION ALL SELECT FROM workspace.guest_release WHERE btrim(native_world_id,%(trim)s)=%(space)s
+        UNION ALL SELECT FROM workspace.guest_release_publication_receipt WHERE btrim(native_world_id,%(trim)s)=%(space)s
         LIMIT 1
-    """, dict(space=space, sid=sid, world=world)).fetchone() is None, "shared")
+    """, dict(space=space, sid=sid, world=world, trim=_TRIM)).fetchone() is None, "shared")
     owners = conn.execute("""
         SELECT owner_subject,revision FROM workspace.managed_world WHERE world_id=%s FOR UPDATE NOWAIT
     """, (world,)).fetchall()
     catalog = conn.execute("""
         SELECT world_id,native_world_id,status,binding_version,validated_head_revision_id
-        FROM workspace.world_native_binding WHERE world_id=%s OR btrim(native_world_id)=%s
+        FROM workspace.world_native_binding WHERE world_id=%s OR btrim(native_world_id,%s)=%s
         FOR UPDATE NOWAIT
-    """, (world, space)).fetchall()
+    """, (world, _TRIM, space)).fetchall()
     guest = Guest(str(sid), row[0], row[1].isoformat(), space, bindings["genesis_revision_id"],
                   source, bool(owners))
     require(owners == ([(guest.owner, 1)] if guest.managed else []) and
@@ -149,15 +151,38 @@ def authority(db, request, digest=None):
         request=wire, preview_sha256=digest, purge_id=purge)
 
 
+def remove_guest_conversations(conn, world):
+    # Guest turns do not use the managed World trash trigger. Follow the
+    # expired conversation sweeper's child-first order inside this transaction.
+    require(not conn.execute("SELECT EXISTS (" + CONVERSATION_CONFLICT + ")",
+                             {"world": world}).fetchone()[0], "foreign_turn")
+    for table in ("turn_context_trace", "turn_rules_execution", "turn_reviewed_action"):
+        conn.execute(f"""DELETE FROM agent.{table} WHERE turn_id IN
+                     (SELECT turn_id FROM agent.turn WHERE world_id=%s)""", (world,))
+    for table in ("command_resolution", "import_receipt", "command_receipt", "composer_draft",
+                  "build_proposal_review", "build_proposal", "world_state", "turn", "conversation"):
+        conn.execute(f"DELETE FROM agent.{table} WHERE world_id=%s", (world,))
+    conn.execute("DELETE FROM plan_action.action WHERE world_id=%s", (world,))
+
+
 def retire_app(conn, guest):
     world = guest.world
     if guest.managed:
-        _remove_conversations(conn, world)
+        remove_guest_conversations(conn, world)
+        # Block new inbound FKs before inspecting cross-World cascades.
+        for table in ("work_object", "work_revision"):
+            conn.execute(f"SELECT 1 FROM content.{table} WHERE world_id=%s FOR UPDATE NOWAIT", (world,))
+        require(conn.execute("""
+            SELECT 1 FROM ingest.document_revision_work d
+            JOIN content.work_object w ON w.work_object_id=d.source_id
+            JOIN content.work_revision r ON r.work_revision_id=d.revision_id
+            WHERE %s IN (d.world_id,w.world_id,r.world_id) LIMIT 1
+        """, (world,)).fetchone() is None, "ingest")
         _remove_sessions(conn, world)
         # Release the guest's seeded document copies only. Reject foreign references.
         require(conn.execute("""
             SELECT FROM content.work_revision r JOIN content.work_object w USING (work_object_id)
-            WHERE %s IN (w.world_id,r.world_id) AND w.world_id<>r.world_id
+            WHERE %s IN (w.world_id,r.world_id) AND w.world_id IS DISTINCT FROM r.world_id
             UNION ALL SELECT FROM play.run r JOIN content.work_object w ON w.work_object_id=r.playable_work_object_id
             WHERE w.world_id=%s
             UNION ALL SELECT FROM agent.lore_page_confirmation a
@@ -213,6 +238,9 @@ def clean_one(conn, db, sid, apply):
         if receipt is None:
             verify_copy(repo, current)
         if not apply:
+            if receipt is None:
+                preview = service.preview(request=request.wire())
+                require(preview["preview_sha256"] == saved["digest"], "stale_intent")
             with conn.transaction(force_rollback=True):
                 retire_app(conn, current)
             return
