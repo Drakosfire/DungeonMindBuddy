@@ -2950,7 +2950,8 @@ def test_adventure_card_writer_ambiguous(chat, mode):
     assert service.snapshot_plan(key) == before and chat.read().markdown == OLD
 
 
-def test_draft_edit_journey(chat):
+@pytest.mark.parametrize("manual", [None, "fresh", "stale"])
+def test_draft_edit_journey(chat, manual):
     from evals.buddy_benchmark.build_targeting import DRAFT_REQUESTS
     service = AgentConversationService()
     chat.vote = "editable_chat_drafts"
@@ -2977,6 +2978,21 @@ def test_draft_edit_journey(chat):
     assert chat.input["document"]["markdown"] == original
     inserted = original + "\n\n" + paragraph
     assert service.open_conversation_draft(**scope)["markdown"] == inserted
+    chat.destination = "previous_edit"
+    if manual:
+        service.edit_conversation_draft(**scope, expected_revision=4, markdown=OLD)
+        if manual == "fresh":
+            chat.destination = "answer1_draft2"
+            chat.edit = dict(target="named", title="Draft 2", operation="replace", original="dusk", replacement="dawn")
+            fresh = chat.post("workspace", "Replace dusk with dawn in draft 2.", previous=first)
+            assert fresh["saved_document"]["revision"] == 6
+            assert service.open_conversation_draft(**scope)["markdown"] == NEW
+        else:
+            stale = chat.post("workspace", DRAFT_REQUESTS[1], previous=first)
+            assert not stale.get("saved_document")
+            assert service.open_conversation_draft(**scope)["markdown"] == OLD
+        assert chat.read().markdown == OLD
+        return
     second = chat.post("workspace", DRAFT_REQUESTS[1], previous=first)
     assert chat.offered[chat.destination]["previous_edit"]
     assert second["saved_document"]["revision"] == 5

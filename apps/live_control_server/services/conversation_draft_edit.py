@@ -41,8 +41,9 @@ def offers(conn, turn, observed, exchanges):
         for handle, target in choices.items():
             if target.draft_number == address.draft_number and any(
                     r[0] == address.turn_id and r[1] == target.answer_sequence for r in rows):
-                menu[handle]["previous_edit"] = True
-                choices[handle] = None
+                menu["previous_edit"] = dict(menu[handle], previous_edit=True)
+                choices["previous_edit"] = None
+                break
     return tuple(admitted), menu, choices
 
 
@@ -66,7 +67,8 @@ async def prepare(adapter, turn, actor, observed, context, action, selected):
         instructions="The selected action is edit_document. Resolve only where the GM requests the change. "
         "Use document for a page, recap, Adventure or cursor. A draft used as inspiration is not the destination. "
         "For an existing numbered chat draft choose its key. Exchange numbers start at one. Prefer the latest "
-        "set unless an earlier one is specified. Follow previous_edit for a correction or move of that change. "
+        "set unless an earlier one is specified. Use previous_edit only for a correction or move of the previous change. "
+        "For a new edit to the same numbered draft use its numbered key. "
         "If a requested draft is missing or the destination is ambiguous use unclear.",
         document_writer=writer, name="edit_document", effort="low", validate=choose,
         schema=dict(type="object", properties=dict(destination=dict(type="string", enum=keys)),
