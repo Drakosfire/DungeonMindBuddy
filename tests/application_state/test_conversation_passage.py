@@ -2344,7 +2344,7 @@ def test_edit_location_no_false_final_line(chat, updated):
     chat.location(saved, 409)
 
 
-@pytest.mark.parametrize("mode", ["buttons", "chat", "tampered", "stale"])
+@pytest.mark.parametrize("mode", ["buttons", "chat", "tampered", "stale", "named", "collision", "competing", "discussion"])
 def test_scene_document_journal(chat, monkeypatch, mode):
     """Control the resolved argument handoff, exercise the real turn and journal."""
     from application_state.agent_conversation import scene_document as cards, document_journal as journal
@@ -2353,7 +2353,8 @@ def test_scene_document_journal(chat, monkeypatch, mode):
     from application_state.unit_of_work import checked_unit_of_work
     from apps.live_control_server.services import conversation_document_edit as editor
 
-    plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+    title = "Firelight" if mode == "named" else "Mirathorn"
+    plan = service.create_world_plan(title=title, world_id=WORLD)
     key = plan.work_object_id
     start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
              "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
@@ -2378,7 +2379,7 @@ def test_scene_document_journal(chat, monkeypatch, mode):
 
     monkeypatch.setattr(editor, "_prepare", prepare)
     chat.vote = "edit_document"
-    saved = chat.post("build", "Add a card in Mirathorn adventure.")
+    saved = chat.post("build", f"Add a card in {title} adventure.")
     assert chat.read().markdown == OLD
     def read():
         return service.snapshot_plan(str(key)).markdown
@@ -2389,6 +2390,17 @@ def test_scene_document_journal(chat, monkeypatch, mode):
     link = saved["saved_document"]
     inserted = read()
     assert inserted.startswith(start) and link["plan_scene_id"] in inserted
+    if mode in ("named", "collision", "competing", "discussion"):
+        service.create_world_plan(title="Tower", world_id=WORLD)
+        prior = chat.discuss(saved, "What could happen in Tower?") if mode == "discussion" else saved
+        chat.vote = "undo_document"
+        named = mode in ("named", "collision")
+        chat.reversal = dict(target="named", title=title) if named else dict(target="previous", title=None)
+        prompt = f"Undo the edit to {title}." if named else ("Undo that in Tower." if mode == "competing" else "Undo that.")
+        result = chat.post("workspace", prompt, previous=prior)
+        assert bool(result.get("document_reversal")) == (mode == "named")
+        assert read() == (start if mode == "named" else inserted)
+        return
     moved = chat.post("workspace", "Move that before Gate.", previous=saved)
     assert moved["saved_document"]["plan_scene_id"] == link["plan_scene_id"]
     assert read().index("A seabird calls.") < read().index("A closed gate.")

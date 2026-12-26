@@ -331,6 +331,11 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
     titles = dict(conn.execute("""SELECT work_object_id,title FROM content.work_object
         WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
         (turn.world_id,)).fetchall())
+    if undo or prior_change or selector == "previous":
+        # A competing Adventure is just as material as a competing Build page.
+        from application_state.content.repository import list_world_plan_options
+        titles.update({UUID(key): title for key, title, _ in
+                       list_world_plan_options(conn, world_id=turn.world_id)})
     mentions = mentioned_pages(turn.user_text, titles)
     named = next(iter(mentions)) if len(mentions) == 1 else None
     if literal is not None:
