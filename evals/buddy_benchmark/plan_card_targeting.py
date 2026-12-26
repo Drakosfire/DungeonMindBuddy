@@ -1,4 +1,6 @@
 """PLAN-CARDS direct-delivery variant. No campaign content or provider calls."""
+from markdown_it import MarkdownIt
+
 from apps.live_control_server.services.play_run_reference_manifest import (
     derive_play_run_reference_elements_v2 as membership,
 )
@@ -56,13 +58,23 @@ def _one_card(original, current, added):
         return False
     if observed._replace(scenes=[s for s in observed.scenes if s != extra[0]]) != original:
         return False
-    return (len(added) >= 3 and added[0].rstrip("\r\n") ==
-            f"<!-- dmb-playable-element:v2 kind=scene id={extra[0].scene_id} -->"
-            and added[1].startswith("### ") and bool("".join(added[2:]).strip()))
+    if not added or added[0].rstrip("\r\n") != (
+            f"<!-- dmb-playable-element:v2 kind=scene id={extra[0].scene_id} -->"):
+        return False
+    tokens = MarkdownIt().parse("".join(added[1:]))
+    if (len(tokens) < 4 or tokens[0].type != "heading_open" or tokens[0].tag != "h3"
+            or not tokens[1].content.strip()):
+        return False
+    if any(t.type == "heading_open" and t.tag in {"h1", "h2", "h3"} for t in tokens[3:]):
+        return False
+    return any(t.type == "inline" and t.content.strip() and tokens[i - 1].type == "paragraph_open"
+               for i, t in enumerate(tokens) if i >= 3)
 
 
-def assess_card_states(*, before, source, target, snapshots, one_encounter):
+def assess_card_states(*, before, source, target, competitor, snapshots, one_encounter):
     """Use committed Adventure Markdown. Preserve card order even though Play sorts IDs."""
+    if len({source, target, competitor}) != 3 or not before.get(competitor):
+        raise ValueError("Expected the distinct populated Build competitor")
     original = membership(before[target])
     initial = _lines(before, target)
     lines = initial[target]

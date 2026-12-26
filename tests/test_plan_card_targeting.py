@@ -10,14 +10,14 @@ TAIL = END + "\n## Concerns\n\nKeep.\n"
 ADDED = "<!-- dmb-playable-element:v2 kind=scene id=scene:gull -->\n### Gull\n\nÉlan.\n\n"
 
 
-def grade(added=ADDED, moved=None, missing=None, content=True, prefix=PARENT):
-    before = dict(plan=prefix + CARD + CHOICE + TAIL, recap="Selected material")
+def grade(added=ADDED, moved=None, missing=None, content=True, prefix=PARENT, competitor="build"):
+    before = dict(plan=prefix + CARD + CHOICE + TAIL, recap="Selected material", build="Same-named prep")
     first = dict(before, plan=prefix + CARD + CHOICE + added + TAIL)
     second = dict(before, plan=prefix + (moved or added) + CARD + CHOICE + TAIL)
     states = [first, second, second, first, before]
     if missing is not None:
         states[missing] = None
-    return assess_card_states(before=before, source="recap", target="plan", snapshots=states,
+    return assess_card_states(before=before, source="recap", target="plan", competitor=competitor, snapshots=states,
                               one_encounter=content)
 
 
@@ -27,6 +27,9 @@ def test_move_card_with_exact_identity_and_preserve_choice():
     for i in range(5):
         assert grade(missing=i)["status"] == "unproven"
     assert grade(content=None)["status"] == "unproven"
+    for wrong in ("missing", "plan", "recap"):
+        with pytest.raises(ValueError):
+            grade(competitor=wrong)
     with pytest.raises(ValueError):
         grade(prefix=PARENT.replace("beat:encounters", "beat:other"))
 
@@ -34,6 +37,9 @@ def test_move_card_with_exact_identity_and_preserve_choice():
 @pytest.mark.parametrize("added", [
     "### Gull\n\nÉlan.\n\n", ADDED.replace("scene:gull", "scene:aftermath"),
     ADDED + ADDED.replace("scene:gull", "scene:other"), ADDED.replace("Élan.", ""),
+    ADDED.replace("Élan.", "## Other\n\nEncounter prose."),
+    ADDED.replace("Élan.", "### Other\n\nEncounter prose."),
+    ADDED.replace("Élan.", "<!-- comment only -->"),
     ADDED + CHOICE.replace("choice:path", "choice:other").replace("option:left", "option:right"),
     ADDED + "```\n", "Earlier prose.\n\n" + ADDED,
 ])
