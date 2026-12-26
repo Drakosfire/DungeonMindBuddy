@@ -10,6 +10,10 @@ const statuses: Record<HistoricalFinding["status"], string> = {
   conflict: "Conflicting accounts", uncertain: "Uncertain",
 };
 
+const comparisonLabels = {
+  incompatible: "Conflicting accounts", unresolved: "Possible conflict", compatible: "Compatible accounts",
+};
+
 function Evidence({ label, items }: { label: string; items: HistoricalEvidence[] }) {
   if (!items.length) return null;
   return <details>
@@ -135,13 +139,28 @@ export function HistoryDiscovery({ worldId, active, reviewed, onScanFailed }: {
       </aside>}
       {scan.findings === null && !busy && <button type="button" onClick={() => void run(() => Promise.resolve(scan))}>Resume scan</button>}
       {scan.findings?.length === 0 && <p>{NO_FINDINGS}</p>}
-      {scan.findings?.map((finding, index) => <article className="loose-ends-finding" key={index}>
-        <h5>{finding.title}</h5>
-        <p className="loose-ends-secondary">{statuses[finding.status]}</p>
-        <p>{finding.explanation}</p>
-        <Evidence label="Source evidence" items={finding.evidence} />
-        <Evidence label="Later in-scope evidence" items={finding.later_evidence} />
-      </article>)}
+      {scan.findings?.map((finding, index) => {
+        const comparison = finding.comparison;
+        const compared = new Set(
+          [...(comparison?.first.evidence ?? []), ...(comparison?.second.evidence ?? [])]
+            .map(item => item.work_revision_id + ":" + item.line),
+        );
+        const remaining = (items: HistoricalEvidence[]) =>
+          items.filter(item => !compared.has(item.work_revision_id + ":" + item.line));
+        return <article className="loose-ends-finding" key={index}>
+          <h5>{finding.title}</h5>
+          <p className="loose-ends-secondary">{comparison ? comparisonLabels[comparison.relation] : statuses[finding.status]}</p>
+          <p>{finding.explanation}</p>
+          {comparison && <section aria-label="Compared accounts">
+            <p>{comparison.first.claim}</p>
+            <Evidence label="First account" items={comparison.first.evidence} />
+            <p>{comparison.second.claim}</p>
+            <Evidence label="Second account" items={comparison.second.evidence} />
+          </section>}
+          <Evidence label="Source evidence" items={remaining(finding.evidence)} />
+          <Evidence label="Later in-scope evidence" items={remaining(finding.later_evidence)} />
+        </article>;
+      })}
     </>}
   </section>;
 }
