@@ -188,7 +188,31 @@ def test_pdf_event_preserves_review_and_reopens_citation(
             assert another.status_code == 200, another.text
             stale = client.post(events + "/confirm", json=packet, headers=auth)
             assert stale.status_code == 409, stale.text
+            assert stale.json()["detail"]["code"] == "pdf_review_unpublished"
             assert repo.get_head(space) == stale_head
+            refreshed = client.post(events + "/prepare", json=draft, headers=auth)
+            assert refreshed.status_code == 200, refreshed.text
+            packet = refreshed.json()
+            from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
+            dispatch = RecordAddCommand.dispatch
+
+            def upload_during_dispatch(*args):
+                from dungeonmind.contracts.vnext.pdf_region import NativePdfSourceAdmissionV1
+                repo.retain_native_pdf_source(NativePdfSourceAdmissionV1(
+                    space_id=space, admission_id=str(uuid4()), created_at=NOW,
+                    content_sha256=sha256(pdf.getvalue()).hexdigest(),
+                    source_classification="dungeonbuddy.source:worldbuilding",
+                    authority="primary", visibility={"kind": "public"},
+                ), pdf.getvalue())
+                return dispatch(*args)
+
+            with monkeypatch.context() as race:
+                race.setattr(RecordAddCommand, "dispatch", upload_during_dispatch)
+                stale = client.post(events + "/confirm", json=packet, headers=auth)
+                assert stale.status_code == 409, stale.text
+                assert stale.json()["detail"]["code"] == "pdf_review_unpublished"
+                assert repo.get_head(space) == stale_head
             refreshed = client.post(events + "/prepare", json=draft, headers=auth)
             assert refreshed.status_code == 200, refreshed.text
             packet = refreshed.json()

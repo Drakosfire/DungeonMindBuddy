@@ -12,7 +12,7 @@ from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_
 from dungeonmind.infrastructure.postgres.record_pdf_region import register_record_pdf_region
 from dungeonmind.infrastructure.postgres.record_pdf_support import PdfSupportSelection, RecordPdfUse
 from worldkeeper.application.authority import AuthorityIntegrityFailure, AuthorityUnavailable
-from worldkeeper.application.commit import CommitAuthorityIntegrityFailure, WorldChangeCommitter
+from worldkeeper.application.commit import CommitAuthorityIntegrityFailure, PreparedChangeStale, WorldChangeCommitter
 from worldkeeper.application.preparation import WorldChangePreparer
 from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
 from worldkeeper.integrations.dungeonmind.record_commit import DungeonMindRecordCommitAuthority
@@ -23,6 +23,12 @@ from application_state.unit_of_work import unit_of_work
 from application_state.world_catalog.purge import lock_world_publication
 from ..integrations.dungeonmind import native_registry_source as native
 from ..integrations.worldkeeper import record_graph_review as codec
+
+
+class UnpublishedPdfReview(ApplicationStateConflictError):
+    """The reviewed parent or epoch expired and this operation is verifiably absent."""
+
+    code = "pdf_review_unpublished"
 
 
 def current(repo, space, check):
@@ -133,6 +139,7 @@ def commit(repo, prepared, regions, check, fence, principal, *, client_id):
         return contribution.model_dump_json() == expected
 
     authority = DungeonMindRecordCommitAuthority(repo.record_database, _source(pin, check), allowed)
+
     def lookup():
         try:
             return authority.read_prepared_change(prepared)
@@ -142,7 +149,7 @@ def commit(repo, prepared, regions, check, fence, principal, *, client_id):
             head = current(repo, pin.space_id, check)
             if (head is not None and head.source_epoch > pin.source_epoch
                     and existing(repo, head, prepared.dungeonmind_publication_id, client_id, check) is None):
-                raise ApplicationStateConflictError("PDF support changed. Prepare a fresh review.") from None
+                raise UnpublishedPdfReview("PDF support changed. Edit the draft and review it again.") from None
             raise
 
     prior = lookup()
@@ -156,7 +163,17 @@ def commit(repo, prepared, regions, check, fence, principal, *, client_id):
             if prior is not None:
                 check()
                 return prior, True
-            raise ApplicationStateConflictError("World or PDF support changed during review")
-        result = WorldChangeCommitter(authority).commit_prepared_change(prepared, principal)
+            raise UnpublishedPdfReview("The World changed. Edit the draft and review it again.")
+        try:
+            result = WorldChangeCommitter(authority).commit_prepared_change(prepared, principal)
+        except (CommitAuthorityIntegrityFailure, PreparedChangeStale):
+            prior = lookup()
+            if prior is not None:
+                check()
+                return prior, True
+            latest = current(repo, pin.space_id, check)
+            if latest is not None and latest.revision_id != pin.revision_id and lookup() is None:
+                raise UnpublishedPdfReview("The World changed. Edit the draft and review it again.") from None
+            raise
         check()
         return result, False
