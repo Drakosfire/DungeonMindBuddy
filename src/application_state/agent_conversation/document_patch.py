@@ -132,6 +132,38 @@ class SectionInsert(Patch):
         return updated, None
 
 
+class ParagraphInsert(Patch):
+    """Insert one or more new blocks alongside a host-resolved paragraph."""
+
+    outline: DocumentOutline
+    boundary: int
+
+    def apply(self, markdown, layout):
+        before = self.outline
+        raw = markdown.encode()
+        if (sha256(raw).hexdigest() != before.content_sha256 or layout is not None
+                or self.operation not in ("before", "after") or self.target == "unresolved"
+                or self.original or not self.replacement.strip() or "\r" in self.replacement
+                or "\x00" in self.replacement or not 0 <= self.boundary <= len(raw)):
+            raise ValueError("Invalid paragraph insertion")
+        left, right = raw[:self.boundary], raw[self.boundary:]
+        gap = b"\n" * max(0, 2 - (len(left) - len(left.rstrip(b"\n")))) if left else b""
+        body = self.replacement.strip("\n").encode()
+        addition = gap + body + (b"\n\n" if right else b"")
+        updated = (left + addition + right).decode()
+        prefix = presentation.leading_yaml(markdown)
+        if presentation.leading_yaml(updated) != prefix:
+            raise ValueError("Paragraph insertion changed front matter")
+        base = len(prefix.encode())
+        roots = {base + start for start, _ in placement_spans(updated[len(prefix):])}
+        if len(left) + len(gap) not in roots or (right and len(left) + len(addition) not in roots):
+            raise ValueError("Paragraph insertion crossed a block boundary")
+        after = DocumentOutline.capture(before.document_id, before.revision, updated)
+        if [(s.path, s.depth) for s in after.sections] != [(s.path, s.depth) for s in before.sections]:
+            raise ValueError("Paragraph insertion changed the outline")
+        return updated, None
+
+
 class NewSection(Patch):
     """Append a peer of the main sections without allowing its body to escape."""
 

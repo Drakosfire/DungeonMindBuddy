@@ -2787,3 +2787,48 @@ def test_section_boundary_list_receipt(chat):
     assert chat.read().markdown == inserted
     chat.undo(saved)
     assert chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["before", "after", "follow", "stale", "unknown", "mixed", "heading"])
+def test_paragraph_destination(chat, mode):
+    prefix = "## Côte\nFog here.\n\n## Inland\n\n"
+    suffix = "1. Keep\n2. Stay"
+    paragraph = "Fog here.\n\n"
+    source = prefix + paragraph + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    side = "before" if mode == "before" else "after"
+    instruction = f"Insert a clue {side} ‘Fog here.’ in Mirathorn"
+    patch = dict(target="named", title="Mirathorn", operation=side, paragraph_id="paragraph2",
+                 section_id=None, section_name=None, first_id=None, last_id=None, replacement="Clue.")
+    asked = None
+    if mode in ("follow", "stale"):
+        chat.edit = dict(patch, operation="clarify", paragraph_id=None, replacement="")
+        asked = chat.post("build", instruction)
+        assert "Côte or Inland" in asked["user_question"]["prompt"]
+        assert chat.read().markdown == source
+        chat.answer = "place"
+        if mode == "stale":
+            chat.save("Different.")
+    if mode == "unknown":
+        patch.update(paragraph_id="paragraph3")
+    if mode == "mixed":
+        patch.update(section_id="section2")
+    if mode == "heading":
+        patch.update(replacement="## Hijacked")
+    chat.edit = patch
+    saved = chat.post("workspace", "Under Inland" if asked else instruction + " under Inland.", previous=asked)
+    if mode in ("unknown", "mixed", "stale", "heading"):
+        assert not saved.get("saved_document")
+        assert chat.read().markdown == ("Different." if mode == "stale" else source)
+        return
+    assert chat.input["document"]["paragraphs"] == {
+        "paragraph1": dict(text="Fog here.", heading_path=["Côte"]),
+        "paragraph2": dict(text="Fog here.", heading_path=["Inland"])}
+    assert saved.get("saved_document"), saved["assistant_text"]
+    clue = "Clue.\n\n"
+    assert chat.read().markdown == prefix + (clue + paragraph if side == "before" else paragraph + clue) + suffix
+    line = 6 if side == "before" else 8
+    assert chat.location(saved)["start_line"] == line
+    chat.undo(saved)
+    assert chat.read().markdown == source

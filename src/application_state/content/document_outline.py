@@ -8,6 +8,17 @@ from .markdown_source_blocks import _partition
 from .page_presentation import leading_yaml
 
 
+def _mentioned(instruction, label):
+    start = instruction.find(label)
+    while start >= 0:
+        end = start + len(label)
+        if ((not start or not instruction[start - 1].isalnum())
+                and (end == len(instruction) or not instruction[end].isalnum())):
+            return True
+        start = instruction.find(label, start + 1)
+    return False
+
+
 @dataclass(frozen=True)
 class Section:
     key: str
@@ -67,6 +78,36 @@ class DocumentOutline:
             return " ".join(text.casefold().split())
         return [s for s in self.sections if normalized(s.path[-1]) == normalized(name)]
 
+    def paragraph_offers(self, markdown, instruction):
+        """Bind complete quoted paragraphs to their containing heading paths."""
+        raw = markdown.encode()
+        if sha256(raw).hexdigest() != self.content_sha256:
+            raise ValueError("Paragraph offers need the original page")
+        prefix = leading_yaml(markdown)
+        base = len(prefix.encode())
+        protected = set()
+        blocks, offsets, tokens = _partition(markdown[len(prefix):], protected_lines=protected)
+        ends = dict(blocks)
+        result = {}
+        sections = iter(self.sections)
+        upcoming = next(sections, None)
+        parent = None
+        for token in tokens:
+            if token.type != "paragraph_open" or token.level or not token.map:
+                continue
+            first, last = token.map
+            left = offsets[first]
+            if left not in ends or not protected.isdisjoint(range(first, last)):
+                continue
+            text = raw[base + left:base + offsets[last]].decode().strip()
+            if not text or not _mentioned(instruction, text):
+                continue
+            while upcoming and upcoming.heading <= base + left:
+                parent, upcoming = upcoming, next(sections, None)
+            result[f"paragraph{len(result)+1}"] = Paragraph(
+                text, parent.path if parent else (), base + left, base + ends[left])
+        return result
+
     def repeated_locations(self, markdown, instruction):
         """Offer alternatives for display only. No inference of a write target."""
         raw = markdown.encode()
@@ -75,16 +116,6 @@ class DocumentOutline:
         prefix = leading_yaml(markdown)
         start = len(prefix.encode())
         blocks = _partition(markdown[len(prefix):])[0]
-        def mentioned(label):
-            start = instruction.find(label)
-            while start >= 0:
-                end = start + len(label)
-                if ((not start or not instruction[start - 1].isalnum())
-                        and (end == len(instruction) or not instruction[end].isalnum())):
-                    return True
-                start = instruction.find(label, start + 1)
-            return False
-
         groups = {}
         sections = iter(self.sections)
         upcoming = next(sections, None)
@@ -93,12 +124,12 @@ class DocumentOutline:
             while upcoming and upcoming.heading <= start + left:
                 current, upcoming = upcoming, next(sections, None)
             text = raw[start + left:start + right].decode().strip()
-            if text and mentioned(text):
+            if text and _mentioned(instruction, text):
                 groups.setdefault(text, []).append(current.path if current else ())
         repeated = [paths for paths in groups.values() if len(paths) > 1]
         if repeated:
             return (None, repeated[0]) if len(repeated) == 1 and all(repeated[0]) else (None, [])
-        labels = {s.path[-1] for s in self.sections if s.path[-1] and mentioned(s.path[-1])}
+        labels = {s.path[-1] for s in self.sections if s.path[-1] and _mentioned(instruction, s.path[-1])}
         options = [(name, [s.path for s in self.matching_headings(name)]) for name in labels]
         duplicates = [option for option in options if len(option[1]) > 1]
         return duplicates[0] if len(duplicates) == 1 else (None, [])
@@ -123,3 +154,11 @@ class DocumentOutline:
         if sum(normalized(s.path) == normalized(section.path) for s in self.sections) != 1:
             raise ValueError("Ambiguous section path")
         return {"before": section.heading, "start": section.body, "end": section.end}[edge]
+
+
+@dataclass(frozen=True)
+class Paragraph:
+    text: str
+    path: tuple[str, ...]
+    start: int
+    end: int
