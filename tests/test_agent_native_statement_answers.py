@@ -189,7 +189,7 @@ def _withdraw(lane):
     )
 
 
-@pytest.mark.parametrize("when", ["before_dispatch", "during_dispatch", "after_delivery"])
+@pytest.mark.parametrize("when", ["before_dispatch", "authorized", "during_dispatch", "after_delivery"])
 def test_withdrawal_blocks_statement_delivery_without_repeat_dispatch(lane, monkeypatch, tmp_path, when):
     from application_state.agent_conversation import AgentConversationService
     from apps.live_control_server.services.native_statement_answer_runtime import NativeStatementWriter
@@ -206,6 +206,16 @@ def test_withdrawal_blocks_statement_delivery_without_repeat_dispatch(lane, monk
             return await authorize(writer, prepared)
 
         monkeypatch.setattr(NativeStatementWriter, "authorize", withdraw_before_authorization)
+    elif when == "authorized":
+        append = NativeStatementWriter.append
+
+        def withdraw_after_authorization(writer, events):
+            append(writer, events)
+            if events[0].kind == "provider_attempt_authorized":
+                _withdraw(lane)
+
+        monkeypatch.setattr(NativeStatementWriter, "append", withdraw_after_authorization)
+    stopped = when in {"before_dispatch", "authorized"}
     with native_client(lane, monkeypatch, tmp_path, wire) as client:
         first = client.post("/api/live/agent/turn", json=request)
         if when == "after_delivery":
@@ -219,14 +229,17 @@ def test_withdrawal_blocks_statement_delivery_without_repeat_dispatch(lane, monk
         service = AgentConversationService()
         conversation = service.get_active_conversation(world).conversation_id
         original, = service.list_turns(world, conversation)
-        assert original.status == ("interrupted" if when == "before_dispatch" else "completed")
+        assert original.status == ("interrupted" if stopped else "completed")
+        if when == "authorized":
+            outcomes = [e.outcome for e in original.graph_context_execution.events if e.kind == "provider_outcome"]
+            assert outcomes == ["known_not_sent"]
         assert original.graph_context_receipt.frame.supports[0].clause_text
         monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("historical Graph reload"))
         monkeypatch.setattr(lane.repo, "get_head", lambda *_: pytest.fail("current head substituted"))
         replay = client.post("/api/live/agent/turn", json=request)
         assert replay.status_code == 409, replay.text
         assert "B fled" not in replay.text and "native_statement_context" not in replay.json()
-        assert len(wire.requests) == (0 if when == "before_dispatch" else 1)
+        assert len(wire.requests) == (0 if stopped else 1)
         for correlated in (True, False):
             page = client.get(f"/api/live/agent/worlds/{world}/conversation",
                               params={"include_turn_correlation": correlated})

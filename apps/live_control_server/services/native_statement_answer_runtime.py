@@ -22,6 +22,7 @@ from application_state.agent_conversation.native_statement_answer import (
 )
 from .plan_jev_writer import PlanWriterProvider
 from .native_statement_answer_context import build_frame
+from .native_statement_delivery import can_deliver
 
 
 class NativeStatementWriter:
@@ -101,8 +102,6 @@ class NativeStatementWriter:
             envelope_sha256=auth.envelope_sha256,
             prepared_request_json=raw,
         )
-        from .native_statement_delivery import can_deliver
-
         if not can_deliver(self.turn, self.principal):
             self.source_denied = True
             return False
@@ -112,6 +111,11 @@ class NativeStatementWriter:
 
     async def lifecycle(self, event):
         if self.prepared is None or event.request != self.prepared:
+            return False
+        # Authorization was persisted before this final transport gate.
+        # A denial here still permits the known_not_sent event to be recorded.
+        if event.outcome == "sending" and not can_deliver(self.turn, self.principal):
+            self.source_denied = True
             return False
         outcome = {
             "sending": "sdk_entered",
@@ -398,8 +402,6 @@ def execute(
             provider_dispatched=False,
         )
     if resuming:
-        from .native_statement_delivery import can_deliver
-
         if not can_deliver(existing_turn, principal):
             raise turns.AgentTurnServiceError(
                 "Saved answer sources are unavailable.", code="native_statement_context_unavailable",
