@@ -75,14 +75,16 @@ async def _no_inverse_arguments(request: Request):
 
 @router.post("/{conversation_id}/turns/{turn_id}/undo", dependencies=[Depends(_no_inverse_arguments)])
 def undo_saved_action(world_id: str, conversation_id: UUID, turn_id: UUID, request: Request):
+    from application_state.agent_conversation.loose_end_action import KEY as LOOSE_ENDS
     from apps.live_control_server.services.conversation_opening import undo_action
     from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
 
     world = _saved_turn_scope(request, world_id, set())
     principal = conversation_graph_principal(request, world, authorize_local=enforce_native_graph_gm)
-    if principal.role != "gm" or principal.auth_method != "hosted_owner":
+    if principal.role != "gm" or principal.auth_method not in {"hosted_owner", "local_operator", "local_session"}:
         raise HTTPException(403, detail="Only the World owner can undo a saved action")
-    receipt = call(undo_action, world, conversation_id, turn_id, principal)
+    required_capability = None if principal.auth_method == "hosted_owner" else LOOSE_ENDS
+    receipt = call(undo_action, world, conversation_id, turn_id, principal, required_capability=required_capability)
     require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
     return {"turn_id": turn_id, "undo": receipt}
 

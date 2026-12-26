@@ -69,11 +69,11 @@ def _registered_owner(owner, principal):
     return binding
 
 
-def undo_action(world, conversation, turn, principal):
+def undo_action(world, conversation, turn, principal, *, required_capability=None):
     """The URL identifies a saved turn. The client never supplies inverse arguments."""
     from uuid import uuid5
     from application_state.agent_conversation.conversation_objective import effect_owner
-    from application_state.errors import ApplicationStateConflictError
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateError
     from application_state.unit_of_work import checked_unit_of_work
 
     with checked_unit_of_work() as conn:
@@ -86,6 +86,8 @@ def undo_action(world, conversation, turn, principal):
             raise ApplicationStateConflictError("The original saved turn is unavailable")
         owner = effect_owner(conn, world, turn)
         binding = _registered_owner(owner, principal)
+        if required_capability is not None and binding.capability.key != required_capability:
+            raise ApplicationStateError("This inverse requires the World owner.", status_code=403)
         if binding.undo is None:
             raise ApplicationStateConflictError("This operation has no inverse")
         key = uuid5(owner.root, f"undo:{owner.capability}")

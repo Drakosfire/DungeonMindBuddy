@@ -1653,7 +1653,7 @@ class ToolArgumentOwnership(unittest.TestCase):
         # Review additions against AGENTS.md. Shrink the legacy set as the
         # exceptions in REPORT-typed-arguments.md are migrated.
         typed = {"graph_add", "graph_create_and_connect", "write_document", "edit_document"}
-        structured = {"undo_document", "prepare_combat", "revise_passage"}
+        structured = {"undo_document", "prepare_combat", "revise_passage", "loose_end_opportunities"}
         # Connect resolves settings and catalog facts by ID. Audit the remaining legacy entry points.
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
