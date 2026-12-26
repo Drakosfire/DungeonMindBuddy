@@ -2,6 +2,8 @@
 
 **Registry ID** `buddy.right-action-intent.v1`
 
+[Serving comparison and release assessment](right-action-serving-results.md)
+
 Classify the user's intent at one decision point. This is the decision-model benchmark. [Right Action at the Right Time](right-action-coverage.md) measures ordinary Buddy fulfillment, including target binding, evidence, side effects, recovery, and delivery.
 
 ## Frozen v1
