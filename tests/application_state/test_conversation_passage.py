@@ -950,7 +950,7 @@ def test_resume_restored_document(chat, mode):
 
 
 @pytest.mark.parametrize("mode", ["created", "edited", "discussion", "other", "named", "stale",
-                                  "wrong_actor", "later_save", "reversed", "known", "unknown", "archived"])
+                                  "wrong_actor", "later_save", "reversed", "known", "unknown", "nested", "archived"])
 def test_chat_undo_target(chat, mode, monkeypatch):
     from application_state.agent_conversation import document_destination
     monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 1)
@@ -960,14 +960,17 @@ def test_chat_undo_target(chat, mode, monkeypatch):
     from application_state.unit_of_work import unit_of_work
 
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, session_literal=None, background_campaigns=[], campaign=None, markdown=OLD)
-    first = chat.post("workspace", "Create Sundial. " + OLD)
+    created_title = "Mirathorn Prep" if mode == "nested" else "Sundial"
+    chat.creation = dict(mode="compose", title=created_title, kind="lore", session=None, session_literal=None, background_campaigns=[], campaign=None, markdown=OLD)
+    first = chat.post("workspace", f"Create {created_title}. " + OLD)
     latest = first
-    if mode != "created":
+    if mode not in ("created", "nested"):
         chat.vote = "edit_document"
         chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
         latest = chat.post("plan", "Replace dusk with dawn in Mirathorn.", previous=first)
     saved = latest
+    if mode == "nested":
+        latest = chat.discuss(saved, "How would the mood change in Mirathorn Prep?")
     if mode in ("discussion", "other", "stale"):
         latest = chat.discuss(saved, "Why Maelthor?" if mode == "other" else "How would the mood change?")
     if mode == "archived":
@@ -987,7 +990,7 @@ def test_chat_undo_target(chat, mode, monkeypatch):
         target = "named" if title else "previous"
         turn = SimpleNamespace(world_id=WORLD, conversation_id=UUID(first["conversation_id"]),
                                sequence=sequence + 1, user_text=f"Undo {title}." if title else "Undo that.")
-        if mode in ("created", "edited", "discussion", "known"):
+        if mode in ("created", "edited", "discussion", "known", "nested"):
             change = resolve_undo(conn, turn, actor, observed, target=target, title=title)
             assert change.turn_id == UUID(saved["turn_id"])
             assert str(change.after.document_id) == saved["saved_document"]["document_id"]
@@ -2110,3 +2113,31 @@ def test_passage_title_then_excerpt_preview(chat):
     assert chat.read().markdown == OTHER + "\n\n" + NEW
     chat.undo(applied)
     assert chat.read().markdown == original
+
+
+def test_chat_undo_after_nested_title_edit_and_discussion(chat):
+    neighbor = chat.read()
+    title = "Mirathorn Prep"
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title=title, kind="lore", session=None, session_literal=None,
+                         background_campaigns=[], campaign=None, markdown=OLD)
+    created = chat.post("workspace", f"Create {title}. " + OLD)
+    document = created["saved_document"]["document_id"]
+    discussed = chat.discuss(created, f"How could we build tension in {title}?")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title=title, operation="replace", original="dusk", replacement="dawn")
+    changed = chat.post("build", "Change dusk to dawn in that page.", previous=discussed)
+    assert changed["saved_document"]["document_id"] == document
+    assert chat.read(document).markdown == NEW and chat.read() == neighbor
+    discussed = chat.discuss(changed, f"What would happen next in {title}?")
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="previous", title=None)
+    undone = chat.post("play", "Undo that edit.", previous=discussed)
+    assert undone["document_reversal"]["original"] == changed["turn_id"]
+    assert chat.post(repeat=True)["document_reversal"] == undone["document_reversal"]
+    assert chat.read(document).markdown == OLD and chat.read() == neighbor
+    history = library.read_active_messages(WORLD)["messages"]
+    assert history[-1]["turn_id"] == undone["turn_id"]
+    saved = next(row["saved_document"] for row in history if row["turn_id"] == changed["turn_id"])
+    assert saved["change"]["undo"] == undone["document_reversal"]["inverse"]
+    assert not history[0]["saved_document"]["change"].get("undo")
