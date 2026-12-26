@@ -2641,6 +2641,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 version, body = resolve(conn, following, admitted, target)
                 assert version.address.turn_id == producer.turn_id and version.revision == 2
                 assert body == "A drowned singer wakes."
+                body_before_edit = body
                 assert resolve(conn, following, admitted, DraftTarget(
                     draft_number=2, answer_sequence=producer.sequence)) == (version, body)
                 from application_state.agent_conversation.conversation_drafts import edit_draft
@@ -2654,6 +2655,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 with pytest.raises(ApplicationStateConflictError, match="numbered World chat draft"):
                     resolve(conn, following, admitted, target)
             conn.rollback()
+        with pytest.raises(ValueError):
+            DraftTarget(draft_number=2, answer_sequence=2**63)
+        if expected and surface == "workspace":
+            from tests.application_state.test_conversation_drafts import _finish_draft
+            from application_state.agent_conversation.conversation_drafts import create_draft
+            newer = _finish_draft(service, world, conversation, "Newer", service.get_active_conversation(world).revision)
+            with connect(application_state_dsn) as conn:
+                create_draft(conn, **newer, markdown="Newer")
+                latest = get_turn(conn, world, newer["turn_id"])
+                both = (latest.turn_id, producer.turn_id)
+                send = following.model_copy(update={"sequence": latest.sequence + 1})
+                with pytest.raises(ApplicationStateConflictError):
+                    resolve(conn, send, both, target)
+                assert resolve(conn, send, both, DraftTarget(
+                    draft_number=2, answer_sequence=producer.sequence)) == (version, body_before_edit)
         return
     if placement:
         from apps.live_control_server.services.provider_transcript import read_transcript

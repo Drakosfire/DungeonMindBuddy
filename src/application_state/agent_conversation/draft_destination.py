@@ -14,7 +14,7 @@ from .types import Turn
 class DraftTarget(Closed):
     """An omitted producing sequence means the latest set, never an older matching number."""
     draft_number: int = Field(strict=True, gt=0, le=2147483647)
-    answer_sequence: int | None = Field(strict=True, gt=0)
+    answer_sequence: int | None = Field(strict=True, gt=0, le=2**63 - 1)
 
 
 def resolve(conn, turn: Turn, admitted: tuple[UUID, ...], target: DraftTarget):
