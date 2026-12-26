@@ -69,7 +69,9 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
     NativeGraphExplorerGraphRequest,
+    PlayerCharacterDraft,
     canonical_operation_id,
+    saved_create_model,
 )
 from apps.live_control_server.models.native_graph_inspection import (
     InspectionPin,
@@ -1657,6 +1659,7 @@ def prepare(
             # Never route an existing snapshot review to the record writer.
             if type(request) in (
                 NativeGraphExplorerCreateRequest,
+                PlayerCharacterDraft,
                 NativeGraphExplorerConnectRequest,
                 NativeGraphExplorerCreateAndConnectRequest,
                 ChainedCreation,
@@ -2124,6 +2127,8 @@ def retry_prepare(
                      "create_and_connect": NativeGraphExplorerCreateAndConnectRequest}.get(kind)
             if model is None or record is None or record["request"]["kind"] != kind:
                 raise NativeGraphExplorerError("operation_not_found", "No matching Graph operation is available.", 404)
+            if kind == "create_object":
+                model = saved_create_model(record["request"])
             if (record["native_world_id"], record["binding_version"]) != (bound["native_world_id"], bound["binding_version"]):
                 return _status_response(record, "unknown", message="The original World binding changed.")
             status = _operation_lookup(record, bound, principal, store, receipt_only=receipt_only)
