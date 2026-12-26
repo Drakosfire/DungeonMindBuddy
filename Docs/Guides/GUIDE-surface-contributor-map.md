@@ -281,6 +281,13 @@ versions at the saved event, including sources with no assertions. Refresh
 through the same repository so Core can recheck the grant, retained revision
 and current source epoch. Only snapshots use the full revision reader on
 this path. Reopening does not repeat discovery or publish another settlement.
+Standalone source inspection, Play selections and saved excerpts use
+the same [source owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py).
+Read the original selection at its own revision and verify it against
+current source access. Before returning text or metadata, have Core
+recheck the retained grant and reject an epoch change during the read.
+[Selection tests](../../tests/test_record_source_selection.py) cover
+withdrawal after opening the body and before the HTTP response.
 [History tests](../../tests/test_record_plan_history.py) forbid whole graph
 reads after discovery and cover withdrawal and changes during a read.
 
