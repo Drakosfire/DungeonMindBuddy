@@ -424,6 +424,49 @@ function otherVotes(box,questions,answers,primary,folded=false){
    })
   }
 }
+function showEditChoice(box,body,result){
+ if(body?.text?.format?.name!=='edit_document')return
+ const inputs=list(body.input).map(f=>parse(f?.content)).filter(f=>obj(f?.document))
+ if(inputs.length!==1)return
+ const {document:doc,selected_source}=inputs[0]
+ const texts=list(result?.output).filter(m=>m?.type==='message')
+  .flatMap(m=>list(m.content)).filter(p=>p?.type==='output_text')
+ const edit=texts.length===1?parse(texts[0].text):null
+ element(box,'h3','Proposed document edit')
+ if(typeof doc.title==='string')element(box,'strong',doc.title)
+ const operations={section_start:'Insert at start of section',section_end:'Insert at end of section',
+  move_previous_before:'Move previous insertion before heading',before:'Insert before',after:'Insert after',
+  replace:'Replace passage',append:'Append to page',rewrite:'Rewrite page',clarify:'Ask for clarification',unsupported:'Unsupported edit'}
+ if(!edit||!Object.hasOwn(operations,edit.operation)){
+  element(box,'p','No recognized edit decision captured.','note')
+ }else{
+  element(box,'p',operations[edit.operation])
+  if(['section_start','section_end','move_previous_before'].includes(edit.operation)){
+   const path=typeof edit.section_id==='string'&&obj(doc.sections)&&Object.hasOwn(doc.sections,edit.section_id)&&doc.sections[edit.section_id]
+   element(box,'blockquote',Array.isArray(path)&&path.length&&path.every(v=>typeof v==='string'&&v.trim())
+    ?path.join(' › '):'Section unavailable in the recorded outline')
+  }else if(['before','after','replace'].includes(edit.operation)){
+   const {first_id:a,last_id:b}=edit
+   const valid=Number.isInteger(a)&&Number.isInteger(b)&&a>0&&b>=a&&typeof doc.anchors?.[a]==='string'&&typeof doc.anchors?.[b]==='string'
+   element(box,'blockquote',valid?'Anchor '+a+' “'+doc.anchors[a]+'”'+(a===b?'':' through '+b+' “'+doc.anchors[b]+'”'):'Passage anchors unavailable')
+  }
+  if(typeof edit.replacement==='string'&&edit.replacement)detail(box,'Proposed text',edit.replacement)
+ }
+ if(typeof selected_source==='string')detail(box,'Selected source material',selected_source)
+ if(obj(doc.sections))fold(box,'Offered sections',node=>{
+  for(const [id,path] of Object.entries(doc.sections))if(Array.isArray(path)&&path.every(v=>typeof v==='string'))
+   element(node,'p',id+' · '+path.join(' › '))
+ })
+ element(box,'small','Model decision only. Check the reply and saved record for the outcome.')
+}
+function showEditReceipt(box){
+ const doc=bundle.benchmark_saved_document
+ if(!obj(doc)||!trace.turn_id||trace.turn_id!==doc.turn_id||!doc.work_revision_id||typeof doc.title!=='string')return
+ element(box,'h3','Saved document · '+doc.title)
+ if(typeof doc.change?.before==='string'&&typeof doc.change.after==='string')element(box,'p',doc.change.before+' → '+doc.change.after)
+ if(typeof bundle.benchmark_diff==='string')detail(box,'Saved changes',bundle.benchmark_diff,true)
+ detail(box,'Benchmark save record',doc)
+}
 function inspectModel(box,s){
  const {call,body,output}=s
  const questions=body?.questions,answers=output?.answers
@@ -611,6 +654,7 @@ function renderStep(s,mode,parent=$('display')){
  const box=element(parent,'article')
  element(box,'small',s.group.toUpperCase()+(Number.isFinite(s.time)?' · '+(s.time/1000).toFixed(3)+' s':' · time unavailable'))
  element(box,'h2',s.name)
+ if(s.group==='reply')showEditReceipt(box)
  if(s.members){showRetrieval(box,s);return}
  if(s.group==='entry'||s.group==='reply')element(box,'blockquote',s.text??'No captured message')
  if(s.route)explainRoute(box,s);else if(s.item)explainCheckpoint(box,s.item)
@@ -681,6 +725,7 @@ function renderStep(s,mode,parent=$('display')){
   if(c.image_metadata)detail(box,'Image metadata · private links withheld',c.image_metadata,true)
   if(mode==='Performance')return
   if(mode==='History'){history(box,s.body,s.call);return}
+  showEditChoice(box,s.body,s.output??streamResult(c.response))
   if(mode==='Full flow')fold(box,'Inspect request and response',node=>inspectModel(node,s))
   else{
    if((exchanges(s.body)?.length&&!list(s.body?.input).some(f=>typeof parse(f?.content)?.user_question==='string'))||(s.body&&directDialogue(c,s.body)?.pairs.length))
