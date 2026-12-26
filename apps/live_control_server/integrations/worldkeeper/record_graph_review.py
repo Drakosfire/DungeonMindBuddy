@@ -47,7 +47,11 @@ def _proof_type():
     return proof
 
 
-def _format(converted, extended, document=False):
+def _format(converted, extended, document=False, pdf=False):
+    if pdf:
+        if document or converted or extended:
+            raise ValueError("Ambiguous PDF packet")
+        return "dmb_pdf_review_v1", wk.PdfPassageProof
     if document:
         if converted or extended:
             raise ValueError("Ambiguous document packet")
@@ -59,12 +63,12 @@ def _format(converted, extended, document=False):
     return CONVERTED_CODEC, wk.ConvertedPassageProof
 
 
-def encode_record_review(prepared: wk.PreparedWorldChange, *, converted=False, document=False) -> dict:
+def encode_record_review(prepared: wk.PreparedWorldChange, *, converted=False, document=False, pdf=False) -> dict:
     """Encode a sealed record plan. Do not reinterpret a signed snapshot packet."""
     if type(prepared) is not wk.PreparedWorldChange:
         raise ValueError("record preparation required")
     schema, proof_type = _format(
-        converted, converted and type(prepared.record_parent) is wk.ConvertedExtensionProof, document
+        converted, converted and type(prepared.record_parent) is wk.ConvertedExtensionProof, document, pdf
     )
     if type(prepared.record_parent) is not proof_type or prepared.parent_graph_payload_sha256 is not None:
         raise ValueError("record preparation required")
@@ -90,8 +94,8 @@ def encode_record_review(prepared: wk.PreparedWorldChange, *, converted=False, d
     }
 
 
-def _restore(packet: dict, *, converted=False, extended=False, document=False) -> wk.PreparedWorldChange:
-    schema, proof_type = _format(converted, extended, document)
+def _restore(packet: dict, *, converted=False, extended=False, document=False, pdf=False) -> wk.PreparedWorldChange:
+    schema, proof_type = _format(converted, extended, document, pdf)
     if (
         type(packet) is not dict
         or set(packet) != {"schema", "parent", "fields"}
@@ -112,11 +116,15 @@ def _restore(packet: dict, *, converted=False, extended=False, document=False) -
             record_parent=proof_type(**packet["parent"]),
         )
         # Recompilation checks the sealed plan. Exact re-encoding catches lossy inputs.
-        if wire.canonical(encode_record_review(prepared, converted=converted, document=document)) != wire.canonical(packet):
+        if wire.canonical(encode_record_review(prepared, converted=converted, document=document, pdf=pdf)) != wire.canonical(packet):
             raise ValueError("lossy record review")
         return prepared
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
         raise ValueError("invalid record review") from exc
+
+
+def restore_pdf_review(packet):
+    return _restore(packet, pdf=True)
 
 
 def restore_document_review(packet):

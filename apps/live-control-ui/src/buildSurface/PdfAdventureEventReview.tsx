@@ -42,7 +42,10 @@ export function PdfAdventureEventReview({ worldId, locator, text }: {
       const result = await response.json();
       received = true;
       if (!response.ok) {
-        if (prepared && (response.status >= 500 || result.detail?.retry_original_packet)) {
+        if (prepared && response.status === 409 && result.detail?.code === "pdf_review_unpublished") {
+          setPrepared(undefined);
+          setUncertain(false);
+        } else if (prepared && (response.status >= 500 || result.detail?.retry_original_packet)) {
           setUncertain(true);
         }
         throw new Error(result.detail?.message ?? "Buddy could not complete the Event review.");
@@ -69,7 +72,7 @@ export function PdfAdventureEventReview({ worldId, locator, text }: {
   }
 
   return (
-    <details>
+    <details className="pdf-event-review">
       <summary>Save as adventure Event</summary>
       {receipt ? <p role="status">Published as prep · {receipt.node_id}</p> : (
         <div>

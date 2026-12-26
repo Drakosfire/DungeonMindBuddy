@@ -1,7 +1,9 @@
 """GM review and publication of PDF-backed adventure Events."""
 
 from dungeonmind.application.vnext.errors import KnowledgePublicationOutcomeUnknownError
-from dungeonmind.domain.errors import DungeonMindError
+from dungeonmind.domain.errors import DungeonMindError, PersistenceUnavailableError
+from psycopg import Error as DatabaseError
+from worldkeeper.integrations.dungeonmind.record_commit import RecordLookupUnavailable
 from fastapi import APIRouter, HTTPException, Request
 from worldkeeper.application.commit import (
     CommitAuthorityIntegrityFailure,
@@ -36,6 +38,7 @@ def _invoke(action, world_id, body, request):
     try:
         return action(world_id, body, principal, authorize_write=authorize_write)
     except (
+        DatabaseError, PersistenceUnavailableError, RecordLookupUnavailable,
         KnowledgePublicationOutcomeUnknownError,
         CommittedChangeOutcomeUnknown,
         CommittedChangeVerificationUnavailable,
@@ -55,7 +58,7 @@ def _invoke(action, world_id, body, request):
             "message": "Publication authority could not be verified. Retain this confirmation.",
         }) from exc
     except (
-        ValueError, DungeonMindError, InvalidWorldChange, PreparedChangeStale,
+        ValueError, PermissionError, DungeonMindError, InvalidWorldChange, PreparedChangeStale,
         PreparedChangeConflict, PreparedChangeIntegrityFailure,
     ) as exc:
         raise HTTPException(409, detail={
