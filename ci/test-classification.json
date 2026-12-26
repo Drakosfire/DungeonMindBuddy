@@ -909,6 +909,7 @@
       "tests/application_state/test_passage_action.py",
       "tests/application_state/test_direct_passage.py",
       "tests/application_state/test_conversation_passage.py",
+      "tests/application_state/test_document_discussion.py",
       "tests/application_state/test_document_edit_question.py",
       "tests/application_state/test_corpus_source_search_postgres.py",
       "tests/application_state/test_elderwyld_campaign_membership.py",
