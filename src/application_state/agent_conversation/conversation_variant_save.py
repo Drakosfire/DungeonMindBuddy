@@ -86,6 +86,10 @@ def record_receipt(conn, *, world_id, conversation_id, turn_id, revision, receip
 
 
 def store_review(conn, *, world_id, conversation_id, turn_id, revision, review_id, definition, base_locator):
+    # Keep review eligibility stable during a checked conversational edit.
+    from .conversation_drafts import _lock_producer
+
+    _lock_producer(conn, (world_id, conversation_id, turn_id))
     row = conn.execute(
         """
         INSERT INTO agent.conversation_variant_review

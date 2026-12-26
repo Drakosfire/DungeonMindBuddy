@@ -26,7 +26,7 @@ def test_registered_document_owner():
     assert catalog.CAPABILITIES[journal.WRITE] is catalog.DOCUMENT
 
 
-def prepare(monkeypatch, scope, document, replacement, previous=None):
+def prepare(monkeypatch, scope, document, replacement, previous=None, *, reply=None):
     principal = access.HostedOwnerGraphPrincipal(role="gm", auth_method="hosted_owner",
         managed_world_id=scope, dms_subject="gm", subject="hosted_dms:gm")
 
@@ -74,7 +74,7 @@ def prepare(monkeypatch, scope, document, replacement, previous=None):
                            principal, pointer.revision, target, working, replacement, None, None if creating else "named",
                            campaign_token=None if creating else token)
     result = TurnResult(world_id=scope, conversation_id=conversation, turn_id=ident, expected_revision=turn.revision,
-                        assistant_text=journal.answer(target.title, created=creating))
+                        assistant_text=reply or journal.answer(target.title, created=creating))
     transition = Transition(capability=operation, actor_key=actor, previous_question=None, outcome="committed")
 
     def commit(**updates):
@@ -392,3 +392,54 @@ def test_existing_automatic_processing_follows_current_revision(edit):
     edit.undo()
     assert active_revision() == (edit.current().committed_revision.work_revision_id, False)
     assert active_revision()[0] != edit.original.work_revision_id
+
+
+def test_numbered_draft_history_and_undo(world, monkeypatch):
+    from application_state.agent_conversation import conversation_drafts as drafts, draft_document_edit
+    from tests.application_state.test_conversation_drafts import _finish_draft
+
+    service = AgentConversationService()
+    conversation = new(service, world)
+    scope = _finish_draft(service, world, conversation, "Producer", service.get_active_conversation(world).revision)
+    with unit_of_work() as conn:
+        drafts.create_drafts(conn, **scope, passages=["Sibling", "Original"])
+    address = drafts.DraftAddress(**scope, draft_number=2)
+    page = pages.create_page(world_id=world, title="Account", metadata=pages.PageMetadata(document_class="lore"))
+    ident = page.page.work_object_id
+    pages.commit_page(str(ident), "Before", world_id=world, expected_revision=1, expected_working_copy_revision=None)
+
+    # Supply a committed draft change below the future placement adapter.
+    def commit(conn, turn, command, subject, reply):
+        before, _ = address.read(conn)
+        saved = draft_document_edit.apply(conn, before, markdown=command.markdown,
+            turn_id=turn.turn_id, conversation_id=turn.conversation_id, actor_key=actor_key(subject))
+        journal._store(conn, saved, turn.turn_id)
+        return journal.draft_journal.link(saved, None)
+
+    monkeypatch.setitem(vars(catalog.EDIT_DOCUMENT.atomic), "commit", commit)
+    first = prepare(monkeypatch, world, ident, "Inserted", previous=SimpleNamespace(
+        turn=scope["turn_id"], conversation=conversation), reply="Updated chat draft 2.")
+    first.commit()
+    link = first.history()
+    assert link["kind"] == "chat_draft" and link["producer_turn_id"] == str(scope["turn_id"])
+    assert link["draft_number"] == 2 and link["revision"] == 3 and "document_id" not in link
+    second = prepare(monkeypatch, world, ident, "Moved", previous=first, reply="Updated chat draft 2.")
+    second.commit()
+    with pytest.raises(Conflict):
+        first.undo()
+    with pytest.raises(Conflict):
+        second.undo(replace(second.principal, subject="hosted_dms:other", dms_subject="other"))
+    with monkeypatch.context() as patch:
+        def fail(*args):
+            raise Conflict("No receipt")
+        patch.setattr(journal, "_store", fail)
+        with pytest.raises(Conflict, match="No receipt"):
+            second.undo()
+    assert service.open_conversation_draft(**scope, draft_number=2) == dict(revision=4, markdown="Moved")
+    undone = second.undo()
+    assert second.history()["change"]["undo"] == undone.model_dump(mode="json")
+    assert service.open_conversation_draft(**scope, draft_number=2)["markdown"] == "Inserted"
+    original = first.undo()
+    assert original == first.undo() and undone == second.undo()
+    assert service.open_conversation_draft(**scope, draft_number=2) == dict(revision=6, markdown="Original")
+    assert first.current().markdown == "Before"
