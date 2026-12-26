@@ -205,8 +205,9 @@ def bind(pair, sheet, attempt):
         if sheet.get("level") not in (None, level) or not 1 <= level <= 20:
             raise Gap
         mixed = len(ranks) > 1
-        if mixed and fields.field("CLASS  LEVEL").text.strip() != classes:
-            raise Gap("Check class ranks")
+        if mixed or any(s.locator.field == "CLASS  LEVEL" for s in fields.spans):
+            if fields.field("CLASS  LEVEL").text.strip() != classes:
+                raise Gap("Check class ranks")
         ability = read("CastingAbility0").lower()
         origin = source.lower() != cls.lower() and not prior
         if attempt.origin_ability is not None and not origin:
