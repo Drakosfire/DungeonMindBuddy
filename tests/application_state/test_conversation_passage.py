@@ -2238,7 +2238,8 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
     assert page_text(tmp_path, chat.doc) == source
 
 
-@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "adventure", "build_collision"])
+@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "adventure", "build_collision",
+                                  "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     from hashlib import sha256
     from tests.test_plan_jev_harness import _build_placement_reply
@@ -2268,6 +2269,36 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         conversation_baseline=dict(expected_active_conversation_id=None, expected_pointer_revision=0, observed_reply_id=None),
         graph_selection=None, graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
                                                 focus=dict(kind="none", campaign_id=None, session_id=None)))
+    if mode.startswith("caret"):
+        from apps.live_control_server.services import conversation_document_edit as edits, conversation_placement
+        from application_state.agent_conversation.document_caret import InlineInsert
+
+        payload["origin_work"].pop("text_selection")
+        payload["message"] = "Insert 'Bird' at my cursor."
+
+        # Exercise the transaction before enabling the live argument offer.
+        async def prepare(adapter, turn, *args):
+            pin = conversation_placement._basis(adapter, turn, intent=adapter.submitted_intent)
+            capture = await conversation_placement._capture(adapter, turn, pin)
+            with edits.checked_unit_of_work() as conn:
+                version = edits.journal.Version.locked(conn, WORLD, UUID(page.document_id))
+                token = edits.campaign(conn, version)
+                working = edits.repository.get_working_copy_revision(conn, version.document_id)
+            intent = adapter.submitted_intent
+            if mode == "caret_other_send":
+                capture = capture.model_copy(update={"idempotency_key": uuid4()})
+            if mode == "caret_other_origin":
+                intent = intent.model_copy(update={"surface_instance_id": "other"})
+            insertion = InlineInsert(intent, capture, "**Bird**" if mode == "caret_structure" else "Bird")
+            updated = "AlBirdpha. Private other paragraph."
+            if mode == "caret_stale":
+                save_page(tmp_path, page.document_id, "Newer.")
+            if mode == "caret_changed":
+                updated += " Unexpected."
+            return edits.journal.answer(version.title), (
+                version, working, updated, None, "caret", None, token, None, None, insertion)
+
+        monkeypatch.setattr(edits, "_prepare", prepare)
     if mode in ("adventure", "build_collision"):
         from application_state.content import service
         plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
@@ -2304,6 +2335,11 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             assert row.pop("world_id") == WORLD
             row.pop("schema")
             row.update(draft=None, build=_build_placement_reply(row, mode))
+            if mode.startswith("caret"):
+                editor = json.dumps({"type": "doc", "content": [{"type": "paragraph",
+                    "content": [{"type": "text", "text": source}]}]})
+                row["build"]["boundary_editor_json"] = editor
+                row["build"]["basis"].update(selection=None, caret=3, editor_sha256=sha256(editor.encode()).hexdigest())
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["Origin"],
                                          headers=headers) as client:
                 result = await client.post(f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply", json=row)
@@ -2318,6 +2354,18 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
                 "X-Buddy-Retrieval-Stream":"1"})
             assert response.status_code == 200, response.text[:300]
     asyncio.run(run())
+    if mode.startswith("caret"):
+        assert events.count("draft_requested") == 1
+        if mode == "caret":
+            assert events[-1] == "result", events
+            assert page_text(tmp_path, page.document_id) == "AlBirdpha. Private other paragraph."
+            assert outcomes[0]["saved_document"]["document_id"] == page.document_id
+            chat.undo(outcomes[0])
+        else:
+            assert events[-1] == "result" and len(outcomes) == 1
+            assert not outcomes[0].get("saved_document")
+        assert page_text(tmp_path, page.document_id) == ("Newer." if mode == "caret_stale" else source)
+        return
     assert events[-1] == "result", (events, chat.calls)
     assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
     assert page_text(tmp_path, page.document_id) == ("Changed." if mode == "stale" else source)
