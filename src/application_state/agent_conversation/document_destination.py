@@ -312,7 +312,16 @@ def _check_discussion(exchanges, titles, document_id):
                 raise Conflict("Competing document in discussion")
 
 
-def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, literal=None):
+def previous_edit_basis(conn, turn, actor, observed, page):
+    """Only expose the prior version inside an independently verified edit."""
+    change = _resolve(conn, turn, actor, observed, selector="previous", undo=False, prior_change=True)
+    if change is None or change.after != page or change.before is None:
+        return None
+    prior, layout = change.before.history(conn)
+    return prior.markdown if layout is None else None
+
+
+def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, literal=None, prior_change=False):
     from .document_journal import _intervening, _records
     from .document_receipt import Version, prove_restored
 
@@ -371,6 +380,8 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
         raise Conflict("Previous document changed")
     if undo:
         return original
+    if prior_change:
+        return original if reversal is None else None
     return "previous", previous, history
 
 
