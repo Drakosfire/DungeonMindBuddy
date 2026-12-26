@@ -1891,7 +1891,7 @@ def test_cursor_menu_preserves_authority_history_and_replay(domain):
 
 
 @pytest.mark.parametrize("origin,caps,expected", [
-    ("build", ("write_document", "edit_document"), "placement_v5"),
+    ("build", ("write_document", "edit_document"), "caret_v6"),
     ("plan", ("write_document", "edit_document"), "document_v4"),
     (None, ("write_document", "edit_document"), "document_v4"),
     ("build", ("write_document",), "document_v4"),
@@ -1913,4 +1913,4 @@ def test_domain_placement_only_on_eligible_build_openings(origin, caps, expected
     assert ballot.parent.domain_menu == expected
     assert ballot._world_request.state == opening.state
     assert ("cursor" in ballot._world_request.questions[0].option_descriptions["change"]) == (
-        expected == "placement_v5")
+        expected == "caret_v6")
