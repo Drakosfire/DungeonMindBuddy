@@ -463,6 +463,8 @@ class PlanJevDispatch:
         policy = "segmented_v1" if self.session_opening else "change_v3"
         if not self.session_opening and "write_document" in self.parent.capabilities:
             policy = "document_v4"
+            if self.parent.suggestion_origin == "build" and "edit_document" in self.parent.capabilities:
+                policy = "placement_v5"
         ballot.parent = self.parent.model_copy(update={"domain_menu": policy})
         ballot.domain_step = "domain_v1"
         ballot._world_request = prepare_domain_v1(self._world_request, menu=policy)
