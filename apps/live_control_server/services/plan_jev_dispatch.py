@@ -354,7 +354,6 @@ class PlanJevDispatch:
         self._read_request = None
         self.world_work = None
         self.call = None
-        self.argument_calls = []
         self.response_received = False
         self._sdk_preparation = ExitStack()
         self._prepared_capacity = None
@@ -789,7 +788,7 @@ class PlanJevDispatch:
                     "status": "error", "usage": {"status": "unavailable"}}
             return acknowledged
 
-    async def acknowledge(self, result, *, started=None):
+    def acknowledge(self, result):
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
         measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -920,10 +919,7 @@ class PlanJevDispatch:
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
                     if selected_fields["world_action"] in ("find", "list"):
-                        from .world_inventory import lookup
-                        self.call["duration_ms"] = (perf_counter() - started) * 1000
-                        selected_fields["inventory"] = await lookup(
-                            self.adapter, self.parent, selected_fields["world_action"], self.argument_calls)
+                        selected_fields["inventory"] = "local_v1"
                     event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
                 event_type, kind = t.PlanJevRetrievalSelectionV1, 'plan_jev_retrieval_selected_v1'
@@ -1068,7 +1064,7 @@ class PlanJevDispatch:
                     if all(value is not None for value in counts.values()): usage["total_tokens"] = sum(counts.values())
                     self.call.update(status="ok", response_model=observation.response_model, usage=usage)
                 try:
-                    return await self.acknowledge(result, started=started), result
+                    return self.acknowledge(result), result
                 except Exception:
                     if self._pending_prefix is not None and self.adapter.context_capture is not None:
                         self.adapter.context_capture.observe({"kind": "failure", "phase": "delivery",

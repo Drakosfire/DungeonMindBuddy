@@ -558,7 +558,7 @@ async function invoke(start: unknown) {
               || message.content[0].text !== terminalText)) throw Error();
           return {action: "end"};
         }
-        if (stage !== "reply" && stage !== "revision" && stage !== "revision_reassess") throw Error();
+        if (stage !== "reply" && stage !== "inventory" && stage !== "revision" && stage !== "revision_reassess") throw Error();
         return {action: "continue"};
       },
     }, async () => {}, controller.signal, async (_, context) => {

@@ -1307,7 +1307,6 @@ class PlanJevDriver:
                 with measure_interval("retrieval_round_completion"):
                     if current.call is not None:
                         self.calls.append(current.call)
-                        self.calls.extend(current.argument_calls)
                     if observe_round is not None:
                         observe_round(current, finished=True)
 

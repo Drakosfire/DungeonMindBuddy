@@ -357,9 +357,12 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
             if rounds.current is not None:
                 raise PiUnavailable("Unfinished retrieval cannot write")
             if request == "inventory":
-                from .world_inventory import complete
+                from .world_inventory import complete, lookup
                 await rounds.close()
-                completed = complete(adapter)
+                if event.inventory != "local_v1":
+                    raise PiUnavailable("Missing local inventory selection")
+                result = await lookup(adapter, opening.parent, action, rounds.calls)
+                completed = complete(adapter, result)
                 _acknowledge(worker, {"written": completed.assistant_text}, measure)
                 return completed
             if revising:

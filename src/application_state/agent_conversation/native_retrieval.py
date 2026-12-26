@@ -67,51 +67,8 @@ class WorldInventory(BaseModel):
     statblocks: tuple[str, ...] | None
 
 
-class InventoryQuery(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    records: Literal["pages", "statblocks", "both"]
-    terms: tuple[str, ...]
-    output: Literal["names", "count"]
-
-    @field_validator("terms")
-    @classmethod
-    def nonempty(cls, terms):
-        if any(not term.strip() for term in terms):
-            raise ValueError("Blank inventory term")
-        return terms
-
-
-class InventoryMatches(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    searched: int = Field(ge=0, strict=True)
-    matched: int = Field(ge=0, strict=True)
-    names: tuple[str, ...] | None
-
-
-class InventoryResult(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    world_id: str
-    query: InventoryQuery
-    results: dict[Literal["pages", "statblocks"], InventoryMatches | None]
-
-    @model_validator(mode="after")
-    def check_scope(self):
-        keys = {"pages", "statblocks"} if self.query.records == "both" else {self.query.records}
-        if not self.query.terms and not self.results:
-            return self
-        if self.results.keys() != keys:
-            raise ValueError("Wrong inventory scope")
-        for row in self.results.values():
-            if row is None:
-                continue
-            if (row.matched > row.searched or (row.names is None) != (self.query.output == "count")
-                    or row.names is not None and len(row.names) != row.matched):
-                raise ValueError("Inconsistent inventory result")
-        return self
-
-
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
-    inventory: WorldInventory | InventoryResult | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory: WorldInventory | Literal["local_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -138,10 +95,6 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
         from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
         catalog = self.world_action in ("find", "list")
-        if isinstance(self.inventory, InventoryResult):
-            unresolved = self.world_action == "find" and not self.inventory.query.terms
-            if unresolved != (not self.inventory.results):
-                raise ValueError("Missing or unrequested inventory results")
         if catalog != (self.inventory is not None):
             raise ValueError("Inventory snapshot requires a matching choice")
         if (catalog or self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS

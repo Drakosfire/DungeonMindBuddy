@@ -5580,7 +5580,7 @@ class AgentConversationService:
             return self._append_pending_checked(conn, turn, event, expected_revision,
                 authorize_current_access=authorize_current_access)
 
-    def complete_inventory(self, world_id, conversation_id, turn_id, *,
+    def complete_inventory(self, world_id, conversation_id, turn_id, *, result,
             expected_revision, expected_attempt, authorize_current_access):
         from .inventory_answer import bind
 
@@ -5589,7 +5589,7 @@ class AgentConversationService:
                 expected_revision=expected_revision, expected_attempt=expected_attempt, allow_revision=True)
             if authorize_current_access(turn.world_id) is not True:
                 raise ApplicationStateConflictError("Lost access to inventory")
-            execution, completion = bind(turn)
+            execution, completion = bind(turn, result)
             repo.finish_retrieval_checkpoint(conn, turn)
             updated = repo.complete_claimed_turn(conn, world_id=turn.world_id, turn_id=turn.turn_id,
                 expected_revision=turn.revision, expected_attempt=turn.attempt,

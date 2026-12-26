@@ -5,9 +5,8 @@ from unicodedata import normalize
 from fastapi import HTTPException
 import psycopg
 
-from application_state.agent_conversation.native_retrieval import (
-    InventoryMatches, InventoryQuery, InventoryResult, WorldInventory,
-)
+from application_state.agent_conversation.native_retrieval import WorldInventory
+from application_state.agent_conversation.inventory_answer import InventoryMatches, InventoryQuery, InventoryResult
 from .action_arguments import resolve_arguments
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.routes.statblock_storage import statblock_data_root
@@ -108,12 +107,12 @@ async def lookup(adapter, parent, action, calls):
     return execute(action, query, snapshot(adapter, query.records))
 
 
-def complete(adapter):
+def complete(adapter, result):
     from .agent_turn_service import _require_fresh_execution_append
     from .build_construction_stream import reply_sink
 
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
-        "complete_inventory", authorize_current_access=lambda world: _authorize(adapter) == world))
+        "complete_inventory", result=result, authorize_current_access=lambda world: _authorize(adapter) == world))
     sink = reply_sink.get()
     if sink is not None:
         sink(None)

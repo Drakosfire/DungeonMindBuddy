@@ -281,7 +281,7 @@ def test_semantic_destination_is_durable_without_granting_edit_authority(
         with pytest.raises(ValueError, match="captured edit target"):
             type(execution).model_validate(payload)
     with pytest.raises(ValueError, match="unique"):
-        asyncio.run(dispatch.acknowledge(None))
+        dispatch.acknowledge(None)
 
 
 def test_semantic_destination_unknown_outcome_never_resends(plan_adapter):
