@@ -55,6 +55,19 @@ the chosen passage. The [mounted cutoff checks](../../tests/application_state/te
 cover ordered campaigns, gaps, foreign Worlds, player access, stale revisions,
 and exclusion of drafts, standalone planning pages and text beyond the cutoff.
 
+## Historical discovery
+
+After reviewing coverage, choose **Analyze reviewed recaps** and optionally
+ask a historical question. Buddy reads each included saved revision through
+the selected passage, then checks related observations in campaign order.
+The scan shows read progress. Resume continues with the next unread recap or
+the synthesis step. Open a finding's evidence to read its exact saved lines
+and any later evidence that supports its historical status.
+
+An analysis uses the reviewed revisions and cutoff. Buddy verifies the source
+scope when processing and before reopening the result. Historical findings
+are saved separately from the ledger. GM decisions use the ledger controls.
+
 ## Authority and verification
 
 [Buddy application state](../../src/application_state/README.md) owns the

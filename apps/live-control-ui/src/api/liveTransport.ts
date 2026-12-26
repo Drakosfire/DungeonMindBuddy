@@ -242,7 +242,7 @@ const looseEndsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends(?
 
 const looseEndScenePinsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/scene-pins\/(?:prep|run)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/scene%3A[a-z0-9][a-z0-9._-]{0,127}$/;
 
-const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/history\/(catalog|review)$/;
+const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/history\/(catalog|review|latest|scans|scans\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/advance)$/;
 
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
@@ -414,8 +414,12 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   const looseEndHistory = looseEndHistoryPath.exec(path);
   if (looseEndHistory) {
-    return looseEndHistory[1] === "catalog" ? method === "GET" && init?.body == null
-      : method === "POST" && Array.isArray(requestBodyRecord(init?.body)?.campaigns);
+    const operation = looseEndHistory[1];
+    if (operation === "catalog" || operation === "latest") return method === "GET" && init?.body == null;
+    if (operation.endsWith("/advance")) return method === "POST" && init?.body == null;
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && (operation === "review" ? Array.isArray(body?.campaigns)
+      : Array.isArray(body?.expected_revisions) && typeof body?.scan_id === "string");
   }
   if (looseEndScenePinsPath.test(path)) {
     return method === "GET" && init?.body == null

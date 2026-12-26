@@ -32,3 +32,41 @@ export function reviewHistoryScope(worldId: string, scope: HistoryScope, signal:
     method: "POST", body: JSON.stringify(scope), signal, cache: "no-store",
   });
 }
+
+export type HistoricalEvidence = RecapReference & { line: number; excerpt: string };
+export type HistoricalFinding = {
+  title: string;
+  status: "open" | "partial" | "fulfilled" | "cancelled" | "conflict" | "uncertain";
+  explanation: string;
+  evidence: HistoricalEvidence[];
+  later_evidence: HistoricalEvidence[];
+};
+export type HistoryScan = {
+  scan_id: string;
+  question: string;
+  scope: {
+    campaigns: Array<Omit<ScopeReview["campaigns"][number], "recaps">>;
+    excluded_final_recaps: number;
+  };
+  progress: { read: number; total: number; next_source: RecapReference | null };
+  findings: HistoricalFinding[] | null;
+  created_at: string;
+};
+
+export function latestHistoryScan(worldId: string, signal: AbortSignal) {
+  return apiFetch<HistoryScan | null>(path(worldId) + "latest", { signal, cache: "no-store" });
+}
+
+export function startHistoryScan(worldId: string, scanId: string, scope: HistoryScope,
+  revisions: string[], question: string, signal: AbortSignal) {
+  return apiFetch<HistoryScan>(path(worldId) + "scans", {
+    method: "POST", cache: "no-store", signal,
+    body: JSON.stringify({scan_id: scanId, scope, expected_revisions: revisions, question}),
+  });
+}
+
+export function advanceHistoryScan(worldId: string, id: string, signal: AbortSignal) {
+  return apiFetch<HistoryScan>(path(worldId) + "scans/" + encodeURIComponent(id) + "/advance", {
+    method: "POST", cache: "no-store", signal,
+  });
+}

@@ -1,3 +1,4 @@
+import { HistoryDiscovery } from "./HistoryDiscovery";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import {
@@ -27,7 +28,7 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
   const [ranges, setRanges] = useState<DraftRange[]>([]);
   const [cutoffRevision, setCutoffRevision] = useState("");
   const [through, setThrough] = useState("");
-  const [review, setReview] = useState<ScopeReview>();
+  const [review, setReview] = useState<{ scope: HistoryScope; result: ScopeReview }>();
   const [catalogError, setCatalogError] = useState("");
   const [reviewError, setReviewError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -100,7 +101,7 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     setReview(undefined);
     try {
       const result = await reviewHistoryScope(worldId, scope, controller.signal);
-      if (!controller.signal.aborted) setReview(result);
+      if (!controller.signal.aborted) setReview({scope, result});
     } catch (error) {
       if (!controller.signal.aborted) setReviewError(errorMessage(error));
     } finally {
@@ -157,11 +158,14 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     </form>}
     {busy && <p role="status">Checking the saved revisions…</p>}
     {reviewError && <p role="alert">{reviewError}</p>}
+    <HistoryDiscovery worldId={worldId} active={active} reviewed={review && {
+      scope: review.scope, revisions: review.result.campaigns.flatMap(item => item.recaps.map(source => source.work_revision_id)),
+    }} />
     {review && <section aria-label="Included recap evidence">
       <h4>Included recap evidence</h4>
-      {review.excluded_final_recaps > 0 && <p>{review.excluded_final_recaps} other {review.excluded_final_recaps === 1 ? "recap" : "recaps"}
+      {review.result.excluded_final_recaps > 0 && <p>{review.result.excluded_final_recaps} other {review.result.excluded_final_recaps === 1 ? "recap" : "recaps"}
         {" "}of the final session held out because their order relative to the passage is unknown.</p>}
-      {review.campaigns.map(({campaign, gaps, unsequenced_sessions, recaps}) => <section key={campaign.campaign_id}>
+      {review.result.campaigns.map(({campaign, gaps, unsequenced_sessions, recaps}) => <section key={campaign.campaign_id}>
         <h5>{campaign.campaign_id} · {rangeLabel(campaign.first_session, campaign.last_session)}</h5>
         {gaps.length > 0 && <p>Missing saved recaps · {gaps.map(gap => rangeLabel(gap.first_session, gap.last_session)).join(", ")}</p>}
         {unsequenced_sessions.length > 0 && <p>Recaps with unknown relative order · {unsequenced_sessions.join(", ")}</p>}

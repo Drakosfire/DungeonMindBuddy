@@ -115,3 +115,10 @@
 @media (max-width: 660px) {
   .loose-ends-view, .loose-ends-history { padding-inline: 12px; }
 }
+
+.loose-ends-chrome { position: sticky; inset-block-start: 0; z-index: 1; background: var(--ui-background-chrome); }
+.loose-ends-discovery { margin-top: 16px; }
+.loose-ends-finding { border-block-start: 1px solid var(--ui-border-subtle); padding-block: 8px; }
+.loose-ends-finding p { margin-block: 4px 8px; }
+.loose-ends-finding figure { margin: 6px 0; padding-inline-start: 8px; }
+.loose-ends-finding blockquote { margin: 4px 0 8px; }

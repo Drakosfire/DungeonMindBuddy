@@ -6,6 +6,7 @@ import { listRecapReferences, reviewHistoryScope } from "./historyScopeApi";
 
 vi.mock("./historyScopeApi", () => ({
   listRecapReferences: vi.fn(),
+  latestHistoryScan: vi.fn().mockResolvedValue(null),
   reviewHistoryScope: vi.fn(),
 }));
 
