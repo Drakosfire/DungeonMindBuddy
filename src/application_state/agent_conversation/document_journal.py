@@ -181,7 +181,7 @@ def commit(conn, turn, command, subject, reply):
     target = command.target
     creating = isinstance(target, creation.NewPage)
     from .document_question import verify_selection
-    verify_selection(conn, turn, command, actor)
+    location = verify_selection(conn, turn, command, actor)
     pointer = get_world_state(conn, turn.world_id)
     if (not pointer or pointer.active_conversation_id != turn.conversation_id
             or pointer.revision != command.pointer_revision or target.world_id != turn.world_id
@@ -228,6 +228,9 @@ def commit(conn, turn, command, subject, reply):
             if (located != target or command.caret.apply(turn, located, command.pointer_revision,
                                                        source.markdown) != command.markdown):
                 raise Conflict("Build caret insertion changed")
+        elif location is not None:
+            _authorize(command.principal, turn.world_id, actor)
+            location.locked(conn, turn.world_id)
         elif locate(conn, turn, actor, command.observed, selector=command.selector,
                     literal=command.literal) != (command.selector, target):
             raise Conflict("The selected document has changed")

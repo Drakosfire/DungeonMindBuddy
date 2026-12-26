@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from application_state.content import page_presentation as presentation
 from application_state.content.document_outline import DocumentOutline
-from application_state.content.markdown_source_blocks import source_block_spans
+from application_state.content.markdown_source_blocks import placement_spans
 
 
 class PatchFields(BaseModel):
@@ -105,7 +105,7 @@ class SectionInsert(Patch):
         # any headings. The first following block must retain its boundary.
         prefix = presentation.leading_yaml(updated)
         base = len(prefix.encode())
-        roots = {base + start for start, _ in source_block_spans(updated[len(prefix):])}
+        roots = {base + start for start, _ in placement_spans(updated[len(prefix):])}
         if at_byte + len(gap) not in roots:
             raise ValueError("An existing block absorbed the insertion")
         if right.strip():
@@ -129,4 +129,71 @@ class SectionInsert(Patch):
                 actual.append((s.heading, s.path, s.depth))
         if actual != retained:
             raise ValueError("Insertion changes the surrounding outline")
+        return updated, None
+
+
+class ParagraphInsert(Patch):
+    """Insert one or more new blocks alongside a host-resolved paragraph."""
+
+    outline: DocumentOutline
+    boundary: int
+
+    def apply(self, markdown, layout):
+        before = self.outline
+        raw = markdown.encode()
+        if (sha256(raw).hexdigest() != before.content_sha256 or layout is not None
+                or self.operation not in ("before", "after") or self.target == "unresolved"
+                or not self.original.strip() or not self.replacement.strip() or "\r" in self.replacement
+                or "\x00" in self.replacement or not 0 <= self.boundary <= len(raw)):
+            raise ValueError("Invalid paragraph insertion")
+        left, right = raw[:self.boundary], raw[self.boundary:]
+        gap = b"\n" * max(0, 2 - (len(left) - len(left.rstrip(b"\n")))) if left else b""
+        body = self.replacement.strip("\n").encode()
+        addition = gap + body + (b"\n\n" if right else b"")
+        updated = (left + addition + right).decode()
+        prefix = presentation.leading_yaml(markdown)
+        if presentation.leading_yaml(updated) != prefix:
+            raise ValueError("Paragraph insertion changed front matter")
+        base = len(prefix.encode())
+        roots = {base + start for start, _ in placement_spans(updated[len(prefix):])}
+        if len(left) + len(gap) not in roots or (right and len(left) + len(addition) not in roots):
+            raise ValueError("Paragraph insertion crossed a block boundary")
+        after = DocumentOutline.capture(before.document_id, before.revision, updated)
+        if [(s.path, s.depth) for s in after.sections] != [(s.path, s.depth) for s in before.sections]:
+            raise ValueError("Paragraph insertion changed the outline")
+        return updated, None
+
+
+class NewSection(Patch):
+    """Append a peer of the main sections without allowing its body to escape."""
+
+    operation: Literal["create_section"]
+    outline: DocumentOutline
+    name: str
+
+    def apply(self, markdown, layout):
+        outline = self.outline
+        name = self.name.strip()
+        if (not name or len(name.splitlines()) != 1 or "\x00" in name or self.original
+                or self.target == "unresolved" or not self.replacement.strip()
+                or sha256(markdown.encode()).hexdigest() != outline.content_sha256):
+            raise ValueError("Invalid section creation")
+        sections = outline.sections
+        if outline.matching_headings(name):
+            raise ValueError("Section already exists")
+        parent = ()
+        roots = [s for s in sections if len(s.path) == 1]
+        if len(roots) == 1 and roots[0].depth == 1:
+            parent = roots[0].path
+            roots = [s for s in sections if len(s.path) == 2]
+        depth = min((s.depth for s in roots), default=2)
+        block = "#" * depth + " " + name + "\n\n" + self.replacement.strip("\n")
+        updated, _ = Patch(target=self.target, title=self.title, operation="append",
+                           original="", replacement=block).apply(markdown, layout)
+        current = DocumentOutline.capture(outline.document_id, outline.revision, updated)
+        added = current.sections[len(sections):]
+        if (not added or added[0].path != (*parent, name) or added[0].depth != depth
+                or added[0].heading != len(updated.encode()) - len(block.encode())
+                or any(s.depth <= depth for s in added[1:])):
+            raise ValueError("New section did not retain its intended hierarchy")
         return updated, None
