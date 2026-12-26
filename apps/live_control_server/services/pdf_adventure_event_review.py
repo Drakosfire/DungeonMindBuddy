@@ -29,7 +29,7 @@ from apps.live_control_server.services.native_pdf_evidence import register_pdf_r
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_source_identity
 from apps.live_control_server.services.world_container_registry import get_world_container
 from apps.live_control_server.services.world_graph_binding import (
-    WorldGraphBindingError, activate_native_source_graph,
+    WorldGraphBindingError, _record_initialization, activate_native_source_graph,
 )
 from graph_memory.vnext.domain_runtime import GM_LABEL
 
@@ -106,6 +106,19 @@ def _require_region(repo, space, draft, evidence_id):
         raise ApplicationStateConflictError("The reviewed PDF region is unavailable.")
 
 
+def _check_reserved_parent(world_id, repo, revision_id, check):
+    check()
+    initial = get_world_container(world_id)
+    if initial.native_graph_binding.status != "provisioning":
+        return
+    try:
+        receipt = _record_initialization(repo, initial, revision_id, check)
+    except WorldGraphBindingError as exc:
+        raise ApplicationStateConflictError("Verify the reserved World before saving another Event.") from exc
+    if receipt is None:
+        raise ApplicationStateConflictError("Storage changed during Event review.")
+
+
 def _finish_binding(world_id, identity, repo, revision_id, check):
     if get_world_container(world_id).native_graph_binding.status == "provisioning":
         check()
@@ -137,6 +150,7 @@ def prepare(world_id, draft, principal, *, authorize_write):
         raise ApplicationStateConflictError("This Event operation is already published. Retry its confirmation.")
     now = datetime.now(UTC)
     if head is not None:
+        _check_reserved_parent(world_id, repo, head.revision_id, check)
         head, evidence_ids, regions = records.register(repo, bound, head, (draft.region,), now, check)
         change = _intent(space, draft, evidence_ids[0],
                          audience_schema=head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
@@ -215,6 +229,8 @@ def confirm(world_id, request, principal, *, authorize_write):
         def first_commit():
             decode_publication_intent(request.token)
             with records.guard(bound, check):
+                # Exact-operation recovery runs before this first-write guard.
+                _check_reserved_parent(world_id, repo, prepared.record_parent.parent_revision_id, check)
                 yield
 
         verified, replayed = records.commit(

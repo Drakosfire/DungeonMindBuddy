@@ -104,6 +104,16 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         assert unavailable.status_code == 503, unavailable.text
         assert unavailable.json()["detail"]["code"] == "authority_unavailable"
         assert repo.get_head(space) == before
+        if reserved and record:
+            from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as owner
+            with monkeypatch.context() as mismatch:
+                original_id = owner._stable_id
+                mismatch.setattr(owner, "_stable_id", lambda kind, *args: (
+                    "different" if kind == "dmb-world-genesis" else original_id(kind, *args)
+                ))
+                rejected = client.post(events + "/prepare", json=draft, headers=auth)
+                assert rejected.status_code == 409, rejected.text
+                assert repo.get_head(space) == before
         wrong = draft | {"region": region | {"content_sha256": "0" * 64}}
         assert client.post(events + "/prepare", json=wrong, headers=auth).status_code == 409
         if record:
@@ -223,6 +233,16 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         foreign_space = foreign_world.native_graph_binding.native_world_id
         assert repo.get_head(foreign_space) is None
         before = repo.get_head(space).head_revision_id
+        if reserved and record:
+            from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as owner
+            with monkeypatch.context() as mismatch:
+                original_id = owner._stable_id
+                mismatch.setattr(owner, "_stable_id", lambda kind, *args: (
+                    "different" if kind == "dmb-world-genesis" else original_id(kind, *args)
+                ))
+                rejected = client.post(events + "/confirm", json=packet, headers=auth)
+                assert rejected.status_code == 409, rejected.text
+                assert repo.get_head(space).head_revision_id == before
         tampered = packet | {"draft": draft | {"name": "Changed"}}
         assert client.post(events + "/confirm", json=tampered, headers=auth).status_code == 409
         assert repo.get_head(space).head_revision_id == before
@@ -276,6 +296,11 @@ def test_pdf_event_preserves_review_and_reopens_citation(
             from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_source_identity
 
             identity = resolve_managed_source_identity(world.world_id)
+            if record:
+                second = draft | {"operation_id": str(uuid4()), "name": "Different event"}
+                denied = client.post(events + "/prepare", json=second, headers=auth)
+                assert denied.status_code == 409, denied.text
+                assert repo.get_head(space).head_revision_id == saved_head
             for supplied_identity, revision, message in (
                 (replace(identity, provisioning_id="provision:" + "0" * 32), saved_head, "reservation changed"),
                 (identity, "rev:unrelated", "does not descend"),
