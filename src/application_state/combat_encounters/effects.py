@@ -144,10 +144,11 @@ class Retry(_State):
 
 
 class RollGrant(_State):
+    armor: Literal["maintained","elapsed"] | None = Field(default=None, exclude_if=lambda value: value is None)
     retry: Retry | None = Field(default=None, exclude_if=lambda value: value is None)
     action: Identity
     program: str = Field(pattern=r"^[0-9a-f]{64}$")
-    remaining_cycles: int = Field(ge=1, le=10)
+    remaining_cycles: int = Field(ge=1, le=2_147_483_647)
     awaiting_source: bool
 
 
@@ -204,7 +205,10 @@ class OngoingEffect(_State):
             if (step.action,step.timing,step.whose,step.dc,step.ends_on_success)!=("save","end","target",retry.dc,"recipient"):
                 raise ValueError("Check the recurring save boundary")
         if self.roll_grant and (
-            not self.concentration or not 1 <= len(self.target_ids) <= 11
+            self.concentration != (self.roll_grant.armor != "elapsed")
+            or (self.roll_grant.armor and (retry or len(self.target_ids)!=1))
+            or (not self.roll_grant.armor and self.roll_grant.remaining_cycles>10)
+            or not 1 <= len(self.target_ids) <= 11
             or self.summon_ids or self.owner_id or self.stages or (not retry and self.instructions)
             or self.rounds_left is not None or (not retry and self.end_queued_for) or self.round_queued
             or self.sense or self.prevention or self.condition or self.terrain
