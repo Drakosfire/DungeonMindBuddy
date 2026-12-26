@@ -192,3 +192,22 @@ def test_scene_range_stops_at_choice():
 def test_scene_rejects_empty_or_unclosed_content_at_eof(change):
     with pytest.raises(ValueError):
         _insert(beat="beat:hill", **change).render()
+
+
+def test_imported_subheadings_remain_scene_content():
+    from apps.live_control_server.services.plan_scene_location import outline
+
+    body = "### The Toll Keeper\n\nA ferryman asks for a story.\n\n### Bell Tower\n\nBells ring."
+    source = _CARDS.replace("Keep this.", body)
+    assert outline(source)[1].title == "Tide"
+    assert len(outline(source)) == len(outline(_CARDS))
+    edit = _insert(source)
+    saved = edit.render()
+    moved = edit.move_before(saved, "scene:gate")
+    for version in (saved, moved):
+        assert version.count(body) == 1
+    assert moved.index(edit.scene) < moved.index("scene:gate")
+    with pytest.raises(ValueError):
+        _insert(source, prose=body).render()
+    with pytest.raises(ValueError):
+        outline(source.replace("### Bell Tower", "## Bell Tower"))

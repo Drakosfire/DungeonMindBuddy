@@ -45,6 +45,10 @@ def outline(source: str) -> tuple[Card, ...]:
         if block.kind != "heading":
             continue
         if marker is None:
+            # Build from outline wraps each section in a marked scene but
+            # preserves ordinary H3s inside its body. Only markers own IDs.
+            if block.level == 3 and roots and roots[-1][0] in parents:
+                continue
             if roots and block.level <= 3:
                 raise ValueError("Unmarked card boundary")
             continue
@@ -103,7 +107,8 @@ class SceneInsertion:
         # Confirm a subsequent card would still parse, including at EOF.
         tokens = MarkdownIt("commonmark", {"html": True}).parse(chunk + "## Boundary\n")
         blocks = codec._line_blocks(tokens)
-        if (blocks[1].kind != "heading" or not codec._heading_text(tokens, blocks[1]).strip()
+        if (any(b.kind == "heading" for b in blocks[2:-1])
+                or blocks[1].kind != "heading" or not codec._heading_text(tokens, blocks[1]).strip()
                 or blocks[-1].kind != "heading" or blocks[-1].start != chunk.count("\n")
                 or not any(t.type == "text" and t.content.strip()
                            for i, token in enumerate(tokens) if i and tokens[i - 1].type == "paragraph_open"
