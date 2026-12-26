@@ -184,7 +184,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
     </nav>
     </div>
     <HistoryScopePanel worldId={worldId} active={view === "coverage"} />
-    {view === "opportunities" && <OpportunitiesPanel worldId={worldId} onOpenThread={id => {
+    {view === "opportunities" && <OpportunitiesPanel worldId={worldId} onTracked={() => refreshList(value => value + 1)} onOpenThread={id => {
       if (!select(id)) return;
       refreshList(value => value + 1);
       setView("ledger");

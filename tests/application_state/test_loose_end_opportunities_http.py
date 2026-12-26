@@ -24,7 +24,7 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
                          expected_playable_content_sha256=revision.content_sha256)
     unchanged = get_world_play_run_aggregate(world_id=world, run_id=run_id)
     recap, saved = _save(world, "demo", 1, "Market recap",
-                        "Rin won a paper kite.\nQUASAR SEAL. The bell ended the fair.\nFUTURE.")
+                        "Rin won a paper kite.\nQUASAR SEAL.\nRin received the prize. The bell ended the fair.\nFUTURE.")
     _save("river-reach", "demo", 1, "Foreign recap", "FOREIGN.")
     parked_id = str(uuid4())
     _change(client, {"action": "create", "thread_id": parked_id, "title": "PARKED IDEA"})
@@ -40,9 +40,14 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
                 "kind": "fulfilled", "statement": "Rin won a paper kite.", "lines": [1],
             }, {
                 "kind": "related_event", "statement": "QUASAR SEAL.", "lines": [2],
+            }, {
+                "kind": "fulfilled", "statement": "Rin received the prize.", "lines": [3],
             }]), {}
         if schema is HistoricalAnalysis:
-            return HistoricalAnalysis(findings=[]), {}
+            return HistoricalAnalysis(findings=[{
+                "title": "Rin’s prize", "status": "fulfilled", "explanation": "Rin received the prize.",
+                "onset": ["1.1"], "developments": ["1.3"],
+            }]), {}
         if schema is OpportunitySearch:
             assert set(packet) == {"adventure_focus", "scene_preparation"}
             return OpportunitySearch(terms=["kite", "paper models"]), {}
@@ -52,7 +57,10 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
         assert "COSMOLOGY FORMULA" not in str(packet)
         assert packet["scene_preparation"]["title"]
         assert packet["tracked_work"] == []
-        observation, = packet["recap_observations"]
+        observation, payoff = packet["recap_observations"]
+        assert observation["session"] == 1
+        assert payoff["id"] == "1.3"
+        assert packet["related_historical_findings"][0]["status"] == "fulfilled"
         offered.append(packet)
         return IdeaSelections(suggestions=[{
             "title": "A kite at the gate", "why_now": "The group is meeting near the gate.",

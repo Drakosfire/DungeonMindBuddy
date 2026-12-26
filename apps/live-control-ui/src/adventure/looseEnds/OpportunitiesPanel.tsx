@@ -8,10 +8,11 @@ import {
 
 import "./opportunities.css";
 
-export function OpportunitiesPanel({ worldId, scene, onOpenThread }: {
+export function OpportunitiesPanel({ worldId, scene, onOpenThread, onTracked }: {
   worldId: string;
   scene?: OpportunityScene;
   onOpenThread?: (id: string) => void;
+  onTracked?: () => void;
 }) {
   const [focus, setFocus] = useState("");
   const [result, setResult] = useState<(Suggestions & { ids: string[] })>();
@@ -137,6 +138,7 @@ export function OpportunitiesPanel({ worldId, scene, onOpenThread }: {
                   if (!signal.aborted) {
                     setTracked(current => ({...current, [id]: saved.thread.thread_id}));
                     setNotice("Idea added to the ledger.");
+                    onTracked?.();
                   }
                 });
               }}>Track idea</button>}
