@@ -963,6 +963,7 @@
       "tests/application_state/test_think_handoff_http.py",
       "tests/application_state/test_document_journal.py",
       "tests/application_state/test_document_patch.py",
+      "tests/application_state/test_document_outline.py",
       "tests/application_state/test_passage_action.py",
       "tests/application_state/test_direct_passage.py",
       "tests/application_state/test_conversation_passage.py",
