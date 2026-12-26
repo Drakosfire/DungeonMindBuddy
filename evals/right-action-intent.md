@@ -751,3 +751,32 @@ demonstrate that the editor received the right position.
 Only the Change domain description and three Change action descriptions
 vary on eligible Build openings. Preserve all menus, result votes, full
 history, target checks, permissions, effects and historical replay.
+
+#### Placement comparison and activation
+
+[OverMind #413](https://github.com/Drakosfire/DungeonOverMind/pull/413)
+at `d78861f5`, receipt `029678187e6ced512f0562e5`, compared the
+serving document_v4 menu with #9219. Adopt placement_v5 only for fresh
+Build suggestion menus offering both document creation and editing.
+Read older decisions with their recorded version. Deploy compatible
+readers first and retain them if disabling activation after new writes.
+
+* The two hosted misses moved from Make → Discuss and Change → Edit
+  document to Change → Build suggestion. Domain, Action and use_action
+  weights were 96/97/88% and 100/84/99%. The second input preserved
+  the original first reply. Hosted controls are observations checked
+  against request lengths and checksums, not a fresh paired run.
+* Session 33 scored 3/3 in both versions. Only these three of the 34
+  retained positions changed Domain wording. All three retained Make
+  and reused identical Action requests. Carry forward 27/27 and 5/5
+  on Elderwyld and the separate 2/2 Home reconstruction. No fresh
+  inference for the other 31 positions.
+* Three additional comparisons preserved saved editing, insertion with
+  sources and chat-only discussion. No new write choice outside placement.
+* The 18 fresh Jev decisions used 21,300 input and 2,559 output tokens,
+  estimated USD 0.0008946. Median summed provider times across the eight
+  positions were 418 ms and 377 ms. Mixed historical and fresh timings
+  cannot establish a speedup. Replay reproduced the votes and usage.
+
+These are routing observations only. Verify caret preservation, warning,
+Move, Save and Undo separately. This change does not enable #9198.
