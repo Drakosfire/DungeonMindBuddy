@@ -141,6 +141,16 @@ def applicability(saved, attempt, spec, grant, pools):
             return {"status": "hold", "reason": str(exc)}
         token = recovery_cast.review_key(saved, attempt, actor)
         if token and not attempt.label_review:
+            if grant.get("turn_spends"):
+                quote = attack_worker.ask(
+                    {
+                        "save_quote": recovery_cast.quote_payload(
+                            saved, attempt, spec, grant
+                        )
+                    }
+                )
+                if quote.get("status") == "hold":
+                    return quote
             return {"status": "review", "labels": actor.conditions, "token": token}
         if token != attempt.label_review:
             raise Conflict("Recheck caster conditions.")
