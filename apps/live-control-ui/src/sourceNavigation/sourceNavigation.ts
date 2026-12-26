@@ -59,7 +59,7 @@ export async function resolveSavedPassage(
   const path = "/api/live/agent/worlds/" + encodeURIComponent(world)
     + "/conversation/turns/" + encodeURIComponent(turn) + "/saved-passage";
   const {response} = await authenticatedApiFetch(path, {signal});
-  const stale = {status: "stale" as const, message: "This page has changed since Buddy saved the passage."};
+  const stale = {status: "stale" as const, message: "Buddy couldn’t locate this change in the saved page. No passage is highlighted."};
   if (response.status === 409) return stale;
   if (!response.ok) throw new Error("Saved passage unavailable.");
   const location = await response.json();

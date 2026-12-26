@@ -37,3 +37,12 @@ it.each([401,403,404,409])("preserves explicit failure %s",async status=>{
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(read).not.toHaveBeenCalled();
 });
+
+it.each(["creation", "different turn"])("omits Show change for %s", kind=>{
+  const documentLink = {...passage, work_revision_id:"revision",
+    turn_id:kind==="creation" ? "turn" : "different",
+    change:{before:kind==="creation" ? null : "Before",after:"After"}};
+  render(<SavedAction world="world" turn="turn" documentLink={documentLink} summary={null}/>);
+  expect(screen.getByRole("link",{name:"Open Riverglass ↗"})).toBeVisible();
+  expect(screen.queryByRole("link",{name:"Show change ↗"})).toBeNull();
+});
