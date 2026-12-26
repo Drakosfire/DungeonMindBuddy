@@ -548,3 +548,51 @@ def test_draft_target_and_variant_review_serialize(application_state_dsn):
         store_review(peer, **review)
     with connect(application_state_dsn) as edit, pytest.raises(ApplicationStateConflictError, match="variants"):
         selected.locked_text(edit)
+
+
+def test_conversation_drafts_reverse_target_only(application_state_dsn):
+    from application_state.agent_conversation import draft_document_edit as edits
+
+    service = AgentConversationService()
+    world = "turn-world"
+    conversation = _new(service, world, expected_revision=0).conversation_id
+    scope = _finish_draft(service, world, conversation, "Answer", 1)
+    address = conversation_drafts.DraftAddress(**scope, draft_number=2)
+    with connect(application_state_dsn) as conn:
+        conversation_drafts.create_drafts(conn, **scope, passages=["First", "Second"])
+
+        def write(before, text):
+            return edits.apply(conn, before, markdown=text, turn_id=uuid4(),
+                               conversation_id=conversation, actor_key="gm")
+
+        base, _ = address.read(conn)
+        first = write(base, "Second\n\nThird")
+        conversation_drafts.edit_draft(conn, **scope, expected_revision=1, draft_number=1, markdown="Sibling")
+        move = write(first.after, "Third\n\nSecond")
+        assert move.after.revision == 5
+        with pytest.raises(ApplicationStateConflictError):
+            edits.reverse(conn, first, [move])
+        undo = edits.reverse(conn, move, [])
+        assert address.read(conn) == (undo.after, "Second\n\nThird")
+        for chain in ([], [undo], [move, undo.model_copy(update={"actor_key": "peer"})],
+                      [move, undo.model_copy(update={"turn_id": uuid4()})]):
+            with pytest.raises(ApplicationStateConflictError):
+                edits.reverse(conn, first, chain)
+        restored = edits.reverse(conn, first, [move, undo])
+        assert address.read(conn) == (restored.after, "Second")
+        assert restored.after.revision == 7
+        assert address.model_copy(update={"draft_number": 1}).read(conn)[1] == "Sibling"
+        for text in ("Second", " ", ""):
+            with pytest.raises(ApplicationStateConflictError):
+                write(restored.after, text)
+        second = write(restored.after, "New")
+        for revision, text in [(8, "Peer"), (9, "New")]:
+            conversation_drafts.edit_draft(conn, **scope, expected_revision=revision, draft_number=2, markdown=text)
+        with pytest.raises(ApplicationStateConflictError):
+            write(second.after, "Stale")
+        with pytest.raises(ApplicationStateConflictError):
+            edits.reverse(conn, second, [])
+        latest, text = address.read(conn)
+        assert latest.revision == 10 and text == "New"
+        with pytest.raises(ApplicationStateConflictError, match="Missing intervening"):
+            edits.reverse(conn, second.model_copy(update={"after": latest}), [])

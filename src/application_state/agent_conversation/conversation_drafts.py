@@ -168,6 +168,10 @@ class DraftVersion(Closed):
     revision: int = Field(strict=True, gt=0)
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
+    def equivalent(self, other):
+        return (isinstance(other, DraftVersion) and self.address == other.address
+                and self.content_sha256 == other.content_sha256)
+
     def outline(self, markdown):
         if sha256_utf8(markdown) != self.content_sha256:
             raise ApplicationStateConflictError("Draft text differs from the selected revision")
