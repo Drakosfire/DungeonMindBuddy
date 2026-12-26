@@ -34,6 +34,7 @@
 .surface-construction-preview pre { white-space:pre-wrap; }
 
 .surface-insertion-point {
+  margin-inline:3px;
   display:inline-block;
   position:relative;
   width:0;
