@@ -22,8 +22,29 @@ class Proposal(LedgerInput):
     earlier: list[int]
 
 
+class OrdinaryProposal(Proposal):
+    kind: Literal["new", "changed", "resolved", "conflict"]
+
+
+class PartialProposal(Proposal):
+    kind: Literal["partial"]
+
+
 class RecapAnalysis(LedgerInput):
-    proposals: list[Proposal]
+    proposals: list[OrdinaryProposal]
+    partial_outcomes: list[PartialProposal] = Field(default_factory=list)
+
+
+class PartialDecision(LedgerInput):
+    proposal: Annotated[int, Field(strict=True, ge=1)]
+    outcome: Literal["partial", "no_delivery", "unverified"]
+    title: Title
+    explanation: Reason
+    observations: Annotated[list[int], Field(min_length=1)]
+
+
+class PartialOutcomeReview(LedgerInput):
+    decisions: list[PartialDecision]
 
 
 class ReviewDecision(BaseModel):

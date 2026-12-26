@@ -8,7 +8,7 @@ from application_state.content import pages
 from application_state.ingest.document_work import reconcile_document_work
 from application_state.loose_ends.history_scan_types import Occurrence, RecapObservations
 from application_state.loose_ends.recap_review import pending
-from application_state.loose_ends.recap_review_types import RecapAnalysis
+from application_state.loose_ends.recap_review_types import PartialOutcomeReview, RecapAnalysis
 from apps.live_control_server.services.loose_end_recap_reader import _ground, _proofs, process_one
 from tests.application_state.test_loose_end_history_scope_http import _save
 from tests.application_state.test_loose_ends_http import OTHER_WORLD, OWNER, WORLD, _change, _client, _seed
@@ -22,6 +22,7 @@ CONFLICT = "The watch captain says eight bags were delivered."
 SKIPPED = "The trip to collect the spellbook was skipped."
 PLANNED = "The group plans to find the baker a home."
 CORRECTED = "The baker showed four samples, and no bags were delivered."
+PREPARATION = "The baker sealed the remaining bags, ready to take them out later."
 
 
 def _inbox(client):
@@ -68,7 +69,8 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
     kinds = {
         "The baker promised eight bags of sweets.": "commitment",
         CONFECTION: "progress", SKIPPED: "skipped", PLANNED: "planned", CONFLICT: "contradiction",
-        CORRECTED: "progress", "The courier asked the crew to return a blue crate.": "commitment",
+        CORRECTED: "progress", PREPARATION: "progress",
+        "The courier asked the crew to return a blue crate.": "commitment",
     }
 
     def infer(schema, instructions, packet, *, authorize):
@@ -81,15 +83,37 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
                 {"kind": kinds[row["text"].strip()], "statement": row["text"].strip(), "lines": [row["id"]]}
                 for row in packet["lines"]
             ]}), {"provider": "synthetic"}
+        if schema is PartialOutcomeReview:
+            outcomes = {
+                CONFECTION: ("partial", "The baker delivered four bags and still owes four."),
+                PREPARATION: ("unverified", "The sealed bags remain undelivered."),
+                CORRECTED: ("no_delivery", "All eight bags are still owed. The display was samples only."),
+            }
+            decisions = []
+            for candidate in packet["proposals"]:
+                evidence, = candidate["observations"]
+                passage, = evidence["passages"]
+                outcome, explanation = outcomes[passage]
+                decisions.append({
+                    "proposal": candidate["id"], "outcome": outcome, "title": "Eight bags of sweets",
+                    "explanation": explanation, "observations": [evidence["id"]],
+                })
+            assert CONFLICT not in str(packet)
+            return PartialOutcomeReview(decisions=decisions), {"provider": "synthetic"}
         titles = {row["title"]: row["id"] for row in packet["ledger"]}
         statements = {row["statement"]: row["id"] for row in packet["observations"]}
         earlier = [row["id"] for row in packet["earlier"] if "promised eight" in row["statement"]]
+        partial_outcomes = []
         if packet["session"] == 6:
             proposals = []
         elif CONFECTION in statements:
+            assert {line["text"] for line in packet["passages"]} >= {CONFECTION, PREPARATION, CONFLICT}
+            partial_outcomes = [
+                _proposal("partial", "Eight bags of sweets", observations=[statements[passage]],
+                          thread=titles["Eight bags of sweets"], earlier=earlier)
+                for passage in (CONFECTION, PREPARATION)
+            ]
             proposals = [
-                _proposal("partial", "Eight bags of sweets", observations=[statements[CONFECTION]],
-                          thread=titles["Eight bags of sweets"], earlier=earlier),
                 _proposal("conflict", "Accounts disagree on the bags",
                           observations=[statements[CONFECTION], statements[CONFLICT]]),
                 _proposal("resolved", "Collect the spellbook", observations=[statements[SKIPPED]],
@@ -101,9 +125,13 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
             ]
         else:
             assert CORRECTED in statements
-            proposals = [_proposal("changed", "Eight bags of sweets", observations=[statements[CORRECTED]],
-                                   thread=titles["Eight bags of sweets"], earlier=earlier)]
-        return RecapAnalysis.model_validate({"proposals": proposals}), {"provider": "synthetic"}
+            proposals = []
+            partial_outcomes = [_proposal("partial", "Eight bags of sweets", observations=[statements[CORRECTED]],
+                                          thread=titles["Eight bags of sweets"], earlier=earlier)]
+        return RecapAnalysis.model_validate({
+            "proposals": proposals, "partial_outcomes": partial_outcomes,
+        }), {"provider": "synthetic"}
+
 
     recipe = lambda: "a" * 64
     promise, _ = _save(WORLD_ID, "lantern", 6, "Counting sweets", "The baker promised eight bags of sweets.")
@@ -112,7 +140,7 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
     assert _inbox(client)["recaps"][0]["state"] == "ready"
 
     page, _ = _save(WORLD_ID, "lantern", 7, "Festival aftermath", "\n".join((
-        CONFECTION, SKIPPED, PLANNED, CONFLICT, "The courier asked the crew to return a blue crate.",
+        CONFECTION, SKIPPED, PLANNED, CONFLICT, PREPARATION, "The courier asked the crew to return a blue crate.",
     )))
     target = str(page.page.work_object_id)
     saved = pages.snapshot_page(target, world_id=WORLD_ID)
@@ -172,11 +200,13 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
     process_one(revised, WORLD_ID, infer=infer, recipe=recipe)
     corrected = _inbox(client)["recaps"][0]
     suggestion, = corrected["suggestions"]
+    assert suggestion["kind"] == "changed"
+    assert suggestion["explanation"] == "All eight bags are still owed. The display was samples only."
     assert suggestion["evidence"][0]["excerpt"] == CORRECTED
     assert suggestion["review"] is None
     assert not any(CONFECTION in item["excerpt"] for item in suggestion["evidence"])
     assert client.get(f"{WORLD}/{sweets}", headers=OWNER).json()["thread"]["status"] == "parked"
-    assert len(calls) == initial_call_count + 2  # Only the changed save was read and compared.
+    assert len(calls) == initial_call_count + 3  # The changed save was read, compared and checked.
 
     pages.update_page(str(promise.page.work_object_id), world_id=WORLD_ID,
                       expected_revision=promise.page.object_revision, status="discarded")

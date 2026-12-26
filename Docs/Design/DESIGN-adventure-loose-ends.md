@@ -136,7 +136,10 @@ change to saved lines. Historical discovery remains the ordered way to
 review multiple campaigns and apply an explicit cutoff. Plans and skipped
 activities alone cannot support an outcome. If evidence is partial or
 accounts disagree, the review preserves the distinction and asks for a GM
-decision.
+decision. A conflicting account and an independently evidenced partial
+delivery can appear together. Buddy separately checks proposed partial
+outcomes against the exact saved lines. Proof that only samples were shown,
+with no delivery, appears as a correction instead of partial fulfillment.
 
 A GM can track an edited suggestion, link it to an existing card with a
 review note, or dismiss it with a reason. Linking records the review in the
