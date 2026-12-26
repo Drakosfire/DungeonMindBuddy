@@ -105,9 +105,12 @@ class SectionInsert(Patch):
         # any headings. The first following block must retain its boundary.
         prefix = presentation.leading_yaml(updated)
         base = len(prefix.encode())
+        roots = {base + start for start, _ in source_block_spans(updated[len(prefix):])}
+        if at_byte + len(gap) not in roots:
+            raise ValueError("An existing block absorbed the insertion")
         if right.strip():
             next_block = at_byte + len(inserted) + len(right) - len(right.lstrip(b"\r\n"))
-            if not any(base + start == next_block for start, _ in source_block_spans(updated[len(prefix):])):
+            if next_block not in roots:
                 raise ValueError("Insertion absorbed an existing block")
         # Ensure new headings are children and the next sibling remains outside.
         after = DocumentOutline.capture(before.document_id, before.revision, updated)

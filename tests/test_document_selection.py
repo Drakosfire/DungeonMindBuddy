@@ -89,6 +89,7 @@ def test_section_boundary_no_fallback(changes):
 
 
 @pytest.mark.parametrize("operation,body,payload", [
+    ("section_end", "## One\n\n```\nCode", "Storm"),
     ("section_start", "## One\n\nKeep.", "```"),
     ("section_start", "## One\n\nKeep.", "::: note"),
     ("section_end", "## One\n\n### First\n\nFog.", "#### Storm"),
