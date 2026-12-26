@@ -105,6 +105,11 @@ def _admit_label(repo, work, context):
 
 
 def _commit(repo, work, prepared, packet):
+    transport.verify_prepared_parent(prepared, packet["parent"])
+    if (prepared.space_id != work.target.native_world_id or prepared.producer != _PRODUCER
+            or prepared.prepared_change_id != _map_operation(work, packet["parent"])):
+        raise ValueError("Map publication belongs to another region")
+
     @contextmanager
     def keep_current():
         if repo.get_publication_receipt(prepared.space_id, prepared.dungeonmind_publication_id):

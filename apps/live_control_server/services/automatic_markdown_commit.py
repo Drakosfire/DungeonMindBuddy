@@ -83,14 +83,18 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, b
 def _commit_snapshot(repository, candidate, parent, source_fence):
     prepared = transport.decode_prepared(candidate.payload["prepared"])
     transport.verify_prepared_parent(prepared, parent)
-    if prepared.producer != PRODUCER:
-        raise ValueError("Automatic publication packet has another producer")
+    if (prepared.producer != PRODUCER
+            or prepared.prepared_change_id != _operation_id(candidate, candidate.generation - 1, prepared.space_id)):
+        raise ValueError("Automatic publication operation identity changed")
 
     @contextmanager
     def fence_first_commit():
         if repository.get_publication_receipt(prepared.space_id, prepared.dungeonmind_publication_id) is not None:
             yield
             return
+        from . import automatic_record_document as document
+        if document.current(repository, candidate.payload["binding"]) is not None:
+            raise AutomaticPublicationPinChanged("Replan unpublished snapshot after conversion")
         with source_fence():
             current, _ = native.access_context(repository, prepared.space_id)
             if parent != current:

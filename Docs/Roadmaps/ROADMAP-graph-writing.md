@@ -30,6 +30,17 @@ passage witnesses. Placement requires a unique admitted timeline and a
 profile that declares the relationship. The worker still saves the observed
 event on a profile without that optional relationship.
 
+For a linked map, the worker checks the exact label against indexed
+candidates across campaigns. It holds ambiguous matches, rechecks the
+selected World place after admitting the label and publishes one supported
+summary. Removing the depiction removes access to the map evidence.
+
+If a save committed before storage conversion and the journal reply was
+lost, retry the original operation. Core reopens the sealed v1 result.
+WorldKeeper verifies the historical parent and child. This exceptional
+recovery can reconstruct those revisions. An unpublished snapshot packet
+needs fresh preparation on the current records.
+
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.
