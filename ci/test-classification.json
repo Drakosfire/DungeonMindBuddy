@@ -75,6 +75,7 @@
       "tests/test_build_targeting.py",
       "tests/test_caret_delivery.py",
       "tests/test_plan_card_targeting.py",
+      "tests/test_right_action_combat_fields.py",
       "tests/test_right_action_play_fields.py",
       "tests/test_document_support_reconciliation.py",
       "apps/live-control-ui/src/worldContext/PartyLocations.test.tsx",
