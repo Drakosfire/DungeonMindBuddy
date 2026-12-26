@@ -56,6 +56,13 @@ hashes, origin and scope for this check. The [library projection](../../src/appl
 keeps the answer hidden when no source authorizer is available. Never
 grant access from a cached copy of a completed turn.
 
+World and Build follow-ups check the sources of saved statement answers
+after reading the conversation. Omit the entire exchange from model input
+when access is unavailable. Keep the original turn and receipt for recovery.
+Recheck admitted sources at the provider send gate. If access changed,
+refuse the send and record that the request was never sent. Recheck on
+the next request, including when the underlying turn was cached.
+
 ## Find the owning tests
 
 - [Runtime contract tests](../../tests/test_agent_runtime.py) cover the port and

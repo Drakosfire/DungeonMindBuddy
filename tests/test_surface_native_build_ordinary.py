@@ -3358,7 +3358,12 @@ def test_native_build_retrieval_receives_frozen_followup_dialogue(lane, tmp_path
     messages.append('Retrieve context for that place; do not treat my proposed details as played facts.')
     for message in messages:
         start = len(case.decisions.calls)
-        request = case.request | dict(turn_id=str(uuid4()), message=message)
+        pointer = case.service.get_world_pointer(case.world)
+        conversation = pointer.active_conversation_id
+        previous = case.service.list_turns(case.world, conversation)[-1]
+        request = case.request | dict(turn_id=str(uuid4()), message=message, conversation_baseline=dict(
+            expected_active_conversation_id=str(conversation), expected_pointer_revision=pointer.revision,
+            observed_reply_id=str(previous.turn_id)))
         response = case.client.post('/api/live/agent/turn', json=request)
         assert response.status_code == 200, response.text
         states = [json.loads(req.content)['state'] for req in case.decisions.calls[start:]

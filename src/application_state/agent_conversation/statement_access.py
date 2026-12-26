@@ -89,3 +89,20 @@ def protect(rows, inputs, authorize):
             row.pop("citation_preview", None)
             if "attachments" in row:
                 row["attachments"] = []
+
+
+class DialogueAccess:
+    """Collect identifiers during projection. Recheck access after closing APP storage."""
+
+    def __init__(self):
+        self.inputs = {}
+
+    def collect(self, turn):
+        self.inputs.update(turn_inputs([turn]))
+
+    def visible_pairs(self, pairs, authorize):
+        if not self.inputs:
+            return pairs
+        allowed = authorize(self.inputs) if authorize else set()
+        denied = self.inputs.keys() - allowed
+        return [pair for pair in pairs if pair.get("turn_id") not in denied]
