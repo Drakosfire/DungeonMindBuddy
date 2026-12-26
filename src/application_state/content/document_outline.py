@@ -62,6 +62,47 @@ class DocumentOutline:
         return cls(document_id, revision, sha256(raw).hexdigest(),
                    tuple(Section(*row, end) for row, end in zip(sections, ends)))
 
+    def matching_headings(self, name):
+        def normalized(text):
+            return " ".join(text.casefold().split())
+        return [s for s in self.sections if normalized(s.path[-1]) == normalized(name)]
+
+    def repeated_locations(self, markdown, instruction):
+        """Offer alternatives for display only. No inference of a write target."""
+        raw = markdown.encode()
+        if sha256(raw).hexdigest() != self.content_sha256:
+            raise ValueError("Placement suggestions need the original page")
+        prefix = leading_yaml(markdown)
+        start = len(prefix.encode())
+        blocks = _partition(markdown[len(prefix):])[0]
+        def mentioned(label):
+            start = instruction.find(label)
+            while start >= 0:
+                end = start + len(label)
+                if ((not start or not instruction[start - 1].isalnum())
+                        and (end == len(instruction) or not instruction[end].isalnum())):
+                    return True
+                start = instruction.find(label, start + 1)
+            return False
+
+        groups = {}
+        sections = iter(self.sections)
+        upcoming = next(sections, None)
+        current = None
+        for left, right in blocks:
+            while upcoming and upcoming.heading <= start + left:
+                current, upcoming = upcoming, next(sections, None)
+            text = raw[start + left:start + right].decode().strip()
+            if text and mentioned(text):
+                groups.setdefault(text, []).append(current.path if current else ())
+        repeated = [paths for paths in groups.values() if len(paths) > 1]
+        if repeated:
+            return (None, repeated[0]) if len(repeated) == 1 and all(repeated[0]) else (None, [])
+        labels = {s.path[-1] for s in self.sections if s.path[-1] and mentioned(s.path[-1])}
+        options = [(name, [s.path for s in self.matching_headings(name)]) for name in labels]
+        duplicates = [option for option in options if len(option[1]) > 1]
+        return duplicates[0] if len(duplicates) == 1 else (None, [])
+
     def offers(self):
         return {s.key: list(s.path) for s in self.sections}
 
