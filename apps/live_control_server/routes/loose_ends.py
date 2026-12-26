@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, HTTPException, Path, Request, Response
 
 from application_state.errors import ApplicationStateError
-from application_state.loose_ends import scene_pins, service
+from application_state.loose_ends import history_scope, scene_pins, service
 from application_state.loose_ends.types import Command, Detail, Thread
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
@@ -18,6 +18,8 @@ LOOSE_ENDS_PATH = "/api/live/worlds/{world_id}/loose-ends"
 LOOSE_END_PATH = LOOSE_ENDS_PATH + "/{thread_id}"
 SCENE_PINS_SUFFIX = "/scene-pins/{surface}/{work_id}/{scene_id}"
 SCENE_PINS_PATH = LOOSE_ENDS_PATH + SCENE_PINS_SUFFIX
+HISTORY_CATALOG_PATH = LOOSE_ENDS_PATH + "/history/catalog"
+HISTORY_REVIEW_PATH = LOOSE_ENDS_PATH + "/history/review"
 router = APIRouter(prefix=LOOSE_ENDS_PATH, tags=["loose ends"])
 
 WorldId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,62}$")]
@@ -76,3 +78,13 @@ def change_scene_pin(
     body: scene_pins.PinCommand, request: Request, response: Response,
 ):
     return _call(request, response, world_id, scene_pins.change_pin, surface, work_id, scene_id, body)
+
+
+@router.get("/history/catalog", response_model=list[history_scope.RecapReference])
+def history_catalog(world_id: WorldId, request: Request, response: Response):
+    return _call(request, response, world_id, history_scope.list_scope_recaps)
+
+
+@router.post("/history/review", response_model=history_scope.ScopeReview)
+def review_history(world_id: WorldId, body: history_scope.HistoryScope, request: Request, response: Response):
+    return _call(request, response, world_id, history_scope.review_history_scope, body)

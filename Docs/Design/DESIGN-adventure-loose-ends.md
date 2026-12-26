@@ -37,6 +37,22 @@ covers both surfaces and verifies that a card with the same ID in another
 Adventure has its own cues. The permanent deletion preview counts the
 Adventure's cues and requires another review after a cue changes.
 
+## Recap coverage
+
+In the ledger, open **Recap coverage**. Add the campaigns in play order and
+select each session range. Choose a recap in the final session and paste its
+last exact passage to end the review there. The passage must occur once in the
+selected saved revision. Review coverage to see the included recap excerpts,
+sessions without a saved recap, and sessions with more than one account whose
+relative order is unknown. When a passage sets the cutoff, other accounts of
+its session stay outside the review until their relative order is established.
+
+Coverage uses committed pages designated as recaps in the selected World.
+Each included excerpt names its saved revision. The reviewed text ends at
+the chosen passage. The [mounted cutoff checks](../../tests/application_state/test_loose_end_history_scope_http.py)
+cover ordered campaigns, gaps, foreign Worlds, player access, stale revisions,
+and exclusion of drafts, standalone planning pages and text beyond the cutoff.
+
 ## Authority and verification
 
 [Buddy application state](../../src/application_state/README.md) owns the
@@ -59,7 +75,7 @@ to verify Adventure entry, reload, and keyboard and narrow layouts.
 ## Delivery
 
 Manual tracking and private card cues establish Buddy's GM workflow.
-Ordered, cutoff-bound historical discovery supplies
-revision-pinned evidence. Contextual opportunities use that evidence and the
+Recap coverage establishes the ordered, cutoff-bound source scope.
+Historical discovery uses its revision-pinned evidence. Contextual opportunities use that evidence and the
 scene in view. Saved recap reconciliation reuses the historical evidence
 pipeline and presents changes for GM review.
