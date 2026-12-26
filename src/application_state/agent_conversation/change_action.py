@@ -14,7 +14,7 @@ DRAFT_DESCRIPTION = (" Also use for changing an existing numbered chat draft in 
                      "the previous edit in that draft. Keep the change in the requested destination.")
 
 
-def describe_change(action, *, placement=False, direct_caret=False, drafts=False, play_fields=False, combat_notes=False):
+def describe_change(action, *, placement=False, direct_caret=False, draft_action=False, drafts=False, play_fields=False, combat_notes=False):
     work, *rest = action.questions
     if "edit_document" not in work.options:
         return action
@@ -43,7 +43,17 @@ def describe_change(action, *, placement=False, direct_caret=False, drafts=False
             "Use this for a proposed cursor insertion, a request to see it first, or replacement "
             "of selected text. A direct instruction to insert at the cursor uses edit_document."
         )
-    if drafts:
+    if drafts and draft_action and "editable_chat_drafts" in work.options:
+        descriptions["edit_document"] = (
+            "Edit an existing item in place. Adding, removing, moving or replacing text in a "
+            "numbered chat draft changes that draft alone, even when the page must stay untouched. "
+            + descriptions["edit_document"]
+        )
+        descriptions["editable_chat_drafts"] = (
+            "Create a separate new editable alternative in chat, leaving every existing draft intact. "
+            "Choose this only when the user wants another version. Use dialogue alone."
+        )
+    elif drafts:
         descriptions["edit_document"] += DRAFT_DESCRIPTION
     if play_fields:
         descriptions["edit_document"] += (

@@ -2060,3 +2060,43 @@ def test_play_field_criteria_preserve_domain_and_archived_action(domain):
         assert before == after
     with pytest.raises(ValueError, match="Play field wording"):
         type(current).model_validate_json(current.model_copy(update={"capabilities":("write_document",)}).model_dump_json())
+
+
+@pytest.mark.parametrize("domain", ["remember", "understand", "imagine", "decide", "make", "change", "run"])
+def test_draft_action_wording_changes_only_the_change_contrast(domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    source, _, _ = _domain_pair()
+    base = source.model_copy(update=dict(domain_menu="document_v4", authoring_intent="request_v2",
+                                         capabilities=("write_document", "edit_document")))
+    assert "draft_action_wording" not in base.model_dump()
+    current = base.model_copy(update={"draft_action_wording": "v1"})
+    assert current.digest != base.digest
+    question = prepare_domain_v1(prepare_decision(base), menu=base.domain_menu)
+    q, = question.questions
+    wire = json.dumps(dict(model=question.model, state=question.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})).encode()
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
+    response = result(answers={"domain": vote}).model_dump_json()
+
+    def replay(parent):
+        restored = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+        link = bind_domain_v1(restored, wire, response)
+        action = restored.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return prepare_action_v1(action, link)
+
+    old, new = replay(base), replay(current)
+    assert old.state == new.state and old.questions[1:] == new.questions[1:]
+    before, after = old.questions[0], new.questions[0]
+    assert before.options == after.options and before.question == after.question
+    if domain == "change":
+        prev, now = before.option_descriptions, after.option_descriptions
+        assert {k for k in prev if prev[k] != now[k]} == {"editable_chat_drafts", "edit_document"}
+        assert "Create new alternatives only" in prev["editable_chat_drafts"]
+        assert "separate new editable alternative" in now["editable_chat_drafts"]
+        assert now["edit_document"].startswith("Edit an existing item in place.")
+    else:
+        assert before == after
+    with pytest.raises(ValueError, match="Draft action wording"):
+        type(current).model_validate_json(current.model_copy(update={"capabilities": ("write_document",)}).model_dump_json())

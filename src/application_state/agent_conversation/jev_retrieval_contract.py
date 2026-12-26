@@ -144,6 +144,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    draft_action_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     authoring_intent: Literal["destination_v1", "request_v1", "request_v2", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -174,6 +175,10 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
                 self.world_opening_version != "v4" or "edit_document" not in self.capabilities
                 or self.revision_objective or self.reference_kinds):
             raise ValueError("Play field wording requires an ordinary World edit offer")
+        if self.draft_action_wording and (
+                self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds
+                or self.authoring_intent != "request_v2" or "edit_document" not in self.capabilities):
+            raise ValueError("Draft action wording requires an ordinary World follow-up with both document actions")
         if self.authoring_intent == "initial_destination_v1":
             if (self.dialogue or self.source_scope != "optional_v1"
                     or not {"edit_document", "revise_passage"}.issubset(self.capabilities)):
