@@ -371,15 +371,21 @@ def _review_packet(cur, world_id, indexed, candidates):
     }
 
 
-def _reviewed_analysis(analysis, indexed, rejected):
-    # Keep original leads visible when a proposed connection cannot be supported.
-    # The unverified title, outcome and linked quotes do not reach the GM.
-    covered = {key for number, item in enumerate(analysis.findings, 1) if number not in rejected
-               for key in item.onset + item.developments}
+def _reviewed_analysis(analysis, indexed, decisions):
+    verified = {}
+    for number, item in enumerate(analysis.findings, 1):
+        decision = decisions.get(number)
+        if decision is None or decision.supported:
+            verified[number] = item
+        elif decision.repair is not None:
+            verified[number] = decision.repair
+
+    # Keep original leads visible when no connection can be recovered.
+    covered = {key for item in verified.values() for key in item.onset + item.developments}
     findings = []
     for number, item in enumerate(analysis.findings, 1):
-        if number not in rejected:
-            findings.append(item)
+        if number in verified:
+            findings.append(verified[number])
             continue
         for key in item.onset:
             _, observation = indexed[key]
@@ -396,6 +402,22 @@ def _reviewed_analysis(analysis, indexed, rejected):
     return HistoricalAnalysis(findings=findings)
 
 
+def _bind_link_decisions(candidates, review):
+    decisions = {decision.finding: decision for decision in review.decisions}
+    if len(decisions) != len(review.decisions) or decisions.keys() != candidates.keys():
+        raise ApplicationStateConflictError("An evidence check returned an invalid finding reference. Resume to retry.")
+    for key, decision in decisions.items():
+        repair = decision.repair
+        original = candidates[key]
+        if repair is not None and (
+            decision.supported or not repair.developments
+            or not set(repair.onset) <= set(original.onset)
+            or not set(repair.developments) <= set(original.developments)
+        ):
+            raise ApplicationStateConflictError("An evidence check used an invalid repair. Resume to retry.")
+    return decisions
+
+
 def _review_links(cur, world_id, scan, rows, *, infer, authorize):
     from apps.live_control_server.services.loose_end_history_model import REVIEW_LINKS
 
@@ -404,10 +426,9 @@ def _review_links(cur, world_id, scan, rows, *, infer, authorize):
     indexed = _indexed_observations(rows)
     packet = _review_packet(cur, world_id, indexed, candidates)
     review, usage = infer(HistoricalLinkReview, REVIEW_LINKS, packet, authorize=authorize)
-    decisions = {decision.finding: decision.supported for decision in review.decisions}
-    if len(decisions) != len(review.decisions) or decisions.keys() != candidates.keys():
-        raise ApplicationStateConflictError("An evidence check returned an invalid finding reference. Resume to retry.")
-    verified = _reviewed_analysis(analysis, indexed, {number for number, supported in decisions.items() if not supported})
+    decisions = _bind_link_decisions(candidates, review)
+    verified = _reviewed_analysis(analysis, indexed, decisions)
+    verified = _ground_findings(verified, indexed, ScanCoverage.model_validate(scan["coverage"]))
     cur.execute("""
         UPDATE loose_ends.history_scan SET synthesis_draft = NULL, result = %s, link_review_usage = %s
         WHERE world_id = %s AND scan_id = %s

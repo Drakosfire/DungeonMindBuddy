@@ -50,6 +50,7 @@ class HistoricalAnalysis(LedgerInput):
 class LinkDecision(LedgerInput):
     finding: Annotated[int, Field(strict=True, ge=1)]
     supported: bool
+    repair: Candidate | None = None
 
 
 class HistoricalLinkReview(LedgerInput):

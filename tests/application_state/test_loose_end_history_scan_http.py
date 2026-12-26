@@ -137,6 +137,7 @@ def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(
     assert client.post(start, headers=OWNER, json=reverse).status_code == 200
     reverse_step = f"{start}/{reverse['scan_id']}/advance"
     assert client.post(reverse_step, headers=OWNER).json()["progress"]["read"] == 2
+    assert client.post(reverse_step, headers=OWNER).json()["findings"] is None
     reverse_result = client.post(reverse_step, headers=OWNER)
     assert reverse_result.status_code == 200, reverse_result.text
     reversed_finding, = reverse_result.json()["findings"]
@@ -170,15 +171,23 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
                 {"title": "Neri organized the flood shelter", "status": "open",
                  "explanation": "The Guild called Neri up to activate the shelter.",
                  "onset": ["1.1", "2.2"], "developments": []},
-                {"title": "Blue lantern delivered", "status": "fulfilled", "explanation": delivery,
-                 "onset": ["1.2"], "developments": ["2.1"]},
+                {"title": "Blue lantern delivered at the parade", "status": "fulfilled",
+                 "explanation": "Neri delivered the blue lantern by judging the parade.",
+                 "onset": ["1.2"], "developments": ["2.1", "2.2"]},
             ]), {}
         assert schema is HistoricalLinkReview
         assert {row["id"]: row["passages"] for row in packet["observations"]} == {
             "1.1": [shelter], "1.2": [lantern], "2.1": [delivery], "2.2": [speech],
         }
         checks.append(packet)
-        links = [{"finding": 1, "supported": False}, {"finding": 2, "supported": True}]
+        kept = ["2.1", "1.1"] if len(checks) == 2 else ["2.1"]
+        links = [
+            {"finding": 1, "supported": False},
+            {"finding": 2, "supported": False, "repair": {
+                "title": "Blue lantern delivered", "status": "fulfilled", "explanation": delivery,
+                "onset": ["1.2"], "developments": kept,
+            }},
+        ]
         return HistoricalLinkReview(decisions=links if len(checks) > 1 else links[:1]), {"provider": "synthetic"}
 
     monkeypatch.setattr(loose_ends, "infer_history", infer)
@@ -200,6 +209,7 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
         in_progress = client.post(step, headers=OWNER)
         assert in_progress.status_code == 200 and in_progress.json()["findings"] is None
     assert client.post(step, headers=OWNER).status_code == 409
+    assert client.post(step, headers=OWNER).status_code == 409
 
     client.close()
     client = _client(monkeypatch)
@@ -213,6 +223,8 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
     assert isolated["later_evidence"] == []
     assert "activate the shelter" not in done.text
     assert fulfilled["status"] == "fulfilled"
+    assert fulfilled["explanation"] == delivery
+    assert "judging the parade" not in done.text
     assert [line["excerpt"] for line in fulfilled["later_evidence"]] == [delivery]
     assert client.post(step, headers=OWNER).json() == done.json()
-    assert len(checks) == 2
+    assert len(checks) == 3
