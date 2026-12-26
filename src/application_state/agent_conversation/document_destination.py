@@ -179,7 +179,9 @@ def _recent_save(conn, turn, observed, *, undo):
                 break
             receipt = read_receipts(conn, turn.world_id, turn.conversation_id, {key: reply})[key]
             pending.append(receipt.original)
-            discussion.append((user, reply))
+            # For Undo proof the verified acknowledgement already identifies
+            # the document. Its title can also belong to another surface.
+            discussion.append((user, "" if undo else reply))
             continue
         if claimed:
             # Pair each completed chat Undo with its original, newest edit first.
@@ -200,7 +202,8 @@ def _recent_save(conn, turn, observed, *, undo):
                         break
                     if restored is None or inverse.after.revision_n > restored.revision_n:
                         restored = inverse.after
-                    discussion.append(_restored_pair(conn, turn.world_id, key, inverse))
+                    pair = _restored_pair(conn, turn.world_id, key, inverse)
+                    discussion.append((pair[0], "") if undo else pair)
                     continue
             return key, [(user, reply), *reversed(discussion)], restored, pins
         if not segments:
@@ -328,6 +331,11 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
     titles = dict(conn.execute("""SELECT work_object_id,title FROM content.work_object
         WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
         (turn.world_id,)).fetchall())
+    if undo or prior_change or selector == "previous":
+        # A competing Adventure is just as material as a competing Build page.
+        from application_state.content.repository import list_world_plan_options
+        titles.update({UUID(key): title for key, title, _ in
+                       list_world_plan_options(conn, world_id=turn.world_id)})
     mentions = mentioned_pages(turn.user_text, titles)
     named = next(iter(mentions)) if len(mentions) == 1 else None
     if literal is not None:
@@ -376,7 +384,9 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
     _check_discussion(history[1:], titles, previous.document_id)
     if named is not None and named != previous.document_id:
         raise Conflict("Named document differs from previous answer")
-    if Version.locked(conn, turn.world_id, previous.document_id) != previous:
+    if not undo and not prior_change and not isinstance(previous, Version):
+        raise Conflict("Previous result is not a Build page")
+    if type(previous).locked(conn, turn.world_id, previous.document_id) != previous:
         raise Conflict("Previous document changed")
     if undo:
         return original
@@ -391,6 +401,9 @@ def campaign(conn, page):
         RecapIngestContextError, recap_binding_token, resolve_verified_recap_campaign,
     )
 
+    from .document_receipt import PlanVersion
+    if isinstance(page, PlanVersion):
+        return None
     meta = page.metadata
     if not (meta.document_class == "recap" or meta.recap_campaign_id or meta.recap_session):
         return None

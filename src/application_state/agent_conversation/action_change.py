@@ -34,6 +34,8 @@ class DocumentReversal(Closed):
 
 
 class SavedDocument(Closed):
+    plan_scene_id: str | None = Field(default=None, pattern=r"^scene:[0-9a-f]{32}$",
+                                      exclude_if=lambda value: value is None)
     turn_id: UUID
     document_id: UUID
     title: str
