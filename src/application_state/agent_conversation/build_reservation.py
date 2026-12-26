@@ -1,4 +1,5 @@
 """Bind a review suggestion to the World turn that requested it. Never grant Save."""
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -10,7 +11,8 @@ from application_state.build_proposal.types import (
 from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
 from . import types as t
 from .build_placement import BuildPlacement
-from .jev_retrieval_contract import RetrievalDialogue, _recent_pairs
+from .jev_retrieval_contract import RetrievalDialogue
+from .placement_history import placement_history
 from .plan_authoring import Frozen, digest
 from .surface_action_catalog import BUILD_SUGGESTIONS
 
@@ -34,7 +36,8 @@ class BuildReservation(Frozen):
     baseline: t.ConversationBaseline
     editor: BuildWriteCapability
     title: str = Field(max_length=512)
-    dialogue: tuple[RetrievalDialogue, ...] = Field(max_length=6)
+    history_format: Literal["complete_v2"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    dialogue: tuple[RetrievalDialogue, ...]
     answers: dict[str, str]
     arguments_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
@@ -54,7 +57,7 @@ class BuildReservation(Frozen):
                 or active not in (None, self.editor.conversation_id)
                 or self.editor.expected_pointer_revision != self.baseline.expected_pointer_revision + int(active is None)
                 or self.editor.idempotency_key != t.world_turn_key(intent.world_id, str(self.client_turn_id))
-                or _recent_pairs(self.dialogue) != [row.model_dump() for row in self.dialogue]):
+                or placement_history(self.dialogue, legacy=self.history_format is None) != [row.model_dump() for row in self.dialogue]):
             raise ValueError("Build placement differs from its submitted origin")
         placement = BuildPlacement(opening, self.editor, question=intent.message,
                                    dialogue=self.dialogue, title=self.title)
@@ -100,7 +103,7 @@ class BuildReservation(Frozen):
 
     def writer_work(self, execution, *, dialogue, **identity):
         self.require_identity(**identity)
-        if _recent_pairs(tuple(RetrievalDialogue.model_validate(row) for row in dialogue)) != [
+        if placement_history(dialogue, legacy=self.history_format is None) != [
                 row.model_dump() for row in self.dialogue]:
             raise ValueError("Build placement dialogue changed")
         placement, target = self.resolve(execution)
