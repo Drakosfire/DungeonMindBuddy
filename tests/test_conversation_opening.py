@@ -723,6 +723,16 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
     assert dispatch.parent.play_field_wording == ("v1" if followup and "edit_document" in menu else None)
     both = {"edit_document", "revise_passage"}.issubset(menu)
     assert dispatch.parent.document_read == ("named_v2" if both else None)
+    if expected == "request_v2" and not both:
+        from application_state.agent_conversation.jev_retrieval_contract import OpeningPresentation
+        monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+        monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+        profile = SimpleNamespace(opening=OpeningPresentation(optional_lookup=False))
+        adapter.trace = SimpleNamespace(world_experiment=SimpleNamespace(profile=profile))
+        local = PlanJevDispatch(adapter, (), dialogue=history,
+                                allowed_operations=("discover_more", "finish_retrieval"))
+        assert local.parent.source_scope is None
+        assert local.parent.draft_action_wording == "v1"
 
 @pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "unadmitted"])
 def test_workspace_graph_creation_requires_authorized_world(access):

@@ -176,7 +176,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
                 or self.revision_objective or self.reference_kinds):
             raise ValueError("Play field wording requires an ordinary World edit offer")
         if self.draft_action_wording and (
-                self.world_opening_version != "v4" or self.source_scope != "optional_v1"
+                self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds
                 or self.authoring_intent != "request_v2" or "edit_document" not in self.capabilities):
             raise ValueError("Draft action wording requires an ordinary World follow-up with both document actions")
         if self.authoring_intent == "initial_destination_v1":
