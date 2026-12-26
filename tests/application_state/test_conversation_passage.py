@@ -2222,7 +2222,7 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
     assert page_text(tmp_path, chat.doc) == source
 
 
-@pytest.mark.parametrize("mode", ["selection", "missing", "stale"])
+@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     from hashlib import sha256
     from tests.test_plan_jev_harness import _build_placement_reply
@@ -2252,7 +2252,10 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         conversation_baseline=dict(expected_active_conversation_id=None, expected_pointer_revision=0, observed_reply_id=None),
         graph_selection=None, graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
                                                 focus=dict(kind="none", campaign_id=None, session_id=None)))
+    if mode == "unknown_title":
+        payload["message"] = "Use this selection to add another encounter to my prep."
     events = []
+    outcomes = []
 
     async def channel(scope, receive, send):
         async def forward(message):
@@ -2261,6 +2264,8 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             if not data.startswith(b"data: "):
                 return
             row = json.loads(data[6:])
+            if row["kind"] == "result":
+                outcomes.append(row["response"]["saved_turn"])
             events.append(row if row["kind"] == "error" else row["kind"])
             if row.pop("kind") != "draft_requested":
                 return
@@ -2282,8 +2287,12 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             assert response.status_code == 200, response.text[:300]
     asyncio.run(run())
     assert events[-1] == "result", (events, chat.calls)
-    assert events.count("draft_requested") == int(mode != "stale")
+    assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
     assert page_text(tmp_path, page.document_id) == ("Changed." if mode == "stale" else source)
+    if mode == "unknown_title":
+        assert outcomes[0]["assistant_text"].startswith("Select the passage again")
+        assert not outcomes[0].get("user_question")
+        assert not outcomes[0].get("saved_document")
     if mode == "selection":
         assert chat.input["selected_source"] == "Alpha."
         assert "Private other paragraph" not in str(chat.input)

@@ -294,15 +294,20 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if decision.change != "select":
             return "I still need one exact document title.", state[0].successor(turn, decision, None)
 
+    origin = getattr(adapter.request, "origin_work", None)
+    selected = bool(decision is None and origin and origin.work.kind == "build" and origin.text_selection)
+
     def ask_title(prompt):
+        if selected:
+            # A private highlight belongs to this Send. A title alone on a
+            # later Send cannot recover it or substitute a new selection.
+            return "Select the passage again and include the destination page title in the edit request.", None
         if decision is not None:
             return prompt.value, None
         return prompt.value, EditTitleQuestion(origin_turn=turn.turn_id, question_turn=turn.turn_id,
             revision_id=str(turn.turn_id), instruction=turn.user_text)
 
     context = create._context(dialogue, turn.user_text)
-    origin = getattr(adapter.request, "origin_work", None)
-    selected = bool(origin and origin.work.kind == "build" and origin.text_selection)
     observed = decision.question_turn if decision is not None else adapter.request._admission.observed_reply_id
     actor = actor_key(adapter.native_principal.subject)
 
