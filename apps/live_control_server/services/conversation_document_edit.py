@@ -12,7 +12,7 @@ from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import (
     CompetingPages, LiteralAppend, campaign, previous_edit_basis, resolve_edit,
 )
-from application_state.agent_conversation.document_patch import Patch, PatchFields, SelectedPatch, SectionInsert
+from application_state.agent_conversation.document_patch import NewSection, Patch, PatchFields, SelectedPatch, SectionInsert
 from application_state.content.document_outline import DocumentOutline
 from application_state.agent_conversation.document_move import InsertedBlocks
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
@@ -80,8 +80,9 @@ class RecapEditArguments(EditArguments):
 
 class SectionArguments(EditArguments):
     operation: Literal["replace", "before", "after", "append", "rewrite", "clarify", "unsupported",
-                       "section_start", "section_end"]
-    section_id: str | None
+                       "create_section", "section_start", "section_end"]
+    section_id: str | None = None
+    section_name: str | None = None
 
 
 class RecapSectionArguments(SectionArguments, RecapEditArguments):
@@ -90,7 +91,7 @@ class RecapSectionArguments(SectionArguments, RecapEditArguments):
 
 class MoveArguments(SectionArguments):
     operation: Literal["replace", "before", "after", "append", "rewrite", "clarify", "unsupported",
-                       "section_start", "section_end", "move_previous_before"]
+                       "create_section", "section_start", "section_end", "move_previous_before"]
 
 
 class RecapMoveArguments(MoveArguments, RecapEditArguments):
@@ -130,7 +131,14 @@ def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None,
     args = contract.model_validate(raw)
     first, last = args.first_id, args.last_id
     fields = args.model_dump(include=set(PatchFields.model_fields))
-    if args.operation == "move_previous_before":
+    if args.operation == "create_section":
+        if (outline is None or not args.section_name or args.section_id is not None
+                or first is not None or last is not None):
+            raise ValueError("Create a new section without an existing anchor")
+        patch = NewSection(**fields, original="", outline=outline, name=args.section_name)
+    elif getattr(args, "section_name", None) is not None and args.operation != "clarify":
+        raise ValueError("Unexpected section name")
+    elif args.operation == "move_previous_before":
         if (insertion is None or first is not None or last is not None or args.target != "previous"
                 or not args.section_id or args.replacement):
             raise ValueError("Move requires a previous insertion and one destination")
@@ -160,6 +168,8 @@ def _schema(contract=EditArguments):
     for key in ("campaign", "session", "session_literal"):
         schema["properties"][key] = {"type": ["integer" if key == "session" else "string", "null"]}
     if "section_id" in schema["properties"]:
+        schema["properties"]["section_name"] = {"type": ["string", "null"]}
+        schema["required"].extend(["section_id", "section_name"])
         schema["properties"]["section_id"] = {"type": ["string", "null"]}
     for key in ("first_id", "last_id"):
         schema["properties"][key] = {"type": ["integer", "null"]}
@@ -235,6 +245,17 @@ def _pending_requests(conn, turn, observed, pairs):
             return None
         pending.append(user)
     return pending
+
+
+def _location_prompt(title, outline, name):
+    if name and name.strip():
+        label = name.strip()
+        paths = [" › ".join(s.path) for s in outline.matching_headings(label)]
+        if not paths:
+            return f"“{title}” has no “{label}” section. Should I create it at the end or use another section?"
+        if len(paths) > 1 and len(set(paths)) == len(paths):
+            return f"Which “{label}” section in “{title}” do you mean? " + " or ".join(paths) + "?"
+    return f"Where in “{title}” should I make this edit? Name the parent heading or quote nearby text."
 
 
 async def _place(action, pending, turn, bound):
@@ -548,7 +569,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             )
         outline = DocumentOutline.capture(page.document_id, page.object_revision, source.markdown)
         insertion = None
-        if layout is None and outline.sections:
+        if layout is None:
             contract = RecapSectionArguments if token else SectionArguments
             context["document"]["sections"] = outline.offers()
             context["document"]["heading_levels"] = {s.key: s.depth for s in outline.sections}
@@ -557,7 +578,14 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 "its heading or section_end after its descendants. Select section_id from document.sections "
                 "by heading path. Leave both word IDs null. Supply only new blocks, with any new headings "
                 "starting one level below the target heading. Append means page end only. Clarify a missing or ambiguous "
-                "named section. Leave section_id null for all other operations."
+                "named section by returning its exact requested heading in section_name. For repeated prose "
+                "clarify with null section_name unless the GM specifies the occurrence. "
+                "When the GM explicitly asks to create a missing section at page end, including in a "
+                "placement answer, use create_section with section_name and only the new body in replacement. "
+                "Buddy creates the peer heading. Never nest it in the last section. Leave word IDs null. "
+                "Leave section_name null otherwise and section_id null unless choosing an existing section. "
+                "Use the destination's current state when drawing inspiration from an earlier event. "
+                "Carry consequences forward without repeating events that have ended."
             )
             if prior is not None:
                 insertion = InsertedBlocks.identify(outline, prior, source.markdown)
@@ -586,6 +614,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             instructions += caret.offer(schema, adventure=bool(adventure))
 
         def validate(raw):
+            if raw.get("section_name") is None and "section_name" in raw:
+                raw = {k: v for k, v in raw.items() if k != "section_name"}
             if adventure:
                 raw = adventure.select(raw)
                 if not isinstance(raw, dict):
@@ -615,7 +645,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     selector = "previous" if kind == "previous" else patch.target
     if selector == "named" and (decision is None or location) and patch.operation not in ("clarify", "unsupported"):
         # A title inside patch content needs independent saved-result proof.
-        if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement)):
+        if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement, getattr(patch, "name", ""))):
             if not history:
                 return ask_title(_EditQuestion.SEPARATE_TITLE)
             selector = "previous"
@@ -641,7 +671,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                         reference = SavedExcerpt.capture(saved, saved.history(conn)[0].markdown, passage)
                 except ApplicationStateConflictError:
                     return "Select the passage again and specify where the edit belongs.", None
-            prompt = f"Where in “{page.title}” should I make this edit? Name the section or quote nearby text."
+            prompt = _location_prompt(page.title, outline, getattr(args, "section_name", None))
             gap = EditLocation(destination=page, prompt=prompt, reference=reference)
             return prompt, EditTitleQuestion(origin_turn=turn.turn_id, question_turn=turn.turn_id,
                 revision_id=str(turn.turn_id), instruction=turn.user_text, location=gap)

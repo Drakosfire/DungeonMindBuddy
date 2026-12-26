@@ -62,6 +62,11 @@ class DocumentOutline:
         return cls(document_id, revision, sha256(raw).hexdigest(),
                    tuple(Section(*row, end) for row, end in zip(sections, ends)))
 
+    def matching_headings(self, name):
+        def normalized(text):
+            return " ".join(text.casefold().split())
+        return [s for s in self.sections if normalized(s.path[-1]) == normalized(name)]
+
     def offers(self):
         return {s.key: list(s.path) for s in self.sections}
 

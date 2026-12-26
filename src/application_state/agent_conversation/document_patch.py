@@ -130,3 +130,38 @@ class SectionInsert(Patch):
         if actual != retained:
             raise ValueError("Insertion changes the surrounding outline")
         return updated, None
+
+
+class NewSection(Patch):
+    """Append a peer of the main sections without allowing its body to escape."""
+
+    operation: Literal["create_section"]
+    outline: DocumentOutline
+    name: str
+
+    def apply(self, markdown, layout):
+        outline = self.outline
+        name = self.name.strip()
+        if (not name or len(name.splitlines()) != 1 or "\x00" in name or self.original
+                or self.target == "unresolved" or not self.replacement.strip()
+                or sha256(markdown.encode()).hexdigest() != outline.content_sha256):
+            raise ValueError("Invalid section creation")
+        sections = outline.sections
+        if outline.matching_headings(name):
+            raise ValueError("Section already exists")
+        parent = ()
+        roots = [s for s in sections if len(s.path) == 1]
+        if len(roots) == 1 and roots[0].depth == 1:
+            parent = roots[0].path
+            roots = [s for s in sections if len(s.path) == 2]
+        depth = min((s.depth for s in roots), default=2)
+        block = "#" * depth + " " + name + "\n\n" + self.replacement.strip("\n")
+        updated, _ = Patch(target=self.target, title=self.title, operation="append",
+                           original="", replacement=block).apply(markdown, layout)
+        current = DocumentOutline.capture(outline.document_id, outline.revision, updated)
+        added = current.sections[len(sections):]
+        if (not added or added[0].path != (*parent, name) or added[0].depth != depth
+                or added[0].heading != len(updated.encode()) - len(block.encode())
+                or any(s.depth <= depth for s in added[1:])):
+            raise ValueError("New section did not retain its intended hierarchy")
+        return updated, None

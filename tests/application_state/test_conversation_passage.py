@@ -2642,11 +2642,12 @@ def test_location_answer(chat, mode):
     source = "## Coast\n\n### Encounters\n\nFog.\n\n## Inland\n\n### Encounters\n\nRock."
     chat.save(source)
     chat.vote = "edit_document"
-    chat.edit = dict(target="named", title="Mirathorn", operation="clarify", section_id=None,
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify", section_name="Encounters", section_id=None,
                      first_id=None, last_id=None, replacement="")
     original = "Add Rain at the end of Encounters in Mirathorn."
     asked = chat.post("build", original)
     assert asked["user_question"]["mode"] == "edit_location"
+    assert "Coast › Encounters or Inland › Encounters" in asked["user_question"]["prompt"]
     assert library.read_active_messages(WORLD)["messages"][-1]["user_question"] == asked["user_question"]
     chat.calls.clear()
     if mode == "topic":
@@ -2657,7 +2658,7 @@ def test_location_answer(chat, mode):
         assert not cancelled.get("saved_document") and not chat.calls
     else:
         chat.answer = "unresolved" if mode == "ambiguous" else "place"
-        patch = dict(chat.edit, operation="section_end", section_id="section2", replacement="Rain.")
+        patch = dict(chat.edit, section_name=None, operation="section_end", section_id="section2", replacement="Rain.")
         def write():
             if mode == "during_write":
                 chat.save("Other edit.")
@@ -2692,3 +2693,44 @@ def test_location_answer_cannot_convert_quoted_content_into_a_destination(chat):
     result = chat.post("workspace", "End of Encounters", previous=asked)
     assert not result.get("saved_document")
     assert chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["direct", "follow", "duplicate", "escape", "root", "plain"])
+def test_create_peer(chat, mode):
+    source = "## Outline\n\n### Start\n\nFog.\n\n## Notes\n\nKeep."
+    if mode == "root":
+        source = "# Prep\n\n" + source
+    if mode == "plain":
+        source = "Keep."
+    if mode == "duplicate":
+        source += "\n\n## Encounters\n\nRain."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="create_section",
+                     section_name="Encounters", section_id=None, first_id=None, last_id=None,
+                     replacement="## Escape" if mode == "escape" else "### Storm\n\nThunder.")
+    if mode == "follow":
+        patch = chat.edit
+        chat.edit = dict(patch, operation="clarify", replacement="")
+        asked = chat.post("build", "Add Storm to Encounters in Mirathorn.")
+        assert "no “Encounters” section" in asked["user_question"]["prompt"]
+        chat.edit = patch
+        chat.answer = "place"
+        reply = chat.post("workspace", "Create it at page end", previous=asked)
+    else:
+        reply = chat.post("workspace", "Create Encounters at the end of Mirathorn and add Storm.")
+    if mode in ("duplicate", "escape"):
+        assert not reply.get("saved_document")
+    else:
+        assert reply.get("saved_document"), reply["assistant_text"]
+        assert chat.read().markdown == source + "\n\n## Encounters\n\n### Storm\n\nThunder."
+        chat.undo(reply)
+    assert chat.read().markdown == source
+
+
+def test_create_peer_normalized_heading_question():
+    from apps.live_control_server.services.conversation_document_edit import DocumentOutline, _location_prompt
+    text = "## Coast\n\n### Major  Beats\n\n## Plains\n\n### Major\tBeats"
+    outline = DocumentOutline.capture(uuid4(), 1, text)
+    prompt = _location_prompt("Prep", outline, "major beats")
+    assert "Coast" in prompt and "Plains" in prompt and "create" not in prompt
