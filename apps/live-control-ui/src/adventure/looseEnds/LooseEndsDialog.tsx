@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LiveApiError } from "../../api/liveTransport";
 import { decisionLabels, LooseEndForm, type Editor } from "./LooseEndForm";
 import { HistoryScopePanel } from "./HistoryScopePanel";
+import { RecapReviewPanel } from "./RecapReviewPanel";
 import { OpportunitiesPanel } from "./OpportunitiesPanel";
 import {
   changeLooseEnd, listLooseEnds, readLooseEnd, threadStatuses,
@@ -20,7 +21,7 @@ const decisions: Record<ThreadStatus, DecisionAction[]> = {
 
 const historyLabels: Record<ThreadDetail["history"][number]["action"], string> = {
   create: "Created", edit: "Edited", track: "Tracking resumed", set_aside: "Set aside", dismiss: "Dismissed",
-  close: "Closed", reopen: "Reopened", attach_evidence: "Attached evidence", split: "Split off", split_from: "Split from",
+  close: "Closed", reopen: "Reopened", recap_review: "Reviewed recap", attach_evidence: "Attached evidence", split: "Split off", split_from: "Split from",
   merge: "Merged another record", merge_into: "Merged into another record",
 };
 
@@ -48,7 +49,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; stale: boolean }>();
   const [notice, setNotice] = useState("");
-  const [view, setView] = useState<"ledger" | "coverage" | "opportunities">("ledger");
+  const [view, setView] = useState<"ledger" | "coverage" | "opportunities" | "recaps">("ledger");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [scope, setScope] = useState("");
@@ -181,6 +182,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
       <button type="button" aria-pressed={view === "ledger"} onClick={() => setView("ledger")}>Ledger</button>
       <button type="button" aria-pressed={view === "coverage"} onClick={() => setView("coverage")}>Recap coverage</button>
       <button type="button" aria-pressed={view === "opportunities"} onClick={() => setView("opportunities")}>Opportunities</button>
+      <button type="button" aria-pressed={view === "recaps"} onClick={() => setView("recaps")}>Recap review</button>
     </nav>
     </div>
     <HistoryScopePanel worldId={worldId} active={view === "coverage"} />
@@ -189,6 +191,13 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
       refreshList(value => value + 1);
       setView("ledger");
     }} />}
+    {view === "recaps" && <RecapReviewPanel worldId={worldId} threads={threads ?? []}
+      onReviewed={() => { refreshList(value => value + 1); refreshDetail(value => value + 1); }}
+      onOpenThread={id => {
+        if (!select(id)) return;
+        refreshList(value => value + 1);
+        setView("ledger");
+      }} />}
     <div className="loose-ends-layout" hidden={view !== "ledger"} data-detail-open={detailOpen}>
       <section className="loose-ends-list" aria-label="World loose ends">
         <button type="button" className="loose-ends-primary" onClick={() => edit({ kind: "create", newId: crypto.randomUUID() })}>＋ New loose end</button>
