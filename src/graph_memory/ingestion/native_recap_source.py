@@ -9,6 +9,7 @@ from dungeonmind.contracts.vnext import DomainContractRef
 from dungeonmind.contracts.semantic_profile import SemanticProfileRef
 from dungeonmind.contracts.vnext.native_source import (
     NativeSourceAdmissionReceiptV1,
+    NativeSourceAdmissionReceiptV2,
     NativeTextSourceAdmissionV1,
 )
 from dungeonmind.domain.canonical import canonical_sha256
@@ -120,7 +121,7 @@ class Record(Closed):
     created_authority_basis: Literal["local_gm", "world_manage"]
     created_at: datetime
     commands: list[Command] = Field(default_factory=list)
-    receipt: NativeSourceAdmissionReceiptV1 | None = None
+    receipt: NativeSourceAdmissionReceiptV1 | NativeSourceAdmissionReceiptV2 | None = None
     preflight_failures: list[str] = Field(default_factory=list)
 
     @property
@@ -168,8 +169,8 @@ class Record(Closed):
             ):
                 raise ValueError("Source command belongs to another immutable origin")
         if self.receipt and (
-            self.receipt.admission_id != self.admission_id
-            or self.receipt.space_id != self.native_world_id
+            self.receipt.publication_receipt.publication_id != self.admission_id
+            or self.receipt.publication_receipt.space_id != self.native_world_id
             or not self.commands
             or self.receipt.origin is None
             or self.receipt.origin.model_dump() != self.command.request["origin"]
@@ -233,7 +234,7 @@ class Status(Closed):
     profile_ref: SemanticProfileRef | None
     command_sha256: str | None
     expected_parent_revision_id: str | None
-    native_receipt: NativeSourceAdmissionReceiptV1 | None
+    native_receipt: NativeSourceAdmissionReceiptV1 | NativeSourceAdmissionReceiptV2 | None
     published_revision_id: str | None
     source_artifact_id: str | None
     source_revision_id: str | None
@@ -254,8 +255,8 @@ class Status(Closed):
         if self.native_receipt:
             r = self.native_receipt
             if (
-                r.admission_id != self.admission_id
-                or r.space_id != self.native_world_id
+                r.publication_receipt.publication_id != self.admission_id
+                or r.publication_receipt.space_id != self.native_world_id
                 or r.origin is None
                 or r.origin.model_dump() != self.origin
                 or r.bindings[0].client_ref != WHOLE_RECAP_SPAN_REF
@@ -266,7 +267,7 @@ class Status(Closed):
                     self.evidence_ref_id,
                 )
                 != (
-                    r.published_revision_id,
+                    r.publication_receipt.published_revision_id,
                     r.source_artifact_id,
                     r.source_revision_id,
                     r.bindings[0].evidence_ref_id,

@@ -221,6 +221,14 @@ withdrawal and exclusion of concurrent World removal. Page reconciliation
 reads the two receipt formats together under one source epoch. Only
 independent current access can authorize opening the text.
 
+The [Recap source client](../../apps/live-control-ui/src/api/nativeRecapSourceApi.ts)
+advertises support for record admission receipts on submission, status
+and explicit resume. Keep the run ID and saved command intact. A new
+record publication requires the negotiated format before reserving a
+run. An original snapshot receipt remains readable after conversion.
+[Receipt tests](../../tests/test_record_recap_source.py) cover lost replies,
+explicit settlement and unavailable openings after withdrawal.
+
 For a selected passage, the [extension client](../../apps/live-control-ui/src/api/nativeRecapPublicationApi.ts)
 advertises record receipts through the Accept header while keeping the saved
 request unchanged. It checks either the original snapshot receipt or a record

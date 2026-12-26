@@ -195,7 +195,7 @@ def _status(run, record, source, authority, *, busy=False):
         if command
         else None,
         native_receipt=receipt,
-        published_revision_id=receipt.published_revision_id if receipt else None,
+        published_revision_id=receipt.publication_receipt.published_revision_id if receipt else None,
         source_artifact_id=receipt.source_artifact_id if receipt else None,
         source_revision_id=receipt.source_revision_id if receipt else None,
         evidence_ref_id=binding.evidence_ref_id if binding else None,
@@ -356,13 +356,14 @@ def _execute(root, run, record, source, actor, authority_basis, resume, authorit
 
 
 def resume_admission(
-    root, *, resume: Resume, world, campaign, session, actor, authority_basis
+    root, *, resume: Resume, world, campaign, session, actor, authority_basis, accept_record=False
 ):
     """Recover the exact saved intent; current corpus files cannot retarget it."""
     managed_root = config.managed_world_data_root(root).resolve()
     root = config.artifact_data_root(root)
     run, record, source = _load(resume.run_id, world, campaign, session)
-    authority = NativeRecapAuthority(managed_root)
+    authority = NativeRecapAuthority(managed_root, accept_record=accept_record)
+    authority.require_compatible_writer(record)
     try:
         with _admission_lock(root, record.admission_id):
             # Re-read under the mutex, then let the exact revision/hash gate and
@@ -421,7 +422,7 @@ def _selected_source(selection: SourceSelection, context, session):
 
 
 def admit(
-    root, *, context, selection: SourceSelection, session: int, actor, authority_basis
+    root, *, context, selection: SourceSelection, session: int, actor, authority_basis, accept_record=False
 ):
     managed_root = config.managed_world_data_root(root).resolve()
     root = config.artifact_data_root(root)
@@ -451,11 +452,12 @@ def admit(
         created_authority_basis=authority_basis,
         created_at=source.created_at,
     )
-    authority = NativeRecapAuthority(managed_root)
+    authority = NativeRecapAuthority(managed_root, accept_record=accept_record)
     try:
         with _admission_lock(root, candidate.admission_id):
             existing = ingest.get_extraction_run_optional(candidate.run_id)
             if existing is None:
+                authority.require_compatible_writer(candidate)
                 run = create_extraction_run(
                     root,
                     run_id=candidate.run_id,
