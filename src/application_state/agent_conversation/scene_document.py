@@ -25,6 +25,13 @@ class Move:
     sibling: str
 
 
+@dataclass(frozen=True)
+class FieldEdit:
+    scene: str
+    title: bool
+    value: str
+
+
 def named_plans(conn, turn):
     titles = {UUID(key): title for key, title, _ in
               repository.list_world_plan_options(conn, world_id=turn.world_id)}
@@ -60,6 +67,37 @@ def insertion(conn, saved):
 def resolve(conn, turn, actor, observed, selector, target, edit):
     from apps.live_control_server.services.plan_scene_location import SceneInsertion
 
+    if isinstance(edit, FieldEdit):
+        from apps.live_control_server.services.plan_scene_location import replace_field
+
+        if selector == "previous":
+            saved = previous(conn, turn, actor, observed)
+            if saved.after != target or saved.plan_scene_id != edit.scene:
+                raise Conflict("Previous card changed")
+        elif selector != "named" or named_plans(conn, turn) != {target.document_id}:
+            raise Conflict("Adventure title changed")
+        if selector == "named":
+            # A title contained only in proposed content cannot name its destination.
+            titles = {target.document_id: target.title}
+            content = edit.value.strip().casefold()
+            instruction = turn.user_text.casefold()
+            if mentioned_pages(content, titles):
+                # Whichever occurrence supplied the replacement, a distinct
+                # whole title must remain elsewhere in the original request.
+                index = instruction.find(content)
+                if index < 0:
+                    raise Conflict("Missing independent Adventure destination")
+                while index >= 0:
+                    rest = instruction[:index] + " " + instruction[index + len(content):]
+                    if not mentioned_pages(rest, titles):
+                        raise Conflict("Missing independent Adventure destination")
+                    index = instruction.find(content, index + 1)
+        if PlanVersion.locked(conn, turn.world_id, target.document_id) != target:
+            raise Conflict("Adventure changed")
+        source, layout = target.history(conn)
+        if layout is not None:
+            raise Conflict("Card edit requires layout-aware placement")
+        return edit.scene, replace_field(source.markdown, edit.scene, title=edit.title, value=edit.value)
     if selector == "named" and isinstance(edit, Insert):
         if named_plans(conn, turn) != {target.document_id}:
             raise Conflict("Adventure title changed")

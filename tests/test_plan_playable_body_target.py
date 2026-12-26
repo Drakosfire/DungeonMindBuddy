@@ -217,3 +217,20 @@ def test_move_preserves_previously_supported_detail_headings():
     edit = _insert(prose="A gull cries.\n\n#### Details\n\nA feather falls.")
     moved = edit.move_before(edit.render(), "scene:gate")
     assert moved.count(edit.prose) == 1
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_field_edit_preserves_duplicate_title_choice_and_offsets(newline):
+    from apps.live_control_server.services.plan_scene_location import replace_field
+
+    original = _CARDS.replace("\n", newline)
+    renamed = replace_field(original, "scene:gate", title=True, value="Sparrow’s nest")
+    assert renamed == original.replace("### Tide", "### Sparrow’s nest", 1)
+    edited = replace_field(renamed, "scene:gate", title=False, value="First.\n\nSecond.")
+    assert edited == renamed.replace("Keep this.", f"First.{newline}{newline}Second.")
+    for scene, title, value in (("beat:bay", True, "X"), ("scene:missing", True, "X"),
+                                ("scene:gate", True, "X\nY"), ("scene:gate", False, ""),
+                                ("scene:gate", False, "dmb-playable-element:"),
+                                ("scene:gate", False, "Keep this.")):
+        with pytest.raises(ValueError):
+            replace_field(original, scene, title=title, value=value)

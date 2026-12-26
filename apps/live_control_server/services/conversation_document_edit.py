@@ -519,7 +519,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             name="edit_document", effort="low", validate=scene_arguments)
         if isinstance(edit, caret.CursorArguments):
             return await caret.command(adapter, turn, edit, context, _matches_destination)
-        if not isinstance(edit, (scene.cards.Insert, scene.cards.Move)):
+        if not isinstance(edit, (scene.cards.Insert, scene.cards.Move, scene.cards.FieldEdit)):
             return "Which Adventure card should I use?", None
         return adventure.command(turn, actor, observed, edit)
     if loaded is None:
@@ -666,7 +666,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             return "Do you mean the Adventure or the Build page?", None
         if isinstance(result, caret.CursorArguments):
             return await caret.command(adapter, turn, result, context, _matches_destination)
-        if isinstance(result, (scene.cards.Insert, scene.cards.Move)):
+        if isinstance(result, (scene.cards.Insert, scene.cards.Move, scene.cards.FieldEdit)):
             return adventure.command(turn, actor, observed, result)
         args, patch = result
     if patch.target == "unresolved":
