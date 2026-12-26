@@ -50,6 +50,9 @@ def _version(address, record):
     if row is None:
         raise Conflict("The selected participant is unavailable")
     payload = record.model_dump(mode="json", by_alias=True, exclude={"revision", "updated_at"})
+    # Hash the target text separately so adjacent receipts can prove that every
+    # other field, including row order and sibling notes, stayed unchanged.
+    next(item for item in payload["draft"]["entities"] if item["id"] == row.id).pop("notes")
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return NoteVersion(address=address, revision=record.revision,
                        content_sha256=sha256(encoded).hexdigest(),
