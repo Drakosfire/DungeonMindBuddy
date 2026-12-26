@@ -60,7 +60,10 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
     const controller = new AbortController();
     setListError(undefined);
     void listLooseEnds(worldId, controller.signal).then(result => {
-      if (!controller.signal.aborted) setThreads(result);
+      if (!controller.signal.aborted) {
+        setThreads(result);
+        setScope(previous => result.some(item => item.scope_label === previous) ? previous : "");
+      }
     }).catch(error => {
       if (!controller.signal.aborted) setListError(message(error));
     });
@@ -205,7 +208,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
         {detailError && <p role="alert">{detailError} <button type="button" onClick={reloadDetail}>Retry</button></p>}
         {!detailOpen && <p>Choose a loose end or create one.</p>}
         {selected && !thread && !detailError && <p role="status">Loading record…</p>}
-        {editor ? <LooseEndForm editor={editor} thread={thread} candidates={threads ?? []} busy={busy}
+        {editor ? <LooseEndForm key={"newId" in editor ? editor.newId : editor.kind} editor={editor} thread={thread} candidates={threads ?? []} busy={busy}
           onSave={save} onCancel={cancelForm} onDirty={() => setDirty(true)} /> : thread && detail && <>
           <p className="loose-ends-secondary">{threadStatuses[thread.status]}{thread.scope_label && ` · ${thread.scope_label}`}</p>
           {thread.description && <p className="loose-ends-prose">{thread.description}</p>}

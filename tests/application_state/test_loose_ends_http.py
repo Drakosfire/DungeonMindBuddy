@@ -3,10 +3,12 @@
 from uuid import uuid4
 
 import psycopg
+import pytest
 from fastapi.testclient import TestClient
 
 from apps.live_control_server.main import create_app
 from apps.live_control_server.services.dms_principal import DmsPrincipal
+from tests.application_state.test_world_catalog_postgres import _catalog, stamp_dsn
 
 ORIGIN = "https://buddy.dungeonmind.net"
 OWNER = {"Origin": ORIGIN, "X-Test-Subject": "gm"}
@@ -122,3 +124,46 @@ def test_evidence_split_and_merge_keep_provenance_and_roll_back_on_conflict(appl
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("DELETE FROM workspace.managed_world WHERE world_id = 'lantern-reach'")
         assert conn.execute("SELECT count(*) FROM loose_ends.decision").fetchone()[0] == 0
+
+
+def test_ledger_change_requires_new_world_deletion_review(stamp_dsn, tmp_path, monkeypatch):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.loose_ends.service import apply_command, list_threads
+    from application_state.loose_ends.types import Create, Edit
+    from application_state.world_catalog.purge_saved_work import finish_world_cleanup
+    from application_state.world_catalog.service import save_world
+    from apps.live_control_server.services.world_local_review import confirm_local_world, review_local_world
+    from tests.application_state.test_world_session_cleanup import _claim
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    _seed(stamp_dsn)
+    world = _catalog().records[0].model_copy(update={"owner_subject": "owner", "access_grants": []})
+    save_world(world, expected_revision=0)
+    actor = "owner"
+    world_id = world.world_id
+    thread_id = uuid4()
+    apply_command(world_id, Create(action="create", thread_id=thread_id, title="Ledger entry"),
+                  actor=actor, owner_subject=actor)
+    apply_command("river-reach", Create(action="create", thread_id=thread_id, title="Unrelated ledger entry"),
+                  actor="gm", owner_subject="gm")
+    reviewed = review_local_world(actor_subject=actor, world_id=world_id)
+    assert reviewed.counts["loose_ends"] == 1
+
+    apply_command(world_id, Edit(action="edit", thread_id=thread_id, version=1, title="Updated entry"),
+                  actor=actor, owner_subject=actor)
+    current = review_local_world(actor_subject=actor, world_id=world_id)
+    assert current.counts == reviewed.counts
+    with pytest.raises(ApplicationStateConflictError, match="contents changed"):
+        with confirm_local_world(actor_subject=actor, world_id=world_id, expected=reviewed):
+            pytest.fail("A stale preview authorized deletion")
+    with confirm_local_world(actor_subject=actor, world_id=world_id, expected=current):
+        pass
+
+    operation_id = _claim(stamp_dsn)
+    with psycopg.connect(stamp_dsn) as conn:
+        receipt = conn.execute("SELECT receipt FROM workspace.purge_operation WHERE operation_id = %s",
+                               (operation_id,)).fetchone()[0]
+    finish_world_cleanup(current.binding, operation_id, receipt)
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT world_id FROM loose_ends.decision").fetchall() == [("river-reach",)]
+    assert [item.title for item in list_threads("river-reach", owner_subject="gm")] == ["Unrelated ledger entry"]

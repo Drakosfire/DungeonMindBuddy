@@ -30,7 +30,9 @@ World-scoped ledger. The
 requires a local GM or a signed-in hosted World owner. Each write stores the
 change and its decision history in a single transaction. The last-seen version
 prevents stale edits. The ledger reads and writes its own App-state tables.
-World facts use the existing Graph authoring workflow.
+World facts use the existing Graph authoring workflow. Permanent World
+deletion counts loose ends in its preview. A later ledger change requires a
+fresh review before deleting the World.
 
 The [mounted HTTP checks](../../tests/application_state/test_loose_ends_http.py)
 exercise PostgreSQL persistence, a fresh application client, two Worlds,
