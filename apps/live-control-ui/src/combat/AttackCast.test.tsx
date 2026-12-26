@@ -8,7 +8,7 @@ import * as api from '../players/api';
 import type {CombatEncounterDraft} from './combatTypes';
 import type {Casting} from './AttackCast';
 afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
-it.each([['Ray of Frost','311',1,'Wizard','Wizard'],['Acid Splash','239',4,'Wizard','Wizard',true],['Acid Splash','239',4,'Wizard','Wizard',false],['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant,one=false)=>{
+it.each([['Ray of Frost','311',1,'Sorcerer','Sorcerer'],['Ray of Frost','311',1,'Wizard','Wizard'],['Acid Splash','239',4,'Wizard','Wizard',true],['Acid Splash','239',4,'Wizard','Wizard',false],['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant,one=false)=>{
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const record:api.Snapshot={pc_id:'pc',revision:2,operation_id:crypto.randomUUID(),created_at:'',
@@ -31,7 +31,7 @@ it.each([['Ray of Frost','311',1,'Wizard','Wizard'],['Acid Splash','239',4,'Wiza
       {kind:'damage',area:true,shared:x.targets.length>1,count:2,sides:6,target:x.targets[0]}}:
     x.answers.length?{status:'saved'}:{status:'ask',request:'q',bonus:7,damage_type:'Fire',decision:x.targets.length?
     {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,...(name==='Ray of Frost'?{on_hit:{feet:10},range:'60 feet',components:'V, S'}:{}),area:count===4,ability:'dexterity',eligible:['b','c']}});
-  const casting={key:'world-revision',send} as Casting;
+  const casting={key:'world-revision',send,offers:async()=>[{occurrence:'occ',name,paid:false}]} as Casting;
   const close=vi.fn();
   const mount=()=>render(<CombatRosterWorkspace playerWorld="test" casting={casting} draft={draft} renderRow={(e,p)=>
     <tr key={e.id}><td><button onClick={ev=>p.open(ev.currentTarget)}>Sheet {e.name}</button></td></tr>}/>);
