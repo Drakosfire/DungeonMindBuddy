@@ -2222,7 +2222,7 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
     assert page_text(tmp_path, chat.doc) == source
 
 
-@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title"])
+@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     from hashlib import sha256
     from tests.test_plan_jev_harness import _build_placement_reply
@@ -2254,6 +2254,8 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
                                                 focus=dict(kind="none", campaign_id=None, session_id=None)))
     if mode == "unknown_title":
         payload["message"] = "Use this selection to add another encounter to my prep."
+    if mode == "clarify":
+        chat.edit.update(operation="clarify", section_id=None, replacement="")
     events = []
     outcomes = []
 
@@ -2289,7 +2291,7 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     assert events[-1] == "result", (events, chat.calls)
     assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
     assert page_text(tmp_path, page.document_id) == ("Changed." if mode == "stale" else source)
-    if mode == "unknown_title":
+    if mode in ("clarify", "unknown_title"):
         assert outcomes[0]["assistant_text"].startswith("Select the passage again")
         assert not outcomes[0].get("user_question")
         assert not outcomes[0].get("saved_document")
@@ -2298,5 +2300,5 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         assert "Private other paragraph" not in str(chat.input)
         assert chat.read().markdown == target.replace("Fog.", "Fog.\n\nAlpha appears.")
     else:
-        assert ("writer",) not in chat.calls
+        assert (("writer",) in chat.calls) == (mode == "clarify")
         assert chat.read().markdown == target

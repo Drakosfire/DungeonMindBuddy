@@ -477,6 +477,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             return "That document has no matching campaign and session binding. I left it unchanged.", None
         return "That recap doesn’t match the campaign or session. I left it unchanged.", None
     if patch.operation == "clarify":
+        if selected:
+            return "Select the passage again and describe where the edit belongs on the destination page.", None
         return _EditQuestion.PASSAGE.value, None
     if patch.operation == "unsupported":
         return "I can edit the saved document’s text here. Its metadata and unsaved draft are unchanged.", None
