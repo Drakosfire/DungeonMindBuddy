@@ -2484,7 +2484,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 proof, = [row.build_suggestion.placement for row in records if getattr(row, "build_suggestion", None)]
             else:
                 proof, = [row.adventure for row in records if getattr(row, "adventure", None)]
-            assert "history_format" not in proof.model_dump()
+            assert proof.history_format == "complete_v2"
             location, = [json.loads(call.content) for call in decisions.calls
                          if "target" in json.loads(call.content)["questions"]]
             assert location["state"]["dialogue_reference"] == [row.model_dump() for row in proof.dialogue]

@@ -103,15 +103,13 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
         if editor is None:
             return
         dialogue = tuple(RetrievalDialogue.model_validate(row) for row in proof["dialogue"])
-        # Reader-first deployment. Keep requests and new receipts readable by the previous host.
-        placement_rows = placement_history(dialogue, legacy=True)
         build = type(editor) is BuildWriteCapability
         if build:
             client_id = UUID(adapter.request.turn_id)
-            placement = BuildPlacement(opening, editor, question=turn.user_text, dialogue=placement_rows, title=basis.title[:512])
+            placement = BuildPlacement(opening, editor, question=turn.user_text, dialogue=dialogue, title=basis.title[:512])
         else:
             require_card_origin(turn.graph_context_execution.policy.action.intent, editor)
-            placement = Placement(opening, editor, question=turn.user_text, dialogue=placement_rows)
+            placement = Placement(opening, editor, question=turn.user_text, dialogue=dialogue)
         context = SimpleNamespace(renew=renew, trace=fence.trace, calls=driver.calls,
             transport=transport, api_key=api_key,
             observe=adapter.context_capture.observe if adapter.context_capture else None)
@@ -121,7 +119,7 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
                 return
             bound = BuildReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
                 client_turn_id=client_id, baseline=adapter.request.conversation_baseline.model_dump(),
-                editor=editor, title=basis.title[:512], dialogue=placement_rows, answers=answers,
+                editor=editor, title=basis.title[:512], history_format="complete_v2", dialogue=placement_history(dialogue), answers=answers,
                 arguments_sha256=argument_digest(placement, editor, answers))
             # Keep unusable placement out of writer authorization. Chat still proceeds.
             bound.writer_work(turn.graph_context_execution, turn_id=turn.turn_id, attempt=turn.attempt,
@@ -133,7 +131,7 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
             return
         witness = AdventureReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
             baseline=adapter.request.conversation_baseline.model_dump(), basis=basis, editor=editor,
-            dialogue=placement_rows, answers=answers, target_capture_sha256=target.sha256)
+            history_format="complete_v2", dialogue=placement_history(dialogue), answers=answers, target_capture_sha256=target.sha256)
         action, _ = adapter.service.reserve_plan_authoring_action(capture=target, turn_id=turn.turn_id,
             expected_revision=fence.turn.revision, adventure=witness, authorize_current_access=access)
     except Exception as exc:
