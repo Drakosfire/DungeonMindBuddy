@@ -286,6 +286,24 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4/H5 · Derived Armor Class · in progress
+
+**Goal** · Project the same effective AC into Combat rows, targeting
+and attack resolution while leaving recorded AC editable. Compile
+Shield of Faith and Barkskin independently from reviewed Gold through
+one frozen implementation. Add distinct bonuses before enforcing the
+highest floor. Record this ordering as a reviewed interpretation.
+Keep duplicate sources and use the existing same-spell precedence.
+
+1. Bind the source-backed bonus and floor, Bonus Action, range, willingness,
+   duration and concentration. Use no runtime spell registry.
+2. Prove attack thresholds, overlap, expiry, concentration interruption,
+   base edits and removal in RulesEngine and Combat.
+3. Verify paid Cleric and Druid statblock casts, reload, undo and attacks
+   in disposable production combat. Keep geometry GM-supplied.
+4. Replay 339 roots, preserve all 44 prior programs and refresh both
+   catalog tables. Defer base replacements, equipment and reactions.
+
 #### H4/H5 · Recipient end-of-turn saves · deployed
 
 **Result** · Hold Monster established the mechanic. Hold Person added
