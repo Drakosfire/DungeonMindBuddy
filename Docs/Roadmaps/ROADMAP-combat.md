@@ -286,15 +286,21 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### H4 · Shared semantic graph · offline
+#### H4 · Shared semantic graph · four offline gates passed
 
-[Goal and gates](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-foundation.md).
-Extract DungeonMind's entity, assertion and evidence contract. Preserve the
-World fixture and all qualified Gold relationships in separate spaces.
-Reproduce all five control programs and replays from the reopened graph.
-Then separate grants, scaling and release, freeze the compiler and evaluator,
-and change only Gold for Invisibility after Greater Invisibility. H5 stays
-gated. No production migration or new live spell.
+[Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-foundation.md)
+· [Evidence and reproduction](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/foundation)
+
+The portable v1 contract retained the World fixture, 5,579 Gold nodes,
+28,372 native edges and 32 qualified parallel triples. Reopening the rules
+revision reproduced five programs with proof and 42 replay checks.
+After separating grant clauses and freezing code, one reviewed owner
+binding transferred Greater Invisibility's grant to Invisibility. All 21
+scenarios passed under original and opaque IDs. All 21 mutations failed
+closed. The cast ends after a recipient triggers it, under the documented
+cast-wide reading. This was a known hold. Keep the prior 0/36 study intact.
+
+Combat still supplies legal actors, touch, sight, event order and slot state. This proof adds no Cast button and changes no saved encounter. H5 remains gated.
 
 #### H4 · Generic mechanical composition · offline qualification complete
 
@@ -304,7 +310,7 @@ gated. No production migration or new live spell.
 Five development controls passed with 42 replay checks and 34 invalid
 variants rejected. All 46 prior constructions reproduced. Frozen graph
 transfer on 55 owners yielded **0/36**. None reached the evaluator.
-The new offline total is 51 constructed, one partial and 287 held.
+That frozen audit recorded 51 constructed, one partial and 287 held.
 The leading stops were field contracts (11), timing (7) and range
 checks (10). A first compiler stop cannot diagnose missing Rust behavior.
 
