@@ -754,9 +754,9 @@ it('reconciles a lost image claim acknowledgment without applying or issuing a n
 });
 
 it('shows a mid-word cursor across marks and clears the note after Move without changing the draft',async()=>{
- editor.commands.setContent('<p>Ba<strong>ck</strong> at the warehouse</p>');
- editor.commands.setTextSelection(3);
- const captured=await bridge.capture();record.reservation.basis=captured.basis;saved.placement_caret=3;
+ editor.commands.setContent('<p>🌊<br>Ba<strong>ck</strong> at the warehouse</p>');
+ editor.commands.setTextSelection(6);
+ const captured=await bridge.capture();record.reservation.basis=captured.basis;saved.placement_caret=6;
  const before=editor.getJSON();
  render(<Review/>);
  const note=await screen.findByRole('note');
