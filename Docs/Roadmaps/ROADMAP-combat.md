@@ -286,6 +286,23 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4/H5 · Recipient end-of-turn saves · in progress
+
+**Goal** · Construct Hold Monster from source-backed Gold. Freeze the
+generic compiler, evaluator and Buddy code before transferring Hold Person
+through data alone. Preserve the 42 prior programs. Rerun the 339-root
+audit and revise the mechanic inventory using measured outcomes.
+
+1. Qualify split-page evidence, targeting, slot scaling, duration,
+   paralysis consequences and per-recipient retry and release roles.
+2. Prove independent saves, active roll modifiers, failed retries,
+   immunity, concentration interruption and expiry in RulesEngine.
+3. Connect the existing statblock, tracker selection, slot transaction,
+   fictional turn boundary and resolution modal. Reject stale or duplicate
+   decisions and verify reload, cleanup and automatic advancement.
+4. Check both casts in disposable combat after deployment. Keep geometry
+   GM-supplied. Damage-triggered retries and other save families stay separate.
+
 #### H4 · Gold-only transfer across the 296 held spells
 
 **Measured** · [Replay](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/gold_only)
