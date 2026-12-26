@@ -1658,6 +1658,12 @@ class ToolArgumentOwnership(unittest.TestCase):
         legacy = {"graph_connect"}
         self.assertCountEqual([b.capability.key for b in bindings()], [*typed, *structured, *legacy])
 
+    def test_combat_note_destination_has_typed_coordinates(self):
+        from apps.live_control_server.services.conversation_combat_edit import Destination
+        self.assertEqual(set(Destination.model_fields), {"destination", "encounter", "participant"})
+        with self.assertRaises(ValueError):
+            Destination(destination="combat_note", encounter="Watch", participant="Guard", hp=8)
+
     def test_resolved_recap_qualifiers_have_a_typed_source(self):
         from apps.live_control_server.services.conversation_document_edit import RecapEditArguments, _schema
         schema = _schema(RecapEditArguments)
