@@ -198,7 +198,7 @@ try {
  assert.match(await inspectEdit(),/Card destination unavailable/)
  choice={...common,title:adventure.title,target:'previous',operation:'move_card_before',destination:'adventure',position:'a',card_title:'',replacement:''}
  assert.match(await inspectEdit(),/Move “Gate” before\s+Encounters › Bridge/)
- for(const conflict of [{title:'Other'},{target:'named'},{section_id:'s'}]){
+ for(const conflict of [{title:'Other'},{target:'named'},{section_id:'s'},{paragraph_id:'p'}]){
   const prior=choice
   choice={...prior,...conflict}
   assert.match(await inspectEdit(),/Card destination unavailable/)
@@ -210,6 +210,12 @@ try {
  input({document:doc})
  choice={...common,title:doc.title,target:'named',operation:'after',paragraph_id:'p',replacement:'A bell rings.'}
  assert.match(await inspectEdit(),/Insert after\s+Prep › Beats\s+Same words/)
+ for(const conflict of [{title:'Other'},{target:'unresolved'}]){
+  const prior=choice
+  choice={...prior,...conflict}
+  assert.match(await inspectEdit(),/Paragraph unavailable/)
+  choice=prior
+ }
  choice.first_id=1
  assert.match(await inspectEdit(),/Paragraph unavailable/)
  choice.first_id=null

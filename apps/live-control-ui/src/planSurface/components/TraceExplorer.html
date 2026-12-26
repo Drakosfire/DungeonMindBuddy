@@ -465,7 +465,7 @@ function showCardChoice(box,plan,edit){
  const target=card(edit.position)
  const parent=card(target?.parent)
  const previous=card(plan?.previous_card)
- const bound=noCompetingAnchor(edit)&&typeof plan?.title==='string'&&edit.title===plan.title
+ const bound=edit.paragraph_id==null&&noCompetingAnchor(edit)&&typeof plan?.title==='string'&&edit.title===plan.title
  if(bound&&edit.target==='named'&&plan.previous_card===null&&edit.operation==='insert_card'&&target?.parent===null&&typeof edit.card_title==='string'&&edit.card_title.trim()){
   element(box,'p','Insert “'+edit.card_title+'” at the end of')
   element(box,'blockquote',target.title)
@@ -490,7 +490,7 @@ function showPageChoice(box,doc,edit){
   }else if(['before','after'].includes(edit.operation)&&edit.paragraph_id!=null){
    const paragraph=offered(doc.paragraphs,edit.paragraph_id)
    const path=paragraph?.heading_path
-   if(noCompetingAnchor(edit)&&distinctParagraph(doc.paragraphs,paragraph)){
+   if(typeof doc.title==='string'&&edit.title===doc.title&&['named','previous'].includes(edit.target)&&noCompetingAnchor(edit)&&distinctParagraph(doc.paragraphs,paragraph)){
     if(path.length)element(box,'p',path.join(' › '))
     element(box,'blockquote',paragraph.text)
    }else element(box,'p','Paragraph unavailable in the recorded outline')
