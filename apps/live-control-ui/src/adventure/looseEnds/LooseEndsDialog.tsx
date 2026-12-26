@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { LiveApiError } from "../../api/liveTransport";
 import { decisionLabels, LooseEndForm, type Editor } from "./LooseEndForm";
+import { HistoryScopePanel } from "./HistoryScopePanel";
 import {
   changeLooseEnd, listLooseEnds, readLooseEnd, threadStatuses,
   type DecisionAction, type LedgerCommand, type Thread, type ThreadDetail, type ThreadStatus,
@@ -46,6 +47,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; stale: boolean }>();
   const [notice, setNotice] = useState("");
+  const [view, setView] = useState<"ledger" | "coverage">("ledger");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [scope, setScope] = useState("");
@@ -172,7 +174,12 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
       <div><h2 id={titleId}>Loose ends</h2><p>{worldName} · GM only</p></div>
       <button type="button" className="loose-ends-exit" aria-label="Close ledger" onClick={() => { if (leaveEditor()) onClose(); }}>×</button>
     </header>
-    <div className="loose-ends-layout" data-detail-open={detailOpen}>
+    <nav className="loose-ends-view" aria-label="Loose ends views">
+      <button type="button" aria-pressed={view === "ledger"} onClick={() => setView("ledger")}>Ledger</button>
+      <button type="button" aria-pressed={view === "coverage"} onClick={() => setView("coverage")}>Recap coverage</button>
+    </nav>
+    <HistoryScopePanel worldId={worldId} active={view === "coverage"} />
+    <div className="loose-ends-layout" hidden={view !== "ledger"} data-detail-open={detailOpen}>
       <section className="loose-ends-list" aria-label="World loose ends">
         <button type="button" className="loose-ends-primary" onClick={() => edit({ kind: "create", newId: crypto.randomUUID() })}>＋ New loose end</button>
         <label>Search<input type="search" ref={searchInput} value={search} onChange={event => setSearch(event.target.value)}
