@@ -10,14 +10,28 @@ DESCRIPTIONS = {
 }
 
 
-def describe_change(action):
+def describe_change(action, *, placement=False):
     work, *rest = action.questions
     if "edit_document" not in work.options:
         return action
+    descriptions = dict(DESCRIPTIONS)
+    if placement:
+        descriptions["edit_document"] += (
+            " For placement at a cursor or selection, use a Build suggestion instead."
+        )
+        descriptions["propose_build_edit"] = (
+            "Insert text at the cursor, replace a selection or suggest a change in the open Build editor. "
+            "Use the current request for permission and earlier dialogue to identify the text. "
+            "Discuss ideas in chat when the user requests no placement."
+        )
+        descriptions["propose_build_edit_with_source"] = (
+            "The current request asks for a Build editor change such as insertion at the cursor "
+            "and also requires independent World evidence or rules."
+        )
     revised = work.model_copy(update={
         "question": INSTRUCTIONS,
         "option_descriptions": {
-            key: DESCRIPTIONS.get(key, text) for key, text in work.option_descriptions.items()
+            key: descriptions.get(key, text) for key, text in work.option_descriptions.items()
         },
     })
     return action.model_copy(update={"questions": (revised, *rest)})
