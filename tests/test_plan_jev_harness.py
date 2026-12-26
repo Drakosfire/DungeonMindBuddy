@@ -2600,6 +2600,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from application_state.errors import ApplicationStateNotFoundError
         if domain == "remember":
             inventory = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])["inventory"]
+            trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+            received = {o.provider_attempt_id for o in trace.observations
+                        if getattr(o, "outcome", None) == "response_received" and getattr(o, "provider", None) == "openai"}
+            assert len(received) == 2
             assert inventory["action"] == draft_choice
             assert inventory["results"]["pages"]["names"] == ["Example"]
             assert inventory["results"]["statblocks"]["names"] == ["Example", "Example"]
@@ -4689,13 +4693,27 @@ def _draft_transactions(monkeypatch, service, producer, address):
 def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted):
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
-    from apps.live_control_server.services import build_related_pages, statblock_saved_revision, world_inventory
+    from apps.live_control_server.services import build_related_pages, statblock_saved_revision
+    import httpx
 
-    async def arguments(action, state, *, validate, **kwargs):
-        assert state["action"] == choice and state["user_utterance"] == "Check the catalog."
-        return validate(dict(records="both", terms=["Example"] if choice == "find" else [], output="names"))[0]
+    sent = []
 
-    monkeypatch.setattr(world_inventory, "resolve_arguments", arguments)
+    async def arguments(self, req):
+        body = json.loads(req.content)
+        assert not sent and body["text"]["format"]["name"] == "inventory_query"
+        sent.append(body)
+        state = json.loads(body["input"][0]["content"])
+        assert state == dict(action=choice, user_utterance="Check the catalog.", completed_exchanges=[])
+        args = dict(records="both", terms=["Example"] if choice == "find" else [], output="names")
+        return httpx.Response(200, request=req, json=dict(
+            id="resp_arguments", object="response", created_at=1, status="completed",
+            model=body["model"], service_tier="fast",
+            output=[dict(type="message", id="msg_arguments", role="assistant", status="completed",
+                         content=[dict(type="output_text", text=json.dumps(args), annotations=[])])],
+            usage=dict(input_tokens=120, output_tokens=12, total_tokens=132)))
+
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", arguments)
     monkeypatch.setattr(build_related_pages, "discover", lambda request: [
         dict(world_id=request.owner_scope.world_id, title="Example")])
     monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
@@ -4704,3 +4722,4 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
         _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
                           hosted=boundary, draft_choice=choice, message_override="Check the catalog.",
                           writer_segments=[dict(kind="discussion", text="Example is listed.")])
+    assert len(sent) == 1

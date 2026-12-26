@@ -444,6 +444,7 @@ def test_controller_accounting_preserves_refusal_and_exception_identity(monkeypa
         runtime='probe', backend='probe', mode='probe') if traced else None)
     dispatch = object.__new__(PlanJevDispatch)
     dispatch._sdk_preparation = ExitStack()
+    dispatch._world_request = dispatch._read_request = None
     dispatch.adapter = SimpleNamespace(trace=trace, fence=None)
     dispatch.parent = SimpleNamespace()
     dispatch.prepared = dispatch.authorization = dispatch.selection = dispatch.call = None
