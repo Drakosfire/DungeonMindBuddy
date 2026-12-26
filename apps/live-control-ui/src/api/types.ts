@@ -1788,10 +1788,21 @@ export interface SavedPassageLink {
   title: string;
 }
 
+export interface SavedLooseEnd {
+  turn_id: string;
+  effect_id: string;
+  action: "pin" | "track";
+  title: string;
+  playable_id: string | null;
+  scene_id: string | null;
+  change: VerifiedChange;
+}
+
 export interface WorldAgentConversationHistoryTurnV1 {
   saved_plan_reply?: true;
   saved_document?: SavedDocumentLink;
   saved_passage?: SavedPassageLink;
+  saved_loose_end?: SavedLooseEnd;
   graph_write_receipt?: ConversationGraphWriteReceipt;
   lore_save_review?: LoreSaveReviewReference;
   conversation_draft_available?: true;

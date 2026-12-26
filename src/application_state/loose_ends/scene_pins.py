@@ -1,6 +1,5 @@
 """Private cues keyed by World, playable source, and stable card identity."""
 
-from typing import Literal
 from uuid import UUID
 
 from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
@@ -17,10 +16,7 @@ from apps.live_control_server.services.play_run_edition_structure import Edition
 from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
 
 from .service import _require_world, _thread
-from .types import LedgerInput, Reason, ShortText, Title
-
-Surface = Literal["prep", "run"]
-SCENE_PATTERN = r"^scene:[a-z0-9][a-z0-9._-]{0,127}$"
+from .types import LedgerInput, Reason, SCENE_PATTERN, ShortText, Surface, Title
 
 
 class PinCommand(LedgerInput):
@@ -41,7 +37,10 @@ class IdeaCue(LedgerInput):
     cue: Reason
 
 
-def prep_source(conn, world_id: str, work_id: UUID):
+def prep_source(conn, world_id: str, work_id: UUID, *, lock: bool = False):
+    if lock:
+        conn.execute("SELECT 1 FROM content.work_object WHERE work_object_id = %s AND world_id = %s FOR SHARE",
+                     (work_id, world_id))
     obj = content.get_work_object(conn, work_id)
     if obj is None or obj.world_id != world_id or obj.kind != "plan" or obj.status != "active":
         raise ApplicationStateNotFoundError("Saved Adventure not found in this World.")
@@ -152,6 +151,17 @@ def list_ideas(world_id: str, surface: Surface, work_id: UUID, scene_id: str, *,
         return _idea_cues(cur, (world_id, playable_id, scene_id))
 
 
+def save_idea(cur, key, cue: IdeaCue) -> list[IdeaCue]:
+    cur.execute("""
+        INSERT INTO loose_ends.scene_pin (world_id, playable_id, scene_id, cue_id, idea_title, cue)
+        VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
+        """, (*key, cue.cue_id, cue.title, cue.cue))
+    saved = _idea_cues(cur, key)
+    if cue not in saved:
+        raise ApplicationStateConflictError("A different cue already uses this identity.")
+    return saved
+
+
 def change_idea(world_id: str, surface: Surface, work_id: UUID, scene_id: str, command: IdeaCue | UUID, *,
                 owner_subject: str | None):
     try:
@@ -160,14 +170,7 @@ def change_idea(world_id: str, surface: Surface, work_id: UUID, scene_id: str, c
             playable_id = _scene_source(conn, world_id, surface, work_id, scene_id)
             key = world_id, playable_id, scene_id
             if isinstance(command, IdeaCue):
-                cur.execute("""
-                    INSERT INTO loose_ends.scene_pin (world_id, playable_id, scene_id, cue_id, idea_title, cue)
-                    VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
-                    """, (*key, command.cue_id, command.title, command.cue))
-                saved = _idea_cues(cur, key)
-                if command not in saved:
-                    raise ApplicationStateConflictError("A different cue already uses this identity.")
-                return saved
+                return save_idea(cur, key, command)
             cur.execute("""
                 DELETE FROM loose_ends.scene_pin WHERE world_id = %s AND playable_id = %s AND scene_id = %s
                 AND cue_id = %s AND thread_id IS NULL

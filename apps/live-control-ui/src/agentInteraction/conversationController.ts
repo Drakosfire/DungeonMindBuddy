@@ -57,6 +57,7 @@ export type SavedReply = Readonly<{
   document_reversal?: import("../api/conversationLibraryApi").DocumentReversal;
   saved_document?: import("../api/types").SavedDocumentLink;
   saved_passage?: import("../api/types").SavedPassageLink;
+  saved_loose_end?: import("../api/types").SavedLooseEnd;
   retry_lineage?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["retry_lineage"];
   retry_context?: import("../api/conversationRetryApi").TurnRetryContext;
   saved_statblocks?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["saved_statblocks"];
