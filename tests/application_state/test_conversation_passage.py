@@ -2763,3 +2763,93 @@ def test_location_answer_without_model_label(chat, mode):
     else:
         assert "Name the parent heading" in prompt
     assert not result.get("saved_document") and chat.read().markdown == source
+
+
+def test_section_boundary_list_receipt(chat):
+    source = "## Coast\n\n### First\n\n- Gull\n- Tide\n\n## Notes\n\nKeep."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section2",
+                     first_id=None, last_id=None, replacement="\n- **Clue**")
+    saved = chat.post("build", "Add a clue at the end of First in Mirathorn.")
+    assert saved.get("saved_document"), saved["assistant_text"]
+    inserted = source.replace("## Notes", "- **Clue**\n\n## Notes")
+    assert chat.read().markdown == inserted
+    location = chat.location(saved)
+    assert (location["start_line"], location["end_line"]) == (8, 8)
+    chat.edit.update(target="previous", operation="move_previous_before", section_id="section2", replacement="")
+    moved = chat.post("workspace", "Move that above First.", previous=saved)
+    assert moved.get("saved_document"), moved["assistant_text"]
+    assert chat.read().markdown == source.replace("### First", "- **Clue**\n\n### First")
+    chat.undo(moved)
+    assert chat.read().markdown == inserted
+    chat.undo(saved)
+    assert chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["before", "after", "follow", "stale", "unknown", "mixed", "heading"])
+def test_paragraph_destination(chat, mode):
+    prefix = "## Côte\nFog here.\n\n## Inland\n\n"
+    suffix = "1. Keep\n2. Stay"
+    paragraph = "Fog here.\n\n"
+    source = prefix + paragraph + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    side = "before" if mode == "before" else "after"
+    instruction = f"Insert a clue {side} ‘Fog here.’ in Mirathorn"
+    patch = dict(target="named", title="Mirathorn", operation=side, paragraph_id="paragraph2",
+                 section_id=None, section_name=None, first_id=None, last_id=None, replacement="Clue.")
+    asked = None
+    if mode in ("follow", "stale"):
+        chat.edit = dict(patch, operation="clarify", paragraph_id=None, replacement="")
+        asked = chat.post("build", instruction)
+        assert "Côte or Inland" in asked["user_question"]["prompt"]
+        assert chat.read().markdown == source
+        chat.answer = "place"
+        if mode == "stale":
+            chat.save("Different.")
+    if mode == "unknown":
+        patch.update(paragraph_id="paragraph3")
+    if mode == "mixed":
+        patch.update(section_id="section2")
+    if mode == "heading":
+        patch.update(replacement="## Hijacked")
+    chat.edit = patch
+    saved = chat.post("workspace", "Under Inland" if asked else instruction + " under Inland.", previous=asked)
+    if mode in ("unknown", "mixed", "stale", "heading"):
+        assert not saved.get("saved_document")
+        assert chat.read().markdown == ("Different." if mode == "stale" else source)
+        return
+    assert chat.input["document"]["paragraphs"] == {
+        "paragraph1": dict(text="Fog here.", heading_path=["Côte"]),
+        "paragraph2": dict(text="Fog here.", heading_path=["Inland"])}
+    assert saved.get("saved_document"), saved["assistant_text"]
+    clue = "Clue.\n\n"
+    assert chat.read().markdown == prefix + (clue + paragraph if side == "before" else paragraph + clue) + suffix
+    line = 6 if side == "before" else 8
+    assert chat.location(saved)["start_line"] == line
+    chat.undo(saved)
+    assert chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["title", "title_follow", "same_section", "same_path"])
+def test_paragraph_destination_requires_independent_proof(chat, mode):
+    title = mode.startswith("title")
+    text = "See Mirathorn." if title else "Fog."
+    second = {"same_section": "", "same_path": "## COAST\n\n"}.get(mode, "## Inland\n\n")
+    source = f"## Coast\n\n{text}\n\n{second}{text}"
+    chat.save(source)
+    chat.vote = "edit_document"
+    patch = dict(target="named", title="Mirathorn", operation="after", paragraph_id="paragraph2",
+                 section_id=None, first_id=None, last_id=None, replacement="Clue.")
+    instruction = f"Insert a clue after ‘{text}’ in " + ("my prep." if title else "Mirathorn.")
+    previous = None
+    if mode == "title_follow":
+        chat.edit = dict(patch, operation="clarify", paragraph_id=None, replacement="")
+        previous = chat.post("build", instruction)
+        assert previous["user_question"]["mode"] == "edit_location"
+        chat.answer = "place"
+    chat.edit = patch
+    reply = chat.post("workspace", "Under Inland" if previous else instruction, previous=previous)
+    assert "paragraph2" in chat.input["document"]["paragraphs"]
+    assert not reply.get("saved_document") and chat.read().markdown == source

@@ -169,3 +169,64 @@ class SectionArgumentOwnership(unittest.TestCase):
             self.assertIn("section_end", schema["properties"]["operation"]["enum"])
             self.assertNotIn("at_byte", schema["properties"])
         self.assertNotIn("section_id", _schema()["properties"])
+
+
+@pytest.mark.parametrize("marker", ["-", "*", "1."])
+@pytest.mark.parametrize("edge", ["section_start", "section_end"])
+def test_section_boundary_list_siblings(marker, edge):
+    from uuid import uuid4
+    from application_state.agent_conversation.document_patch import SectionInsert
+    from application_state.content.document_outline import DocumentOutline
+    from application_state.content.markdown_source_blocks import placement_spans, source_block_spans
+    first = "## Côte\n\n"
+    old = marker + " Gull\n   - Nest\n\n"
+    new = marker + " **Clue**\n\n"
+    last = "## Notes\n\nKeep."
+    body = first + old + last
+    outline = DocumentOutline.capture(uuid4(), 1, body)
+    patch = SectionInsert(target="named", title="Night", operation=edge, replacement=new.strip(),
+                          original="", section_id="section1", outline=outline)
+    updated, _ = patch.apply(body, None)
+    parts = [first, new, old, last] if edge == "section_start" else [first, old, new, last]
+    assert updated == "".join(parts)
+    assert [updated.encode()[a:b].decode() for a,b in placement_spans(updated)] == parts[:-1] + ["## Notes\n\n", "Keep."]
+    assert len(source_block_spans(updated)) == 4
+
+
+@pytest.mark.parametrize("block", ["::: note\n\n- A\n- B\n\n:::", "- A\n  - B", "```\n- A\n- B\n```"])
+def test_section_boundary_never_splits_protected_items(block):
+    from application_state.content.markdown_source_blocks import placement_spans
+    assert placement_spans(block) == ((0, len(block.encode())),)
+
+
+def test_sibling_insert_rejects_ambiguous_move_and_accidental_nesting():
+    from uuid import uuid4
+    from application_state.agent_conversation.document_move import InsertedBlocks
+    from application_state.agent_conversation.document_patch import SectionInsert
+    from application_state.content.document_outline import DocumentOutline
+
+    key = uuid4()
+    item = "- Gull\n\n"
+    prior = "## Coast\n\n" + item + "## Notes"
+    duplicate = prior.replace(item, item * 2)
+    outline = DocumentOutline.capture(key, 2, duplicate)
+    assert InsertedBlocks.identify(outline, prior, duplicate) is None
+    patch = SectionInsert(target="named", title="Night", operation="section_end", replacement="  - Nested",
+                          original="", section_id="section1", outline=DocumentOutline.capture(key, 1, prior))
+    with pytest.raises(ValueError, match="absorbed"):
+        patch.apply(prior, None)
+
+
+def test_quoted_paragraph_offers_skip_protected_nested_and_partial_matches():
+    from uuid import uuid4
+    from application_state.content.document_outline import DocumentOutline
+    source = ("---\ntitle: Côte\n---\n## Session\n\nAct\n\n- Actors\n\n::: note\n\nActors\n\n:::\n\n"
+              "```\nActors\n```\n\n### Players\n\nActors\n\n## Notes")
+    outline = DocumentOutline.capture(uuid4(), 7, source)
+    offers = outline.paragraph_offers(source, "Insert a clue after Actors.")
+    assert list(offers) == ["paragraph1"]
+    picked = offers["paragraph1"]
+    assert picked.path == ("Session", "Players")
+    assert source.encode()[picked.start:picked.end] == b"Actors\n\n"
+    with pytest.raises(ValueError):
+        outline.paragraph_offers(source + "!", "Actors")
