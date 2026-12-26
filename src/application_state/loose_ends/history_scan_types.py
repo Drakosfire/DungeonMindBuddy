@@ -47,6 +47,16 @@ class HistoricalAnalysis(LedgerInput):
     findings: list[Candidate]
 
 
+class LinkDecision(LedgerInput):
+    finding: Annotated[int, Field(strict=True, ge=1)]
+    supported: bool
+    repair: Candidate | None = None
+
+
+class HistoricalLinkReview(LedgerInput):
+    decisions: list[LinkDecision]
+
+
 class ReviewedCampaign(BaseModel):
     campaign: CampaignRange
     gaps: list[MissingRange]
