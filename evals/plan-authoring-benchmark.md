@@ -505,6 +505,13 @@ Keep these cases separate from the 65 Connect cases, 96 Right Action cases, 60 O
 [Elderwyld authoring journey](../Docs/Roadmaps/ROADMAP-agent-intelligence.md#phase-4--turn-conversation-into-work),
 record whether the World menu offered and selected `write_document` for a new
 page and `edit_document` for an immediate correction by title or last saved result.
+For the [PLAN-CARDS direct variant](right-action-coverage.md), the same action
+can insert a playable scene at the end of a named Adventure parent and move
+the saved insertion before a sibling. Inspect the offered card aliases,
+the selected destination and the saved identity across both edits. Exercise
+the same-title Build competitor in both directions. A selected Build passage
+supplies inspiration independently of the destination. Keep explicit previews
+on the review path. No new Jev menu or additional writer call is required.
 For an append that mentions another page in the body, bind the named destination
 and exact replacement separately. Exercise quoted text and a separate unquoted block with both plain and quoted
 destination titles. Check
