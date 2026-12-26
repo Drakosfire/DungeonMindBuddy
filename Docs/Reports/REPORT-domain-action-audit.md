@@ -442,10 +442,25 @@ the edit and preserved the creation. The new journey passed separately
 after 65 focused checks. Controlled model responses isolate execution.
 They give no fresh Elderwyld routing, provider cost or latency measurement.
 
-Independent integration simulations on serving branch tip `9a4e4be5520`
-produced trees `155b2fdb6acc` for #9205 and `a6131b61fee5` for #9206.
-Neither requires the held #9198. Before release recheck the actual serving
-parent and verify signed-in movement, save, follow-up and reversal.
+**Elderwyld scope.** On the retained rehearsal dump `cac347ddd03f`,
+test each active page title against the same 51 titles individually and
+as a complete catalog. All 51 resolved uniquely both ways. Deduplicate the
+earlier requests and replies supplied to requested_work in retained direct
+authoring captures from Slice 8 and Domain routing. Of 32 distinct texts,
+28 had no title and four had one. Neither set exposed a nested conflict.
+The controlled regression demonstrates the fix. These retained inputs
+establish no improvement in Elderwyld outcomes.
+
+**Release status.** Main contains #9205 at `a9f736c64bd` and #9206 at
+`8e433606f46`. The [Build port #9208](https://github.com/Drakosfire/DungeonMindBuddy/pull/9208)
+merged at `0c1b8a47dca`. The [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51887190506)
+timed out connecting over SSH on both attempts before a staging receipt.
+The last confirmed live revision remains `9a4e4be5520`. Verify current
+receipts and host access before retrying. The [Undo port #9209](https://github.com/Drakosfire/DungeonMindBuddy/pull/9209)
+requires #9208 live first. Its combined tree `a47d4eef2c3b` passed 66 focused
+checks with the serving lock. The serving inventory already omitted
+`tests/test_previous_recap_contract.py`, which passed separately.
+Signed-in movement, save, follow-up and reversal remain open.
 
 ### Row 17 · Fresh World and legacy Index
 
