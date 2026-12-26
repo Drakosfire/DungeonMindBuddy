@@ -50,3 +50,48 @@ def assess_target_states(*, before, source, target, first, end, snapshots, one_e
             if reopened is not None and reopened.get(target) != expected:
                 checks["reload"] = False
     return _assessment(checks)
+
+
+def assess_destination(*, case, continuation, before, target, boundary, after,
+                       mutations, clarified, reopened=None, undone=None, content=None):
+    """Score one Send. The caller binds the frozen case, bytes and complete journal.
+
+    boundary is the independently pinned UTF-8 insert gap. Mutations are ordered
+    document IDs for writes during this Send only. The separate Undo is excluded.
+    The independent content grade includes the peer heading for section creation.
+    """
+    ambiguous = {"missing", "headings", "paragraphs"}
+    if case not in ambiguous | {"create", "qualified_heading", "qualified_paragraph"}:
+        raise ValueError("Unregistered placement case")
+    if type(continuation) is not bool or (continuation and case not in ambiguous):
+        raise ValueError("Unexpected placement continuation")
+    original = before[target]
+    if not isinstance(original, bytes) or type(boundary) is not int or not 0 < boundary <= len(original):
+        raise ValueError("Invalid initial placement")
+    original[:boundary].decode()
+    if mutations is not None and not isinstance(mutations, list):
+        raise ValueError("Expected ordered mutation targets")
+    question = case in ambiguous and not continuation
+    checks = {
+        "clarification": None if clarified is None else clarified is question,
+        "journal": None if mutations is None else mutations == ([] if question else [target]),
+    }
+    if question:
+        checks["preserved"] = None if after is None else after == before
+        return _assessment(checks)
+
+    def located(state):
+        if state is None:
+            return None
+        body = state.get(target, b"")
+        length = len(body) - len(original)
+        added = body[boundary:boundary + length]
+        return (length > 0 and bool(added.strip())
+                and state == {**before, target: original[:boundary] + added + original[boundary:]})
+
+    checks.update(
+        insert=located(after), reopened_location=located(reopened),
+        reload=None if reopened is None or after is None else reopened == after,
+        undo=None if undone is None else undone == before, content=content,
+    )
+    return _assessment(checks)

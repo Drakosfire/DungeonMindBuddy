@@ -34,3 +34,41 @@ def test_bad_reload_still_fails_when_move_snapshot_missing():
     assert result["checks"]["move"] is None
     assert result["checks"]["reload"] is False
     assert result["status"] == "fail"
+
+
+def test_named_destinations_and_independent_continuations():
+    import pytest
+    from evals.buddy_benchmark.build_targeting import assess_destination
+
+    before = {"prep": b"one\ntwo\n", "recap": b"protected"}
+    saved = dict(before, prep=b"one\nclue\ntwo\n")
+    wrong = dict(before, prep=b"one\ntwo\nclue\n")
+    params = dict(before=before, target="prep", boundary=4, continuation=False,
+                  after=saved, reopened=saved, undone=before, content=True,
+                  mutations=["prep"], clarified=False)
+
+    def status(**patch):
+        return assess_destination(**{**params, **patch})["status"]
+
+    for case in ("missing", "headings", "paragraphs"):
+        params["case"] = case
+        question = dict(after=before, mutations=[], clarified=True)
+        assert status(**question) == "pass"
+        assert status(**question | {"mutations": ["prep", "prep"]}) == "fail"
+        assert status(**question | {"mutations": None}) == "unproven"
+        assert status(**question | {"after": saved}) == "fail"
+        assert status() == "fail"
+        assert status(continuation=True) == "pass"
+    for case in ("create", "qualified_heading", "qualified_paragraph"):
+        params["case"] = case
+        assert status() == "pass"
+        with pytest.raises(ValueError):
+            status(continuation=True)
+        for key in ("after", "reopened", "undone", "mutations", "clarified", "content"):
+            assert status(**{key: None}) == "unproven"
+        assert status(after=wrong, reopened=wrong) == "fail"
+        assert status(after=None, reopened=wrong) == "fail"
+        assert status(after=dict(saved, recap=b"modified")) == "fail"
+        assert status(mutations=["prep", "prep"]) == "fail"
+        assert status(content=False) == "fail"
+        assert status(undone=saved) == "fail"
