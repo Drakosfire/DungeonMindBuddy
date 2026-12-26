@@ -32,11 +32,15 @@ class SavedExcerpt(Closed):
     def read(self, current: Version, markdown: str) -> str:
         body = markdown.encode()
         fragment = body[self.start:self.end]
+        try:
+            text = fragment.decode()
+        except UnicodeDecodeError as exc:
+            raise Conflict("Invalid saved selection boundary") from exc
         if (current != self.page or sha256(body).hexdigest() != current.content_sha256
-                or self.end > len(body) or not fragment.strip()
+                or self.end > len(body) or not text.strip()
                 or sha256(fragment).hexdigest() != self.digest):
             raise Conflict("Saved selection changed")
-        return fragment.decode()
+        return text
 
 
 class EditLocation(Closed):

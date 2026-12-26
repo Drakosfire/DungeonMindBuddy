@@ -74,12 +74,18 @@ def test_saved_location_round_trip_keeps_selection_out_of_card_and_storage(monke
                        campaign_id=None, metadata=PageMetadata(), layout_writer_profile=None,
                        require_processing_intent=False, presentation_sha256=None)
 
-    original = "Å bell\n\nA hidden passage 🔑."
+    original = "Å\u2003bell\n\nA hidden passage 🔑."
     source = page("Recap", original)
     target = page("Prep", "## Encounters")
     selection = "hidden passage 🔑"
     excerpt = SavedExcerpt.capture(source, original, selection)
-    assert excerpt.start == len("Å bell\n\nA ".encode())
+    assert excerpt.start == len("Å\u2003bell\n\nA ".encode())
+    for start, end in [(1, 2), (2, 5)]:
+        damaged = excerpt.model_copy(update={
+            "start": start, "end": end, "digest": sha256(original.encode()[start:end]).hexdigest(),
+        })
+        with pytest.raises(ApplicationStateConflictError):
+            damaged.read(source, original)
     pending = EditLocation(destination=target, prompt="Where should the encounter go?", reference=excerpt)
     key = uuid4()
     legacy = EditTitleQuestion(origin_turn=key, question_turn=key, instruction="Add an encounter",
