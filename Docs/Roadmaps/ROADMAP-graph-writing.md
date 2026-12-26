@@ -50,6 +50,14 @@ if the author has continued writing. A stale unpublished review requires
 fresh confirmation. The HTTP response still carries the page, connection
 IDs and publication receipt.
 
+A creature draft with saved mechanics and no PDF regions uses the exact
+draft body as its evidence. The GM confirms a signed plan. Retry with the
+original token to recover a committed result after a lost reply. After
+storage conversion a saved snapshot review can recover, while an unsaved
+one needs fresh confirmation. Record storage still needs PDF region
+registration before activation. For now it refuses those drafts before
+admitting the body, so the PDF evidence cannot silently disappear.
+
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.
