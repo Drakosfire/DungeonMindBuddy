@@ -1800,3 +1800,41 @@ def test_plan_document_receipt(world):
     with pytest.raises(ApplicationStateConflictError):
         readback()
     assert service.snapshot_plan(str(key)).markdown == "Unsaved work"
+
+
+def test_plan_document_receipt_layout_and_rollback(plain_plan):
+    from application_state.agent_conversation import plan_document_edit as edits
+    from application_state.agent_conversation.document_receipt import PlanVersion
+    from application_state.unit_of_work import checked_unit_of_work
+
+    original = PLAN_PRESENTATION_MARKDOWN
+    plan, _ = _commit_layout(plain_plan[0], original, _presentation(original))
+    key = plan.work_object_id
+    edited = original.replace("A lantern", "A blue lantern")
+
+    def state():
+        with checked_unit_of_work() as conn:
+            saved = PlanVersion.locked(conn, PLAN_PRESENTATION_WORLD, key)
+            return saved, repository.get_working_copy_revision(conn, key), saved.history(conn)
+
+    start = state()
+    args = dict(working_copy_revision=start[1], markdown=edited, turn_id=uuid4(),
+                conversation_id=uuid4(), actor_key="owner")
+    with pytest.raises(ApplicationStateConflictError), checked_unit_of_work() as conn:
+        edits.apply(conn, start[0], presentation=None, **args)
+    with pytest.raises(RuntimeError, match="receipt failed"), checked_unit_of_work() as conn:
+        edits.apply(conn, start[0], presentation=_presentation(edited), **args)
+        raise RuntimeError("receipt failed")
+    assert state() == start
+    with checked_unit_of_work() as conn:
+        change = edits.apply(conn, start[0], presentation=_presentation(edited), **args)
+    saved = state()
+    assert saved[2][1] == _presentation(edited)
+    with pytest.raises(RuntimeError, match="receipt failed"), checked_unit_of_work() as conn:
+        edits.reverse(conn, change, ())
+        raise RuntimeError("receipt failed")
+    assert state() == saved
+    with checked_unit_of_work() as conn:
+        edits.reverse(conn, change, ())
+    revision, layout = state()[2]
+    assert (revision.markdown, layout) == (original, start[2][1])
