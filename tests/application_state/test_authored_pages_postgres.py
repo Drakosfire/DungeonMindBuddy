@@ -1737,3 +1737,66 @@ def test_focused_recap_writer_requires_current_designation(world):
         _verify_focused_recap(None, world, exact.model_dump())
     _verify_focused_recap(None, world, exact.model_copy(update={"focused_recap": None}))
     _verify_focused_recap(None, world, "unavailable")
+
+
+def test_plan_document_receipt(world):
+    from application_state.agent_conversation import plan_document_edit as edits
+    from application_state.agent_conversation.document_receipt import PlanChange, PlanVersion, Change
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.plan_scene_location import SceneInsertion
+
+    original = ("<!-- dmb-playable-element:v2 kind=beat id=beat:shore beat_kind=spine -->\n"
+                "## Shore\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:light -->\n"
+                "### Beacon\n\nLight the lamp.")
+    page = pages.create_page(world_id=world, title="Crossing")
+    plan = service.create_world_plan(title="Crossing", world_id=world)
+    key = plan.work_object_id
+    service.commit_plan(str(key), original, expected_world_id=world, expected_revision=plan.object_revision)
+    conversation = uuid4()
+    insertion = SceneInsertion(original, "beat:shore", uuid4(), "Squall", "A bell rings.")
+
+    def save(before, text, *, stale=False):
+        with checked_unit_of_work() as conn:
+            receipt = edits.apply(
+                conn, before, working_copy_revision=-1 if stale else repository.get_working_copy_revision(conn, key),
+                turn_id=uuid4(), conversation_id=conversation, actor_key="owner", markdown=text, presentation=None,
+            )
+            payload = receipt.model_dump_json()
+            with pytest.raises(ValidationError):
+                Change.model_validate_json(payload)
+            return PlanChange.model_validate_json(payload)
+
+    def readback():
+        with checked_unit_of_work() as conn:
+            current = PlanVersion.locked(conn, world, key)
+            return current, current.history(conn)[0].markdown
+
+    for scope, target in [(world, page.page.work_object_id), ("other", key)]:
+        with pytest.raises(ApplicationStateConflictError), checked_unit_of_work() as conn:
+            PlanVersion.locked(conn, scope, target)
+
+    basis, text = readback()
+    assert text == original
+    with pytest.raises(ApplicationStateConflictError):
+        save(basis, insertion.render(), stale=True)
+    first = save(basis, insertion.render())
+    with pytest.raises(ApplicationStateConflictError):
+        save(basis, insertion.render())
+    current, inserted = readback()
+    assert current == first.after and inserted == insertion.render()
+    relocated = insertion.move_before(inserted, "scene:light")
+    move = save(current, relocated)
+    assert readback() == (move.after, relocated)
+    with pytest.raises(ApplicationStateConflictError), checked_unit_of_work() as conn:
+        edits.reverse(conn, first, ())
+    with checked_unit_of_work() as conn:
+        inverse = edits.reverse(conn, move, ())
+    assert readback() == (inverse.after, inserted)
+    with checked_unit_of_work() as conn:
+        restored = edits.reverse(conn, first, (move, inverse))
+    assert readback() == (restored.after, original)
+    service.autosave_plan(str(key), "Unsaved work", expected_world_id=world,
+                          expected_revision=restored.after.object_revision)
+    with pytest.raises(ApplicationStateConflictError):
+        readback()
+    assert service.snapshot_plan(str(key)).markdown == "Unsaved work"
