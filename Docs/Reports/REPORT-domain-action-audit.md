@@ -806,3 +806,11 @@ document metadata with null qualifiers, so this verifies the workflow only.
 Build reopened the corrected paragraph. Undo followed by reload restored
 the original text with the same campaign and session. Signed-in Elderwyld
 parity remains open.
+
+## When a selected action stops
+
+**Before dispatch, check the vote.** [#9183](https://github.com/Drakosfire/DungeonMindBuddy/pull/9183) shipped through [#9185 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51873200103). In the Elderwyld notes contrast above, creation won at exactly 50%. That remains a raw miss. Under the existing majority rule, the effective result is discussion. New traces explain that outcome on Action. Missing probabilities get a separate explanation. Controlled checks covered 46%, 50%, 51%, absent probabilities and a declined suggestion retaining its source read. Chromium showed the explanation once in Full flow and within Action in Step through. No historical trace was rewritten.
+
+**After selection, check availability.** [#9186](https://github.com/Drakosfire/DungeonMindBuddy/pull/9186) shipped through [#9188 activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51874871703). Previously the rejection said only “I couldn’t complete that action.” The retained operation and preview status now determine the saved reply. A late roster denial, handler removal or eligibility error returned “Combat preparation is unavailable right now. I left your World unchanged.” Each completed with a rejected transition, no roster, two original Jev calls and no new call on replay. Loss of conversation access still stops delivery.
+
+Both trees passed 28 controlled roster cases and one check of eight operation labels and three preview labels. These use disposable App data and simulated provider responses. Signed-in Build in the isolated test World reopened saved history and a completed trace after activation. Neither production failure was forced. No new Elderwyld inference, latency, token or cost comparison is claimed.
