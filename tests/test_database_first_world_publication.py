@@ -548,7 +548,9 @@ def test_first_world_replay_after_conversion_and_page_save(
             request, principal_subject="test-operator", repository=case.repository)
 
     with monkeypatch.context() as seed:
-        if not direct:
+        # An admitted source already owns a snapshot head. Use the real
+        # recovery dispatch for it, even before storage conversion.
+        if not direct and not admitted:
             seed_legacy_world(seed)
         result = confirm()
     assert result.activation_status == "active"
@@ -594,6 +596,8 @@ def test_native_first_world_reuse_rejects_role_changed_after_real_introduction(
     from dungeonmind.domain.errors import PersistenceIntegrityError
     from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
 
+    # This fixture explicitly publishes a full v1 descendant.
+    seed_legacy_world(monkeypatch)
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn, admitted=True, one_paragraph=True)
     parent_id = case.plan.source_stage.head_revision_id
     stored = case.repository.get_revision(case.plan.native_target.native_world_id, parent_id)
@@ -667,13 +671,15 @@ def test_native_first_world_lost_graph_response_recovers_one_actual_publication(
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn)
     request = NativeFirstWorldConfirmRequest.model_validate({"schema": "dmb_native_first_world_confirm_request_v1",
         "plan": case.plan.model_dump(mode="json", by_alias=True)})
-    publish = case.repository.publish_prospective_publication
+    from dungeonmind.infrastructure.postgres.record_first_publication import PostgresFirstPublicationRepository
+
+    publish = PostgresFirstPublicationRepository.publish_prospective_publication
     calls = []
     def lose_response(*args, **kwargs):
         result = publish(*args, **kwargs)
         calls.append(result.publication_receipt.published_revision_id)
         raise RuntimeError("injected response lost after durable graph commit")
-    monkeypatch.setattr(case.repository, "publish_prospective_publication", lose_response)
+    monkeypatch.setattr(PostgresFirstPublicationRepository, "publish_prospective_publication", lose_response)
     result = case.native.confirm_native_first_world(request, principal_subject="test-operator", repository=case.repository)
     assert result.outcome == "initialized" and result.activation_status == "active"
     assert calls == [result.committed_revision_id]
@@ -836,6 +842,8 @@ def test_native_first_world_stale_unapplied_review_refuses_without_core_or_app_m
     from application_state.world_catalog import service as catalog
     from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
 
+    # This fixture explicitly publishes a full v1 descendant.
+    seed_legacy_world(monkeypatch)
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn, admitted=True)
     space = case.plan.native_target.native_world_id
     if changed == "run":
@@ -1080,6 +1088,8 @@ def test_original_signed_first_world_recovery_after_profile4_descendant(
     from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
     from apps.live_control_server.models.native_first_world_publication import NativeFirstWorldConfirmRequest
 
+    # This fixture explicitly publishes a full v1 descendant.
+    seed_legacy_world(monkeypatch)
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn)
     assert case.plan.target_profile_ref.profile_revision == '2'
     request = NativeFirstWorldConfirmRequest.model_validate({

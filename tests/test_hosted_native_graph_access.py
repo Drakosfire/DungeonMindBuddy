@@ -786,6 +786,7 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, appl
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: repository)
 
@@ -879,6 +880,7 @@ def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activatio
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(source, "_repository", lambda: repository)
     original = source._ensure_native_source_space
     def revoke_after_genesis(*args, **kwargs):
@@ -942,6 +944,7 @@ def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, app
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(source, "_repository", lambda: repository)
     source._ensure_native_source_space(repository, "managed", reserved.native_world_id)
     text = "A lantern lights the bridge."
@@ -985,6 +988,7 @@ def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypa
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(source, "_repository", lambda: repository)
     source._ensure_native_source_space(repository, "managed", reserved.native_world_id)
     root = repository.get_revision(reserved.native_world_id, repository.get_head(reserved.native_world_id).head_revision_id)
@@ -1015,6 +1019,7 @@ def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeyp
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(source, "_repository", lambda: repository)
     original = source._ensure_native_source_space
     def change_reservation(*args, **kwargs):
