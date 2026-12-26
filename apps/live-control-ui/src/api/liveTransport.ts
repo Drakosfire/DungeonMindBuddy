@@ -988,7 +988,12 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     return (method === "GET" && init?.body == null)
       || (method === "PUT" && !!requestBodyRecord(init?.body));
   }
-  if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/drafts\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(path)) {
+  if (/^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/conversations\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/drafts\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(base)) {
+    if (path !== base) {
+      const query = path.slice(base.length);
+      const number = Number(new URLSearchParams(query).get("draft_number"));
+      if (!Number.isSafeInteger(number) || number < 1 || number > 128 || query !== `?draft_number=${number}`) return false;
+    }
     return (method === "GET" && init?.body == null)
       || (method === "PUT" && !!requestBodyRecord(init?.body));
   }
