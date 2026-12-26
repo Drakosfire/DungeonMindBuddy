@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from application_state.content import page_presentation as presentation
 from application_state.content.document_outline import DocumentOutline
+from .document_move import InsertedBlocks
 from application_state.content.markdown_source_blocks import placement_spans
 
 
@@ -197,3 +198,14 @@ class NewSection(Patch):
                 or any(s.depth <= depth for s in added[1:])):
             raise ValueError("New section did not retain its intended hierarchy")
         return updated, None
+
+
+class MovePatch(Patch):
+    operation: Literal["move_previous_before"]
+    insertion: InsertedBlocks
+    section_id: str
+
+    def apply(self, markdown, layout):
+        if layout is not None or self.original or self.replacement or self.target != "previous":
+            raise ValueError("Expected an exact previous insertion")
+        return self.insertion.move_before(markdown, self.section_id), None

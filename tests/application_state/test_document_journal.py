@@ -26,7 +26,7 @@ def test_registered_document_owner():
     assert catalog.CAPABILITIES[journal.WRITE] is catalog.DOCUMENT
 
 
-def prepare(monkeypatch, scope, document, replacement, previous=None, *, reply=None):
+def prepare(monkeypatch, scope, document, replacement, previous=None, *, reply=None, draft_text=None):
     principal = access.HostedOwnerGraphPrincipal(role="gm", auth_method="hosted_owner",
         managed_world_id=scope, dms_subject="gm", subject="hosted_dms:gm")
 
@@ -36,7 +36,9 @@ def prepare(monkeypatch, scope, document, replacement, previous=None, *, reply=N
     monkeypatch.setattr(access, "_require_world_owner", owner)
     creating = isinstance(document, journal.creation.NewPage)
     operation = journal.WRITE if creating else journal.EDIT
-    if creating:
+    if draft_text:
+        target, working, token = document, None, None
+    elif creating:
         target, working = document, None
     else:
         with unit_of_work() as conn:
@@ -49,7 +51,7 @@ def prepare(monkeypatch, scope, document, replacement, previous=None, *, reply=N
     pointer = service.get_world_pointer(scope)
     actor = actor_key(principal.subject)
     client = str(uuid4())
-    text = "Create the document." if creating else f"Correct the saved document “{target.title}”."
+    text = draft_text or ("Create the document." if creating else f"Correct the saved document “{target.title}”.")
     baseline = ConversationBaseline(expected_active_conversation_id=conversation,
         expected_pointer_revision=pointer.revision, observed_reply_id=previous.turn if previous else None)
     admission = service.admit_conversation(scope, actor, client, baseline, message=text)

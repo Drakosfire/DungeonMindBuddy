@@ -20,6 +20,8 @@ from . import plan_document_edit, scene_document, draft_journal
 from .document_receipt import Change, PlanVersion, Version, prove_restored, verify_undo
 
 if TYPE_CHECKING:
+    from .draft_command import DraftEdit
+    from .conversation_drafts import DraftVersion
     from .document_caret import InlineInsert
     from .document_destination import LiteralAppend
     from .conversation_objective import Dispatch
@@ -34,7 +36,7 @@ class Write:
     dispatch: "Dispatch"
     principal: object
     pointer_revision: int
-    target: Version | PlanVersion | creation.NewPage
+    target: "Version | PlanVersion | creation.NewPage | DraftVersion"
     working_copy_revision: int | None
     markdown: str
     presentation: pages.PagePresentation | None
@@ -44,6 +46,7 @@ class Write:
     literal: "LiteralAppend | None" = None
     card: scene_document.Insert | scene_document.Move | scene_document.FieldEdit | None = None
     caret: "InlineInsert | None" = None
+    draft: "DraftEdit | None" = None
 
 
 def verified_change(turn):
@@ -190,6 +193,12 @@ def commit(conn, turn, command, subject, reply):
 
     actor = actor_key(subject)
     target = command.target
+    from .conversation_drafts import DraftVersion
+    if isinstance(target, DraftVersion):
+        from .draft_command import commit as commit_draft
+        return commit_draft(conn, turn, command, actor, reply)
+    if command.draft is not None:
+        raise Conflict("Chat draft cannot edit a page")
     creating = isinstance(target, creation.NewPage)
     from .document_question import verify_selection
     location = verify_selection(conn, turn, command, actor)
