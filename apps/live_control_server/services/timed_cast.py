@@ -13,7 +13,7 @@ def _terms(spec):
     raw = (attack_worker.BUNDLE / "factory.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "2788ec522209a0dfa7e83f93d8ee2766eb398b11648659dd35fde2ca43f833e4"
+        != "c4182282497e07723668c243d035cf0f80ba02331abfc7248f6529e107e738d1"
     ):
         raise Conflict("Changed action factory.")
     matches = [
@@ -21,7 +21,7 @@ def _terms(spec):
         for route in json.loads(raw)["decision"]["routes"]
         if route["id"] == spec["action"]
         for step in route["steps"]
-        if step["op"] == ("grant_roll_die" if spec.get("roll_grant") else "timed_touch") and step["program"] == spec["program"]
+        if step["op"] == ("recurring_save" if spec.get("recurring") else "grant_roll_die" if spec.get("roll_grant") else "timed_touch") and step["program"] == spec["program"]
     ]
     if len(matches) != 1:
         raise Conflict("Unknown saved grant.")
