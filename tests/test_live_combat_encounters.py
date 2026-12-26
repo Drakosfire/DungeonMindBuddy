@@ -661,17 +661,14 @@ def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
     assert pools.inspect_pool(pin, operation)["remaining"] == 2
 
 
-@pytest.mark.parametrize("manual", [False, True])
-def test_authored_combat_note(application_state_dsn, manual):
+def _prepared_note(manual):
     from application_state.combat_encounters import service
-    from application_state.combat_encounters.authored_field import CombatNote, replace_note
+    from application_state.combat_encounters.authored_field import CombatNote
     from application_state.combat_encounters.manual_encounters import (
         CreateManualEncounterRequest, ManualParticipant, SaveManualEncounterRequest,
     )
     from application_state.combat_encounters.manual_profiles import ManualCombatProfile, initial_actor_values
     from application_state.combat_encounters.types import CombatEntity, CreateCombatEncounterRequest
-    from application_state.errors import ApplicationStateConflictError
-    from application_state.unit_of_work import unit_of_work
 
     if manual:
         profile = ManualCombatProfile(profile_id="watch", name="Watch", system_id="watch",
@@ -691,6 +688,17 @@ def test_authored_combat_note(application_state_dsn, manual):
     initial = service.save_encounter(world_id="watch", encounter_id=record.encounter_id,
                                     request=save(expected_revision=1, draft=record.draft))
     field = CombatNote(world_id="watch", encounter_id=record.encounter_id, participant_id="west", field="notes")
+    return initial, field
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_authored_combat_note(application_state_dsn, manual):
+    from application_state.combat_encounters import service
+    from application_state.combat_encounters.authored_field import replace_note
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import unit_of_work
+
+    initial, field = _prepared_note(manual)
     with unit_of_work(application_state_dsn) as conn:
         start, text = field.read(conn)
         assert text == "west"
@@ -712,6 +720,47 @@ def test_authored_combat_note(application_state_dsn, manual):
     with pytest.raises(RuntimeError, match="journal failure"), unit_of_work(application_state_dsn) as conn:
         replace_note(conn, last, text="uncommitted")
         raise RuntimeError("journal failure")
-    final = service.get_encounter(world_id="watch", encounter_id=record.encounter_id)
+    final = service.get_encounter(world_id="watch", encounter_id=initial.encounter_id)
     assert final.revision == initial.revision + 4
     assert final.draft == initial.draft
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_authored_combat_note_undo(application_state_dsn, manual):
+    from uuid import uuid4
+    from application_state.agent_conversation.combat_document_edit import CombatChange, apply, reverse
+    from application_state.combat_encounters.authored_field import replace_note
+    from application_state.errors import ApplicationStateConflictError as Conflict
+    from application_state.unit_of_work import unit_of_work
+
+    _, field = _prepared_note(manual)
+    owner = dict(conversation_id=uuid4(), actor_key="owner")
+    with unit_of_work(application_state_dsn) as conn:
+        before, initial = field.read(conn)
+        first = apply(conn, before, text="O’Brien\nWatch.", turn_id=uuid4(), **owner)
+    with unit_of_work(application_state_dsn) as conn:
+        second = apply(conn, first.after, text="", turn_id=uuid4(), **owner)
+        with pytest.raises(Conflict):
+            reverse(conn, first, [second])
+        assert field.read(conn) == (second.after, "")
+    with unit_of_work(application_state_dsn) as conn:
+        undo = reverse(conn, CombatChange.model_validate_json(second.model_dump_json()), [])
+        assert field.read(conn) == (undo.after, "O’Brien\nWatch.")
+    with unit_of_work(application_state_dsn) as conn:
+        for chain in ([], [undo], [second, undo.model_copy(update={"turn_id": uuid4()})],
+                      [second, undo.model_copy(update={"actor_key": "other"})]):
+            with pytest.raises(Conflict):
+                reverse(conn, first, chain)
+        restored = reverse(conn, first, [second, undo])
+        assert field.read(conn) == (restored.after, initial)
+        assert restored.after.equivalent(before)
+        edit = apply(conn, restored.after, text="Wait.", turn_id=uuid4(), **owner)
+        peer, _ = replace_note(conn, edit.after, text="Changed.")
+        back, _ = replace_note(conn, peer, text="Wait.")
+        with pytest.raises(Conflict):
+            reverse(conn, edit, [])
+        assert field.read(conn) == (back, "Wait.")
+    for patch in ({"original": "Altered"}, {"after": second.after},
+                  {"after": first.after.model_copy(update={"content_sha256": "0" * 64})}):
+        with pytest.raises(ValueError):
+            CombatChange.model_validate({**first.model_dump(), **patch})
