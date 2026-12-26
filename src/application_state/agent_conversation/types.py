@@ -29,7 +29,7 @@ from .dialogue_projection import DialogueProposal
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
 from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
-from .action_change import DocumentReversal, MarkerScene, SavedDocument, SavedDraftEdit, SavedPlayEdit
+from .action_change import DocumentReversal, MarkerScene, SavedDocument, SavedDraftEdit, SavedPlayEdit, SavedCombatEdit
 from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
@@ -7476,7 +7476,7 @@ class Turn(StrictModel):
     assistant_text: str | None
     prepared_roster: PreparedRoster | None = Field(default=None, exclude_if=lambda value: value is None)
     document_reversal: DocumentReversal | None = Field(default=None, exclude_if=lambda value: value is None)
-    saved_document: SavedDocument | SavedDraftEdit | SavedPlayEdit | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_document: SavedDocument | SavedDraftEdit | SavedPlayEdit | SavedCombatEdit | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     failure_code: str | None
