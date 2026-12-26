@@ -43,9 +43,16 @@ class CursorArguments(BaseModel):
 
 
 def eligible(adapter, turn):
-    origin = adapter.request.origin_work
-    return (turn.provenance.surface_id == "build" and placement.available(adapter)
+    origin = getattr(adapter.request, "origin_work", None)
+    return (origin is not None and turn.provenance.surface_id == "build" and placement.available(adapter)
             and not origin.text_selection and origin.work.kind == "build")
+
+
+def offer(schema, *, adventure):
+    schema["properties"]["operation"]["enum"].append("insert_at_caret")
+    schema["properties"]["target"]["enum"].append("cursor")
+    return INSTRUCTIONS + (" For cursor use destination build and leave card_title and position empty."
+                           if adventure else "")
 
 
 async def command(adapter, turn, args, context, matches):

@@ -412,9 +412,23 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 return "I couldn’t read the original selection. Select it again to retry the edit.", None
             owner._authorize(adapter, turn.world_id)
             context["selected_source"] = passage
-        edit = await create.resolve_arguments(action, context, instructions=_INSTRUCTIONS + scene.INSTRUCTIONS,
-            document_writer=adapter.budget["providerRoles"]["writer"], schema=adventure.schema(_schema()),
-            name="edit_document", effort="low", validate=lambda raw: (adventure.select(raw), {}))
+        schema = adventure.schema(_schema())
+        instructions = _INSTRUCTIONS + scene.INSTRUCTIONS
+        allow_cursor = bool(adventure.previous and caret.eligible(adapter, turn))
+        if allow_cursor:
+            instructions += caret.offer(schema, adventure=True)
+
+        def scene_arguments(raw):
+            choice = adventure.select(raw)
+            if allow_cursor and isinstance(choice, dict) and choice.get("target") == "cursor":
+                return caret.CursorArguments.model_validate(choice), {}
+            return choice, {}
+
+        edit = await create.resolve_arguments(action, context, instructions=instructions,
+            document_writer=adapter.budget["providerRoles"]["writer"], schema=schema,
+            name="edit_document", effort="low", validate=scene_arguments)
+        if isinstance(edit, caret.CursorArguments):
+            return await caret.command(adapter, turn, edit, context, _matches_destination)
         if not isinstance(edit, (scene.cards.Insert, scene.cards.Move)):
             return "Which Adventure card should I use?", None
         return adventure.command(turn, actor, observed, edit)
@@ -511,20 +525,18 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if selected and not adventure:
             instructions += " The supplied document is the only edit target."
 
-        allow_cursor = (not adventure and decision is None and not pending and caret.eligible(adapter, turn)
+        allow_cursor = (decision is None and not pending and caret.eligible(adapter, turn)
                         and (kind == "previous" or str(page.document_id) == origin.work.object_id))
         if allow_cursor:
-            schema["properties"]["operation"]["enum"].append("insert_at_caret")
-            schema["properties"]["target"]["enum"].append("cursor")
-            instructions += caret.INSTRUCTIONS
+            instructions += caret.offer(schema, adventure=bool(adventure))
 
         def validate(raw):
-            if allow_cursor and raw.get("target") == "cursor":
-                return caret.CursorArguments.model_validate(raw), {}
             if adventure:
                 raw = adventure.select(raw)
                 if not isinstance(raw, dict):
                     return raw, {}
+            if allow_cursor and raw.get("target") == "cursor":
+                return caret.CursorArguments.model_validate(raw), {}
             return _resolve_edit(raw, source.markdown, spans, contract=contract,
                                  outline=outline, insertion=insertion), {}
 
