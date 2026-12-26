@@ -23,6 +23,7 @@
       "tests/test_character_interpretation.py",
       "tests/test_visual_reader.py",
       "tests/test_right_action_domains.py",
+      "tests/test_right_action_remember.py",
       "tests/test_domain_segments.py",
       "tests/test_right_action_smoke.py",
       "tests/test_think_advice.py",
