@@ -95,8 +95,12 @@ class AtomicEffect:
     command_type: type
     commit: Callable
     read_receipts: Callable
-    receipt_type: type
+    receipt_type: type | tuple[type, ...]
     history_field: str
+
+    def accepts(self, value):
+        allowed = self.receipt_type
+        return type(value) in allowed if isinstance(allowed, tuple) else type(value) is allowed
 
     def load(self, conn, world, conversation, answers):
         """One batch of authorized turn IDs. The domain verifies each historical binding."""
@@ -105,8 +109,8 @@ class AtomicEffect:
 
         saved = self.read_receipts(conn, world, conversation, MappingProxyType(answers))
         if not isinstance(saved, dict) or saved.keys() != answers.keys() or any(
-            type(item) is not self.receipt_type or item.turn_id != key or type(item.change) is not VerifiedChange
-            or self.receipt_type.model_validate(item.model_dump()) != item
+            not self.accepts(item) or item.turn_id != key or type(item.change) is not VerifiedChange
+            or type(item).model_validate(item.model_dump()) != item
             for key, item in saved.items()
         ):
             raise ApplicationStateIntegrityError("Stored action receipts differ from the admitted turns")
@@ -207,7 +211,7 @@ DOCUMENT = Capability(
     None, "Save one new standalone document in this World.", DocumentQuestion, DocumentReply, document_journal.verified_change,
     ("workspace", "build", "plan", "play"),
     atomic=AtomicEffect(document_journal.Write, document_journal.commit, document_journal.read_receipts,
-                        document_journal.SavedDocument, "saved_document"),
+                        (document_journal.SavedDocument, document_journal.SavedDraftEdit), "saved_document"),
 )
 
 EDIT_DOCUMENT = Capability(
