@@ -1892,3 +1892,47 @@ def test_domain_ballot_limits_document_wording_to_world_creation(session, availa
     assert ballot.parent.domain_menu == expected
     question, = ballot._world_request.questions
     assert ("new document" in question.option_descriptions["make"]) == (expected == "document_v4")
+
+
+@pytest.mark.parametrize("domain", ["make", "change", "imagine"])
+def test_cursor_menu_preserves_authority_history_and_replay(domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    source, _, _ = _domain_pair()
+    source = source.model_copy(update=dict(
+        saved_origin="build", draft_origin="build", suggestion_origin="build",
+        question="Insert this at my cursor.", capabilities=("write_document", "edit_document")))
+    def ballot(version):
+        parent = source.model_copy(update={"domain_menu": version})
+        parent = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+        decision = prepare_domain_v1(prepare_decision(parent), menu=version)
+        q, = decision.questions
+        wire = json.dumps(dict(model=decision.model, state=decision.state, questions={
+            "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})).encode()
+        vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
+        response = result(answers={"domain": vote}).model_dump_json()
+        link = bind_domain_v1(parent, wire, response)
+        action = parent.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return parent, decision, wire, response, prepare_action_v1(action, link)
+
+    old, original, previous, response, before = ballot("document_v4")
+    new, revised, current, _, after = ballot("placement_v5")
+    assert original.state == revised.state and before.state == after.state
+    a, b = original.questions[0], revised.questions[0]
+    assert {k for k in a.options if a.option_descriptions[k] != b.option_descriptions[k]} == {"change"}
+    assert "cursor" in b.option_descriptions["change"]
+    assert before.questions[1:] == after.questions[1:]
+    x, y = before.questions[0], after.questions[0]
+    assert x.options == y.options
+    if domain == "change":
+        assert {k for k in x.options if x.option_descriptions[k] != y.option_descriptions[k]} == {
+            "edit_document", "propose_build_edit", "propose_build_edit_with_source"}
+    else:
+        assert before == after
+    with pytest.raises(ValueError):
+        bind_domain_v1(old, current, response)
+    with pytest.raises(ValueError):
+        bind_domain_v1(new, previous, response)
+    with pytest.raises(ValueError, match="Placement wording"):
+        type(new).model_validate_json(new.model_copy(update={"suggestion_origin": "plan"}).model_dump_json())
