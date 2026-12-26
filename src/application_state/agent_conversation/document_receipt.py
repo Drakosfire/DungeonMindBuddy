@@ -2,10 +2,10 @@
 
 The caller supplies receipts from locked storage, never action arguments from
 the browser. Authorization, dependent references and idempotent replay belong
-to the transaction owner. This module proves the page lineage under its lock.
+to the transaction owner. This module proves the document lineage under its lock.
 """
 from collections.abc import Iterable
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -20,7 +20,7 @@ Positive = Annotated[int, Field(strict=True, gt=0)]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
-class Version(Closed):
+class _Revision(Closed):
     world_id: str
     document_id: UUID
     object_revision: Positive
@@ -28,6 +28,29 @@ class Version(Closed):
     revision_n: Positive
     content_sha256: Digest
     title: str
+
+    def check_revision(self, revision, presentation):
+        if (revision is None or revision.world_id != self.world_id
+                or revision.work_object_id != self.document_id
+                or revision.work_revision_id != self.work_revision_id
+                or revision.revision_n != self.revision_n
+                or revision.content_sha256 != self.content_sha256
+                or sha256_utf8(revision.markdown) != self.content_sha256
+                or _presentation_hash(presentation) != self.presentation_sha256):
+            raise ApplicationStateConflictError("Document receipt does not match saved history")
+
+    def history(self, conn):
+        revision = repository.get_work_revision(conn, self.work_revision_id)
+        presentation = pages.presentation.read(conn, revision) if revision else None
+        self.check_revision(revision, presentation)
+        return revision, presentation
+
+    def equivalent(self, other):
+        counters = {"object_revision", "work_revision_id", "revision_n"}
+        return self.model_dump(exclude=counters) == other.model_dump(exclude=counters)
+
+
+class Version(_Revision):
     campaign_id: str | None
     metadata: pages.PageMetadata
     layout_writer_profile: pages.PageLayoutWriterProfile | None
@@ -53,25 +76,30 @@ class Version(Closed):
         version.check_revision(revision, saved.presentation)
         return version
 
-    def check_revision(self, revision, presentation):
-        if (revision is None or revision.world_id != self.world_id
-                or revision.work_object_id != self.document_id
-                or revision.work_revision_id != self.work_revision_id
-                or revision.revision_n != self.revision_n
-                or revision.content_sha256 != self.content_sha256
-                or sha256_utf8(revision.markdown) != self.content_sha256
-                or _presentation_hash(presentation) != self.presentation_sha256):
-            raise ApplicationStateConflictError("Document receipt does not match saved history")
 
-    def history(self, conn):
-        revision = repository.get_work_revision(conn, self.work_revision_id)
-        presentation = pages.presentation.read(conn, revision) if revision else None
-        self.check_revision(revision, presentation)
-        return revision, presentation
+class PlanVersion(_Revision):
+    """World Adventure only. Never reinterpret a Build receipt as a Plan."""
+    kind: Literal["plan"]
+    presentation_sha256: Digest | None
 
-    def equivalent(self, other):
-        counters = {"object_revision", "work_revision_id", "revision_n"}
-        return self.model_dump(exclude=counters) == other.model_dump(exclude=counters)
+    @classmethod
+    def locked(cls, conn, world_id: str, document_id: UUID):
+        obj = repository.lock_work_object(conn, document_id)
+        if (not obj or obj.kind != "plan" or obj.world_id != world_id
+                or obj.status != "active" or not obj.current_revision_id):
+            raise ApplicationStateConflictError("No active saved Adventure in this World")
+        rev = repository.get_work_revision(conn, obj.current_revision_id)
+        if not rev or repository.working_copy_differs(conn, rev):
+            raise ApplicationStateConflictError("Adventure is missing or has unsaved changes")
+        layout = pages.presentation.read(conn, rev)
+        value = cls(
+            kind="plan", world_id=world_id, document_id=document_id, title=obj.title,
+            object_revision=obj.object_revision, work_revision_id=obj.current_revision_id,
+            revision_n=rev.revision_n, content_sha256=rev.content_sha256,
+            presentation_sha256=_presentation_hash(layout),
+        )
+        value.check_revision(rev, layout)
+        return value
 
 
 def _presentation_hash(value):
@@ -87,7 +115,17 @@ class Change(Closed):
     inverse: bool
 
 
-def prove_restored(original: Change, current: Version, later: Iterable[Change]) -> None:
+class PlanChange(Closed):
+    turn_id: UUID
+    conversation_id: UUID
+    actor_key: str = Field(min_length=1)
+    before: PlanVersion
+    after: PlanVersion
+    inverse: bool
+
+
+def prove_restored(original: Change | PlanChange, current: Version | PlanVersion,
+                   later: Iterable[Change | PlanChange]) -> None:
     """Require every intervening edit to have its own exact, nested inverse."""
     conflict = "Document changed after this operation"
     if original.inverse or (original.before is None and (original.after.revision_n, original.after.object_revision) != (1, 2)):
@@ -118,17 +156,17 @@ def prove_restored(original: Change, current: Version, later: Iterable[Change]) 
 
 
 def _successor(before, after):
-    if (before.world_id != after.world_id or before.document_id != after.document_id
+    if (type(before) is not type(after) or before.world_id != after.world_id or before.document_id != after.document_id
             or before.object_revision + 1 != after.object_revision
             or before.revision_n + 1 != after.revision_n
             or before.work_revision_id == after.work_revision_id):
         raise ApplicationStateConflictError("Document revisions are not consecutive")
 
 
-def verify_undo(conn, original: Change, later: Iterable[Change]):
+def verify_undo(conn, original: Change | PlanChange, later: Iterable[Change | PlanChange]):
     """Return exact prior content and layout, or None for a creation to archive."""
     target = original.after
-    current = Version.locked(conn, target.world_id, target.document_id)
+    current = type(target).locked(conn, target.world_id, target.document_id)
     chain = tuple(later)
     prove_restored(original, current, chain)
     target.history(conn)
