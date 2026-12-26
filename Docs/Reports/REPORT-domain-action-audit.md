@@ -330,6 +330,27 @@ arms. The reader passed 47 focused checks and activation passed 49. These
 checks establish request contents and replay. Live answer quality, elapsed
 time, tokens, cost and signed-in behavior remain unverified.
 
+### Build with a captured cursor
+
+A second controlled comparison used the Build editor capture of the same
+Session 31 text. The editor added one terminal newline (11,759 characters)
+and recorded position 6,226. The harness preserved editor JSON, draft,
+cursor and end offer, binding them to the disposable fixture identity.
+The simulated placement provider answered all 13 offered questions.
+The initial single-answer simulator could not exercise this path.
+
+| Writer request | Reader #9197 | Activation #9198 |
+| --- | ---: | ---: |
+| Append | 5,789 bytes | 16,387 bytes |
+| Insert at cursor | 5,333 bytes | 17,157 bytes |
+
+The cursor request preserved both 360-character anchors exactly. The
+20 characters on each side joined at one unique location in the page.
+Activation also supplied the exact complete draft for both operations.
+Only the two initial writer requests changed across 14 matched calls.
+Both Home follow-ups were byte-identical between arms. No live model
+quality, billing, latency or deployed behavior is established here.
+
 ### Row 17 · Fresh World and legacy Index
 
 At `7ed99ff35fc`, validate fresh World requests with null primary work,
