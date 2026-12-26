@@ -2736,7 +2736,7 @@ def test_create_peer_normalized_heading_question():
     assert "Coast" in prompt and "Plains" in prompt and "create" not in prompt
 
 
-@pytest.mark.parametrize("mode", ["heading", "paragraph", "unrelated", "same_parent"])
+@pytest.mark.parametrize("mode", ["heading", "paragraph", "unrelated", "same_parent", "substring", "preamble"])
 def test_location_answer_without_model_label(chat, mode):
     source = "## Coast\n\nFog.\n\n## Inland\n\nFog."
     message = "Insert a clue after “Fog.” in Mirathorn."
@@ -2745,6 +2745,11 @@ def test_location_answer_without_model_label(chat, mode):
         message = "Add a clue to Encounters in Mirathorn."
     if mode == "unrelated":
         message = "Add a clue to Mirathorn."
+    if mode == "substring":
+        source = source.replace("Fog.", "### Act")
+        message = "Add a clue to Actors in Mirathorn."
+    if mode == "preamble":
+        source = "Fog.\n\n" + source
     if mode == "same_parent":
         source = "## Coast\n\nFog.\n\nFog."
     chat.save(source)
