@@ -94,7 +94,8 @@ def completion_for(context, execution, opening, result):
             raise ValueError("An unresolved request cannot return matches")
     elif opening.inventory_query is not None and (opening.inventory_query != result.query or not result.results):
         raise ValueError("Inventory result differs from the admitted arguments")
-    if opening.world_action == "find" and not result.query.terms and result.results:
+    if opening.inventory_query != "clarify" and (
+            (opening.world_action == "find" and not result.query.terms) != (not result.results)):
         raise ValueError("Missing or unrequested inventory results")
     return SurfaceNativeCompletionV1(
         surface_id=execution.policy.action.intent.surface_id, context_receipt_sha256=context.context_receipt_sha256,
