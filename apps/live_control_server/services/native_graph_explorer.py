@@ -316,6 +316,13 @@ def _edge_label(predicate: str) -> str:
     return predicate.removeprefix("dungeonbuddy.custom:").rsplit(":", 1)[-1]
 
 
+def _display_name(entity_id: str, names: set[str]) -> str:
+    if len(names) == 1:
+        return next(iter(names))
+    label = "Multiple recorded names" if names else "Unnamed object"
+    return f"{label} · {entity_id[-8:]}"
+
+
 def _node_kind(terms: set[str]) -> str:
     if terms == {"dnd5e:npc"}:
         return "person"
@@ -401,14 +408,12 @@ def _project_graph(
             class_rows = classifications.get(entity_id, ())
             entity_names = {row.value.value for row in name_rows}
             entity_terms = {row.value.term for row in class_rows}
+            name = _display_name(entity_id, entity_names)
             if len(entity_names) == 1:
-                name = next(iter(entity_names))
                 represented_assertion_ids.update(row.assertion_id for row in name_rows)
             elif not entity_names:
-                name = f"Unnamed object · {entity_id[-8:]}"
                 reason_codes.add("entity_name_missing")
             else:
-                name = f"Multiple recorded names · {entity_id[-8:]}"
                 reason_codes.add("entity_name_conflict")
             if len(entity_terms) == 1:
                 represented_assertion_ids.update(row.assertion_id for row in class_rows)
@@ -555,77 +560,151 @@ def _graph_envelope(
     return envelope
 
 
-def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: str,
-                      *, if_changed_from: tuple[str, int, str] | None = None) -> dict | None:
+def _name_groups(pairs):
+    grouped = defaultdict(set)
+    for subject, value in pairs:
+        grouped[subject].add(value)
+    return grouped
+
+
+def _namesakes(pairs):
+    matching = defaultdict(set)
+    for subject, alias in pairs:
+        matching[alias.casefold().removeprefix("the ")].add(subject)
+    return frozenset(
+        subject for group in matching.values() if len(group) > 1 for subject in group
+    )
+
+
+def _action_nodes(aliases, kinds, summaries):
+    names = _name_groups(aliases)
+    terms = _name_groups(kinds)
+    details = defaultdict(set)
+    for subject, value in summaries:
+        if (
+            isinstance(value, str)
+            and value.strip()
+            and not value.lstrip().startswith(("{", "["))
+        ):
+            details[subject].add(" ".join(value.split())[:200])
+    return [
+        dict(
+            id=key,
+            kind=_node_kind(terms[key]),
+            presentation=dict(
+                recorded_names=sorted(values),
+                **(
+                    {"detail": next(iter(details[key]))}
+                    if len(details[key]) == 1
+                    else {}
+                ),
+            ),
+        )
+        for key, values in names.items()
+    ]
+
+
+def _snapshot_action_nodes(read, message):
+    index = read.parsed
+
+    # A raw match can nominate a fact for admission, never supply a name.
+    def words(text):
+        return set(re.findall(r"\w+|[^\w\s]", text.casefold()))
+
+    requested = words(message)
+    candidates = []
+    for key in index.lookup_predicate_assertions("dnd5e:name"):
+        value = index.get_assertion(key).value
+        if (
+            value.kind == "literal"
+            and isinstance(value.value, str)
+            and not requested.isdisjoint(words(value.value))
+        ):
+            candidates.append(key)
+
+    def admitted_rows(keys):
+        if keys:
+            admission, _ = read.evaluate_candidates(tuple(sorted(keys)))
+            for key in admission.admitted_assertion_ids:
+                yield index.get_assertion(key)
+
+    aliases = [
+        (row.subject_entity_id, row.value.value) for row in admitted_rows(candidates)
+    ]
+    classes = [
+        row.assertion_id
+        for subject in _name_groups(aliases)
+        for row in index.get_subject_assertions(subject)
+        if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"
+    ]
+    terms = [(row.subject_entity_id, row.value.term) for row in admitted_rows(classes)]
+    summaries = [
+        row.assertion_id
+        for subject in _namesakes(aliases)
+        for row in index.get_subject_assertions(subject)
+        if row.predicate == "dnd5e:summary" and row.value.kind == "literal"
+    ]
+    return _action_nodes(
+        aliases,
+        terms,
+        ((row.subject_entity_id, row.value.value) for row in admitted_rows(summaries)),
+    )
+
+
+def action_candidates(
+    world_id: str,
+    principal: NativeGraphPrincipal,
+    message: str,
+    *,
+    if_changed_from: tuple[str, int, str] | None = None,
+) -> dict | None:
     """Use uncapped native witnesses. Ranked top-k hits cannot establish unique names."""
     _require_gm(principal)
     _require_access(principal, world_id)
     bound = _resolve_binding(world_id)
+    from . import native_graph_record_admission as admission
+
     try:
-        admitted, read, _, pin, profile = native_graph_inspection._pinned(
-            InspectionScope(managed_world_id=world_id), principal,
-            parsed_cache=native_graph_inspection._shared_parsed_cache)
-        if admitted != bound:
-            raise ValueError("World binding changed")
-        if if_changed_from == (pin.native_world_id, pin.binding_version, pin.revision_id):
-            _assert_binding(bound, principal, authorize_after_read=True)
-            return None
-        index = read.parsed
-        # Core's lexical tokens are ASCII only. Compare casefolded words in the
-        # name predicate index so Straße and Strasse share candidates. A raw
-        # witness can only nominate a fact for admission, never supply a name.
-        def words(text):
-            return set(re.findall(r"\w+|[^\w\s]", text.casefold()))
-
-        requested = words(message)
-        candidates = []
-        for key in index.lookup_predicate_assertions("dnd5e:name"):
-            value = index.get_assertion(key).value
-            if (value.kind == "literal" and isinstance(value.value, str)
-                    and not requested.isdisjoint(words(value.value))):
-                candidates.append(key)
-
-        def admitted_rows(keys):
-            if keys:
-                admission, _ = read.evaluate_candidates(tuple(sorted(keys)))
-                for key in admission.admitted_assertion_ids:
-                    yield index.get_assertion(key)
-
-        names = defaultdict(set)
-        for row in admitted_rows(candidates):
-            names[row.subject_entity_id].add(row.value.value)
-        # Only fetch kinds for admitted matches. No neighboring edges, full
-        # object reads or unrelated evidence are needed for an action offer.
-        classes = [row.assertion_id for subject in names for row in index.get_subject_assertions(subject)
-                   if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"]
-        terms = defaultdict(set)
-        for row in admitted_rows(classes):
-            terms[row.subject_entity_id].add(row.value.term)
-        # Only namesakes need a discriminator. Use admitted direct facts at
-        # this same pin. Never send serialized source statements to a model.
-        matching = defaultdict(set)
-        for subject, aliases in names.items():
-            for alias in aliases:
-                matching[alias.casefold().removeprefix("the ")].add(subject)
-        tied = {subject for group in matching.values() if len(group) > 1 for subject in group}
-        summaries = [row.assertion_id for subject in tied for row in index.get_subject_assertions(subject)
-                     if row.predicate == "dnd5e:summary" and row.value.kind == "literal"]
-        details = defaultdict(set)
-        for row in admitted_rows(summaries):
-            value = row.value.value
-            if isinstance(value, str) and value.strip() and not value.lstrip().startswith(("{", "[")):
-                details[row.subject_entity_id].add(" ".join(value.split())[:200])
-        nodes = [dict(id=key, kind=_node_kind(terms[key]), presentation=dict(recorded_names=sorted(aliases),
-                      **({"detail": next(iter(details[key]))} if len(details[key]) == 1 else {})))
-                 for key, aliases in names.items()]
+        context = admission.record_name_scope(bound, principal)
+        if context is not None:
+            head, profile = context.head, context.profile
+            revision = head.revision_id
+            # A repeated hint carries only a revision. Source withdrawal can
+            # hide its fixed endpoint without advancing that revision.
+            matches = admission.action_matches(
+                context, bound, principal, message, _namesakes
+            )
+            nodes = _action_nodes(matches.names, matches.terms, matches.details)
+        else:
+            admitted, read, _, pin, profile = native_graph_inspection._pinned(
+                InspectionScope(managed_world_id=world_id),
+                principal,
+                parsed_cache=native_graph_inspection._shared_parsed_cache,
+            )
+            if admitted != bound:
+                raise ValueError("World binding changed")
+            revision = pin.revision_id
+            if if_changed_from == (pin.native_world_id, pin.binding_version, revision):
+                return None
+            nodes = _snapshot_action_nodes(read, message)
     except NativeGraphExplorerError:
         raise
     except Exception as exc:
-        raise NativeGraphExplorerError("native_graph_unavailable", "Graph name lookup unavailable.", 503) from exc
-    _assert_binding(bound, principal, authorize_after_read=True)
-    return dict(native_world_id=pin.native_world_id, binding_version=pin.binding_version,
-                graph=dict(nodes=nodes, revision_id=pin.revision_id, capabilities=_profile_capabilities(profile),
-                           completeness=dict(status="complete")))
+        raise NativeGraphExplorerError(
+            "native_graph_unavailable", "Graph name lookup unavailable.", 503
+        ) from exc
+    finally:
+        _assert_binding(bound, principal, authorize_after_read=True)
+    return dict(
+        native_world_id=bound["native_world_id"],
+        binding_version=bound["binding_version"],
+        graph=dict(
+            nodes=nodes,
+            revision_id=revision,
+            capabilities=_profile_capabilities(profile),
+            completeness=dict(status="complete"),
+        ),
+    )
 
 
 def graph(
@@ -1301,6 +1380,28 @@ class AdmittedGraphCreation:
     name: str
 
 
+@dataclass(frozen=True)
+class AdmittedGraphConnection:
+    """Conversation receipt for a visible edge at its original revision."""
+
+    source_id: str
+    assertion_id: str
+    source_name: str
+    predicate: str
+    target_name: str
+
+
+@dataclass(frozen=True)
+class AdmittedGraphConnectedCreation:
+    """Conversation result for both visible records with their current display names."""
+
+    node_id: str
+    assertion_id: str
+    source_name: str
+    predicate: str
+    target_name: str
+
+
 def _operation_lookup(
     record: dict[str, Any],
     bound: dict[str, Any],
@@ -1542,12 +1643,19 @@ def prepare(
 
             # An earlier admission may itself have advanced the requested head.
             # Never route an existing snapshot review to the record writer.
-            if type(request) in (NativeGraphExplorerCreateRequest, NativeGraphExplorerConnectRequest) and (
+            if type(request) in (
+                NativeGraphExplorerCreateRequest,
+                NativeGraphExplorerConnectRequest,
+                NativeGraphExplorerCreateAndConnectRequest,
+                ChainedCreation,
+            ) and (
                 record is None or (record["prepared"] is None and record["status"] in ("reserved", "unknown"))
             ):
                 from .native_graph_record_commit import try_prepare_change
 
-                response = try_prepare_change(request, bound, principal, store, dispatch)
+                response = try_prepare_change(
+                    request, bound, principal, store, dispatch, receipt_only=receipt_only
+                )
                 if response is not None:
                     return response
 
@@ -1964,8 +2072,16 @@ def connection_from_receipt(identity, principal, *, created, assertion):
                 raise NativeGraphExplorerError("binding_changed", "Original Graph save unavailable.", 409)
             request = ChainedCreation.model_validate(record["request"])
             result = record["committed"]
-            if (request.operation_id != identity.operation_id or request.managed_world_id != identity.managed_world_id
-                    or result["created_node_id"] != created or result["assertion_id"] != assertion):
+            if request.operation_id != identity.operation_id or request.managed_world_id != identity.managed_world_id:
+                raise NativeGraphExplorerError("receipt_changed", "Original Graph receipt unavailable.", 409)
+            if _record_review(record):
+                # Reopen the sealed source and verify both committed results.
+                # The next target stays bound to the journal, never a new lookup.
+                original = _operation_lookup(record, bound, principal, store, receipt_only=True)
+                pair = original.get("connected_creation")
+                if pair is None or (pair.node_id, pair.assertion_id) != (created, assertion):
+                    raise NativeGraphExplorerError("receipt_changed", "Original Graph receipt unavailable.", 409)
+            elif result["created_node_id"] != created or result["assertion_id"] != assertion:
                 raise NativeGraphExplorerError("receipt_changed", "Original Graph receipt unavailable.", 409)
             return NativeGraphExplorerConnectRequest(
                 managed_world_id=identity.managed_world_id, native_world_id=bound["native_world_id"],

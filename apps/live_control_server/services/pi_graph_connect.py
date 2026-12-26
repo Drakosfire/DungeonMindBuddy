@@ -444,8 +444,7 @@ class GraphAction:
         command = getattr(self, "command", None)
         dispatch = getattr(command, "dispatch", None)
         options = {"dispatch": dispatch} if dispatch else {}
-        if self.name == ADD.key:
-            options["receipt_only"] = True
+        options.update(_receipt_options(self.name))
         prepared = explorer.prepare(request, self.principal, **options)
         status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name)
         record_action(self.observe, self.identity, status, reply, tool=self.name)
@@ -549,7 +548,9 @@ class GraphConnect(GraphAction):
             if hits is not None:
                 return self.stop(refresh_choices(command, current["graph"], hits))
             revision = current["graph"]["revision_id"]
-            if changed and revision == pending.revision_id and pending.searched_before(command.message):
+            # Record Worlds re-admit the fixed name even on a repeated hint.
+            # Once verified, keep the previous no-match without another search.
+            if revision == pending.revision_id and pending.searched_before(command.message):
                 return self.stop(ask_identity(pending.searched(command.turn_id, command.message, (), revision)))
             # Inspect already admitted every name matching the hint. A broad
             # surname search can truncate even when the exact records are here.
@@ -1074,7 +1075,8 @@ class DependentConnection(GraphAction):
         try:
             status, reply = await super().invoke(call)
         except explorer.NativeGraphExplorerError as exc:
-            if exc.status >= 500 or exc.status in (408, 429):
+            # A binding change or access denial can follow the actual commit.
+            if isinstance(exc, explorer.NativeGraphOutcomeUnverified) or exc.status >= 500 or exc.status in (408, 429):
                 from .conversation_graph_write import GraphWriteUnverified
                 record_action(self.observe, self.identity, "unknown", tool=self.name)
                 raise GraphWriteUnverified("The additional connection needs verification.") from exc
@@ -1131,9 +1133,15 @@ class RejectedWrite(str):
     """Terminal journal rejection, distinct from a commit with hidden links."""
 
 
+def _receipt_options(tool):
+    if tool in (ADD.key, CONNECT.key, CREATE_CONNECTED.key):
+        return {"receipt_only": True}
+    return {}
+
+
 def finish(result, identity, principal, renew, observe, tool):
     from .conversation_graph_write import GraphWriteUnverified, committed_reply
-    options = {"receipt_only": True} if tool == ADD.key else {}
+    options = _receipt_options(tool)
     if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
         renew()
         result = explorer.confirm(identity, principal, **options)
@@ -1154,7 +1162,7 @@ def finish(result, identity, principal, renew, observe, tool):
 
 def reconcile(identity, principal, kind, tool, renew, observe, **checks):
     """Every step resumes from its own journal. Only a missing step may start."""
-    options = {"receipt_only": True} if tool == ADD.key else {}
+    options = _receipt_options(tool)
     result = explorer.operation(identity, principal, resume=True, **options, **checks)
     chained = result.get("has_dependent_connection") is True
     if result.get("recovery_action") == "retry_prepare":

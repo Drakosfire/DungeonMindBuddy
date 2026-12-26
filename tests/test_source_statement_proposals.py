@@ -1449,6 +1449,106 @@ def test_original_proposal_review_with_extension_proof(
         assert retained["raw_output"] == original_raw and len(wire.requests) == 1
 
 
+def test_recovered_review_requires_exact_proof_on_replay(extension_lane, monkeypatch):
+    from tests.test_source_statements import commit, extension_request, extension_selection
+
+    lane = extension_lane
+    wire = Wire()
+    with client(monkeypatch, wire) as api:
+        req, record = produce(api, lane)
+        extra = source_statements.extend_source_evidence(extension_request(lane), GM)["receipt"]
+        lane.selection = extension_selection(lane, extra)
+        _, saved = commit(lane)
+        body = review_body(lane, record)
+        response = api.post(review_url(req), json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["prepared_packet"] == {**saved, "recovered": True}
+        assert api.post(review_url(req), json=body).json() == response.json()
+
+        # A decision from a prior implementation may have valid individual
+        # digests but disagree about which evidence was actually confirmed.
+        stored = service.store.read(req.operation_id, GM.subject, req.managed_world_id)
+        review, = stored["reviews"]
+        packet = review["prepared_packet"]
+        packet["result"]["bundle"]["payload"]["proof"]["evidence_ref_id"] = "other"
+        review["packet_digest"] = service.digest(packet)
+        monkeypatch.setattr(service.store, "read", lambda *_: stored)
+        for refused in (api.get(url(req)), api.post(review_url(req), json=body)):
+            assert refused.status_code == 409 and "another evidence proof" in refused.text
+            assert lane.selection.meaning not in refused.text
+        assert len(wire.requests) == 1
+
+
+@pytest.mark.parametrize("competing_save", ["before_review", "before_confirmation"])
+def test_recovery_cannot_store_another_admission_for_the_same_document(
+    extension_lane, application_state_dsn, monkeypatch, competing_save
+):
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from graph_memory.vnext.domain_runtime import (
+        GM_LABEL, dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_world_domain_contract,
+    )
+    from tests.test_source_statements import commit, extension_request, extension_selection
+
+    lane = extension_lane
+    space = lane.world.world_id
+    first = lane.selection
+    root = lane.repo.get_native_source_admission_receipt(space, first.source_admission_id)
+    extra = source_statements.extend_source_evidence(extension_request(lane), GM)["receipt"]
+    competing = extension_selection(lane, extra)
+    if competing_save == "before_review":
+        lane.selection = competing
+        commit(lane)
+
+    # A second admission preserves the document identity, bytes and meaning.
+    # A different source revision and span still require their own proof.
+    other = publish_native_text_source_evidence(
+        repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
+        semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
+        request=NativeTextSourceAdmissionV1(
+            space_id=space, admission_id="other-root",
+            expected_parent_revision_id=lane.repo.get_head(space).head_revision_id,
+            created_at=NOW, body_text=BODY, expected_body_sha256=first.source_sha256,
+            source_classification="dungeonbuddy.source:worldbuilding",
+            authority="primary", visibility={"kind": "labels_any", "labels": [GM_LABEL]},
+            origin=root.origin.model_copy(update={"revision_id": "2"}),
+            spans=[{"client_ref": "first", "evidence_role": "support", "start_byte": 0,
+                    "end_byte": first.end_byte, "expected_slice_sha256": first.clause_sha256}],
+        ),
+    )
+    lane.selection = first.model_copy(update={
+        "expected_parent_revision_id": other.published_revision_id,
+        "source_admission_id": other.admission_id, "evidence_ref_id": other.bindings[0].evidence_ref_id,
+    })
+    wire = Wire()
+    with client(monkeypatch, wire) as api:
+        req, record = produce(api, lane)
+        request = extension_request(lane).model_copy(update={"extension_id": "extension:other"})
+        added = source_statements.extend_source_evidence(request, GM)["receipt"]
+        lane.selection = extension_selection(lane, added)
+        head = lane.repo.get_head(space)
+        response = api.post(review_url(req), json=review_body(lane, record))
+        if competing_save == "before_confirmation":
+            assert response.status_code == 200, response.text
+            decision = response.json()
+            packet = decision["prepared_packet"]
+            assert packet["status"] == "prepared"
+            lane.selection = competing.model_copy(update={"expected_parent_revision_id": head.head_revision_id})
+            _, winner = commit(lane)
+            head = lane.repo.get_head(space)
+            assert head.head_revision_id == winner["result"]["receipt"]["published_revision_id"]
+            response = api.post("/api/live/source-statements/confirm", json={
+                key: packet[key] for key in ("envelope", "prepared", "token")
+            })
+            assert api.get(url(req)).json()["reviews"] == [decision]
+        else:
+            assert api.get(url(req)).json()["reviews"] == []
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "statement_receipt_invalid"
+        assert extra["extension_id"] not in response.text
+        assert lane.repo.get_head(space) == head and len(wire.requests) == 1
+
+
 def test_original_review_identity_omits_absent_extension_field(lane, application_state_dsn, monkeypatch):
     with client(monkeypatch, Wire()) as c:
         req, record = produce(c, lane)
@@ -1568,3 +1668,120 @@ def test_unavailable_sibling_refuses_before_provider_or_claim(
         assert response.status_code == 409, response.text
     assert not wire.requests
     assert store.read(req.operation_id, GM.subject, req.managed_world_id) is None
+
+
+def test_proposal_authority_uses_exact_admitted_revision(lane, monkeypatch):
+    req = request_for(lane)
+    revision = lane.repo.get_revision(
+        req.managed_world_id, req.read_revision_id
+    ).revision
+    context = source_statements._context
+
+    def admitted(*args, **kwargs):
+        pinned = context(*args, **kwargs)
+        monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("second snapshot"))
+        return pinned
+
+    monkeypatch.setattr(source_statements, "_context", admitted)
+    _, _, packet = service.source(req, GM)
+    assert packet["authority"]["domain"] == revision.domain_contract_ref.model_dump(mode="json")
+    assert packet["authority"]["profile"] == revision.semantic_profile_ref.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("failure", ["pin", "binding"])
+def test_proposal_mixed_authority_refused_before_claim(lane, monkeypatch, failure):
+    req, wire = request_for(lane), Wire()
+    context = source_statements._context
+    native = source_statements.native
+    bound = native.binding(req.managed_world_id)
+
+    def changed(*args, **kwargs):
+        read, access, domain, profile = context(*args, **kwargs)
+        if failure == "pin":
+            access = replace(access, revision_id="other")
+        else:
+            monkeypatch.setattr(native, "binding", lambda _: bound | {"binding_version": 2})
+        return read, access, domain, profile
+
+    monkeypatch.setattr(source_statements, "_context", changed)
+    with client(monkeypatch, wire) as c:
+        response = c.post("/api/live/source-statements/proposals", json=req.model_dump(mode="json"))
+    assert response.status_code == 409, response.text
+    assert not wire.requests
+    assert service.store.read(req.operation_id, GM.subject, req.managed_world_id) is None
+
+
+@pytest.mark.parametrize("fault", [None, "world", "missing", "parent", "denied"])
+def test_proposal_review_uses_only_the_verified_publication_path(lane, monkeypatch, fault):
+    from dungeonmind.application.vnext.record_revision import record_revision_id
+    from dungeonmind.infrastructure.postgres.record_lineage import PublicationLink
+
+    req = request_for(lane)
+    space = req.managed_world_id
+    revision = lane.repo.get_revision(space, req.read_revision_id).revision
+    ancestor = PublicationLink(
+        space, revision.revision_id, revision.parent_revision_id, revision.domain_contract_ref,
+        revision.semantic_profile_ref, revision.graph_payload_sha256, None,
+    )
+    digest = "a" * 64
+    selected = record_revision_id(digest)
+    link = replace(ancestor, revision_id=selected, parent_revision_id=ancestor.revision_id,
+                   record_header_sha256=digest, graph_payload_sha256=None)
+    if fault == "world":
+        link = replace(link, space_id="foreign")
+    if fault == "parent":
+        link = replace(link, parent_revision_id="foreign")
+
+    def retained(repo, world, tip, root):
+        assert (repo, world, tip, root) == (lane.repo, space, selected, revision.revision_id)
+        if fault == "denied":
+            raise PermissionError
+        return (link,) if fault == "missing" else (link, ancestor)
+
+    monkeypatch.setattr(source_statements.native, "retained_lineage", retained)
+    monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("snapshot walk"))
+    if fault:
+        with pytest.raises(ValueError):
+            service._ancestry(lane.repo, space, req.read_revision_id, selected)
+    else:
+        service._ancestry(lane.repo, space, req.read_revision_id, selected)
+
+
+@pytest.mark.parametrize("change", [None, "packet", "binding", "boolean", "float"])
+def test_review_reuses_one_extraction_and_rechecks_binding_at_save(lane, monkeypatch, change):
+    wire = Wire()
+    with client(monkeypatch, wire) as c:
+        req, record = produce(c, lane)
+        body = review_body(lane, record)
+        reads = []
+        acquire = service._acquire
+        prepare = source_statements.prepare
+        native = source_statements.native
+
+        def counted(request, principal):
+            reads.append(request.read_revision_id)
+            return acquire(request, principal)
+
+        def prepared(*args):
+            result = prepare(*args)
+            bad_versions = {"packet": 2, "boolean": True, "float": 1.0}
+            if change in bad_versions:
+                result["envelope"]["binding"]["binding_version"] = bad_versions[change]
+            if change == "binding":
+                bound = native.binding(req.managed_world_id)
+                monkeypatch.setattr(native, "binding", lambda _: bound | {"binding_version": 2})
+            return result
+
+        monkeypatch.setattr(service, "_acquire", counted)
+        monkeypatch.setattr(source_statements, "prepare", prepared)
+        response = c.post(review_url(req), json=body)
+        assert reads == [req.read_revision_id]
+        assert len(wire.requests) == 1
+        stored = service.store.read(req.operation_id, GM.subject, req.managed_world_id)
+        if change:
+            assert response.status_code == 409, response.text
+            assert stored["reviews"] == []
+            assert stored["revision"] == record["revision"]
+        else:
+            assert response.status_code == 200, response.text
+            assert stored["reviews"] == [response.json()]

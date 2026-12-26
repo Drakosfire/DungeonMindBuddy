@@ -1,4 +1,4 @@
-"""Standalone Graph Add and link dispatch and reconciliation for registered record Worlds."""
+"""Graph Add and link dispatch and reconciliation for registered record Worlds."""
 
 from __future__ import annotations
 
@@ -7,11 +7,21 @@ from dataclasses import asdict
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV2
+from dungeonmind.infrastructure.postgres.record_connected import ConnectedCreation
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
-from dungeonmind.infrastructure.postgres.record_neighborhood import RecordLinkAdmission
+from dungeonmind.infrastructure.postgres.record_link_strings import (
+    read_admitted_connected_strings,
+    read_admitted_link_strings,
+)
+from dungeonmind.infrastructure.postgres.record_neighborhood import (
+    RecordConnectedAdmission,
+    RecordLinkAdmission,
+)
 from dungeonmind.infrastructure.postgres.record_object import (
+    RecordConnectedSelection,
     RecordObjectSelection,
     RecordRelationshipSelection,
+    read_admitted_connected_creation,
     read_admitted_record_object,
     read_admitted_record_relationship,
 )
@@ -35,7 +45,9 @@ from . import native_graph_record_prepare as preparation
 from . import native_graph_record_recovery as recovery
 
 
-def try_prepare_change(request, bound, principal, store, dispatch):
+def try_prepare_change(
+    request, bound, principal, store, dispatch, *, receipt_only=False
+):
     """None means use the snapshot route. Read errors never permit fallback."""
     repo = graph.native.read_repository()
     if not isinstance(repo, graph.native.GraphReadRepository):
@@ -65,7 +77,7 @@ def try_prepare_change(request, bound, principal, store, dispatch):
             bound=bound,
             dispatch=dispatch,
         )
-        if response["status"] == "already_exists":
+        if response["status"] == "already_exists" and not receipt_only:
             # Duplicate checks intentionally precede any journal reservation.
             current = graph._graph_envelope(bound, principal)
             if current["graph"][
@@ -90,8 +102,21 @@ def try_prepare_change(request, bound, principal, store, dispatch):
         graph._assert_binding(bound, principal, authorize_after_read=True)
 
 
+def _connected_intent(payload, context):
+    return ConnectedCreation(
+        payload["existing_id"],
+        graph._native_predicate(payload["predicate"], context.profile),
+        payload["new_object_end"],
+    )
+
+
 def _link_admission(payload, review, context, bound, principal):
-    ids = frozenset((payload["source_id"], payload["target_id"]))
+    connected = payload["kind"] == "create_and_connect"
+    ids = (
+        frozenset({payload["existing_id"]})
+        if connected
+        else frozenset((payload["source_id"], payload["target_id"]))
+    )
     projection = _projection(
         review, context, principal, review.expected_parent_revision_id
     )
@@ -100,6 +125,15 @@ def _link_admission(payload, review, context, bound, principal):
         graph._require_gm(principal)
         graph._assert_binding(bound, principal)
         return selected == ids and scope == projection
+
+    if connected:
+        return RecordConnectedAdmission(
+            intent=_connected_intent(payload, context),
+            request=projection,
+            domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+            source_projection=admission.project_current_document_sources,
+            authorize=authorize,
+        )
 
     def allow_links(links):
         return not any(
@@ -169,13 +203,34 @@ def _selection(context, review, saved, payload):
             graph._native_predicate(payload["predicate"], context.profile),
             payload["target_id"],
         )
-    else:
-        (created,) = saved.object_results
-        return RecordObjectSelection(
+    (created,) = saved.object_results
+    if payload["kind"] == "create_and_connect":
+        edge = _saved_edge(saved)
+        return RecordConnectedSelection(
             pin,
             created.durable_object_id,
-            frozenset(row.durable_assertion_id for row in saved.assertion_results),
+            frozenset(
+                row.durable_assertion_id
+                for row in saved.assertion_results
+                if row is not edge
+            ),
+            edge.durable_assertion_id,
+            _connected_intent(payload, context),
         )
+    return RecordObjectSelection(
+        pin,
+        created.durable_object_id,
+        frozenset(row.durable_assertion_id for row in saved.assertion_results),
+    )
+
+
+def _saved_edge(saved):
+    (edge,) = (
+        row for row in saved.assertion_results if row.semantic_role == "relationship"
+    )
+    if edge.client_op_id != "new-relationship":
+        raise ValueError("unexpected connection operation")
+    return edge
 
 
 def _source_intent(review):
@@ -192,17 +247,48 @@ def _visible(
     database, context, source, review, saved, principal, bound, revision, payload
 ):
     selection = _selection(context, review, saved, payload)
-    lookup = (
-        read_admitted_record_relationship
-        if payload["kind"] == "connect"
-        else read_admitted_record_object
-    )
     projection = _projection(review, context, principal, revision)
 
     def authorize(connection, selected, scope):
         graph._assert_binding(bound, principal)
         return selected == selection and scope == projection
 
+    if payload["kind"] in ("connect", "create_and_connect") and revision is None:
+        strings = (
+            read_admitted_connected_strings
+            if payload["kind"] == "create_and_connect"
+            else read_admitted_link_strings
+        )
+        return strings(
+            database,
+            selection=selection,
+            request=projection,
+            predicate="dnd5e:name",
+            source=source,
+            source_intent=_source_intent(review),
+            domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+            source_projection=admission.project_current_document_sources,
+            authorize=lambda connection, selected, predicate, scope: (
+                predicate == "dnd5e:name" and authorize(connection, selected, scope)
+            ),
+        )
+
+    if payload["kind"] == "create_and_connect":
+        return read_admitted_connected_creation(
+            database,
+            selection=selection,
+            request=projection,
+            source=source,
+            source_intent=_source_intent(review),
+            domain_policy=AlwaysAdmitPolicy(policy_id=DUNGEONBUDDY_POLICY_ID),
+            source_projection=admission.project_current_document_sources,
+            authorize=authorize,
+        )
+    lookup = (
+        read_admitted_record_relationship
+        if payload["kind"] == "connect"
+        else read_admitted_record_object
+    )
     return lookup(
         database,
         selection=selection,
@@ -274,6 +360,13 @@ def _committed(
             else "The change is committed, but its object isn't visible."
         )
         return result
+    relationship = labels = None
+    if record["request"]["kind"] == "create_and_connect":
+        if receipt_only:
+            labels, visible = visible, visible.result
+        relationship, visible = visible.relationship, visible.creation
+    elif receipt_only and record["request"]["kind"] == "connect":
+        labels, visible = visible, visible.relationship
     if (
         visible.space_id != bound["native_world_id"]
         or not visible.current_revision_id
@@ -292,7 +385,14 @@ def _committed(
             != graph._native_predicate(payload["predicate"], context.profile)
         ):
             raise ValueError("unexpected admitted relationship")
-        if receipt_only:
+        if labels is not None:
+            result["connection"] = graph.AdmittedGraphConnection(
+                payload["source_id"],
+                edge.assertion_id,
+                graph._display_name(payload["source_id"], set(labels.source_values)),
+                payload["predicate"],
+                graph._display_name(payload["target_id"], set(labels.target_values)),
+            )
             result["assertion_id"] = edge.assertion_id
             return result
         if not graph._existing_edge(payload, current, assertion_id=edge.assertion_id):
@@ -320,10 +420,80 @@ def _committed(
         return result
     if visible.entity_id != saved.object_results[0].durable_object_id:
         raise ValueError("unexpected admitted object")
+    if payload["kind"] == "create_and_connect":
+        return _connected_result(
+            result,
+            payload,
+            context,
+            visible,
+            relationship,
+            saved,
+            current,
+            bound,
+            principal,
+            labels,
+        )
     if receipt_only:
         result["creation"] = _creation(visible, record, saved)
     elif any(row["id"] == visible.entity_id for row in current["graph"]["nodes"]):
         result["created_node_id"] = visible.entity_id
+    return result
+
+
+def _connected_result(
+    result, payload, context, visible, edge, saved, current, bound, principal, labels
+):
+    intent = _connected_intent(payload, context)
+    created = visible.entity_id
+    source, target = (
+        (created, intent.existing_id)
+        if intent.new_object_end == "source"
+        else (intent.existing_id, created)
+    )
+    if (
+        edge.assertion_id != _saved_edge(saved).durable_assertion_id
+        or edge.subject_entity_id != source
+        or edge.value.entity_id != target
+        or edge.predicate != intent.predicate
+    ):
+        raise ValueError("unexpected connected creation relationship")
+
+    if labels is not None:
+        names = {
+            created: graph._display_name(created, set(labels.created_values)),
+            intent.existing_id: graph._display_name(
+                intent.existing_id, set(labels.existing_values)
+            ),
+        }
+        result["connected_creation"] = graph.AdmittedGraphConnectedCreation(
+            created,
+            edge.assertion_id,
+            names[source],
+            payload["predicate"],
+            names[target],
+        )
+        return result
+
+    exact = (
+        current
+        if visible.current_revision_id == saved.child_revision_id
+        else _canvas(bound, principal, revision=saved.child_revision_id)
+    )
+    directed = dict(source_id=source, target_id=target, predicate=payload["predicate"])
+    if (
+        exact["graph"]["revision_id"] == saved.child_revision_id
+        and not graph.incomplete_identity_lookup(exact["graph"])
+        and all(
+            {source, target}.issubset(row["id"] for row in canvas["graph"]["nodes"])
+            and graph._existing_edge(directed, canvas, assertion_id=edge.assertion_id)
+            for canvas in (current, exact)
+        )
+    ):
+        result.update(created_node_id=created, assertion_id=edge.assertion_id)
+    else:
+        result["message"] = (
+            "The change is committed, but the graph readback cannot safely identify its results for canvas placement."
+        )
     return result
 
 
@@ -399,11 +569,17 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
         managed_world_id=bound["managed_world_id"], operation_id=operation
     )
     graph._require_gm(principal)
-    model = (
-        graph.NativeGraphExplorerConnectRequest
-        if link
-        else graph.NativeGraphExplorerCreateRequest
-    )
+    if link:
+        model = graph.NativeGraphExplorerConnectRequest
+    elif record["request"]["kind"] == "create_and_connect":
+        model = (
+            graph.ChainedCreation
+            if "next_operation_id" in record["request"]
+            else graph.NativeGraphExplorerCreateAndConnectRequest
+        )
+    else:
+        model = graph.NativeGraphExplorerCreateRequest
+    has_endpoint = model is not graph.NativeGraphExplorerCreateRequest
     request = model.model_validate(record["request"])
     if (store.principal_subject, store.managed_world_id) != (
         principal.subject,
@@ -424,7 +600,7 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
         if confirm and status != "committed"
         else graph.native.read_repository().record_database
     )
-    if link:
+    if has_endpoint:
         # Do not require current endpoint visibility to reconcile a past save.
         _, head, domain, profile = admission._inspect_head(
             request, principal, bound, database, resuming=True
@@ -464,7 +640,7 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
     if status == "prepared" and not confirm:
         # The summary contains the endpoint IDs. The source epoch can
         # change independently of the revision after preparation.
-        if link and not preparation.link_available(
+        if has_endpoint and not preparation.link_available(
             request, review.expected_parent_revision_id, principal, bound, database
         ):
             return preparation._stale(store, operation)
@@ -474,7 +650,7 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
 
     gate = (
         _link_admission(record["request"], review, context, bound, principal)
-        if link
+        if has_endpoint
         else None
     )
     writer = _writer(database, source, review, bound, principal, link_admission=gate)
@@ -502,7 +678,7 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
                 review, principal.subject
             )
         except RecordLinkRefused:
-            if not link:
+            if not has_endpoint:
                 raise
             store.mark_rejected(
                 operation,
@@ -528,8 +704,6 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
 def resolve_change(
     record, bound, principal, store, *, confirm, resume=False, receipt_only=False
 ):
-    # Existing Connect clients, including conversation recovery, consume the
-    # exact child labels and a current canvas even when reopening a receipt.
     link = record["request"]["kind"] == "connect"
     return _resolve_checked(
         record,
@@ -538,7 +712,7 @@ def resolve_change(
         store,
         confirm=confirm,
         resume=resume,
-        receipt_only=receipt_only and not link,
+        receipt_only=receipt_only,
         link=link,
     )
 

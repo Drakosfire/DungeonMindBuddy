@@ -25,6 +25,7 @@ from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_PASSAGE_WAVES,
 )
 from dungeonmind.contracts.vnext.source import EvidenceRefV3
+from dungeonmind.infrastructure.postgres.record_head import RecordHead
 from dungeonmind.infrastructure.postgres.selective_query import RetainedSelectiveQuery
 from application_state.agent_conversation.native_statement_input import canonical, digest
 from application_state.agent_conversation.native_plan_assertions import (
@@ -51,7 +52,7 @@ _MAX_RELATIONSHIP_NAME_ENDPOINTS = 32
 class QueryContext:
     query: NativePlanQueryV1
     binding: object
-    pinned: tuple
+    pinned: tuple | RecordHead
     repository: object
     principal: object
     resolve_binding: object
@@ -841,12 +842,12 @@ def read_selected(
                 raise ValueError('Selected assertions require an assertion-capable native query')
             identities = authorization.assertion_ids
             discovered = {m.assertion_id for m in query.assertion_matches}
-            reader = partial(_read_assertions, historical_view=historical_view, reserve_transfer=reserve_transfer)
+            reader = partial(_read_assertions, principal=principal, historical_view=historical_view, reserve_transfer=reserve_transfer)
             family = "assertion"
         else:
             identities = authorization.statement_ids
             discovered = {m.statement_id for m in query.matches}
-            reader = partial(_read_statements, reserve_transfer=reserve_transfer)
+            reader = partial(_read_statements, principal=principal, reserve_transfer=reserve_transfer)
             family = "statement"
         if len(identities) != len(set(identities)) or not set(identities) <= discovered:
             raise ValueError('Selected record was not discovered by this query')
@@ -894,15 +895,18 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
         raise ValueError('Authored object was not requested by this native context')
     if context.resolve_binding(query.authority.managed_world_id) != context.binding:
         raise ValueError('Native query binding changed before authored read')
+    releases = []
     statement_reads, unavailable_statements = _read_statements(context,
-        tuple(match.statement_id for match in target.matches), matches=target.matches,
-        reserve_transfer=reserve_transfer)
+        tuple(match.statement_id for match in target.matches), matches=target.matches, principal=principal,
+        reserve_transfer=reserve_transfer, deferred=releases)
     assertion_reads, unavailable_assertions = _read_assertions(context,
         tuple(match.assertion_id for match in target.assertion_matches),
-        matches=target.assertion_matches, historical_view=historical_view, reserve_transfer=reserve_transfer)
+        matches=target.assertion_matches, principal=principal, historical_view=historical_view, reserve_transfer=reserve_transfer)
     if context.resolve_binding(query.authority.managed_world_id) != context.binding:
         raise ValueError('Native query binding changed during authored read')
     require_guest_read_access(principal, query.authority.managed_world_id)
+    # Assertions can change source authority after statement materialization.
+    _release_statements(releases)
     return AuthoredSupport(query_sha256=query.sha256, node_id=target.node_id,
         statement_reads=statement_reads, assertion_reads=assertion_reads,
         unavailable_statement_ids=unavailable_statements,
@@ -910,8 +914,40 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
         status='partial' if target.status != 'complete' or unavailable_statements or unavailable_assertions else 'complete')
 
 
-def _read_statements(context, identities, *, matches=None, measure_detail=nullcontext, reserve_transfer=None):
+def _release_statements(releases):
+    from dungeonmind.domain.errors import DungeonMindError
+    from application_state.errors import ApplicationStateError
+
+    try:
+        for records in releases:
+            records.check_release()
+    except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
+        raise ValueError("Selected statement access unavailable") from exc
+
+
+def _read_statements(context, identities, *, principal, matches=None, measure_detail=nullcontext,
+                     reserve_transfer=None, deferred=None):
+    from dungeonmind.domain.errors import DungeonMindError
+    from application_state.errors import ApplicationStateError
+
+    try:
+        reads, unavailable, releases = _selected_statements(
+            context, identities, principal, matches, measure_detail, reserve_transfer,
+        )
+    except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
+        raise ValueError("Selected statement access unavailable") from exc
+    if deferred is not None:
+        deferred.extend(releases)
+    else:
+        _release_statements(releases)
+    return reads, unavailable
+
+
+def _selected_statements(context, identities, principal, matches, measure_detail, reserve_transfer):
+    from .record_statement_read import plan_selection
+
     query, repo = context.query, context.repository
+    releases = []
     authority = query.authority
     matches = {m.statement_id: m for m in (query.matches if matches is None else matches)}
     reads, unavailable = [], []
@@ -921,20 +957,26 @@ def _read_statements(context, identities, *, matches=None, measure_detail=nullco
         match = matches[identity]
         try:
             with measure_detail("native_graph_statement_bundle"):
-                bundle = statements._bundle(repo, authority.native_world_id, authority.revision_id,
-                    match.campaign_id, identity, 'gm', pinned=context.pinned, open_passage=open_passage)
+                selected = plan_selection(context, match, principal, open_passage)
+                records = None
+                if selected is None:
+                    bundle = statements._bundle(repo, authority.native_world_id, authority.revision_id,
+                        match.campaign_id, identity, 'gm', pinned=context.pinned, open_passage=open_passage)
+                else:
+                    records, bundle = selected
+                    releases.append(records)
                 if not set(match.discovery_assertion_ids) <= set(bundle['assertion_ids']):
                     raise ValueError('Selected bundle differs from discovery witness')
             support, body_size = build_support(repo, authority.native_world_id,
                 authority.revision_id, bundle, context.pinned, with_body_size=True,
-                measure_detail=measure_detail, open_passage=open_passage)
+                measure_detail=measure_detail, open_passage=open_passage, records=records)
             with measure_detail("native_graph_read_validation"):
                 read = NativePlanStatementReadV1(support=support, source_body_bytes=body_size)
                 validate_support_authority(authority, read)
             reads.append(read)
         except statements.StatementUnavailableError:
             unavailable.append(identity)
-    return tuple(reads), tuple(unavailable)
+    return tuple(reads), tuple(unavailable), releases
 
 
 def _bounded_assertion_passages(access, support_ids, measure_detail, *, reserve_transfer=None):
@@ -999,24 +1041,37 @@ def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_d
 
 
 def _read_assertions(
-    context, identities, *, matches=None, measure_detail=nullcontext, historical_view=False,
+    context, identities, *, principal, matches=None, measure_detail=nullcontext, historical_view=False,
     reserve_transfer=None,
 ):
     query = context.query
-    authority = query.authority
     inventory = {m.assertion_id: m for m in (query.assertion_matches if matches is None else matches)}
+    if not identities:
+        return (), ()
+    materialize = partial(
+        _materialize_assertions, context, inventory, identities,
+        measure_detail=measure_detail, historical_view=historical_view, reserve_transfer=reserve_transfer,
+    )
+    if isinstance(context.pinned, RecordHead):
+        from .record_plan_history import assertion_grant
+        with assertion_grant(context, identities, principal) as selected:
+            return materialize(selected.results, selected.support)
     read_context, access, _, _ = context.pinned
-    reads, unavailable = [], []
-    # One materialization per support in this pinned child/source view. Store
-    # only frozen verified span values, never mutable Core response objects.
-    # Nothing survives this selected batch; unavailable reads/errors are not
-    # cached. Every assertion still passes its own Core and closure checks.
-    verified_spans = {}
     with measure_detail("native_graph_assertion_lookup"):
         if isinstance(read_context, RetainedSelectiveQuery):
             evidence_results = read_context.get_assertions_evidence(identities)
         else:
             evidence_results = EvidenceReadService().get_assertions_evidence(read_context, identities)
+    return materialize(evidence_results, access)
+
+
+def _materialize_assertions(
+    context, inventory, identities, evidence_results, access, *, measure_detail, historical_view, reserve_transfer,
+):
+    authority = context.query.authority
+    reads, unavailable = [], []
+    # Share frozen verified spans and a single ordered transfer across the entire grant.
+    verified_spans = {}
 
     def admitted_supports(identity, result):
         with measure_detail("native_graph_assertion_verification"):
@@ -1090,7 +1145,16 @@ def _read_assertions(
     return tuple(reads), tuple(unavailable)
 
 
-def reopen_context(query, principal):
+def reopen_settled_context(query, principal, source):
+    """Resume the saved selection alongside its independently reopened source catalog."""
+    context = reopen_context(query, principal, support_only=True)
+    if isinstance(context.pinned, RecordHead):
+        from .record_plan_history import require_recovery_source
+        require_recovery_source(context, source)
+    return context
+
+
+def reopen_context(query, principal, *, support_only=False):
     """Current access to a retained query's original R, without re-running search."""
     _require_gm(principal)
     authority = query.authority
@@ -1099,9 +1163,15 @@ def reopen_context(query, principal):
     if getattr(principal, 'managed_world_id', authority.managed_world_id) != authority.managed_world_id:
         raise ValueError('Historical native query World differs from principal World')
     bound = resolve_managed_world_binding(authority.managed_world_id)
-    if (bound.native_world_id, bound.binding_version) != (authority.native_world_id, authority.binding_version):
+    if (bound.managed_world_id, bound.native_world_id, bound.binding_version) != (
+            authority.managed_world_id, authority.native_world_id, authority.binding_version):
         raise ValueError('Historical native query binding changed')
     repo = statements.native.repository()
+    if support_only:
+        from .record_plan_history import retained_support_head
+        head = retained_support_head(repo, authority, principal)
+        if head is not None:
+            return QueryContext(query, bound, head, repo, principal, resolve_managed_world_binding)
     pinned = statements._context(repo, authority.native_world_id, authority.revision_id,
         authority.campaign_id, principal.role, scope_mode=authority.scope_mode)
     h = _query_descriptors(pinned[1], authority.native_world_id, authority.revision_id)
