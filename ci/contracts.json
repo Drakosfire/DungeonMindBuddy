@@ -313,6 +313,8 @@
       "argv": [
         "{python}", "-m", "pytest", "-q", "--tb=short", "--show-capture=no",
         "tests/test_guest_build_access.py",
+        "tests/test_guest_graph_retention.py",
+        "tests/application_state/test_guest_graph_retention_postgres.py",
         "tests/test_guest_managed_world.py",
         "tests/test_hosted_index_graph_boundary.py",
         "tests/test_index_graph.py",
