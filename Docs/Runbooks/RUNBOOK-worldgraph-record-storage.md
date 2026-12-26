@@ -1,11 +1,11 @@
 # Opening new Worlds on record storage
 
 `DMB_NEW_WORLD_GRAPH_STORAGE` selects how Buddy creates a missing graph when
-opening an empty World. It accepts `snapshots` (the transition default) and
+opening an empty World, saving the first source or confirming the first
+signed World import. It accepts `snapshots` (the transition default) and
 `records`. Unknown values stop creation. Core's stored choice governs every
 subsequent open, even if the catalog write was interrupted or the setting
-has changed. The setting does not convert existing Worlds. Source upload
-and signed first-World import can create a graph before this route runs.
+has changed. The setting does not convert existing Worlds.
 
 ## Before activation
 
@@ -23,6 +23,13 @@ World as its owner, save a page, reopen and verify the citation. Retry
 the original request after a simulated interruption. Verify one genesis
 event, the same initialization ID, and a single new record publication.
 Confirm the application refuses an unauthorized open.
+
+Also create a World by uploading a PDF, then review and confirm an event.
+For a separate World, confirm the original signed first-World import with
+both a new and a previously admitted document. The initial source stages
+store the original receipt format on records until the reviewed publication.
+After activation verify a new page save, then retry the original import.
+The original receipt must match and the page must remain at the head.
 
 ## Recovery
 

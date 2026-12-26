@@ -527,7 +527,7 @@ def _retain_bound_pdf(world_id, binding, command, raw):
 
 
 def _ensure_native_source_space(repository, world_id, native_world_id, *, authorize_world=None,
-                                genesis_guard=None, opening_empty_world=False):
+                                genesis_guard=None):
     try:
         existing_head = repository.get_head(native_world_id)
     except Exception as exc:
@@ -544,7 +544,7 @@ def _ensure_native_source_space(repository, world_id, native_world_id, *, author
                 authorize_world(world_id)
             try:
                 genesis_repository = repository
-                if opening_empty_world and config.new_world_record_storage():
+                if config.new_world_record_storage():
                     from dungeonmind.infrastructure.postgres.record_initialization import (
                         PostgresRecordGenesisRepository,
                     )
@@ -716,10 +716,27 @@ def admit_native_world_source(
             authorize_write()
 
         try:
-            receipt = records.publish_if_active(repository, request, domain, profile, check, fence)
+            # Reserved sources can still be used by a signed initial import.
+            # Keep its exact source receipt while writing evidence intervals.
+            selected = repository
+            if (sealed_world_binding.provisioning_id is not None
+                    and get_world_container(world_id).native_graph_binding.status == "provisioning"
+                    and records.metadata(repository, native_world_id, head.head_revision_id) is not None):
+                from dungeonmind.infrastructure.postgres.record_first_publication import (
+                    InitialPublication, PostgresFirstPublicationRepository,
+                )
+                initial = PostgresFirstPublicationRepository(
+                    records._database(repository),
+                    InitialPublication(native_world_id, _stable_id("dmb-world-genesis", native_world_id), admission_id),
+                )
+                if initial.accepts_source(head.head_revision_id):
+                    selected = initial
+            receipt = None
+            if selected is repository:
+                receipt = records.publish_if_active(repository, request, domain, profile, check, fence)
             if receipt is None:
                 receipt = publish_native_text_source_evidence(
-                    repository=AuthorizedTextAdmissionRepository(repository, authorize_write, fence),
+                    repository=AuthorizedTextAdmissionRepository(selected, authorize_write, fence),
                     request=request,
                     domain_contract=domain,
                     semantic_profile=profile,
