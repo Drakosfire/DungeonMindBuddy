@@ -286,13 +286,28 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### Persistent roll modifiers · H4 proven, H5 production pending
+#### Persistent roll modifiers · H4 proven, H5 live
 
-**Measured audit** · Two complete replays of 339 roots retained all 40
-previous constructions. Bless and Bane bring construction to 42 (+2),
-Hideous Laughter stays partial (1), and 296 remain held (−2). The last
-verified live count stays 39 (+0). The two additional catalog rows
-are candidates pending production and signed-in verification.
+**339-spell audit** · 40 → 42 constructed, one partial (Hideous
+Laughter), 298 → 296 held. Two deterministic replays preserved all
+40 previous programs. Live catalog actions rose from 39 to 41. Count
+distinct action IDs across catalog rows, saves (rows, recovery,
+temporary and timed) and roll_grants rows at the two deployment SHAs.
+Only Bless and Bane were added. Sleep uses a separate path.
+
+**Production proof** · After the App 0295 and Core 0052 transition,
+[reader 3bcba3dd](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51979976380)
+and [writer 1ff319a1](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51980941047)
+activated in order. Both returned readiness 200 and signed-out 401.
+In the disposable Rays encounter, the accepted level-six Cleric cast
+level-two Bless on three of four allowed targets for one slot. Reload
+preserved focus and recipients. Level-one Bane asked for two unmodified
+Charisma saves against DC 13. Only the 5 failed, the 18 passed. After
+reload only the failed recipient had the penalty and Fire Bolt requested
+Bane −d4. A fresh Bless changed 9 + 5 into a hit against AC 15 with
+a rolled +1. Cancelled before damage. Undo restored 4/4, 3/3 and 3/3
+slots and cleared the grants. Check the roster after a save timeout
+before retrying. Distinguish equal names by level and pinned revision.
 
 [Gold](https://github.com/Drakosfire/DungeonOverMind/pull/432) owns
 recipient activation on the cast. Adding it to the modifier would change
@@ -323,14 +338,12 @@ level-nine slot, replayed all failures and all successes, and checked
 a single debit and refund. The engine overlap probe lives in
 RulesEngine tests/roll_cast.py.
 
-**Release hold** · #9348 moved the original serving tip during the
-World Graph publication. The owner isolated #9350 from the live parent.
-Keep [reader #9353](https://github.com/Drakosfire/DungeonMindBuddy/pull/9353)
-then [writer #9354](https://github.com/Drakosfire/DungeonMindBuddy/pull/9354)
-on hold until the coordinated App and Core migration receipts and live
-image are confirmed. Recheck serving tip and release ownership immediately
-before merging. Verify with a disposable accepted Cleric and test slots.
-Never exercise payment or replacement on the Old Bath House party.
+**Release lesson** · Check both the configured serving tip and any
+in-flight publication immediately before merging. The original reader
+port #9348 moved the tip during World Graph publication. The owner
+isolated #9350. Only after the protected transition completed did we
+ship #9353 then #9354. The reader activation briefly returned 502 and
+timed out. Wait for the exact live receipt before another dispatch.
 
 **Original selection and verification criteria**
 
