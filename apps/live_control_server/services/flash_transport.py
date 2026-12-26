@@ -1,6 +1,15 @@
 """Single configured streaming Action call. Keep request and result on the turn ledger."""
 
 import os
+import json
+from openai import AsyncOpenAI
+from generationengine.providers.openrouter_text import OpenRouterTextProvider
+from generationengine.providers.base import (
+    TextGenerationCall,
+    TextCompleted,
+    TextFailed,
+)
+from application_state.agent_conversation.hybrid_action import OPTIONS
 from hashlib import sha256
 from types import SimpleNamespace
 from uuid import uuid4
@@ -18,38 +27,94 @@ class Prepared:
         self.body_sha256 = sha256(payload).hexdigest()
 
 
-async def decide(controller, request):
-    key = os.environ["OPENROUTER_API_KEY"]
-    prepared = Prepared(body(request))
+class Transport(httpx.AsyncHTTPTransport):
+    def __init__(self, controller, prepared):
+        super().__init__(retries=0)
+        self.controller = controller
+        self.prepared = prepared
+        self.entered = False
 
-    def record(outcome, status=None):
-        if not controller.record(
-            SimpleNamespace(request=prepared, outcome=outcome, http_status=status)
+    def record(self, outcome, status=None):
+        if not self.controller.record(
+            SimpleNamespace(request=self.prepared, outcome=outcome, http_status=status)
         ):
             raise ValueError("Missing Flash lifecycle")
 
-    async with httpx.AsyncClient(
-        transport=httpx.AsyncHTTPTransport(retries=0),
-        follow_redirects=False,
-        timeout=30,
-    ) as client:
-        outgoing = client.build_request(
+    async def handle_async_request(self, request):
+        if (
+            self.entered
+            or request.method != "POST"
+            or str(request.url) != URL
+            or json.loads(request.content) != json.loads(self.prepared.body)
+        ):
+            raise ValueError("Unexpected Flash transport")
+        self.entered = True
+        # Keep the registered B8 key order after checking the SDK's structured body.
+        headers = request.headers.copy()
+        del headers["content-length"]
+        outgoing = httpx.Request(
             "POST",
             URL,
-            headers={
-                "Authorization": "Bearer " + key,
-                "Content-Type": "application/json",
-            },
-            content=prepared.body,
+            content=self.prepared.body,
+            headers=headers,
+            extensions=request.extensions,
         )
-        if outgoing.content != prepared.body or not controller.authorize(prepared):
+        if not self.controller.authorize(self.prepared):
             raise ValueError("Flash authorization rejected")
-        record("sending")
+        self.record("sending")
         try:
-            response = await client.send(outgoing)
+            response = await super().handle_async_request(outgoing)
+            self.response = (await response.aread()).decode()
         except BaseException:
-            record("outcome_unknown")
+            self.record("outcome_unknown")
             raise
-        record("response_received", response.status_code)
-        response.raise_for_status()
-        return decode(response.content.decode())
+        self.record("response_received", response.status_code)
+        return response
+
+
+class RememberProvider(OpenRouterTextProvider):
+    def _request_kwargs(self, call, *, streaming=False):
+        kwargs = super()._request_kwargs(call, streaming=streaming)
+        kwargs["extra_body"] = {
+            "provider": OPTIONS["provider"],
+            "reasoning": OPTIONS["reasoning"],
+        }
+        kwargs["stream_options"] = OPTIONS["stream_options"]
+        return kwargs
+
+
+async def decide(controller, request):
+    prepared = Prepared(body(request))
+    data = json.loads(prepared.body)
+    fmt = data["response_format"]["json_schema"]
+    call = TextGenerationCall(
+        model=data["model"],
+        system_prompt=data["messages"][0]["content"],
+        user_prompt=data["messages"][1]["content"],
+        temperature=0,
+        reasoning_effort="none",
+        json_schema=fmt["schema"],
+        schema_name=fmt["name"],
+        max_transport_retries=0,
+        max_conformance_retries=0,
+    )
+    transport = Transport(controller, prepared)
+    async with httpx.AsyncClient(
+        transport=transport, follow_redirects=False, timeout=30
+    ) as client:
+        sdk = AsyncOpenAI(
+            api_key=os.environ["OPENROUTER_API_KEY"],
+            base_url="https://openrouter.ai/api/v1",
+            http_client=client,
+            max_retries=0,
+        )
+        provider = RememberProvider(client=sdk)
+        async for event in provider.stream(call):
+            if isinstance(event, TextCompleted):
+                result = decode(transport.response)
+                if event.final_text != result.raw:
+                    raise ValueError("Flash text differs from provider response")
+                return result
+            if isinstance(event, TextFailed):
+                raise ValueError("Flash request failed")
+    raise ValueError("Missing Flash completion")

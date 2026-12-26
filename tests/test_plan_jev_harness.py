@@ -4724,7 +4724,7 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
             sent.append(body)
             content=json.dumps(dict(selection=dict(action="search_inventory",records="both",terms=["Example"] if choice=="find" else [])))
             chunk=dict(provider="DeepInfra",model=body["model"],choices=[dict(index=0,delta=dict(content=content),finish_reason="stop")],usage=dict(prompt_tokens=200,completion_tokens=12))
-            return httpx.Response(200,request=req,text="data: "+json.dumps(chunk)+"\n\ndata: [DONE]\n")
+            return httpx.Response(200,request=req,headers={"content-type":"text/event-stream"},text="data: "+json.dumps(chunk)+"\n\ndata: [DONE]\n")
         assert not sent and body["text"]["format"]["name"] == "inventory_query"
         sent.append(body)
         state = json.loads(body["input"][0]["content"])
