@@ -17,7 +17,7 @@ import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown
 import { admitMarkdownInsertion, insertReviewedMarkdownAtAnchor, prepareReviewedMarkdownAtAnchor } from '../documentEditing/markdownInsertion';
 import {captureProseTargetCatalog,resolveProseTarget} from '../documentEditing/proseTargetCatalog';
 import {flattenPresentation,hasPresentation,hasEmptyParagraphs,hydratePresentation,presentationFingerprint,preserveRootImageInsertion,projectPresentation,type PagePresentation} from '../tiptap/pageComposer/presentation';
-import {preserveLeadingYamlFrontmatter,stripLeadingYamlFrontmatter} from '../tiptap/markdown/stripLeadingYamlFrontmatter';
+import {plainBuildMarkdown,stripLeadingYamlFrontmatter} from '../tiptap/markdown/stripLeadingYamlFrontmatter';
 import {
   applyAgentImageMove, captureAgentImageMoves, matchAgentImageMove, preservePlainReviewBlockIdentities,
   previewAgentImageMove, selectedAgentImageBlock, type CapturedAgentImageMoves,
@@ -465,7 +465,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       const afterEditorJson = JSON.stringify(result.after);
       const [editor_sha256,draft_sha256,content_sha256] = await Promise.all([
         sha256(afterEditorJson), sha256(result.body),
-        sha256(result.projection?.markdown ?? preserveLeadingYamlFrontmatter(result.savedMarkdown,result.body)),
+        sha256(result.projection?.markdown ?? plainBuildMarkdown(result.savedMarkdown,result.body)),
       ]);
       assertSame(captured,true);
       const prepared = Object.freeze({captured,placement,afterEditorJson,afterDraft:result.body,postimage:Object.freeze({
@@ -500,7 +500,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
         throw new Error('The saved Markdown cannot preserve this exact image insertion.');
       const [editor_sha256, draft_sha256, content_sha256] = await Promise.all([
         sha256(afterEditorJson), sha256(result.body),
-        sha256(exactMarkdown ?? result.projection?.markdown ?? preserveLeadingYamlFrontmatter(result.savedMarkdown, result.body)),
+        sha256(exactMarkdown ?? result.projection?.markdown ?? plainBuildMarkdown(result.savedMarkdown, result.body)),
       ]);
       assertSame(captured, true);
       const prepared = Object.freeze({

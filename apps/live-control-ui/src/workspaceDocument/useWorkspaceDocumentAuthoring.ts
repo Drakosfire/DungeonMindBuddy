@@ -20,7 +20,7 @@ import type {
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { hasBlockingMarkdownImportDiagnostics, hasImportWarnings, markdownToTiptapDoc, type MarkdownImportResult } from "../tiptap/markdown/markdownToTiptap";
 import { markdownDraftIssues, semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
-import { preserveLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
+import { plainBuildMarkdown, preserveLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import {
   buildInitialWorkspaceDocumentLocalState,
   MANUAL_SAVE_DRAFT_SCHEMA,
@@ -199,6 +199,13 @@ function applyCommitReceiptBaseRetainingEditorContent(args: {
     updated_at: now,
     last_local_save_at: now,
   };
+}
+
+// A plain projection can still contain the serializer's synthetic final LF.
+// Retain exact unchanged bytes and never rewrite a layout-bound digest.
+function retainedProjection(build: boolean, projected: {markdown: string; presentation: PagePresentation | null} | undefined, original: string) {
+  if (build && projected?.presentation === null && projected.markdown !== original) return undefined;
+  return projected?.markdown;
 }
 
 export function useWorkspaceDocumentAuthoring(
@@ -441,8 +448,8 @@ export function useWorkspaceDocumentAuthoring(
       ? (sourceHasBlockingImport && snap ? snap.markdown : current.exported_markdown)
       : (!projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source" && snap
           ? preserveRootImageInsertion(snap.markdown, tiptapJson, sourceDiagnostics.current) : null)
-        ?? projected?.markdown
-        ?? preserveLeadingYamlFrontmatter(
+        ?? retainedProjection(buildPage, projected, current.exported_markdown)
+        ?? (buildPage ? plainBuildMarkdown : preserveLeadingYamlFrontmatter)(
         snap?.markdown ?? current.exported_markdown,
         tiptapJsonToSemanticMarkdown(tiptapJson),
       );
@@ -755,8 +762,8 @@ export function useWorkspaceDocumentAuthoring(
     // saved bytes for an image-only insertion before using that plain projection.
     const exactImageMarkdown = !projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source"
       ? preserveRootImageInsertion(snapshot.markdown, tiptapJson, sourceDiagnostics.current) : null;
-    const markdown = exactImageMarkdown ?? projected?.markdown
-      ?? preserveLeadingYamlFrontmatter(snapshot.markdown, editableBody);
+    const markdown = exactImageMarkdown ?? retainedProjection(buildPage, projected, localState.exported_markdown)
+      ?? (buildPage ? plainBuildMarkdown : preserveLeadingYamlFrontmatter)(snapshot.markdown, editableBody);
     const profile = snapshot.layout_writer_profile ?? (buildPage && (localState.manual_save_required || projected?.presentation?.schema_version === "dmb_page_presentation_v2")
       && projected?.presentation && presentationFingerprint(projected.presentation) !== snapshot.page_presentation_sha256
       ? "dmb_page_layout_writer_v1" as const : undefined);

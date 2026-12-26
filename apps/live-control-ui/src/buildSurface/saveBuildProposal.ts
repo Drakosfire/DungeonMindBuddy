@@ -3,7 +3,7 @@ import type {BuildProposalBasis,BuildProseBoundaryTarget} from '../api/buildDocu
 import {getCommittedPageSnapshot} from '../api/liveApi';
 import type {MarkdownCanvasSessionValue} from '../markdownCanvas/markdownCanvasTypes';
 import {tiptapJsonToSemanticMarkdown} from '../tiptap/markdown/calloutMarkdown';
-import {preserveLeadingYamlFrontmatter} from '../tiptap/markdown/stripLeadingYamlFrontmatter';
+import {plainBuildMarkdown} from '../tiptap/markdown/stripLeadingYamlFrontmatter';
 import {flattenPresentation,hasPresentation,hydratePresentation,presentationFingerprint,projectPresentation} from '../tiptap/pageComposer/presentation';
 import {markdownToTiptapDoc} from '../tiptap/markdown/markdownToTiptap';
 
@@ -22,7 +22,7 @@ export async function saveBuildProposal(getCurrent:()=>SaveOwner|null,basis:Buil
   const documentId=owner.documentId;
   const doc=editor.getJSON(),json=JSON.stringify(doc);
   const body=tiptapJsonToSemanticMarkdown(proseTarget ? flattenPresentation(doc) : doc);
-  const markdown=preserveLeadingYamlFrontmatter(snapshot.markdown,body);
+  const markdown=plainBuildMarkdown(snapshot.markdown,body);
   let expectedLayoutHash: string | null | undefined;
   if (proseTarget) {
     const retained = snapshot.page_presentation?.items.every(item => item.kind === 'block') === true;
