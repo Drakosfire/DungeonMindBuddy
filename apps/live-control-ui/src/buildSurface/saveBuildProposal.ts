@@ -22,14 +22,16 @@ export async function saveBuildProposal(getCurrent:()=>SaveOwner|null,basis:Buil
   const documentId=owner.documentId;
   const doc=editor.getJSON(),json=JSON.stringify(doc);
   const body=tiptapJsonToSemanticMarkdown(proseTarget ? flattenPresentation(doc) : doc);
-  const markdown=plainBuildMarkdown(snapshot.markdown,body);
+  let markdown=plainBuildMarkdown(snapshot.markdown,body);
   let expectedLayoutHash: string | null | undefined;
   if (proseTarget) {
     const retained = snapshot.page_presentation?.items.every(item => item.kind === 'block') === true;
     const original = snapshot.page_presentation ? hydratePresentation(snapshot.markdown, snapshot.page_presentation)
       : markdownToTiptapDoc(snapshot.markdown).doc;
-    const presentation = retained || hasPresentation(doc)
-      ? projectPresentation(doc, snapshot.markdown, original, snapshot.page_presentation, retained).presentation : null;
+    const projection = retained || hasPresentation(doc)
+      ? projectPresentation(doc, snapshot.markdown, original, snapshot.page_presentation, retained) : null;
+    if (projection?.presentation) markdown = projection.markdown;
+    const presentation = projection?.presentation ?? null;
     expectedLayoutHash = presentationFingerprint(presentation);
   }
   const [editorSha,bodySha,fullSha]=await Promise.all([digest(json),digest(body),digest(markdown)]);
