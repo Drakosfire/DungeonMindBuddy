@@ -253,7 +253,7 @@ export async function castOffers(world:string,id:string,revision:number,actor:st
   const response=await fetchCombat(scopedPath(world,'/'+encodeURIComponent(id)+'/cast'),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,actor,offers}),
   });
-  const result=await readJson<{status:string;rows:import('./AttackCast').Offer[]}>(response);
+  const result=await readJson<{status:string;holds?:import('./AttackCast').Offer[];rows:import('./AttackCast').Offer[]}>(response);
   if(result.status!=='offers'||!Array.isArray(result.rows))throw Error('Reopen the sheet to check casting.');
-  return result.rows;
+  return result.rows.concat(result.holds??[]);
 }

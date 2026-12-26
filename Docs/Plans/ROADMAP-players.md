@@ -8,6 +8,13 @@ choices and printed pool evidence. Keep review explicit. Distinguish a
 missing reading from a missing grant. Test ordinary, species and mixed
 class sources on the pinned revision and reject stale choices on replay.
 
+Verified seven occurrences across three disposable profiles. Accepting
+the exact reading remains a separate Players decision. Retain the
+source per occurrence, printed attack line, class split and pool headers.
+A level summary alone can hide a multiclass discrepancy. When a roster
+save times out, check the roster and existing World character before
+creating another PC. A graph PC can exist before its sheet is attached.
+
 [Semantic character interpretation](#semantic-character-interpretation) is a delivered Players capability shared with Combat and creature views.
 
 A GM selects Players in the current World, finds a character and reads the
