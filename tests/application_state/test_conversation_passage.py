@@ -2239,6 +2239,7 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
 
 
 @pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "adventure", "build_collision",
+                                  "caret_eof", "caret_lf", "caret_extra_lf", "caret_dirty_lf",
                                   "caret_live", "caret_named", "caret_plan", "caret_collision", "caret_competing", "caret_mismatch", "caret_unknown", "caret_live_stale", "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     from hashlib import sha256
@@ -2363,12 +2364,18 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             row.pop("schema")
             row.update(draft=None, build=_build_placement_reply(row, mode))
             if mode.startswith("caret"):
+                prose = source + (" Unsaved." if mode == "caret_dirty_lf" else "")
+                if mode in {"caret_eof", "caret_lf", "caret_extra_lf", "caret_dirty_lf"}:
+                    draft = prose + ("\n\n" if mode == "caret_extra_lf" else "\n")
+                    row["build"]["draft_markdown"] = draft
+                    row["build"]["basis"]["draft_sha256"] = sha256(draft.encode()).hexdigest()
                 editor = json.dumps({"type": "doc", "content": [{"type": "paragraph",
-                    "content": [{"type": "text", "text": source}]}]})
+                    "content": [{"type": "text", "text": prose}]}]})
                 if mode == "caret_live_stale":
                     save_page(tmp_path, page.document_id, "Newer.")
                 row["build"]["boundary_editor_json"] = editor
-                row["build"]["basis"].update(selection=None, caret=3, editor_sha256=sha256(editor.encode()).hexdigest())
+                row["build"]["basis"].update(selection=None, caret=1 + len(source) if mode == "caret_eof" else 3,
+                                            editor_sha256=sha256(editor.encode()).hexdigest())
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["Origin"],
                                          headers=headers) as client:
                 result = await client.post(f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply", json=row)
@@ -2399,9 +2406,10 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         if mode in ("caret_plan", "caret_collision"):
             assert service.snapshot_plan(plan_key).markdown == adventure
             assert "insert_at_caret" in chat.instructions
-        if mode in ("caret", "caret_live", "caret_named", "caret_plan", "caret_collision"):
+        if mode in ("caret", "caret_eof", "caret_lf", "caret_live", "caret_named", "caret_plan", "caret_collision"):
             assert events[-1] == "result", events
-            assert page_text(tmp_path, page.document_id) == "AlBirdpha. Private other paragraph."
+            expected = source + "Bird" if mode == "caret_eof" else "AlBirdpha. Private other paragraph."
+            assert page_text(tmp_path, page.document_id) == expected
             assert outcomes[0]["saved_document"]["document_id"] == page.document_id
             chat.undo(outcomes[0])
         else:
