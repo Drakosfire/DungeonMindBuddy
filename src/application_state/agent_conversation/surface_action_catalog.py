@@ -550,6 +550,11 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "to a previous save. Use this for any part of that document, including headings and prose, "
             "even when the change was described earlier. No change for advice, preview or deferred work."
         )
+        if authoring_intent == "request_v2":
+            from .change_action import DRAFT_DESCRIPTION
+            menu[EDIT_DOCUMENT.key] += DRAFT_DESCRIPTION
+            if EDITABLE_CHAT in menu:
+                menu[EDITABLE_CHAT] += " Create new alternatives only. Updating an existing draft uses edit_document."
         if PASSAGE.key in menu:
             menu[PASSAGE.key] = (
                 "The author asks to find and correct the original source of a fact now. "
@@ -601,7 +606,7 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Past requests give no permission to repeat an action. Continue creative ideas in discussion. "
             "Use records for actual events. Choose editing or editable drafts only when requested now."
         )
-        if authoring_intent == "request_v1" and DOCUMENT.key in menu:
+        if authoring_intent in ("request_v1", "request_v2") and DOCUMENT.key in menu:
             question = (
                 "Choose the user's requested action, not the kind of content they supplied. "
                 "The help category does not request a save. If the user is providing information without an instruction, "
