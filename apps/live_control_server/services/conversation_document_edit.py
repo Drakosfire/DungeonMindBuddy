@@ -11,7 +11,7 @@ from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import (
     CompetingPages, LiteralAppend, campaign, previous_edit_basis, resolve_edit,
 )
-from application_state.agent_conversation.document_patch import Patch, PatchFields, SelectedPatch, SectionInsert
+from application_state.agent_conversation.document_patch import MovePatch, Patch, PatchFields, SelectedPatch, SectionInsert
 from application_state.content.document_outline import DocumentOutline
 from application_state.agent_conversation.document_move import InsertedBlocks
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
@@ -94,17 +94,6 @@ class MoveArguments(SectionArguments):
 
 class RecapMoveArguments(MoveArguments, RecapEditArguments):
     pass
-
-
-class MovePatch(Patch):
-    operation: Literal["move_previous_before"]
-    insertion: InsertedBlocks
-    section_id: str
-
-    def apply(self, markdown, layout):
-        if layout is not None or self.original or self.replacement or self.target != "previous":
-            raise ValueError("Expected an exact previous insertion")
-        return self.insertion.move_before(markdown, self.section_id), None
 
 
 def _anchors(markdown):
@@ -286,6 +275,40 @@ def _literal_schema():
     return schema
 
 
+def placement(context, instructions, outline, markdown, *, layout=None, prior=None, token=None, insertion=None):
+    contract = EditArguments
+    if token:
+        contract = RecapEditArguments
+        instructions += (
+            " Set destination_source to instruction if the GM specifies a campaign or session "
+            "in the current or pending edit, even if it conflicts with document. Copy only those qualifiers. "
+            "Use document when neither instruction specifies a campaign or session. Leave both qualifiers null."
+        )
+    if layout is None and outline.sections:
+        contract = RecapSectionArguments if token else SectionArguments
+        context["document"]["sections"] = outline.offers()
+        context["document"]["heading_levels"] = {s.key: s.depth for s in outline.sections}
+        instructions += (
+            " For insertion at an existing section boundary choose section_start immediately after "
+            "its heading or section_end after its descendants. Select section_id from document.sections "
+            "by heading path. Leave both word IDs null. Supply only new blocks, with any new headings "
+            "starting one level below the target heading. Append means page end only. Clarify a missing or ambiguous "
+            "named section. Leave section_id null for all other operations."
+        )
+        if prior is not None:
+            insertion = InsertedBlocks.identify(outline, prior, markdown)
+        if insertion:
+            contract = RecapMoveArguments if token else MoveArguments
+            context["document"]["previous_insertion"] = markdown.encode()[insertion.start:insertion.end].decode()
+            instructions += (
+                " To move the last insertion before a heading, use move_previous_before, target previous, "
+                "section_id of the destination heading, empty replacement and null word IDs. Buddy moves "
+                "the exact previous_insertion. Never copy or rewrite it to simulate a move."
+            )
+    schema = _schema(contract)
+    return instructions, contract, schema, insertion
+
+
 async def _prepare(adapter, turn, decision, state, dialogue, action):
     if state[2] or getattr(adapter.request, "authored_references", None):
         return _UNAVAILABLE, None
@@ -310,6 +333,12 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     context = create._context(dialogue, turn.user_text)
     observed = decision.question_turn if decision is not None else adapter.request._admission.observed_reply_id
     actor = actor_key(adapter.native_principal.subject)
+
+    if decision is None and observed and context["completed_exchanges"]:
+        from .conversation_draft_edit import prepare
+        draft = await prepare(adapter, turn, actor, observed, context, action, selected)
+        if draft is not None:
+            return draft
 
     def load(literal=None):
         with checked_unit_of_work() as conn:
@@ -483,38 +512,9 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 "For a clear edit to that page use previous and copy document.title. "
                 "Do not apply a change meant for a different page."
             )
-        contract = EditArguments
-        if token:
-            contract = RecapEditArguments
-            instructions += (
-                " Set destination_source to instruction if the GM specifies a campaign or session "
-                "in the current or pending edit, even if it conflicts with document. Copy only those qualifiers. "
-                "Use document when neither instruction specifies a campaign or session. Leave both qualifiers null."
-            )
         outline = DocumentOutline.capture(page.document_id, page.object_revision, source.markdown)
-        insertion = None
-        if layout is None and outline.sections:
-            contract = RecapSectionArguments if token else SectionArguments
-            context["document"]["sections"] = outline.offers()
-            context["document"]["heading_levels"] = {s.key: s.depth for s in outline.sections}
-            instructions += (
-                " For insertion at an existing section boundary choose section_start immediately after "
-                "its heading or section_end after its descendants. Select section_id from document.sections "
-                "by heading path. Leave both word IDs null. Supply only new blocks, with any new headings "
-                "starting one level below the target heading. Append means page end only. Clarify a missing or ambiguous "
-                "named section. Leave section_id null for all other operations."
-            )
-            if prior is not None:
-                insertion = InsertedBlocks.identify(outline, prior, source.markdown)
-            if insertion:
-                contract = RecapMoveArguments if token else MoveArguments
-                context["document"]["previous_insertion"] = source.markdown.encode()[insertion.start:insertion.end].decode()
-                instructions += (
-                    " To move the last insertion before a heading, use move_previous_before, target previous, "
-                    "section_id of the destination heading, empty replacement and null word IDs. Buddy moves "
-                    "the exact previous_insertion. Never copy or rewrite it to simulate a move."
-                )
-        schema = _schema(contract)
+        instructions, contract, schema, insertion = placement(
+            context, instructions, outline, source.markdown, layout=layout, prior=prior, token=token)
         if decision is None and kind == "named":
             with checked_unit_of_work() as conn:
                 adventure = scene.offer(conn, turn, actor, observed, context, page=page)

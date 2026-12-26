@@ -82,7 +82,8 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
         if parent.domain_menu in ("change_v3", "document_v4", "placement_v5", "caret_v6") and link.selected == "change":
             from .change_action import describe_change
             return describe_change(action, placement=parent.domain_menu == "placement_v5",
-                                   direct_caret=parent.domain_menu == "caret_v6")
+                                   direct_caret=parent.domain_menu == "caret_v6",
+                                   drafts=getattr(parent, "authoring_intent", None) == "request_v2")
     return action
 
 
