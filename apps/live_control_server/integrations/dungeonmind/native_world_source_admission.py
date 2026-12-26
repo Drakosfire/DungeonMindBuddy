@@ -527,7 +527,7 @@ def _retain_bound_pdf(world_id, binding, command, raw):
 
 
 def _ensure_native_source_space(repository, world_id, native_world_id, *, authorize_world=None,
-                                genesis_guard=None):
+                                genesis_guard=None, opening_empty_world=False):
     try:
         existing_head = repository.get_head(native_world_id)
     except Exception as exc:
@@ -543,8 +543,18 @@ def _ensure_native_source_space(repository, world_id, native_world_id, *, author
             if authorize_world is not None:
                 authorize_world(world_id)
             try:
+                genesis_repository = repository
+                if opening_empty_world and config.new_world_record_storage():
+                    from dungeonmind.infrastructure.postgres.record_initialization import (
+                        PostgresRecordGenesisRepository,
+                    )
+
+                    database = records._database(repository)
+                    if database is None:
+                        raise RuntimeError("A direct record initialization repository is required.")
+                    genesis_repository = PostgresRecordGenesisRepository(database)
                 initialize_empty_knowledge_space(
-                    repository=repository, space_id=native_world_id,
+                    repository=genesis_repository, space_id=native_world_id,
                     initialization_id=initialization_id, created_at=created_at,
                     domain_contract=domain, semantic_profile=profile,
                     graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
