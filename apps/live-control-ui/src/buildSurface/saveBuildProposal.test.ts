@@ -131,3 +131,15 @@ it.each(['editor','snapshot','admission','document'] as const)('refuses %s chang
  const rejected=expect(pending).rejects.toThrow();release(x.saved);await rejected;
  expect(x.saveMarkdown).not.toHaveBeenCalled();
 });
+
+it('keeps the canonical editor digest but verifies the exact unterminated saved body',async()=>{
+ const x=await setup('---\nname: Original\n---\n');
+ const markdown=x.saved.markdown.slice(0,-1);
+ x.before.markdown=x.before.markdown.slice(0,-1);
+ x.before.content_sha256=await digest(x.before.markdown);
+ vi.mocked(getCommittedPageSnapshot).mockResolvedValue({...x.saved,markdown,content_sha256:await digest(markdown)});
+ await saveBuildProposal(()=>x.owner,...x.args);
+ expect(x.saveMarkdown).toHaveBeenCalledTimes(1);
+ vi.mocked(getCommittedPageSnapshot).mockResolvedValue(x.saved);
+ await expect(saveBuildProposal(()=>x.owner,...x.args)).rejects.toThrow('not verified');
+});
