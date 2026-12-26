@@ -90,6 +90,14 @@ def test_world_reservation_retains_only_chosen_location(captured_page, target):
     from application_state.agent_conversation.native_execution import NativeWorldActionV1
 
     client = uuid4()
+    if target in ("page_end", "caret"):
+        from tests.test_build_prose_catalog import digest
+        original, tree, markdown = captured_page
+        long_heading = "West" + " coast" * 240
+        tree = tree.replace("West", long_heading)
+        markdown = markdown.replace("West", long_heading)
+        original = original.model_copy(update=dict(editor_sha256=digest(tree), draft_sha256=digest(markdown)))
+        captured_page = original, tree, markdown
     editor = capture(captured_page)
     basis = editor.basis
     editor.idempotency_key = t.world_turn_key(basis.world_id, str(client))
@@ -131,6 +139,18 @@ def test_world_reservation_retains_only_chosen_location(captured_page, target):
                 changed_history[index] = dict(history[index], content=history[index]["content"] + " right")
                 with pytest.raises(ValueError, match="dialogue"):
                     restored.writer_work(execution, dialogue=changed_history, **identity)
+    if target in ("page_end", "caret"):
+        assert "insertion_context_format" not in saved.model_dump()
+        current = BuildReservation.model_validate(dict(data, insertion_context_format="page_v1"))
+        current = BuildReservation.model_validate_json(current.model_dump_json())
+        assert current.reservation(execution) == restored.reservation(execution)
+        full = current.writer_work(execution, dialogue=history, **identity)
+        if target == "page_end":
+            assert work == dict(target=target, ending=markdown[-1200:])
+            assert full == dict(target=target, page=markdown)
+        else:
+            assert len(work["following_text"]) == 360
+            assert full == dict(work, page=markdown)
     reservation = saved.reservation(execution)
     assert reservation.origin.arguments_sha256 == proof.arguments_sha256
     assert reservation.page_body_offer == (editor.page_body_offer if target == "page_body" else None)
