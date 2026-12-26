@@ -335,8 +335,8 @@ visible and durable times, model usage and cost against serving Buddy.
 ### PLAY-EDIT · Scene notes and closing reflections
 
 Keep the existing session edition case separate. Use two independent restores
-of populated Elderwyld and the same marked Session 33 Prep Adventure as
-PLAN-CARDS. In each, retain a competing run with the same scene IDs and a
+of populated Elderwyld. Apply play_targeting.play_setup to Session 33 Prep
+to extend the PLAN-CARDS Adventure with a Departure scene under Encounters. In each, retain a competing run with the same scene IDs and a
 previously ended review for citation checks. Give the target and another
 scene distinct saved notes. During setup reopen the first run from a prior
 ended review and start the case playing Immediate aftermath.
@@ -354,7 +354,7 @@ separately with assess_play_field. Missing observations stay unproven.
 Capture the World, run, field and scene ID (absent for reflections), exact
 target text, play status and both revision counters. Protect the entire page
 inventory, Adventure and session edition, other runs, all remaining progress,
-sibling notes, review checkpoint and draft, and the original cited evidence
+sibling notes keyed by scene ID (both notes for reflections), review checkpoint and draft, and the original cited evidence
 reopened by revision. Normalize only the target text, its revision counter
 and volatile save metadata out of those protected snapshots. Retain full
 raw records privately. Capture every mutation in order including any
