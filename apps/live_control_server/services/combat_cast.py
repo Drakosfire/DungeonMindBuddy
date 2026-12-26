@@ -78,6 +78,9 @@ class Offers(BaseModel):
 
 
 class Attempt(BaseModel):
+    origin_ability: str | None = Field(
+        default=None, min_length=1, max_length=32, exclude_if=lambda v: v is None
+    )
     slot: int | None = Field(
         default=None, strict=True, ge=1, le=9, exclude_if=lambda v: v is None
     )
@@ -194,12 +197,29 @@ def bind(pair, sheet, attempt):
         if sheet.get("level") not in (None, level):
             raise Gap
         ability = read("CastingAbility0").lower()
+        origin = source.lower() != cls.lower() and not prior
+        if attempt.origin_ability is not None and not origin:
+            raise Gap("Unexpected choice")
         if prior:
             (profile,) = prior
         else:
+            extra = {}
+            if origin:
+                from .origin_occurrence import evidence
+
+                extra["origin"] = evidence(
+                    fields,
+                    sheet,
+                    span,
+                    source,
+                    int(read("SaveHit" + index[1])),
+                    attempt.origin_ability,
+                    catalog["rows"] + save_cast.catalog(),
+                )
             decision = attack_worker.ask(
                 {
                     "permission": {
+                        **extra,
                         "action": spec["action"],
                         "source": source,
                         "caster": cls.lower(),
@@ -209,11 +229,15 @@ def bind(pair, sheet, attempt):
                     }
                 }
             )
+            if decision.get("status") == "choice" and origin:
+                return spec, source, decision
             if decision.get("status") == "hold":
                 raise Gap("Unqualified grant")
             if decision.get("status") != "qualified":
                 raise Conflict("Check the installed class permissions.")
             profile = decision["grant"]
+            if origin:
+                ability = profile["ability"][:3].lower()
         spec = {**spec, **profile}
         if "slots" in spec:
             if attempt.selected:
@@ -280,7 +304,7 @@ def bind(pair, sheet, attempt):
                 },
             )
         prof = int(fields.field("ProfBonus").text)
-        bonus = int(read("AtkBonus0"))
+        bonus = int(read("SaveHit" + index[1]) if origin else read("AtkBonus0"))
         if (
             ability != spec["ability"][:3].lower()
             or int(read("SaveHit" + index[1])) != bonus
@@ -869,6 +893,9 @@ def handle(scope, owner, encounter_id, attempt, authorize):
             return reply
         binding = bind(pair, found[0], attempt)
         spec, _, grant = binding
+        if grant.get("status") == "choice":
+            authorize()
+            return grant
         rows = []
         if "caps" in spec:
             rows = paid_slots.balances(conn, pin, spec["caps"])
