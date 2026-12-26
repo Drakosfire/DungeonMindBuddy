@@ -318,7 +318,11 @@ _OPENING_ACTION_SELECT = """CASE WHEN t.status='completed'
     AND t.completion->>'schema'='dmb_surface_native_completion_v1'
     THEN jsonb_path_query_first(t.graph_context_execution,
         '$ ? (@.policy.action.surface_id == "world").events[*] ? (@.kind == "native_retrieval_selected_v1")'
-    )->>'world_action' END AS opening_action, """
+    )->>'world_action' END AS opening_action,
+    CASE WHEN t.status='completed' AND t.completion->>'schema'='dmb_surface_native_completion_v1'
+    THEN jsonb_path_exists(t.graph_context_execution,
+        '$.events[*] ? (@.kind == "native_writer_authorized_v1" && exists(@.build_suggestion.placement))')
+    END AS build_was_bound, """
 
 
 _SAVED_STATBLOCK_PREVIEW_SELECT = """CASE WHEN status='completed' THEN (
@@ -510,7 +514,11 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             if link:
                 message["saved_passage"] = link.model_dump(mode="json")
             if include_suggestions and row["status"] == "completed":
-                from .surface_action_catalog import ACCENT_PREVIEWS
+                from .surface_action_catalog import ACCENT_PREVIEWS, BUILD_SUGGESTIONS
+                # A closed review also loses its link. Only an unbound writer fell back to chat.
+                if (row.get("opening_action") in BUILD_SUGGESTIONS and row.get("build_was_bound") is False
+                        and "build_suggestion_id" not in message):
+                    message["build_chat_only"] = True
                 if accent := ACCENT_PREVIEWS.get(row.get("opening_action")):
                     message["accent_preview"] = accent
             if row.get("saved_document"):

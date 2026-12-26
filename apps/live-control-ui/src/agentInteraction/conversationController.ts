@@ -51,6 +51,7 @@ export type SavedReply = Readonly<{
   previous_question?: string;
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
   authored_references?: import("../api/types").AuthoredReferenceInput;
+  build_chat_only?: true;
   accent_preview?: import("../ui/appearanceSettings").AppearanceAccent;
   prepared_roster?: import("../api/conversationLibraryApi").PreparedRoster;
   document_reversal?: import("../api/conversationLibraryApi").DocumentReversal;

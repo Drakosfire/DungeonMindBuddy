@@ -220,6 +220,10 @@ def active_messages(
             options["retry_lineage"] = True
         with measure("active_message_app_read"):
             page = call(library.read_active_messages, world, statement_authorizer=_statement_authorizer(request, world), **options)
+    # Older open tabs reject an entire history page on unknown fields.
+    if retry_lineage and "application/vnd.buddy.placement-v1+json" not in request.headers.get("accept", "").split(","):
+        for message in page["messages"]:
+            message.pop("build_chat_only", None)
     if timing is not None:
         timing.rows = len(page["messages"])
 

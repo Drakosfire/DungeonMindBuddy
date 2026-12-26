@@ -92,7 +92,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"undoDocument"|"choice"|"search"|"preview"|undefined;
+let effect:"unplaced"|"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"undoDocument"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
 let nextBuild:{turn:string;action:string}|undefined;
@@ -195,6 +195,7 @@ beforeEach(()=>{
         choices:effect==="choice"?[{key:choiceKey,name:"Elira Vale",kind:"person",detail:"",
           view:{path:"/graph",parameter:"node",id:"person"}}]:[]}});
     }
+    if (effect==="unplaced" || effect==="document" || effect==="passage") Object.assign(row,{build_chat_only:true});
     if (effect==="accent" || effect==="bad-accent")
       Object.assign(row,{accent_preview:effect==="accent"?"sky":"invalid"});
     const chatDrafts=effect==="drafts";
@@ -699,6 +700,24 @@ it("shows the original message selections across workspaces without reading or f
   expect(JSON.stringify(requests[1])).not.toContain("Map notes");
   expect(requests[1]).not.toHaveProperty("authored_references");
   expect(screen.getAllByRole("region",{name:"Message references"})).toHaveLength(1);
+});
+
+it.each([false,true])("keeps an unplaced suggestion notice outside prose across reload (lost terminal %s)",async lost=>{
+  const view=render(shell("build"));
+  effect="unplaced";
+  loseTerminal=lost;
+  send("Preview this at the cursor.",true);
+  const check=async()=>{
+    await screen.findByText("Reply 1");
+    const notice=await screen.findByText(/^Chat only[.]/);
+    expect(notice).toBeVisible();
+    expect(notice.closest("[data-conversation-reply]")).toBeNull();
+    expect(screen.queryByText("Review Build suggestion")).toBeNull();
+  };
+  await check();
+  view.unmount();
+  render(shell("play"));
+  await check();
 });
 
 it.each(["delivered","lost","unavailable"] as const)("offers only a confirmed browser preview (%s)",async mode=>{
@@ -3872,10 +3891,12 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   const link=await screen.findByRole("link",{name:"Open Session 32 ↗"});
   expect(link).toHaveAttribute("href","/build?world=world&documentId="+thread);
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/^Chat only[.]/)).toBeNull();
   view.unmount();
   const reloaded=render(fourth());
   expect(matching).toHaveBeenCalledTimes(1);
   const undo=await screen.findByRole("button",{name:"Undo"});
+  expect(screen.queryByText(/^Chat only[.]/)).toBeNull();
   const turn=saved[0].turn_id;
   expect(screen.getByRole("link",{name:"Show change ↗"})).toHaveAttribute(
     "href","/build?world=world&documentId="+thread+"&savedPassage="+turn);
