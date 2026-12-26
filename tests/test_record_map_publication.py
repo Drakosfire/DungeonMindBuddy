@@ -26,6 +26,7 @@ def test_map_after_conversion(tmp_path, application_state_dsn, native_core_dsn, 
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
     record, page = _committed_source(tmp_path)
     world = record.world_id
+    monkeypatch.setattr(native, "_genesis_repository", lambda repo: repo)
     admission = _admit(tmp_path, page.document_id)
     repo = maps.native.repository()
     snapshot = repo.get_revision(world, admission.published_revision_id)
