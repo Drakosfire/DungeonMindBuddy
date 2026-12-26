@@ -158,7 +158,7 @@ try {
   }
  }
  const doc={title:'Prep',sections:{s:['Encounters','Bridge']},anchors:{1:'River'}}
- const choice={operation:'move_previous_before',section_id:'s'}
+ let choice={operation:'move_previous_before',section_id:'s'}
  const edit={provider_attempt_id:'write',model:'writer',request:JSON.stringify({
   text:{format:{name:'edit_document'}},input:[{content:JSON.stringify({document:doc,selected_source:'Source only'})}]
  })}
@@ -186,24 +186,38 @@ try {
  Object.assign(choice,{operation:'replace',first_id:1,last_id:1})
  assert.match(await inspectEdit(),/Anchor 1 “River”/)
  const frame=JSON.parse(edit.request)
- const adventure={title:'Adventure prep',cards:{parent:{title:'Encounters',parent:null},
+ const adventure={previous_card:null,title:'Adventure prep',cards:{parent:{title:'Encounters',parent:null},
   a:{title:'Bridge',parent:'parent'},b:{title:'Gate',parent:'parent'}}}
  const input=data=>{frame.input[0].content=JSON.stringify(data);edit.request=JSON.stringify(frame)}
  input({adventure,document:doc})
- Object.assign(choice,{operation:'insert_card',destination:'adventure',position:'parent',card_title:'Gate'})
+ const common={first_id:null,last_id:null,section_id:null,requires_recap:false,campaign:null,session:null,session_literal:null,background_campaigns:[]}
+ choice={...common,title:adventure.title,target:'named',operation:'insert_card',destination:'adventure',position:'parent',card_title:'Gate',replacement:'A bell rings.'}
  assert.match(await inspectEdit(),/Adventure · Adventure prep\s+Insert “Gate” at the end of\s+Encounters/)
  adventure.previous_card='b'
  input({adventure})
- Object.assign(choice,{operation:'move_card_before',position:'a'})
+ assert.match(await inspectEdit(),/Card destination unavailable/)
+ choice={...common,title:adventure.title,target:'previous',operation:'move_card_before',destination:'adventure',position:'a',card_title:'',replacement:''}
  assert.match(await inspectEdit(),/Move “Gate” before\s+Encounters › Bridge/)
+ for(const conflict of [{title:'Other'},{target:'named'},{section_id:'s'}]){
+  const prior=choice
+  choice={...prior,...conflict}
+  assert.match(await inspectEdit(),/Card destination unavailable/)
+  choice=prior
+ }
  choice.position='b'
  assert.match(await inspectEdit(),/Card destination unavailable/)
  doc.paragraphs={p:{text:'Same words',heading_path:['Prep','Beats']}}
  input({document:doc})
- Object.assign(choice,{operation:'after',destination:'build',paragraph_id:'p'})
+ choice={...common,title:doc.title,target:'named',operation:'after',paragraph_id:'p',replacement:'A bell rings.'}
  assert.match(await inspectEdit(),/Insert after\s+Prep › Beats\s+Same words/)
+ choice.first_id=1
+ assert.match(await inspectEdit(),/Paragraph unavailable/)
+ choice.first_id=null
+ doc.paragraphs.other={text:'Same words',heading_path:['prep',' BEATS ']}
+ input({document:doc})
+ assert.match(await inspectEdit(),/Paragraph unavailable/)
  choice.paragraph_id='constructor'
  assert.match(await inspectEdit(),/Paragraph unavailable/)
- Object.assign(choice,{operation:'create_section',section_name:'Scenes'})
+ choice={...common,title:doc.title,target:'named',operation:'create_section',section_name:'Scenes',replacement:'Opening scene'}
  assert.match(await inspectEdit(),/Create section\s+Scenes/)
 }finally{await browser.close()}

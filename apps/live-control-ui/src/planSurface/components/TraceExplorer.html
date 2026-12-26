@@ -446,6 +446,16 @@ function showEditChoice(box,body,result){
 function offered(map,key){
  return obj(map)&&typeof key==='string'&&Object.hasOwn(map,key)?map[key]:null
 }
+function noCompetingAnchor(edit){
+ return [edit.first_id,edit.last_id,edit.section_id,edit.section_name].every(value=>value==null)
+}
+function distinctParagraph(rows,paragraph){
+ const path=row=>Array.isArray(row?.heading_path)&&row.heading_path.every(v=>typeof v==='string')
+  ?JSON.stringify(row.heading_path.map(v=>v.trim().split(/\s+/u).join(' ').toUpperCase().toLowerCase())):null
+ const key=path(paragraph)
+ return key!==null&&typeof paragraph.text==='string'&&paragraph.text.trim()&&
+  Object.values(rows).filter(row=>row?.text===paragraph.text&&path(row)===key).length===1
+}
 function showCardChoice(box,plan,edit){
  if(typeof plan?.title==='string')element(box,'strong','Adventure · '+plan.title)
  const card=key=>{
@@ -455,11 +465,12 @@ function showCardChoice(box,plan,edit){
  const target=card(edit.position)
  const parent=card(target?.parent)
  const previous=card(plan?.previous_card)
- if(edit.operation==='insert_card'&&target?.parent===null&&typeof edit.card_title==='string'&&edit.card_title.trim()){
+ const bound=noCompetingAnchor(edit)&&typeof plan?.title==='string'&&edit.title===plan.title
+ if(bound&&edit.target==='named'&&plan.previous_card===null&&edit.operation==='insert_card'&&target?.parent===null&&typeof edit.card_title==='string'&&edit.card_title.trim()){
   element(box,'p','Insert “'+edit.card_title+'” at the end of')
   element(box,'blockquote',target.title)
   if(typeof edit.replacement==='string')detail(box,'Proposed text',edit.replacement)
- }else if(edit.operation==='move_card_before'&&parent?.parent===null&&previous&&
+ }else if(bound&&edit.target==='previous'&&!edit.card_title&&!edit.replacement&&edit.operation==='move_card_before'&&parent?.parent===null&&previous&&
           previous.parent===target.parent&&plan.previous_card!==edit.position){
   element(box,'p','Move “'+previous.title+'” before')
   element(box,'blockquote',parent.title+' › '+target.title)
@@ -479,7 +490,7 @@ function showPageChoice(box,doc,edit){
   }else if(['before','after'].includes(edit.operation)&&edit.paragraph_id!=null){
    const paragraph=offered(doc.paragraphs,edit.paragraph_id)
    const path=paragraph?.heading_path
-   if(typeof paragraph?.text==='string'&&Array.isArray(path)&&path.every(v=>typeof v==='string')){
+   if(noCompetingAnchor(edit)&&distinctParagraph(doc.paragraphs,paragraph)){
     if(path.length)element(box,'p',path.join(' › '))
     element(box,'blockquote',paragraph.text)
    }else element(box,'p','Paragraph unavailable in the recorded outline')
