@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
+from .action_change import SavedDocument
 from .trace_decision_projection import SafeTraceCode, TraceDecisionAction
 from .neighborhood_replay import NeighborhoodReplay, ReplayExclusionStep, EffectiveRetrievalSelection, ReplayRetrievalIntent
 
@@ -484,6 +485,7 @@ ContextTraceObservation = Annotated[
 
 
 class TraceExchange(TraceModel):
+    saved_document: SavedDocument | None = Field(default=None, exclude_if=lambda value: value is None)
     user_text: str
     assistant_text: str | None
 

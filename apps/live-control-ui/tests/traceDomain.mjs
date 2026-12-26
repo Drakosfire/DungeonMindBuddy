@@ -226,4 +226,21 @@ try {
  assert.match(await inspectEdit(),/Paragraph unavailable/)
  choice={...common,title:doc.title,target:'named',operation:'create_section',section_name:'Scenes',replacement:'Opening scene'}
  assert.match(await inspectEdit(),/Create section\s+Scenes/)
+ async function savedEffect(status,turn_id,undo){
+  await page.locator('#load').click()
+  const saved_document={turn_id,document_id:'page',title:'River',work_revision_id:'r2',
+   change:{before:'River · revision 1',after:'River · revision 2',undo}}
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls:[],
+   trace:{schema:'dmb_turn_context_trace_v1',turn_id:'t',terminal_status:status,observations:[],
+    exchange:{user_text:'Edit',assistant_text:'Done',saved_document}},gaps:[]}))
+  await page.locator('#parse').click()
+  await page.locator('#next').click()
+  return display.innerText()
+ }
+ assert.match(await savedEffect('completed','t'),/Saved document · River\s+River · revision 1 → River · revision 2/)
+ assert.match(await savedEffect('completed','t',{operation_id:'u',receipt:'r3'}),/Undone before this export/)
+ await page.locator('#view').selectOption({label:'Tools & effects'})
+ assert.match(await display.innerText(),/Saved document · River/)
+ assert.doesNotMatch(await savedEffect('completed','other'),/Saved document/)
+ assert.doesNotMatch(await savedEffect('interrupted','t'),/Saved document/)
 }finally{await browser.close()}
