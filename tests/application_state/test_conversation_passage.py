@@ -2732,5 +2732,36 @@ def test_create_peer_normalized_heading_question():
     from apps.live_control_server.services.conversation_document_edit import DocumentOutline, _location_prompt
     text = "## Coast\n\n### Major  Beats\n\n## Plains\n\n### Major\tBeats"
     outline = DocumentOutline.capture(uuid4(), 1, text)
-    prompt = _location_prompt("Prep", outline, "major beats")
+    prompt = _location_prompt("Prep", outline, "major beats", markdown=text, instruction="In Major Beats")
     assert "Coast" in prompt and "Plains" in prompt and "create" not in prompt
+
+
+@pytest.mark.parametrize("mode", ["heading", "paragraph", "unrelated", "same_parent", "substring", "preamble"])
+def test_location_answer_without_model_label(chat, mode):
+    source = "## Coast\n\nFog.\n\n## Inland\n\nFog."
+    message = "Insert a clue after “Fog.” in Mirathorn."
+    if mode == "heading":
+        source = source.replace("Fog.", "### Encounters\n\nFog.")
+        message = "Add a clue to Encounters in Mirathorn."
+    if mode == "unrelated":
+        message = "Add a clue to Mirathorn."
+    if mode == "substring":
+        source = source.replace("Fog.", "### Act")
+        message = "Add a clue to Actors in Mirathorn."
+    if mode == "preamble":
+        source = "Fog.\n\n" + source
+    if mode == "same_parent":
+        source = "## Coast\n\nFog.\n\nFog."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify", section_name=None,
+                     section_id=None, first_id=None, last_id=None, replacement="")
+    result = chat.post("build", message)
+    prompt = result["user_question"]["prompt"]
+    if mode == "heading":
+        assert "Coast › Encounters or Inland › Encounters" in prompt
+    elif mode == "paragraph":
+        assert "Coast or Inland" in prompt
+    else:
+        assert "Name the parent heading" in prompt
+    assert not result.get("saved_document") and chat.read().markdown == source

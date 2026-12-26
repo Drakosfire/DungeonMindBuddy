@@ -247,7 +247,7 @@ def _pending_requests(conn, turn, observed, pairs):
     return pending
 
 
-def _location_prompt(title, outline, name):
+def _location_prompt(title, outline, name, *, markdown, instruction):
     if name and name.strip():
         label = name.strip()
         paths = [" › ".join(s.path) for s in outline.matching_headings(label)]
@@ -255,6 +255,12 @@ def _location_prompt(title, outline, name):
             return f"“{title}” has no “{label}” section. Should I create it at the end or use another section?"
         if len(paths) > 1 and len(set(paths)) == len(paths):
             return f"Which “{label}” section in “{title}” do you mean? " + " or ".join(paths) + "?"
+    else:
+        heading, paths = outline.repeated_locations(markdown, instruction)
+        alternatives = [" › ".join(path) for path in paths]
+        if alternatives and len(set(alternatives)) == len(paths):
+            subject = f"“{heading}” section" if heading else "occurrence of that passage"
+            return f"Which {subject} in “{title}” do you mean? " + " or ".join(alternatives) + "?"
     return f"Where in “{title}” should I make this edit? Name the parent heading or quote nearby text."
 
 
@@ -671,7 +677,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                         reference = SavedExcerpt.capture(saved, saved.history(conn)[0].markdown, passage)
                 except ApplicationStateConflictError:
                     return "Select the passage again and specify where the edit belongs.", None
-            prompt = _location_prompt(page.title, outline, getattr(args, "section_name", None))
+            prompt = _location_prompt(page.title, outline, getattr(args, "section_name", None),
+                                      markdown=source.markdown, instruction=turn.user_text)
             gap = EditLocation(destination=page, prompt=prompt, reference=reference)
             return prompt, EditTitleQuestion(origin_turn=turn.turn_id, question_turn=turn.turn_id,
                 revision_id=str(turn.turn_id), instruction=turn.user_text, location=gap)
