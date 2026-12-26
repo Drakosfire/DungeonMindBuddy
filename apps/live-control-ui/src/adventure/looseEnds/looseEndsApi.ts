@@ -43,3 +43,20 @@ export function readLooseEnd(worldId: string, threadId: string, signal: AbortSig
 export function changeLooseEnd(worldId: string, command: LedgerCommand, signal: AbortSignal) {
   return apiFetch<ThreadDetail>(path(worldId), { method: "POST", body: JSON.stringify(command), signal, cache: "no-store" });
 }
+
+export type ScenePinTarget = { worldId: string; surface: "prep" | "run"; workId: string; sceneId: string };
+export type ScenePin = { thread_id: string; title: string; cue: string };
+
+function pinPath(target: ScenePinTarget) {
+  return `${path(target.worldId)}/scene-pins/${target.surface}/${encodeURIComponent(target.workId)}/${encodeURIComponent(target.sceneId)}`;
+}
+
+export function listScenePins(target: ScenePinTarget, signal: AbortSignal) {
+  return apiFetch<ScenePin[]>(pinPath(target), { signal, cache: "no-store" });
+}
+
+export function changeScenePin(target: ScenePinTarget, threadId: string, pinned: boolean, cue: string, signal: AbortSignal) {
+  return apiFetch<ScenePin[]>(pinPath(target), {
+    method: "POST", body: JSON.stringify({ thread_id: threadId, pinned, cue }), signal, cache: "no-store",
+  });
+}

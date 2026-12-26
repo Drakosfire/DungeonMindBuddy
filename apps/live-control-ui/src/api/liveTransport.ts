@@ -240,9 +240,11 @@ const playersPath = /^\/api\/live\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/players(\/s
 
 const looseEndsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?$/;
 
+const looseEndScenePinsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/scene-pins\/(?:prep|run)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/scene%3A[a-z0-9][a-z0-9._-]{0,127}$/;
+
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
-  if (playersPath.test(pathname) || looseEndsPath.test(path)) return true;
+  if (playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)) return true;
   if (mediaImportPath.test(path)) return body instanceof Blob;
   if (graphDepictionsPath.test(path)) return isGraphDepictionBody(requestBodyRecord(body));
   if (/^\/api\/live\/graph-authoring\/(?:native-manual|native-profile-transition)\/(?:context|prepare|confirm)$/.test(path)) {
@@ -407,6 +409,10 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const [base] = path.split("?", 1);
   if (base === "/api/live/workspace-documents/pages/cited-recap") {
     return method === "GET" && init?.body == null && /^\?world_id=[a-z0-9_-]+&source=srev%3A[a-f0-9]{64}&digest=[a-f0-9]{64}$/.test(path.slice(base.length));
+  }
+  if (looseEndScenePinsPath.test(path)) {
+    return method === "GET" && init?.body == null
+      || method === "POST" && typeof requestBodyRecord(init?.body)?.pinned === "boolean";
   }
   const looseEnds = looseEndsPath.exec(path);
   if (looseEnds) {

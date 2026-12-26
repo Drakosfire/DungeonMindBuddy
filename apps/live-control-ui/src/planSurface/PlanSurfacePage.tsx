@@ -7,6 +7,7 @@ import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
 import { WorldContextPanel } from "../worldContext/WorldContextPanel";
+import { SceneLooseEndPins } from "../adventure/looseEnds/SceneLooseEndPins";
 import { planContextEntries, worldContextReferences, type WorldContextReference } from "../worldContext/worldContextReferences";
 import { SceneWorldReferencePicker } from "./components/SceneWorldReferencePicker";
 import { SavedSceneStatblockPicker } from "./components/SavedSceneStatblockPicker";
@@ -3934,6 +3935,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
               }} />
             ) : undefined} />
           ))}
+          {status === "ready" && !sourceEditing && worldId && documentId && navigationSceneId &&
+            savedBasis.status === "verified" && savedTargetKeys?.has(worldPlanCardTargetKey({kind: "scene", id: navigationSceneId})) &&
+            <SceneLooseEndPins worldId={worldId} surface="prep" workId={documentId} sceneId={navigationSceneId}
+              sourceRevision={savedBasis.revision} />}
           </div>
           </div>
         </div>
