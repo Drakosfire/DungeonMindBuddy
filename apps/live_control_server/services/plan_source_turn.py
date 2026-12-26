@@ -25,6 +25,17 @@ def prepare_retained_sources(managed_world_id, principal, *, revision_id, **opti
     return prepare(managed_world_id, principal, revision_id=revision_id, retained_catalog=True, **options)
 
 
+def prepare_turn_sources(managed_world_id, principal, *, revision_id, resumed_plan=None, **options):
+    """An older Plan receipt can pin its corpus before the Graph decision."""
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQuerySettledV1
+
+    settled = resumed_plan is not None and any(
+        type(event) is NativePlanGraphQuerySettledV1 for event in resumed_plan.events
+    )
+    opener = prepare_retained_sources if settled else prepare
+    return opener(managed_world_id, principal, revision_id=revision_id, **options)
+
+
 def prepare(managed_world_id, principal, *, revision_id=None, repository=None, resolve_identity=None,
             retained_catalog=False):
     """Resolve source ownership before optional Graph bootstrap, without body IO.

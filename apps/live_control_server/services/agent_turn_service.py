@@ -8686,7 +8686,9 @@ def execute_agent_turn(
         native_query = effective_native_query(receipt, durable_turn.graph_context_execution)
         graph_result = {"status": "not_requested", "selection_found": None}
     elif native_surface_sources:
-        from .plan_source_turn import prepare, prepare_retained_sources, prepare_selective_query, prepare_source_and_graph
+        from .plan_source_turn import (
+            prepare_retained_sources, prepare_selective_query, prepare_source_and_graph, prepare_turn_sources,
+        )
         if native_principal is None or native_principal.role != "gm":
             raise AgentTurnServiceError("Plan source inspection requires GM authority.",
                 code="native_source_access_denied", status_code=403, provider_dispatched=False)
@@ -8767,8 +8769,9 @@ def execute_agent_turn(
 
         elif selective_plan is None:
             with trace.phase("plan_native_source_authority"):
-                native_corpus_context, native_source_authority = prepare(
+                native_corpus_context, native_source_authority = prepare_turn_sources(
                     canonical_world_id, native_principal, revision_id=source_revision,
+                    resumed_plan=durable_turn.graph_context_execution if resumes_plan else None,
                 )
         else:
             native_corpus_context, native_source_authority, native_query_context, native_query = selective_plan

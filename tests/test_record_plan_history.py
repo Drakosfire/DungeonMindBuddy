@@ -255,6 +255,18 @@ def test_settled_plan_reuses_the_corpus_without_search_or_a_second_catalog(conve
 
     ctx, source = _saved_query(converted, monkeypatch)
     adapter, resume = _plan_recovery(ctx, source, deferred=deferred)
+    if not deferred:
+        from apps.live_control_server.services.plan_source_turn import prepare_turn_sources
+
+        original = source
+        world = source.authority.managed_world_id
+        source, authority = prepare_turn_sources(
+            world, GM, revision_id=original.authority.revision_id, repository=original.repository,
+            resolve_identity=original.resolve_identity, resumed_plan=adapter.fence.turn.graph_context_execution,
+        )
+        assert authority == original.authority
+        assert graph.pending_plan_query(world, ctx.query.question, source).authority == ctx.query.authority
+        adapter.native_corpus_context = source
     resume()
     assert adapter.native_query == ctx.query
     assert adapter.native_corpus_context is source and adapter.native_source_authority == source.authority
@@ -264,6 +276,17 @@ def test_settled_plan_reuses_the_corpus_without_search_or_a_second_catalog(conve
     adapter.fence.turn.attempt = 1
     budget = _PolicyExecutionAdapter.recap_transfer_budget.__get__(adapter)
     assert budget._access_for_recaps() is source.access
+
+
+def test_unsettled_plan_keeps_discovery_catalog(monkeypatch):
+    from types import SimpleNamespace as NS
+    from apps.live_control_server.services import plan_source_turn
+
+    marker = object()
+    monkeypatch.setattr(plan_source_turn, "prepare", lambda *_a, **_k: marker)
+    monkeypatch.setattr(plan_source_turn, "prepare_retained_sources",
+                        lambda *_a, **_k: pytest.fail("lost pending discovery"))
+    assert plan_source_turn.prepare_turn_sources("world", GM, revision_id="pin", resumed_plan=NS(events=())) is marker
 
 
 @pytest.mark.parametrize("converted", ["saved-recap"], indirect=True)
