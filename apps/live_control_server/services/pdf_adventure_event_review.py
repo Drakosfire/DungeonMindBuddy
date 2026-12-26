@@ -97,6 +97,15 @@ def _check_binding(world_id, identity, authorize_write):
     return check
 
 
+def _require_region(repo, space, draft, evidence_id):
+    evidence = bind_native_pdf_evidence(
+        draft.region, authorized_space_id=space, audience=frozenset(),
+        declared_labels=frozenset(), load=repo.get_native_pdf_source,
+    )
+    if evidence is None or evidence.evidence_ref_id != evidence_id:
+        raise ApplicationStateConflictError("The reviewed PDF region is unavailable.")
+
+
 def prepare(world_id, draft, principal, *, authorize_write):
     if not draft.name.strip() or not draft.description.strip():
         raise ApplicationStateConflictError("Provide the Event name and reviewed text.")
@@ -196,10 +205,13 @@ def confirm(world_id, request, principal, *, authorize_write):
             with records.guard(bound, check):
                 yield
 
-        verified, replayed = records.commit(repo, prepared, (draft.region,), check, first_commit, principal.subject)
+        verified, replayed = records.commit(
+            repo, prepared, (draft.region,), check, first_commit, principal.subject, client_id="event",
+        )
         if len(verified.object_results) != 1 or verified.object_results[0].client_op_id != "event":
             raise ApplicationStateIntegrityError("Unexpected Event publication result.")
         native.binding(world_id)
+        _require_region(repo, space, draft, evidence_id)
         check()
         return {
             "node_id": verified.object_results[0].durable_object_id,
@@ -211,12 +223,7 @@ def confirm(world_id, request, principal, *, authorize_write):
     prior = (records.existing(repo, head, publication_id, "event", check) if head is not None
              else get_prospective_publication(space, publication_id, repository=repo))
     if prior is not None:
-        evidence = bind_native_pdf_evidence(
-            draft.region, authorized_space_id=space, audience=frozenset(),
-            declared_labels=frozenset(), load=repo.get_native_pdf_source,
-        )
-        if evidence is None or evidence.evidence_ref_id != evidence_id:
-            raise ApplicationStateConflictError("The reviewed PDF region is unavailable.")
+        _require_region(repo, space, draft, evidence_id)
     else:
         if head is not None:
             raise ApplicationStateConflictError("Refresh the Event review after storage conversion.")
@@ -256,6 +263,8 @@ def confirm(world_id, request, principal, *, authorize_write):
     entities = [entry for entry in result.results if entry.result_kind == "entity"]
     if len(entities) != 1 or entities[0].client_op_id != "event":
         raise ApplicationStateIntegrityError("The reviewed Event publication returned an unexpected result.")
+    _require_region(repo, space, draft, evidence_id)
+    check()
     return {
         "node_id": entities[0].durable_id,
         "publication_id": publication_id,

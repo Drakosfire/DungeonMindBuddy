@@ -11,13 +11,14 @@ from dungeonmind.infrastructure.postgres.record_allocation import (
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 from dungeonmind.infrastructure.postgres.record_pdf_region import register_record_pdf_region
 from dungeonmind.infrastructure.postgres.record_pdf_support import PdfSupportSelection, RecordPdfUse
-from worldkeeper.application.commit import WorldChangeCommitter
+from worldkeeper.application.authority import AuthorityIntegrityFailure, AuthorityUnavailable
+from worldkeeper.application.commit import CommitAuthorityIntegrityFailure, WorldChangeCommitter
 from worldkeeper.application.preparation import WorldChangePreparer
 from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
 from worldkeeper.integrations.dungeonmind.record_commit import DungeonMindRecordCommitAuthority
 from worldkeeper.integrations.dungeonmind.record_prepare import DungeonMindRecordPreparationAuthority
 
-from application_state.errors import ApplicationStateConflictError
+from application_state.errors import ApplicationStateConflictError, ApplicationStateUnavailableError
 from application_state.unit_of_work import unit_of_work
 from application_state.world_catalog.purge import lock_world_publication
 from ..integrations.dungeonmind import native_registry_source as native
@@ -99,11 +100,17 @@ def prepare(repo, head, regions, change, operation, now, check):
 
     reader = partial(read_record_preparation, db, source=source, authorize=allowed)
     domain, profile = native.descriptors(repo, pin.space_id, pin.revision_id)
-    prepared = WorldChangePreparer(
+    preparer = WorldChangePreparer(
         authority=DungeonMindRecordPreparationAuthority(reader, pin.revision_id, intent),
         domain_contract=domain, semantic_profile=profile, clock=lambda: now,
         prepared_id_factory=lambda: operation,
-    ).prepare_change(change)
+    )
+    try:
+        prepared = preparer.prepare_change(change)
+    except AuthorityUnavailable as exc:
+        raise ApplicationStateUnavailableError("PDF review is temporarily unavailable") from exc
+    except AuthorityIntegrityFailure as exc:
+        raise ApplicationStateConflictError("PDF support changed during review") from exc
     if prepared.prepared_operations != change.operations:
         raise ApplicationStateConflictError("Prepared PDF operations differ")
     check()
@@ -113,7 +120,7 @@ def prepare(repo, head, regions, change, operation, now, check):
     }
 
 
-def commit(repo, prepared, regions, check, fence, principal):
+def commit(repo, prepared, regions, check, fence, principal, *, client_id):
     proof = prepared.record_parent
     pin = PdfSupportSelection(
         proof.space_id, proof.parent_revision_id, proof.source_epoch,
@@ -126,14 +133,26 @@ def commit(repo, prepared, regions, check, fence, principal):
         return contribution.model_dump_json() == expected
 
     authority = DungeonMindRecordCommitAuthority(repo.record_database, _source(pin, check), allowed)
-    prior = authority.read_prepared_change(prepared)
+    def lookup():
+        try:
+            return authority.read_prepared_change(prepared)
+        except CommitAuthorityIntegrityFailure:
+            # Only a verified miss after an epoch advance makes this packet
+            # unusable. Keep any uncertain or saved outcome recoverable.
+            head = current(repo, pin.space_id, check)
+            if (head is not None and head.source_epoch > pin.source_epoch
+                    and existing(repo, head, prepared.dungeonmind_publication_id, client_id, check) is None):
+                raise ApplicationStateConflictError("PDF support changed. Prepare a fresh review.") from None
+            raise
+
+    prior = lookup()
     if prior is not None:
         check()
         return prior, True
     with fence():
         head = current(repo, pin.space_id, check)
         if head is None or (head.revision_id, head.source_epoch) != (pin.revision_id, pin.source_epoch):
-            prior = authority.read_prepared_change(prepared)
+            prior = lookup()
             if prior is not None:
                 check()
                 return prior, True

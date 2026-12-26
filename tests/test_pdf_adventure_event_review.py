@@ -168,6 +168,30 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         review = client.post(events + "/prepare", json=draft, headers=auth)
         assert review.status_code == 200, review.text
         packet = review.json()
+        if record:
+            from apps.live_control_server.services import record_pdf_evidence as records
+            from dungeonmind.domain.errors import PersistenceUnavailableError
+
+            for fault, status in ((PermissionError(), 409), (PersistenceUnavailableError("offline"), 503)):
+                with monkeypatch.context() as change:
+                    def fail_read(*args, **kwargs):
+                        raise fault
+                    change.setattr(records, "read_record_preparation", fail_read)
+                    failed = client.post(events + "/prepare", json=draft, headers=auth)
+                    assert failed.status_code == status, failed.text
+            # Another upload changes the authority epoch without changing the graph.
+            stale_head = repo.get_head(space)
+            another = client.post(source, params={"admission_id": str(uuid4())},
+                content=pdf.getvalue(), headers=auth | {
+                    "Content-Type": "application/pdf", "X-Pdf-Created-At": NOW.isoformat(),
+                })
+            assert another.status_code == 200, another.text
+            stale = client.post(events + "/confirm", json=packet, headers=auth)
+            assert stale.status_code == 409, stale.text
+            assert repo.get_head(space) == stale_head
+            refreshed = client.post(events + "/prepare", json=draft, headers=auth)
+            assert refreshed.status_code == 200, refreshed.text
+            packet = refreshed.json()
         foreign_world = create_world_container(name="Unrelated PDF Event fixture")
         foreign_events = f"/api/live/worlds/{foreign_world.world_id}/pdf-adventure-events"
         foreign = client.post(foreign_events + "/confirm", json=packet, headers=auth)
@@ -306,11 +330,41 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         else:
             from apps.live_control_server.integrations.worldkeeper.registry_standing_consumer import decode_prepared
             witness = decode_prepared(packet["prepared"]).evidence_witnesses[0]
-        repo.withdraw_native_source(
-            space_id=space, source_artifact_id=witness.source_artifact_id,
-            source_revision_id=witness.source_revision_id,
-        )
-        refused = client.post(events + "/confirm", json=packet, headers=auth)
+        def withdraw():
+            repo.withdraw_native_source(
+                space_id=space, source_artifact_id=witness.source_artifact_id,
+                source_revision_id=witness.source_revision_id,
+            )
+
+        if record:
+            withdraw()
+            refused = client.post(events + "/confirm", json=packet, headers=auth)
+        else:
+            service = pdf_adventure_events.service
+            original_read = service.get_prospective_publication
+            for boundary, status in (("owner", 403), ("source", 409)):
+                with monkeypatch.context() as change:
+                    revoked = False
+
+                    def after_read(*args, **kwargs):
+                        nonlocal revoked
+                        saved = original_read(*args, **kwargs)
+                        if boundary == "owner":
+                            revoked = True
+                        else:
+                            withdraw()
+                        return saved
+
+                    def authorize_reply(request, world_id):
+                        if revoked:
+                            raise pdf_adventure_events.HTTPException(403)
+                        return original_authorize(request, world_id)
+
+                    change.setattr(service, "get_prospective_publication", after_read)
+                    change.setattr(pdf_adventure_events, "require_build_pdf_access", authorize_reply)
+                    refused = client.post(events + "/confirm", json=packet, headers=auth)
+                    assert refused.status_code == status, refused.text
+                    assert receipt["node_id"] not in refused.text
         assert refused.status_code in (409, 503), refused.text
         assert receipt["node_id"] not in refused.text
         assert repo.get_head(space).head_revision_id == receipt["published_revision_id"]
