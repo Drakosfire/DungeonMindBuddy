@@ -148,6 +148,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   return {
     ...retryDetails,
     ...(isAuthoredReferences(references,world) && {authored_references:references}),
+    ...(saved.build_chat_only===true && saved.status==="completed" && !actions.length && {build_chat_only:true as const}),
     ...(accent && {accent_preview:accent}),
     ...(count && {conversation_draft_count:count}),
     ...(suggestion && {suggestion}),

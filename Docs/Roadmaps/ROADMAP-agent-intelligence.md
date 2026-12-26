@@ -41,6 +41,8 @@ Deliver serially against main. Keep each behavior change independently reviewabl
 
 ## Shared document targeting
 
+Elderwyld PAGE-EDIT-3 [comparison 423](https://github.com/Drakosfire/DungeonOverMind/pull/423) held activation. The candidate passed direct cursor insertion and preview with exact Undo. Production missed both. All four conflict cases preserved the peer edit but stopped before cursor capture. Both stale previews silently returned prose. Require explicit placement status at delivery and reload. Keep this result separate from subsequent verification.
+
 ### Delivery goal
 
 Ship one document targeting system downstream of Domain → Action. Start in Build, then use the same contract in Adventure and the remaining authored editors. From any Buddy page, a GM can tell Buddy what to change and where, refer to earlier work, inspect the result and undo it without restating the conversation or positioning a cursor first. Expand the existing Elderwyld benchmarks before changing behavior. Keep this work within 4D and 4E.

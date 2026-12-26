@@ -2640,6 +2640,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "A drowned bell" in saved["assistant_text"] and "editor_json" not in str(saved)
         suggestion = "build_suggestion_id" if build_placement else "plan_suggestion_id"
         assert (suggestion in saved) == proposed
+        from application_state.agent_conversation.library import read_active_messages
+        reopened, = read_active_messages(world, retry_lineage=True)["messages"]
+        unavailable = build_placement and not proposed and not correction and placement not in {"chat", "split_source"}
+        for record in (saved, reopened):
+            assert record.get("build_chat_only") is (True if unavailable else None)
         if proposed:
             completed = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
             records = completed.graph_context_execution.events
