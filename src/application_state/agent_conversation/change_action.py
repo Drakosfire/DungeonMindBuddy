@@ -10,12 +10,12 @@ DESCRIPTIONS = {
 }
 
 
-def describe_change(action, *, placement=False):
+def describe_change(action, *, placement=False, direct_caret=False):
     work, *rest = action.questions
     if "edit_document" not in work.options:
         return action
     descriptions = dict(DESCRIPTIONS)
-    if placement:
+    if placement or direct_caret:
         descriptions["edit_document"] += (
             " For placement at a cursor or selection, use a Build suggestion instead."
         )
@@ -27,6 +27,17 @@ def describe_change(action, *, placement=False):
         descriptions["propose_build_edit_with_source"] = (
             "The current request asks for a Build editor change such as insertion at the cursor "
             "and also requires independent World evidence or rules."
+        )
+    if direct_caret:
+        descriptions["edit_document"] = DESCRIPTIONS["edit_document"] + (
+            " Also use this for a direct instruction to insert text here or at the cursor "
+            "in the open Build page. The insertion is saved immediately. Exclude requests "
+            "for a suggestion, preview or review before saving."
+        )
+        descriptions["propose_build_edit"] = (
+            "Show a suggested change in the open Build editor for review before saving. "
+            "Use this for a proposed cursor insertion, a request to see it first, or replacement "
+            "of selected text. A direct instruction to insert at the cursor uses edit_document."
         )
     revised = work.model_copy(update={
         "question": INSTRUCTIONS,

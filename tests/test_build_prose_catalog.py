@@ -653,3 +653,48 @@ def test_graph_decision_rejects_foreign_stale_and_unoffered_identity_proof(graph
         replace(graph_decision, author_selected=stale)
     with pytest.raises(ValueError, match="unoffered answer"):
         graph_decision.resolve(graph_response(reference_kind="private-id"))
+
+
+@pytest.mark.parametrize("prefix", ["", "The mo", "The moon is 🌘", "The moon is 🌘."])
+def test_draft_caret_second_occurrence(captured_page, prefix):
+    from application_state.build_proposal.prose_catalog import resolve_draft_caret
+
+    basis, editor, draft = captured_page
+    # Heading (6), paragraph (17), heading (6), paragraph opening (1).
+    basis = basis.model_copy(update={"caret": 30 + len(prefix.encode("utf-16-le")) // 2})
+    result = resolve_draft_caret(basis, editor, draft)
+    assert result.basis == basis
+    assert result.passage_alias == "passage2"
+    assert result.byte_offset == len((draft[:draft.rindex("The moon")] + prefix).encode())
+
+
+def test_draft_caret_requires_exact_position_and_snapshot(captured_page):
+    from application_state.build_proposal.prose_catalog import resolve_draft_caret
+
+    basis, editor, draft = captured_page
+    for caret in (1, 29, 43, 46):
+        with pytest.raises(ValueError):
+            resolve_draft_caret(basis.model_copy(update={"caret": caret}), editor, draft)
+    basis = basis.model_copy(update={"caret": 30})
+    with pytest.raises(ValueError):
+        resolve_draft_caret(basis, editor, draft + " ")
+    with pytest.raises(ValueError):
+        resolve_draft_caret(basis, editor + " ", draft)
+    marked = json.loads(editor)
+    marked["content"][-1]["content"][0]["marks"] = [{"type": "bold"}]
+    editor = json.dumps(marked)
+    draft = draft.rstrip()[:-len("The moon is 🌘.")] + "**The moon is 🌘.**"
+    basis = basis.model_copy(update={"editor_sha256": digest(editor), "draft_sha256": digest(draft)})
+    with pytest.raises(ValueError, match="literal"):
+        resolve_draft_caret(basis, editor, draft)
+
+
+def test_draft_caret_rejects_hidden_markdown_escape(captured_page):
+    from application_state.build_proposal.prose_catalog import resolve_draft_caret
+
+    basis, editor, draft = captured_page
+    editor = editor.replace("The moon is 🌘.", "a*b")
+    draft = draft.replace("The moon is 🌘.", r"a\*b")
+    basis = basis.model_copy(update={"editor_sha256": digest(editor), "draft_sha256": digest(draft), "caret": 9})
+    with pytest.raises(ValueError, match="literal"):
+        resolve_draft_caret(basis, editor, draft)
