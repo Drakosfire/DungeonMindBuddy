@@ -17,6 +17,7 @@ from application_state.ingest.components import get_component_bytes
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
 from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
 from apps.live_control_server.integrations.dungeonmind.assertion_qualification import CURRENT_WORLD_BUILDING_V6_TARGET
+from apps.live_control_server.services import automatic_record_identity
 from apps.live_control_server.services.automatic_markdown_commit import (
     AutomaticPublicationBindingChanged, AutomaticPublicationPinChanged, commit_automatic_candidate, prepare_automatic_candidate,
 )
@@ -54,14 +55,20 @@ def _current_identities(repository, space, revision, campaign, *, include_campai
     listing = EntityReadService().list_entities_with_support(read).listing
     if listing.completeness.status != "complete":
         raise ValueError("Graph identity lookup was incomplete")
+    rows, scoped = _identity_rows(
+        {key: access.parsed.get_assertion(key) for key in listing.admitted_assertion_ids}, campaign, include_campaigns,
+    )
+    return rows, access, tuple(scoped)
+
+
+def _identity_rows(admitted, campaign, include_campaigns=False):
     facts = {}
-    scoped_assertion_ids = []
-    for identifier in listing.admitted_assertion_ids:
-        assertion = access.parsed.get_assertion(identifier)
+    scoped = {}
+    for key, assertion in admitted.items():
         scope = next((part.value for part in assertion.metadata.scope if part.axis == CAMPAIGN_SCOPE_AXIS), None)
         if not include_campaigns and scope is not None and scope != campaign:
             continue
-        scoped_assertion_ids.append(identifier)
+        scoped[key] = assertion
         if assertion.predicate not in {"dnd5e:name", "dnd5e:classification", "dnd5e:summary"}:
             continue
         facts.setdefault((assertion.subject_entity_id, scope), []).append(assertion)
@@ -92,7 +99,7 @@ def _current_identities(repository, space, revision, campaign, *, include_campai
                 entity, scope, classifications[0] if len(set(classifications)) == 1 else "",
                 tuple(names), tuple(summaries), frozenset(observed_sessions), tuple(occurrence_supports),
             ))
-    return tuple(rows), access, tuple(scoped_assertion_ids)
+    return tuple(rows), scoped
 
 
 def _metadata(refs, campaign, audience_schema):
@@ -113,11 +120,13 @@ def _observed_metadata(metadata, session):
     )
 
 
-def _recap_placement(record, entity_id, metadata, *, access, space, campaign, session):
+def _recap_placement(record, entity_id, metadata, *, access, space, campaign, session, reader=None):
     """Place the occurrence only on an independently admitted campaign timeline."""
     try:
-        timeline = _campaign_timeline(access, space, campaign)
-        if entity_id is not None:
+        timeline = reader.timeline(entity_id, TIMELINE_PREDICATE) if reader else _campaign_timeline(access, space, campaign)
+        if timeline is None:
+            return ()
+        if not reader and entity_id is not None:
             _validate_unplaced_occurrence(access, space, campaign, entity_id, timeline)
     except ReviewRefused as exc:
         if exc.code in {"campaign_timeline_requires_unique_identity", "event_already_placed_on_timeline"}:
@@ -190,15 +199,19 @@ def _occurrence_witnesses(access, admitted, spans, identities):
     )
 
 
-@span("identity_match")
-def _candidate_identity(
-    record, identities, campaign, quoted_passages, source_blocks, *, observed_session=None, occurrence_source=None,
-):
-    linked_ids = {
+def _linked_ids(record, source_blocks):
+    return {
         href.removeprefix("#dmb-ref:graph-node:").removeprefix("dmb-node:")
         for block in source_blocks for href, label in graph_references(block)
         if normalize_for_match(label) == normalize_for_match(record.label)
     }
+
+
+@span("identity_match")
+def _candidate_identity(
+    record, identities, campaign, quoted_passages, source_blocks, *, observed_session=None, occurrence_source=None, occurrence_ids=None,
+):
+    linked_ids = _linked_ids(record, source_blocks)
     if len(linked_ids) > 1:
         return IdentityDisposition("defer", "ambiguous_identity")
     explicit = next(iter(linked_ids), None)
@@ -209,7 +222,7 @@ def _candidate_identity(
             and (row.entity_id == explicit or any(normalize_for_match(label) == normalize_for_match(record.label) for label in row.names))
         )
         if explicit is None:
-            matched = _occurrence_witnesses(*occurrence_source, identities)
+            matched = occurrence_ids if occurrence_ids is not None else _occurrence_witnesses(*occurrence_source, identities)
             identities = tuple(row for row in identities if row.entity_id in matched)
         return resolve_automatic_identity(
             record, identities, campaign_id=campaign, explicit_id=explicit,
@@ -512,8 +525,12 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
                 rejected_nodes.add(identifier)
             continue
         spans, quoted_passages, source_blocks = evidence
-        context, _ = native.access_context(repository, space)
-        pin = [context["revision_id"], context["source_epoch"]]
+        reader = automatic_record_identity.select(repository, binding, campaign)
+        if reader:
+            pin = [reader.head.revision_id, reader.head.source_epoch]
+        else:
+            context, _ = native.access_context(repository, space)
+            pin = [context["revision_id"], context["source_epoch"]]
         if candidate.payload.get("pin") == pin:
             deferred = True
             continue
@@ -529,12 +546,20 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
                 _mark(candidate, "rejected", "recap_occurrence_not_entailed", assessment=assessed)
                 rejected_nodes.add(identifier)
                 continue
-            identities, identity_access, _ = _current_identities(repository, space, context["revision_id"], campaign)
             identity_record = record if recap_session is None else replace(record, description=supported_summary)
-            identity = _candidate_identity(
-                identity_record, identities, campaign, quoted_passages, source_blocks, observed_session=observed_session,
-                occurrence_source=(identity_access, admission, spans),
-            )
+
+            def resolve_identity(selected, revision):
+                if selected:
+                    return selected.identity(
+                        identity_record, quoted_passages, source_blocks, observed_session, admission, spans,
+                    )
+                identities, identity_access, _ = _current_identities(repository, space, revision, campaign)
+                return _candidate_identity(
+                    identity_record, identities, campaign, quoted_passages, source_blocks, observed_session=observed_session,
+                    occurrence_source=(identity_access, admission, spans),
+                )
+
+            identity = resolve_identity(reader, pin[0])
             if identity.state == "defer":
                 _mark(candidate, "deferred", identity.reason, pin=pin)
                 deferred = True
@@ -585,16 +610,22 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
             if kind == "node":
                 rejected_nodes.add(identifier)
             continue
-        current, access = native.access_context(repository, space)
-        if current != evidence_context:
-            raise AutomaticPublicationPinChanged("Native source or Graph changed after evidence admission")
-        metadata = _metadata(evidence, campaign, access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
+        reader = automatic_record_identity.select(repository, binding, campaign)
+        if reader:
+            current, access = evidence_context, None
+            if "document_selection" not in current or (
+                current["space_id"], current["revision_id"], current["source_epoch"]
+            ) != (space, reader.head.revision_id, reader.head.source_epoch):
+                raise AutomaticPublicationPinChanged("Graph changed after document evidence registration")
+            schema = reader.head.graph_schema
+        else:
+            current, access = native.access_context(repository, space)
+            if current != evidence_context:
+                raise AutomaticPublicationPinChanged("Native source or Graph changed after evidence admission")
+            schema = access.parsed.graph_schema
+        metadata = _metadata(evidence, campaign, schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
         if kind == "node":
-            identities, identity_access, _ = _current_identities(repository, space, current["revision_id"], campaign)
-            if _candidate_identity(
-                identity_record, identities, campaign, quoted_passages, source_blocks, observed_session=observed_session,
-                occurrence_source=(identity_access, admission, spans),
-            ) != identity:
+            if resolve_identity(reader, current["revision_id"]) != identity:
                 raise AutomaticPublicationPinChanged("Candidate identity changed during publication")
             operations = _node_operations(
                 record, object_id, metadata, identity_scope=metadata.scope, supported_summary=supported_summary,
@@ -602,10 +633,17 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
             )
             if observed_session is not None:
                 operations += _recap_placement(
-                    record, object_id, metadata, access=access, space=space, campaign=campaign, session=observed_session,
+                    record, object_id, metadata, access=access, space=space, campaign=campaign, session=observed_session, reader=reader,
                 )
         elif kind == "edge":
-            identities, read_access, admitted_ids = _current_identities(repository, space, current["revision_id"], campaign)
+            if reader:
+                identities, assertions = reader.edge(
+                    endpoints[record.from_node_id][0], endpoints[record.to_node_id][0],
+                    precedence=recap_session is not None and record.relationship_type == SOURCE_PRECEDENCE_PREDICATE,
+                )
+            else:
+                identities, read_access, admitted_ids = _current_identities(repository, space, current["revision_id"], campaign)
+                assertions = tuple(read_access.parsed.get_assertion(i) for i in admitted_ids)
             visible_kinds = {}
             for identity_row in identities:
                 visible_kinds.setdefault(identity_row.entity_id, set()).add(identity_row.node_type)
@@ -615,7 +653,6 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
                 kinds = visible_kinds.get(entity, set())
                 if len(kinds) == 1:
                     verified_endpoints[key] = (entity, next(iter(kinds)))
-            assertions = tuple(read_access.parsed.get_assertion(i) for i in admitted_ids)
             try:
                 if recap_session is not None and record.relationship_type == SOURCE_PRECEDENCE_PREDICATE:
                     operation = recap_precedence_operation(record, verified_endpoints, metadata, assertions)
