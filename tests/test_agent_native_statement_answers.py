@@ -323,6 +323,34 @@ def test_history_checks_all_inputs_in_one_batch_and_keeps_independent_receipts(l
     assert len(reads) == 1
 
 
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_saved_preference_rechecks_both_projections(lane, monkeypatch, tmp_path, withdraw):
+    from application_state.agent_conversation import library
+
+    commit(lane)
+    wire = Wire()
+    request = request_for(lane)
+    read = library.read_saved_outcome
+
+    def during_read(*args, **kwargs):
+        if withdraw:
+            _withdraw(lane)
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(library, "read_saved_outcome", during_read)
+    with native_client(lane, monkeypatch, tmp_path, wire) as client:
+        for _ in range(2):
+            result = client.post("/api/live/agent/turn", json=request, headers={"Prefer": "return=saved-turn"})
+            if withdraw:
+                assert result.status_code == 409, result.text
+                assert result.json()["detail"]["code"] == "native_statement_context_unavailable"
+                assert set(result.json()) == {"detail"} and "B fled" not in result.text
+            else:
+                assert result.status_code == 200, result.text
+                assert result.json()["saved_turn"]["assistant_text"] == result.json()["answer"]["text"]
+        assert len(wire.requests) == 1
+
+
 def test_world_library_withholds_statement_text_across_delivery_views(lane, monkeypatch, tmp_path):
     from application_state.agent_conversation import AgentConversationService
     from apps.live_control_server.routes import conversation_library as routes
@@ -349,6 +377,11 @@ def test_world_library_withholds_statement_text_across_delivery_views(lane, monk
         ]
 
         def read(hidden):
+            from types import SimpleNamespace
+            from apps.live_control_server.services.conversation_document import _matches_saved_reply
+
+            next_turn = SimpleNamespace(world_id=world, conversation_id=conversation, sequence=original.sequence + 1)
+            assert _matches_saved_reply(next_turn, original.turn_id, text, GM) is (not hidden)
             for selector, field in selectors:
                 view = client.get(f"{root}/{selector}")
                 assert view.status_code == 200, (selector, view.text)

@@ -2846,13 +2846,26 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
             require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
             from apps.live_control_server.services.native_statement_delivery import visible_answers
 
+            verified = set()
+
+            def authorize(frames):
+                verified.update(visible_answers(world, principal, frames))
+                return verified
+
             saved = library.read_saved_outcome(
                 world, world_turn_key(world, body.turn_id),
                 expected_conversation_id=result.conversation.conversation_id,
-                statement_authorizer=lambda frames: visible_answers(world, principal, frames),
+                statement_authorizer=authorize,
             )
             if saved is None:
                 raise HTTPException(503, detail="Saved outcome unavailable; check the original turn")
+            # A withdrawal during the second read also invalidates the first
+            # projection, including its native receipt and answer text.
+            if "native_statement_context" in payload and saved["turn_id"] not in verified:
+                raise HTTPException(409, detail={
+                    "code": "native_statement_context_unavailable",
+                    "message": "Saved answer sources are unavailable.",
+                })
             payload["saved_turn"] = saved
         returned = True
         return payload

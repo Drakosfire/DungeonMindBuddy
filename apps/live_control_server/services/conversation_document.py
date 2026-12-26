@@ -213,6 +213,17 @@ def _context(dialogue, message):
     return dict(completed_exchanges=pairs, user_utterance=message)
 
 
+def _matches_saved_reply(turn, observed, body, principal):
+    from application_state.agent_conversation import library
+    from .native_statement_delivery import visible_answers
+
+    rows = library.read_saved_turns(
+        turn.world_id, turn.conversation_id, limit=1, before_sequence=turn.sequence,
+        statement_authorizer=lambda frames: visible_answers(turn.world_id, principal, frames),
+    )["turns"]
+    return bool(rows and rows[0]["turn_id"] == str(observed) and rows[0]["assistant_text"] == body)
+
+
 async def _prepare(adapter, turn, decision, state, dialogue, action):
     if state[2] or getattr(adapter.request, "authored_references", None):
         return _UNAVAILABLE, None
@@ -251,13 +262,10 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     output, body = result
     world = turn.world_id
     owner._authorize(adapter, world)
-    if output.mode == "copy_reply":
-        from application_state.agent_conversation import library
-
-        rows = library.read_saved_turns(world, turn.conversation_id, limit=1, before_sequence=turn.sequence)["turns"]
-        if (not rows or rows[0]["turn_id"] != str(adapter.request._admission.observed_reply_id)
-                or rows[0]["assistant_text"] != body):
-            return _MISSING_REPLY, None
+    if output.mode == "copy_reply" and not _matches_saved_reply(
+        turn, adapter.request._admission.observed_reply_id, body, adapter.native_principal,
+    ):
+        return _MISSING_REPLY, None
     token, options = None, [None]
     needs_campaign = False
     if output.kind == "recap":
