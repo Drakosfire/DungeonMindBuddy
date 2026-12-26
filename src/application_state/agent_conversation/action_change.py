@@ -1,10 +1,13 @@
 """The verified difference shown in history. Never an execution request."""
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
 
 from .collaboration import Closed
+
+
+MarkerScene = Annotated[str, Field(pattern=r"^scene:[a-z0-9][a-z0-9._-]{0,127}$")]
 
 
 class InverseReceipt(Closed):
@@ -34,8 +37,7 @@ class DocumentReversal(Closed):
 
 
 class SavedDocument(Closed):
-    plan_scene_id: str | None = Field(default=None, pattern=r"^scene:[0-9a-f]{32}$",
-                                      exclude_if=lambda value: value is None)
+    plan_scene_id: MarkerScene | None = Field(default=None, exclude_if=lambda value: value is None)
     turn_id: UUID
     document_id: UUID
     title: str

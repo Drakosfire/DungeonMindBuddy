@@ -2,16 +2,15 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid5
 
-from pydantic import Field
-
 from application_state.content import repository
 from application_state.errors import ApplicationStateConflictError as Conflict
+from .action_change import MarkerScene
 from .document_receipt import PlanChange, PlanVersion
 from .revision_destination import mentioned_pages
 
 
 class SceneChange(PlanChange):
-    plan_scene_id: str = Field(pattern=r"^scene:[0-9a-f]{32}$")
+    plan_scene_id: MarkerScene
 
 
 @dataclass(frozen=True)
