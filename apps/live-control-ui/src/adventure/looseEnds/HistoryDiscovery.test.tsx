@@ -56,3 +56,34 @@ it("clears the cutoff quotation and provisional evidence after a denied step", a
   expect(screen.queryByText(excerpt)).toBeNull();
   expect(onScanFailed).toHaveBeenCalledOnce();
 });
+
+it("attributes the two compared claims to their own exact passages", async () => {
+  const early = {campaign_id: "coast", session: 1, document_id: "archive", work_revision_id: "older",
+    revision_n: 1, title: "Guard ledger", line: 3, excerpt: "The recorded bell was silent."};
+  const later = {...early, session: 2, document_id: "letters", work_revision_id: "later", title: "Wharf diary",
+    line: 7, excerpt: "At the stated hour, the recorded bell rang."};
+  vi.mocked(latestHistoryScan).mockResolvedValueOnce({
+    scan_id: "scan", question: "", created_at: "2026-12-26T00:00:00Z",
+    scope: {campaigns: [], excluded_final_recaps: 0, boundary: null},
+    progress: {read: 2, total: 2, reused: 0, next_source: null, preview: null},
+    findings: [{
+      title: "The bell at noon", status: "conflict",
+      explanation: "The two accounts disagree about the same bell and hour.",
+      evidence: [early], later_evidence: [later],
+      comparison: {
+        relation: "incompatible", first: {claim: "The guard reported silence.", evidence: [early]},
+        second: {claim: "The diarist reported ringing.", evidence: [later]},
+      },
+    }],
+  });
+  render(<HistoryDiscovery worldId="demo" active />);
+  const accounts = await screen.findByRole("region", {name: "Compared accounts"});
+  expect(accounts).toHaveTextContent("The guard reported silence.");
+  expect(accounts).toHaveTextContent("The diarist reported ringing.");
+  const first = screen.getByText("First account · 1").closest("details");
+  const second = screen.getByText("Second account · 1").closest("details");
+  expect(first).toHaveTextContent("Guard ledger · Saved revision 1 · Line 3");
+  expect(first).toHaveTextContent(early.excerpt);
+  expect(second).toHaveTextContent("Wharf diary · Saved revision 1 · Line 7");
+  expect(second).toHaveTextContent(later.excerpt);
+});

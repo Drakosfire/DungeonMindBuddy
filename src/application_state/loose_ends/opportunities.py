@@ -16,7 +16,7 @@ from application_state.play import edition_service
 from application_state.unit_of_work import checked_unit_of_work
 
 from . import history_scan, scene_pins
-from .history_scan_types import ExactEvidence, HistoricalAnalysis
+from .history_scan_types import ExactEvidence, HistoricalResult
 from .service import _require_world, _THREADS
 from .types import LedgerInput, Note, Reason, SceneContext, Title
 
@@ -181,7 +181,7 @@ def assemble_inputs(cur, world_id: str, focus: str, scene_title: str | None, sce
     words = _words(" ".join((focus, scene_title or "", scene_text, *search_terms)))
     grams = [_grams(word) for word in words if len(word) >= 5]
     indexed = history_scan._indexed_observations(rows)
-    findings = HistoricalAnalysis.model_validate(scan["result"]).findings if scan else []
+    findings = HistoricalResult.model_validate(scan["result"]).findings if scan else []
     campaign_order = {item["campaign"]["campaign_id"]: number for number, item
                       in enumerate(scan["coverage"]["campaigns"], 1)} if scan else {}
     statuses = {key: item.status for item in findings for key in item.onset + item.developments}
@@ -200,6 +200,13 @@ def assemble_inputs(cur, world_id: str, focus: str, scene_title: str | None, sce
     matched_findings = [findings[index] for overlaps, _, index in related_findings if overlaps][:_SHORTLIST]
     selected_findings = []
     for item in matched_findings:
+        if item.comparison is not None:
+            first = item.comparison.first.observation
+            second = item.comparison.second.observation
+            observations[first] = indexed[first]
+            observations[second] = indexed[second]
+            selected_findings.append({"status": item.status, "onset": [first], "developments": [second]})
+            continue
         onset = min(item.onset, key=lambda key: (indexed[key][0]["ordinal"], min(indexed[key][1].lines)))
         payoff_kind = history_scan._PROVEN_STATUS.get(item.status)
         developments = sorted(set(item.developments), key=lambda key: (

@@ -242,3 +242,79 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
     assert bridge_work["later_evidence"] == []
     assert client.post(step, headers=OWNER).json() == done.json()
     assert len(checks) == 3
+
+
+def test_history_compares_incompatible_uncertain_and_compatible_accounts(application_state_dsn, monkeypatch):
+    _seed(application_state_dsn)
+    client = _client(monkeypatch)
+    world = "lantern-reach"
+    earlier = [
+        "At the noon bell, Ira recorded that the east lighthouse was dark.",
+        "A child called the masked courier Fen.",
+        "The passage gate was open at dawn.",
+    ]
+    later = [
+        "At the same noon bell, the harbor log says the east lighthouse was lit.",
+        "Another child said a courier wore a mask, but did not give a name.",
+        "The passage gate was closed at night.",
+    ]
+    _save(world, "coast", 1, "Ira’s account", "\n".join(earlier))
+    _save(world, "coast", 2, "Harbor log", "\n".join(later))
+    checked = []
+    descriptions = [
+        ("Lighthouse at noon", "incompatible", "The two logs disagree about the same light at the same noon bell."),
+        ("The masked courier", "unresolved", "The records may describe different masked couriers."),
+        ("The passage gate", "compatible", "The gate could be open at dawn and closed at night."),
+    ]
+
+    def infer(schema, instructions, packet, *, authorize):
+        authorize()
+        if schema is RecapObservations:
+            return RecapObservations(observations=[
+                {"kind": "related_event", "statement": line["text"], "lines": [line["id"]]}
+                for line in packet["lines"]
+            ]), {}
+        if schema is HistoricalAnalysis:
+            return HistoricalAnalysis(findings=[
+                {"title": title, "status": "uncertain" if n == 1 else "conflict",
+                 "explanation": "Check the paired accounts.", "onset": [f"1.{n}"], "developments": [f"2.{n}"]}
+                for n, (title, _, _) in enumerate(descriptions, 1)
+            ]), {}
+        assert schema is HistoricalLinkReview
+        checked.append(packet)
+        assert {item["id"] for item in packet["observations"]} == {
+            f"{source}.{line}" for source in (1, 2) for line in (1, 2, 3)
+        }
+        return HistoricalLinkReview(decisions=[
+            {"finding": n, "supported": True, "comparison": {
+                "first": {"observation": f"1.{n}", "claim": earlier[n - 1]},
+                "second": {"observation": f"2.{n}" if len(checked) > 1 else f"1.{n}", "claim": later[n - 1]},
+                "relation": relation, "explanation": explanation,
+            }}
+            for n, (_, relation, explanation) in enumerate(descriptions, 1)
+        ]), {}
+
+    monkeypatch.setattr(loose_ends, "infer_history", infer)
+    scope = {"campaigns": [{"campaign_id": "coast", "first_session": 1, "last_session": 2}]}
+    review = client.post(HISTORY + "/review", headers=OWNER, json=scope).json()
+    scan_id = str(uuid4())
+    started = client.post(HISTORY + "/scans", headers=OWNER,
+                          json={"scope": scope, "scan_id": scan_id, "review_digest": review["review_digest"]})
+    assert started.status_code == 200, started.text
+    step = f"{HISTORY}/scans/{scan_id}/advance"
+    for _ in range(3):
+        assert client.post(step, headers=OWNER).json()["findings"] is None
+    assert client.post(step, headers=OWNER).status_code == 409
+
+    done = client.post(step, headers=OWNER)
+    assert done.status_code == 200, done.text
+    findings = done.json()["findings"]
+    assert [finding["status"] for finding in findings] == ["conflict", "uncertain", "uncertain"]
+    for index, (finding, (_, relation, explanation)) in enumerate(zip(findings, descriptions)):
+        comparison = finding["comparison"]
+        assert comparison["relation"] == relation
+        assert finding["explanation"] == explanation
+        assert [line["excerpt"] for line in comparison["first"]["evidence"]] == [earlier[index]]
+        assert [line["excerpt"] for line in comparison["second"]["evidence"]] == [later[index]]
+    assert client.get(HISTORY + "/latest", headers=OWNER).json() == done.json()
+    assert client.get(WORLD, headers=OWNER).json() == []
