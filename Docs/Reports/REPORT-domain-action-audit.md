@@ -297,6 +297,61 @@ All six returned models matched the requests. Jev 1.14.0 used 4,190 input and 51
 
 The 22 mounted Build and Adventure cases passed on each branch, including declined suggestions with and without lookup. Chromium checked that Step through and Full flow show the outcome on Action without adding a tool step. One signed-in Build discussion in the isolated test World saved a reply and left the page text unchanged. Its 3.5-second trace showed Discuss directly, so the split-vote path has controlled coverage only.
 
+## Editor context and legacy entry
+
+### Row 11 · What reaches the writer
+
+Across 423 retained Elderwyld rehearsal exports, 282 had a Domain request
+and earlier completed exchanges in the same run folder and conversation.
+273 matched the prior transcript exactly. Nine preserved all text and added
+the Undo annotation in `dialogue_projection.py:121`. Of those 282, 278 had
+one comparable writer and matching dialogue across Domain, Action and the
+writer. Four lacked a single comparable writer. The exports include replays.
+None exercised the editor placement ballot.
+
+Two separate mounted checks isolated the downstream limits with controlled
+providers. These PRs are pending, with the reader listed before activation.
+
+- [Placement history #9190](https://github.com/Drakosfire/DungeonMindBuddy/pull/9190)
+  with #9191 and #9192. Given five prior exchanges in Build and Adventure,
+  placement went from six speaker messages to ten and retained a correction
+  beyond character 1,200. Domain, Action and writer already received all ten.
+- [Build insertion #9196](https://github.com/Drakosfire/DungeonMindBuddy/pull/9196)
+  with #9197 and #9198. With 11,758 characters of retained Session 31 text,
+  the page-end writer request grew from 5,787 to 16,384 bytes. The caret
+  request without a location map grew from 4,598 to 16,419 bytes. Both
+  gained the full page. The caret position still lacked surrounding text
+  in that fixture. Adventure already supplies the draft beside its locator
+  in `adventure_reservation.py:132–135`.
+
+For insertion, the only changed requests among 14 matched pairs were the
+two Build writer calls. Both Home follow-ups were byte-identical between
+arms. The reader passed 47 focused checks and activation passed 49. These
+checks establish request contents and replay. Live answer quality, elapsed
+time, tokens, cost and signed-in behavior remain unverified.
+
+### Row 17 · Fresh World and legacy Index
+
+At `7ed99ff35fc`, validate fresh World requests with null primary work,
+no pending answer and client work state `none`. Compare the 24 distinct
+messages in the rehearsal exports, OM04 and eight retained typed Graph
+examples against the predicates in `agent_turn_service.py:145–183,7928–7933`.
+
+Each of workspace, Build, Plan and Play skipped direct Graph parsing for
+all 33 inputs. None selected the specialized Build lore confirmation.
+The dock constructs this World shape in `conversationDelivery.ts:22–33`.
+`WorldAgentConversation.tsx:447,461` uses workspace for unbound origins.
+
+The older Index shape passed request validation but took a different route.
+Its parser recognized two Add and two Create and Connect requests. OM04
+matched Add while the J02 standalone paraphrase did not. This is a routing
+difference before Jev. No model or effect ran. Owner and permission checks
+still apply. The probe does not identify active external callers.
+
+Trace those callers before replacing fresh direct discovery. Keep original
+retry and pre-transfer receipt recovery at `agent_turn_service.py:7958,8083`
+independent. No historical command should become a fresh write.
+
 ## Plain page discovery
 
 [Main #8981](https://github.com/Drakosfire/DungeonMindBuddy/pull/8981) and [serving #8982](https://github.com/Drakosfire/DungeonMindBuddy/pull/8982) shipped in [51697126872](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51697126872) on the second activation attempt after a connection timeout. This follows the two signed-in misses in the [citation report](REPORT-typed-arguments.md).
