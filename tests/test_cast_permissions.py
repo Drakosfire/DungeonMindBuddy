@@ -232,3 +232,15 @@ def test_ranger_heal(monkeypatch):
     setup = ranger()
     setup[1].occurrence = "spellName2"
     check_healing(monkeypatch, setup, 2)
+
+
+@pytest.mark.parametrize("line", ["", "Fire Bolt · +5 · 1d10 Fire"])
+def test_tied_origin_requires_valid_printed_attack(line):
+    _, a, pair, sheet = ranger()
+    sheet["abilities"]["cha"] = 14
+    sheet["attacks"] = line
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+    assert [r["name"] for r in c.available(pair, sheet, offers(a))["rows"]] == [
+        "Cure Wounds"
+    ]
