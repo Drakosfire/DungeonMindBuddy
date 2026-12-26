@@ -62,7 +62,7 @@ class CandidateReader:
             raise AutomaticPublicationPinChanged("Graph changed during candidate lookup")
         return {key for key, name in result.names if normalize_for_match(name) == normalized}
 
-    def _subject(self, key, *, occurrence=None):
+    def _subject(self, key, *, occurrence=None, include_campaigns=False):
         from .automatic_markdown_publication import _identity_rows, _occurrence_rows, _occurrence_witnesses
 
         with open_record_object_if_active(
@@ -72,13 +72,24 @@ class CandidateReader:
             if item is None or item.subject is None or item.subject.completeness.status != "complete":
                 raise ValueError("Incomplete candidate lookup")
             assertions = item.subject.assertions if item.subject.found else ()
-            identities, scoped = _identity_rows({a.assertion_id: a for a in assertions}, self.campaign)
+            identities, scoped = _identity_rows(
+                {a.assertion_id: a for a in assertions}, self.campaign, include_campaigns,
+            )
             matched = frozenset()
             if occurrence:
                 admission, spans, session, label = occurrence
                 eligible = _occurrence_rows(identities, self.campaign, session, label)
                 matched = _occurrence_witnesses(item.support, admission, spans, eligible)
             return identities, tuple(scoped.values()), matched
+
+    def map_candidates(self, label):
+        """A namesake even in another campaign makes a World map label ambiguous."""
+        candidates = []
+        for key in sorted(self._names(label)):
+            rows, _, _ = self._subject(key, include_campaigns=True)
+            candidates.extend(rows)
+        self.check()
+        return tuple(candidates)
 
     def identity(self, record, quotes, blocks, session, admission, spans):
         from .automatic_markdown_publication import _candidate_identity, _linked_ids
