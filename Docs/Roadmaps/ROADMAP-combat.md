@@ -288,6 +288,19 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 #### H4 · Gold-only transfer across the 296 held spells
 
+**Measured** · [Replay](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/gold_only)
+preserved 42 constructions, one partial and 296 holds. Four ranged attacks
+received five missing relationships in a disposable graph. All four reached
+the scaling gate. Zero new constructions demonstrated. No changes to the 41
+live catalog actions or engine. The [research catalog](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
+separates observed holds from estimated mechanic reach.
+
+**Recommended next H4 proof** · 12 of 23 repeated-save candidates use
+target turn end. Test Hold Monster and Hold Person for paralysis,
+recipient eligibility, independent release on success and concentration
+cleanup. Keep H5 admission separate. Zone behavior touches 32 holds but
+requires further mechanics and spatial inputs.
+
 **Goal** · Measure complete new constructions from source-backed Gold
 alone. Freeze RulesIngestion d3e33266, RulesEngine c4551112 and Buddy
 9cff57c1 (roadmap edits only). Start from DungeonOverMind 21084b99.
