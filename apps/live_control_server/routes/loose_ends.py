@@ -1,0 +1,57 @@
+"""The signed-in GM's private Adventure ledger."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Body, HTTPException, Path, Request, Response
+
+from application_state.errors import ApplicationStateError
+from application_state.loose_ends import service
+from application_state.loose_ends.types import Command, Detail, Thread
+
+from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
+from apps.live_control_server.services.hosted_native_graph_access import (
+    HostedOwnerGraphPrincipal, loose_ends_principal,
+)
+
+LOOSE_ENDS_PATH = "/api/live/worlds/{world_id}/loose-ends"
+LOOSE_END_PATH = LOOSE_ENDS_PATH + "/{thread_id}"
+router = APIRouter(prefix=LOOSE_ENDS_PATH, tags=["loose ends"])
+
+WorldId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,62}$")]
+
+
+def _call(request, response, world_id, operation, *args, write=False):
+    principal = loose_ends_principal(request, world_id, authorize_local=enforce_native_graph_gm)
+    if principal.role != "gm":
+        raise HTTPException(403, "Loose ends are private to the GM")
+    if request.query_params:
+        raise HTTPException(422, "Unexpected loose ends selector")
+    hosted = isinstance(principal, HostedOwnerGraphPrincipal)
+    identity = {"owner_subject": principal.dms_subject if hosted else None}
+    if write:
+        identity["actor"] = principal.subject
+    try:
+        result = operation(world_id, *args, **identity)
+    except ApplicationStateError as exc:
+        detail = str(exc) if exc.status_code < 500 else "The loose ends ledger is unavailable"
+        raise HTTPException(exc.status_code, detail) from exc
+    if hosted:
+        loose_ends_principal(request, world_id, authorize_local=enforce_native_graph_gm)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.get("", response_model=list[Thread])
+def list_loose_ends(world_id: WorldId, request: Request, response: Response):
+    return _call(request, response, world_id, service.list_threads)
+
+
+@router.get("/{thread_id}", response_model=Detail)
+def read_loose_end(world_id: WorldId, thread_id: UUID, request: Request, response: Response):
+    return _call(request, response, world_id, service.read_thread, thread_id)
+
+
+@router.post("", response_model=Detail)
+def change_loose_end(world_id: WorldId, body: Annotated[Command, Body()], request: Request, response: Response):
+    return _call(request, response, world_id, service.apply_command, body, write=True)
