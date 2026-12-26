@@ -48,14 +48,20 @@ def offers(conn, turn, observed, exchanges):
 
 
 async def prepare(adapter, turn, actor, observed, context, action, selected):
-    from . import conversation_document_edit as editor
+    from . import conversation_document_edit as editor, conversation_play_edit as play
     owner._authorize(adapter, turn.world_id)
     with checked_unit_of_work() as conn:
-        available = offers(conn, turn, observed, context["completed_exchanges"])
-    if not available:
+        available = offers(conn, turn, observed, context["completed_exchanges"]) if observed else None
+        fields = play.offers(conn, adapter.request, turn, actor, observed, context["completed_exchanges"])
+    if not available and not fields:
         return None
-    admitted, menu, choices = available
-    keys = ["document", "unclear", *choices]
+    admitted, menu, choices = available or ((), {}, {})
+    keys = ["document", "unclear", *choices, *fields]
+    options = dict(context)
+    if menu:
+        options["chat_drafts"] = menu
+    if fields:
+        options["play_fields"] = fields
     writer = adapter.budget["providerRoles"]["writer"]
 
     def choose(raw):
@@ -63,18 +69,26 @@ async def prepare(adapter, turn, actor, observed, context, action, selected):
             raise ValueError("Unknown edit destination")
         return raw["destination"], {}
 
-    handle = await create.resolve_arguments(action, dict(context, chat_drafts=menu),
+    handle = await create.resolve_arguments(action, options,
         instructions="The selected action is edit_document. Resolve only where the GM requests the change. "
         "Use document for a page, recap, Adventure or cursor. A draft used as inspiration is not the destination. "
         "For an existing numbered chat draft choose its key. Exchange numbers start at one. Prefer the latest "
         "set unless an earlier one is specified. Use previous_edit only for a correction or move of the previous change. "
         "For a new edit to the same numbered draft use its numbered key. "
-        "If a requested draft is missing or the destination is ambiguous use unclear.",
+        "If a requested draft is missing or the destination is ambiguous use unclear." +
+        (" Choose a play_fields key only for the corresponding saved session field. "
+         "Use previous_play for a correction of the last session edit even after navigation. "
+         "Use current_play only for this session's offered field. Use unclear for an unavailable field, "
+         "a different session or scene, or an inspected card rather than the current scene." if fields else ""),
         document_writer=writer, name="edit_document", effort="low", validate=choose,
         schema=dict(type="object", properties=dict(destination=dict(type="string", enum=keys)),
                     required=["destination"], additionalProperties=False))
     if handle == "document":
         return None
+    if handle in fields:
+        return await play.prepare(adapter, turn, actor, observed, context, action, selected, handle)
+    if handle == "unclear" and fields:
+        return "Which saved document, scene note or closing reflection should I change?", None
     if handle == "unclear":
         return _ASK
     target = choices[handle]
