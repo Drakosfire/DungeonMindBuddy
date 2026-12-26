@@ -1770,7 +1770,18 @@ export interface SavedDraftEdit {
   change: VerifiedChange;
 }
 
-export type SavedDocumentLink = SavedDraftEdit | SavedPageLink;
+export interface SavedPlayEdit {
+  kind:"play_field";
+  turn_id:string;
+  run_id:string;
+  field:"scene_note"|"closing_reflections";
+  scene_id:string|null;
+  run_revision:number;
+  review_revision:number;
+  change:VerifiedChange;
+}
+
+export type SavedDocumentLink = SavedPlayEdit | SavedDraftEdit | SavedPageLink;
 
 export interface SavedPageLink {
   plan_scene_id?: string;

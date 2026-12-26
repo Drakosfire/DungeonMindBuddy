@@ -1,3 +1,4 @@
+import {fieldKey,PlayChange} from "./PlayChange";
 import {draftKey, useDraftUndo} from "./DraftEditors";
 import type {DraftEdits} from "./ConversationDraftEditor";
 import {observeDocumentReceipt} from "./documentReceipt";
@@ -23,7 +24,8 @@ interface Props {
 }
 
 export function SavedAction({world, conversation, turn, summary, graph, passage, documentLink:link, refresh, edits, onDraft}: Props) {
-  const draft = link && "kind" in link ? link : undefined;
+  const draft = link && "kind" in link && link.kind==="chat_draft" ? link : undefined;
+  const play = link && "kind" in link && link.kind==="play_field" ? link : undefined;
   const documentLink = link && "document_id" in link ? link : undefined;
   const scope = conversation && draft && draft.turn_id===turn ? {worldId:world,conversationId:conversation,
     turnId:draft.producer_turn_id,draftNumber:draft.draft_number} : undefined;
@@ -34,8 +36,9 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const busy = useRef(false);
   const [draftBusy,setDraftBusy] = useState(false);
   const undone = Boolean(change?.undo) || state === "done";
+  const playKey=play && fieldKey(play);
   const hasGraph = Boolean(graph);
-  const documentId = documentLink?.document_id ?? passage?.document_id;
+  const documentId = documentLink?.document_id ?? passage?.document_id ?? playKey;
   useEffect(() => {
     if (documentId) observeDocumentReceipt({world, documentId, turn, undone});
   }, [world, documentId, turn, undone]);
@@ -73,7 +76,11 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
             row.graph_write_receipt.assertion_id === graph.assertion_id &&
             row.graph_write_receipt.additional_assertion_id === graph.additional_assertion_id
           : passage ? row.saved_passage?.document_id === documentId
-          : draft ? !!row.saved_document && "kind" in row.saved_document &&
+          : play ? !!row.saved_document && "run_id" in row.saved_document &&
+            row.saved_document.run_id === play.run_id && row.saved_document.scene_id === play.scene_id &&
+            row.saved_document.field === play.field && row.saved_document.run_revision === play.run_revision &&
+            row.saved_document.review_revision === play.review_revision
+          : draft ? !!row.saved_document && "producer_turn_id" in row.saved_document &&
             row.saved_document.producer_turn_id === draft.producer_turn_id &&
             row.saved_document.draft_number === draft.draft_number && row.saved_document.revision === draft.revision
           : !!row.saved_document && "document_id" in row.saved_document && row.saved_document.document_id === documentId &&
@@ -99,7 +106,10 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   }
   return <div className="buddy-saved-action">
     {summary && <p>{summary}</p>}
-    {!draft && !undone && state !== "denied" && <div className="world-plan-agent-conversation__source-actions">
+    {play && play.turn_id===turn && !undone && state==="ready" &&
+      <PlayChange key={JSON.stringify([world,turn,play.run_id,play.field,play.scene_id,play.run_revision,play.review_revision])}
+        world={world} link={play}/>}
+    {!draft && !play && !undone && state !== "denied" && <div className="world-plan-agent-conversation__source-actions">
       {graph && <>
         <a href={"/graph?" + new URLSearchParams({world, node: graph.node_id})}>Open saved node</a>
         {[graph.assertion_id, graph.additional_assertion_id].map((edge, i) => edge &&

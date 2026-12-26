@@ -523,6 +523,19 @@ function showEditReceipt(box){
  if(Object.hasOwn(trace,'terminal_status')&&trace.terminal_status!=='completed')return
  const doc=bundle.benchmark_saved_document
  const saved=trace.exchange?.saved_document
+ if(saved?.kind==='play_field'){
+  const scene=saved.field==='scene_note'
+  if(trace.terminal_status!=='completed'||!trace.turn_id||saved.turn_id!==trace.turn_id||!saved.run_id||
+     !Number.isSafeInteger(saved.run_revision)||saved.run_revision<1||!Number.isSafeInteger(saved.review_revision)||
+     saved.review_revision<0||(scene?!/^scene:[a-z0-9][a-z0-9._-]{0,127}$/.test(saved.scene_id):
+     saved.field!=='closing_reflections'||saved.scene_id!==null||saved.review_revision<2)||
+     typeof saved.change?.before!=='string'||typeof saved.change.after!=='string')return
+  element(box,'h3',scene?'Scene notes · '+saved.scene_id:'Closing reflections')
+  element(box,'p',saved.change.before+' → '+saved.change.after)
+  if(saved.change.undo)element(box,'strong','Undone before this export.')
+  detail(box,'Play record',saved)
+  return
+ }
  if(saved?.kind==='chat_draft'){
   if(trace.terminal_status!=='completed'||!trace.turn_id||saved.turn_id!==trace.turn_id||
      !saved.producer_turn_id||saved.producer_turn_id===trace.turn_id||!Number.isSafeInteger(saved.draft_number)||
