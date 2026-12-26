@@ -43,6 +43,26 @@ Deliver serially against main. Keep each behavior change independently reviewabl
 
 Elderwyld PAGE-EDIT-3 [comparison 423](https://github.com/Drakosfire/DungeonOverMind/pull/423) held activation. The candidate passed direct cursor insertion and preview with exact Undo. Production missed both. All four conflict cases preserved the peer edit but stopped before cursor capture. Both stale previews silently returned prose. Require explicit placement status at delivery and reload. Keep this result separate from subsequent verification.
 
+### Delivered evidence and remaining scope
+
+- Build [419](https://github.com/Drakosfire/DungeonOverMind/pull/419) moved the inserted encounter to the requested position. Serving Buddy appended outside the section. The positive fixture grouped the retained scaffold under Encounters. The original scaffold lacks that heading, so it remains the missing-section control.
+- Adventure [421](https://github.com/Drakosfire/DungeonOverMind/pull/421) passed 12 placement checks against six passes, five failures and one unscored move on serving Buddy. The signed-in card journey verified two reversals without an intervening reload. Keep cold reload separate.
+- After 423, #9289 added the stale placement notice. #9295–#9298 fixed keyboard focus transfer and showed the exact insertion point. [Production verification](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51935565741) used a disposable World. The marker and direct insertion landed before the final period, dismissal preserved the page and Undo survived reload. This checks the later release independently of the four conflict positions.
+
+### Authored surface inventory
+
+| Surface | Target boundary and remaining verification |
+| --- | --- |
+| Build pages including recaps and prep | Address document, heading path, paragraph, selection or caret. Test the original missing heading, explicit section creation, duplicate headings and repeated prose with follow-up resolution. |
+| Adventure outline, cards and Markdown | Address the same saved plan across representations. Check field-level placement, sibling preservation and cold reload before reversal. |
+| Play scene notes and closing reflections | Separate authored fields keyed by run and scene or review revision. Require field-specific parity and Undo before enabling. Editing text must never finish or reopen play. |
+| Conversation drafts | Numbered Markdown has a draft revision. Keep draft edits distinct from applying to a page. Test sibling drafts and placement separately. |
+| Combat notes, statblock descriptions and sheet fields | Bind prose to the owning row or record and field before enabling. Keep mechanics, conditions, turn order and effects under their own operations. |
+| Graph, ingestion, media and party registry | Object facts, extraction decisions, assets and roster identifiers have no page coordinates. Preserve their dedicated operations. An embedded image or reference belongs to the containing document for placement. |
+| Home, lookup and read-only previews | Entry points or evidence only. Resolve an explicit destination or prior edit across navigation. Never infer a writable document from the screen. |
+
+For each pending prose field verify identity, revision, unrelated content, visible location, reload and Undo. Record each unsupported field explicitly. Keep entry-surface coverage distinct from destination coverage.
+
 ### Delivery goal
 
 Ship one document targeting system downstream of Domain → Action. Start in Build, then use the same contract in Adventure and the remaining authored editors. From any Buddy page, a GM can tell Buddy what to change and where, refer to earlier work, inspect the result and undo it without restating the conversation or positioning a cursor first. Expand the existing Elderwyld benchmarks before changing behavior. Keep this work within 4D and 4E.
