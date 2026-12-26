@@ -349,7 +349,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 prior = previous_edit_basis(conn, turn, actor, observed, page)
             return kind, page, history, pending, token, pending_binding, working, source, layout, prior
 
-    from . import conversation_scene_edit as scene
+    from . import conversation_scene_edit as scene, conversation_caret as caret
     adventure = None
     literal = None
     try:
@@ -379,9 +379,30 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             with checked_unit_of_work() as conn:
                 adventure = scene.offer(conn, turn, actor, observed, context)
         except ApplicationStateConflictError:
-            return ask_title(_EditQuestion.TARGET)
+            adventure = None
         if not adventure:
-            return ask_title(_EditQuestion.TARGET)
+            if not caret.eligible(adapter, turn):
+                return ask_title(_EditQuestion.TARGET)
+            from application_state.agent_conversation.revision_destination import mentioned_pages
+            with checked_unit_of_work() as conn:
+                titles = dict(conn.execute("""SELECT work_object_id,title FROM content.work_object
+                    WHERE world_id=%s AND kind='worldbuilding_source' AND status='active'""",
+                    (turn.world_id,)).fetchall())
+                if (mentioned_pages(turn.user_text, titles) or scene.cards.named_plans(conn, turn)
+                        or _pending_requests(conn, turn, observed, context["completed_exchanges"]) != []):
+                    return ask_title(_EditQuestion.TARGET)
+            schema = _schema()
+            schema["properties"]["operation"]["enum"] = ["insert_at_caret", "clarify"]
+            schema["properties"]["target"]["enum"] = ["cursor", "unresolved"]
+            owner._authorize(adapter, turn.world_id)
+            args = await create.resolve_arguments(action, context,
+                instructions=caret.INSTRUCTIONS + " Use null for missing campaign, session and session_literal. "
+                "Only specify explicit destination qualifiers. List background campaign IDs separately.",
+                document_writer=adapter.budget["providerRoles"]["writer"], schema=schema,
+                name="edit_document", effort="low", validate=lambda raw: (caret.CursorArguments.model_validate(raw), {}))
+            if args.target == "unresolved":
+                return ask_title(_EditQuestion.TARGET)
+            return await caret.command(adapter, turn, args, context, _matches_destination)
         owner._authorize(adapter, turn.world_id)
         context["adventure"] = adventure.display()
         if selected:
@@ -490,7 +511,16 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if selected and not adventure:
             instructions += " The supplied document is the only edit target."
 
+        allow_cursor = (not adventure and decision is None and not pending and caret.eligible(adapter, turn)
+                        and (kind == "previous" or str(page.document_id) == origin.work.object_id))
+        if allow_cursor:
+            schema["properties"]["operation"]["enum"].append("insert_at_caret")
+            schema["properties"]["target"]["enum"].append("cursor")
+            instructions += caret.INSTRUCTIONS
+
         def validate(raw):
+            if allow_cursor and raw.get("target") == "cursor":
+                return caret.CursorArguments.model_validate(raw), {}
             if adventure:
                 raw = adventure.select(raw)
                 if not isinstance(raw, dict):
@@ -503,6 +533,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             schema=schema, name="edit_document", effort="low", validate=validate)
         if result is None:
             return "Do you mean the Adventure or the Build page?", None
+        if isinstance(result, caret.CursorArguments):
+            return await caret.command(adapter, turn, result, context, _matches_destination)
         if isinstance(result, (scene.cards.Insert, scene.cards.Move)):
             return adventure.command(turn, actor, observed, result)
         args, patch = result

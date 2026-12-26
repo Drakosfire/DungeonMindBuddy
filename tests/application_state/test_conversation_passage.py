@@ -2239,7 +2239,7 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
 
 
 @pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "adventure", "build_collision",
-                                  "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
+                                  "caret_live", "caret_named", "caret_competing", "caret_mismatch", "caret_unknown", "caret_live_stale", "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     from hashlib import sha256
     from tests.test_plan_jev_harness import _build_placement_reply
@@ -2276,7 +2276,18 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         payload["origin_work"].pop("text_selection")
         payload["message"] = "Insert 'Bird' at my cursor."
 
-        # Exercise the transaction before enabling the live argument offer.
+        chat.edit = dict(target="cursor", title="", operation="insert_at_caret",
+                         first_id=None, last_id=None, replacement="Bird")
+        if mode == "caret_named":
+            payload["message"] = "On Source insert 'Bird' at my cursor."
+        if mode == "caret_competing":
+            payload["message"] = "Insert 'Bird' into Mirathorn."
+        if mode == "caret_mismatch":
+            chat.edit.update(title="Mirathorn")
+        if mode == "caret_unknown":
+            payload["message"] = "Insert 'Bird' in the missing destination."
+            chat.edit.update(target="unresolved", operation="clarify", replacement="")
+    if mode in ("caret", "caret_stale", "caret_structure", "caret_other_send", "caret_other_origin", "caret_changed"):
         async def prepare(adapter, turn, *args):
             pin = conversation_placement._basis(adapter, turn, intent=adapter.submitted_intent)
             capture = await conversation_placement._capture(adapter, turn, pin)
@@ -2338,6 +2349,8 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             if mode.startswith("caret"):
                 editor = json.dumps({"type": "doc", "content": [{"type": "paragraph",
                     "content": [{"type": "text", "text": source}]}]})
+                if mode == "caret_live_stale":
+                    save_page(tmp_path, page.document_id, "Newer.")
                 row["build"]["boundary_editor_json"] = editor
                 row["build"]["basis"].update(selection=None, caret=3, editor_sha256=sha256(editor.encode()).hexdigest())
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["Origin"],
@@ -2354,9 +2367,20 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
                 "X-Buddy-Retrieval-Stream":"1"})
             assert response.status_code == 200, response.text[:300]
     asyncio.run(run())
+    if mode in ("caret_competing", "caret_mismatch"):
+        assert "draft_requested" not in events and not outcomes[0].get("saved_document")
+        assert page_text(tmp_path, page.document_id) == source and chat.read().markdown == target
+        return
+    if mode == "caret_unknown":
+        assert "draft_requested" not in events and outcomes[0]["user_question"]
+        assert page_text(tmp_path, page.document_id) == source
+        return
     if mode.startswith("caret"):
         assert events.count("draft_requested") == 1
-        if mode == "caret":
+        if mode in ("caret_live", "caret_named", "caret_live_stale"):
+            assert chat.calls.count(("writer",)) == 1
+            assert "insert_at_caret" in chat.instructions
+        if mode in ("caret", "caret_live", "caret_named"):
             assert events[-1] == "result", events
             assert page_text(tmp_path, page.document_id) == "AlBirdpha. Private other paragraph."
             assert outcomes[0]["saved_document"]["document_id"] == page.document_id
@@ -2364,7 +2388,7 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         else:
             assert events[-1] == "result" and len(outcomes) == 1
             assert not outcomes[0].get("saved_document")
-        assert page_text(tmp_path, page.document_id) == ("Newer." if mode == "caret_stale" else source)
+        assert page_text(tmp_path, page.document_id) == ("Newer." if mode in ("caret_stale", "caret_live_stale") else source)
         return
     assert events[-1] == "result", (events, chat.calls)
     assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
