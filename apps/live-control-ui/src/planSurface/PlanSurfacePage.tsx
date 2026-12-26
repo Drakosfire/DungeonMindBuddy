@@ -1516,11 +1516,22 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     || presentationFingerprint(presentationRef.current) !== presentationFingerprint(serverPresentationRef.current)
   ));
 
-  useEffect(() => {
-    if (!documentId || status !== "ready") return;
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
+  const pendingRefresh = useRef<string | null>(null);
+  const receiptTarget = status === "ready" ? documentId
+    : retryTarget?.kind === "document" ? retryTarget.documentId : initialDocumentId;
+  useLayoutEffect(() => {
+    if (!receiptTarget) return;
+    setRefreshNotice(null);
+    if (pendingRefresh.current !== receiptTarget) pendingRefresh.current = null;
+    if (status !== "ready") {
+      return watchDocumentReceipts(worldId, receiptTarget, () => { pendingRefresh.current = receiptTarget; });
+    }
+
+    if (!documentId) return;
     let current = true;
     let latest = 0;
-    const unsubscribe = watchDocumentReceipts(worldId, documentId, () => {
+    const refresh = () => {
       const request = ++latest;
       const epoch = selectionEpochRef.current;
       const generation = editGenerationRef.current;
@@ -1528,25 +1539,31 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       const active = () => current && request === latest && selectedViewIsCurrent(epoch, documentId)
         && statusRef.current === "ready" && !switchingDocumentRef.current;
       void getWorldOwnedPlanSnapshot(documentId).then(snapshot => {
-        if (!active() || !matchesActivePlan(snapshot, worldId, documentId)
-            || snapshot.loaded_revision <= (revisionRef.current ?? 0)) return;
+        if (!active() || !matchesActivePlan(snapshot, worldId, documentId)) return;
+        setRefreshNotice(null);
+        if (snapshot.loaded_revision <= (revisionRef.current ?? 0)) return;
         const draft = readDocumentDraft(worldId, draftScope, documentId);
         if (revision !== revisionRef.current || generation !== editGenerationRef.current
             || structureProtectionRef.current || savingRef.current || pendingWriteRef.current
             || visualRef.current || authoringHoldRef.current || readPlanApplicationHold(worldId, documentId)
             || hasUnsavedPlan() || (draft && (!draft.clean || draft.pending_write))
             || snapshot.record.content_status !== "committed") {
-          setMessage("A newer Adventure is available. Your draft is still here.");
+          setRefreshNotice("A newer Adventure is available. Your draft is still here.");
           return;
         }
         adoptPlan(snapshot, draft);
         retainInventoryRecord(snapshot.record);
       }).catch(() => {
-        if (active()) setMessage("Could not refresh the Adventure. Reopen it to check the saved changes.");
+        if (active()) setRefreshNotice("Could not refresh the Adventure. Reopen it to check the saved changes.");
       });
-    });
+    };
+    const unsubscribe = watchDocumentReceipts(worldId, documentId, refresh);
+    if (pendingRefresh.current === documentId) {
+      pendingRefresh.current = null;
+      refresh();
+    }
     return () => { current = false; unsubscribe(); };
-  }, [worldId, documentId, draftScope, status]);
+  }, [worldId, documentId, draftScope, status, receiptTarget]);
 
   const protectPlanRecovery = () => {
     if (protectLayoutRecovery()) return true;
@@ -3939,6 +3956,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           </div>
         </div>
         {cardEditNotice ? <p role="status">{cardEditNotice}</p> : null}
+        {refreshNotice && <p role="status">{refreshNotice}</p>}
         {message ? <p role="status">{message}</p> : null}
         {error ? <p role="alert">{error}</p> : null}
         {status === "error" ? <button type="button" onClick={retryPlanLoad}>Retry Plan load</button> : null}

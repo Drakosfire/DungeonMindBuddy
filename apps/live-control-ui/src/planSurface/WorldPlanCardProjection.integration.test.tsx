@@ -874,3 +874,27 @@ it("preserves typing during a conversation snapshot read", async () => {
   expect(agentState()).toMatchObject({dirty:true, revision:4});
   expect(apis.commit).not.toHaveBeenCalled();
 });
+
+it("retains an edit during opening and clears a failed refresh notice after Undo", async () => {
+  installApiMocks(navigationMarkdown);
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  const saved = await read.getMockImplementation()!(documentId);
+  let resolve!: (value: typeof saved) => void;
+  read.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  read.mockResolvedValueOnce({...saved, loaded_revision:5, record:{...saved.record,revision:5},
+    markdown:navigationMarkdown.replace("Glass Regent","New encounter"), content_sha256:committedDigest});
+  window.history.replaceState({}, "", `/adventure?world=${worldId}&documentId=${documentId}&view=cards`);
+  renderPlan();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  const notice = {world:worldId, documentId, turn:"insert", undone:false};
+  act(() => observeDocumentReceipt(notice));
+  await act(async () => resolve(saved));
+  await screen.findByRole("button", {name:"Show card: New encounter"});
+  read.mockRejectedValueOnce(new Error("offline"));
+  act(() => observeDocumentReceipt({...notice, turn:"move"}));
+  await screen.findByText(/Could not refresh the Adventure/);
+  read.mockResolvedValueOnce({...saved, loaded_revision:7, record:{...saved.record,revision:7}});
+  act(() => observeDocumentReceipt({...notice, turn:"move", undone:true}));
+  await screen.findByRole("button", {name:"Show card: Glass Regent"});
+  expect(screen.queryByText(/Could not refresh the Adventure/)).toBeNull();
+});
