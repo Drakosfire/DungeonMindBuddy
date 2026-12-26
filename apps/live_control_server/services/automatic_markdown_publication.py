@@ -207,6 +207,15 @@ def _linked_ids(record, source_blocks):
     }
 
 
+def _occurrence_rows(identities, campaign, session, label, explicit=None):
+    name = normalize_for_match(label)
+    return tuple(
+        row for row in identities
+        if row.campaign_id == campaign and row.observed_sessions == {session}
+        and (row.entity_id == explicit or any(normalize_for_match(value) == name for value in row.names))
+    )
+
+
 @span("identity_match")
 def _candidate_identity(
     record, identities, campaign, quoted_passages, source_blocks, *, observed_session=None, occurrence_source=None, occurrence_ids=None,
@@ -216,11 +225,7 @@ def _candidate_identity(
         return IdentityDisposition("defer", "ambiguous_identity")
     explicit = next(iter(linked_ids), None)
     if observed_session is not None:
-        identities = tuple(
-            row for row in identities
-            if row.campaign_id == campaign and row.observed_sessions == {observed_session}
-            and (row.entity_id == explicit or any(normalize_for_match(label) == normalize_for_match(record.label) for label in row.names))
-        )
+        identities = _occurrence_rows(identities, campaign, observed_session, record.label, explicit)
         if explicit is None:
             matched = occurrence_ids if occurrence_ids is not None else _occurrence_witnesses(*occurrence_source, identities)
             identities = tuple(row for row in identities if row.entity_id in matched)

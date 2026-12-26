@@ -202,3 +202,72 @@ def test_publish_saved_run_on_records(application_state_dsn, native_core_dsn, tm
     assert resolved.entity_id == worker._committed_endpoint(saved["node","keeper"],preview.nodes[0])[0]
     ambiguous = reader.identity(replace(preview.nodes[0], description=None), [], [], None, admission, ())
     assert ambiguous.state == "defer"
+
+
+def test_occurrence_evidence_and_precedence_stay_in_campaign(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch,
+):
+    from datetime import UTC, datetime
+
+    from graph_memory.vnext.domain_runtime import (
+        dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_world_domain_contract,
+    )
+    from tests.test_native_recap_preparation import META, PublishKnowledgeRevisionCommand
+
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    monkeypatch.setattr(native, "_genesis_descriptors", lambda: (
+        dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_custom_predicate_profile(),
+    ))
+    world, page = _committed_source(tmp_path, markdown="Arrival by boat. Arrival on foot.\n")
+    admission = _admit(tmp_path, page.document_id)
+    space = world.world_id
+    repo = worker.native.repository()
+    body = native.get_committed_page_snapshot(tmp_path, page.document_id).markdown.encode()
+    spans = (_span(body, b"Arrival by boat"), _span(body, b"Arrival on foot"))
+    fence = native.bind_native_source_write(
+        tmp_path, page.document_id, expected_revision=admission.loaded_revision,
+        expected_body_sha256=admission.body_sha256, expected_campaign_id=space, authorize_world=lambda *_: None,
+    )
+    boat, foot = [
+        next(iter(worker.register_candidate_support(repo, admission, [span], source_fence=fence)[1]))
+        for span in spans
+    ]
+    head = repo.get_head(space).head_revision_id
+    snapshot = repo.get_revision(space, head)
+    payload = snapshot.graph_payload
+    payload["entities"].extend({"entity_id": key} for key in ("a", "b", "c", "d"))
+    meta = {k: v for k, v in META.items() if k != "standing"} | {"lifecycle": "active"}
+
+    def add(key, predicate, value, campaign, **extra):
+        scope = [{"axis": worker.CAMPAIGN_SCOPE_AXIS, "value": campaign}] if campaign else []
+        payload["assertions"].append({
+            "assertion_id": f"fixture:{len(payload['assertions'])}", "subject_entity_id": key,
+            "predicate": predicate, "value": value, "metadata": meta | {"scope": scope} | extra,
+        })
+
+    for scope, evidence in ((None, boat), ("voyage", foot)):
+        add("a", "dnd5e:name", {"kind":"literal", "value":"Arrival"}, scope)
+        add("a", "dnd5e:classification", {"kind":"term_ref","term":"dungeonbuddy:event"}, scope)
+        add("a", "dnd5e:summary", {"kind":"literal","value":"Arrival"}, scope,
+            evidence_ref_ids=[evidence], claim_mode="dungeonbuddy.claim:observed_event",
+            temporal_scope={"kind":"domain_ref","schema_term":worker.FICTIONAL_ANCHOR,
+                            "payload":{"start":{"session":8}}})
+    for source, target, scope in (("a","b","voyage"), ("b","c","voyage"), ("c","d","other")):
+        add(source, "dungeonbuddy.custom:precedes", {"kind":"entity_ref","entity_id":target}, scope)
+    repo.publish_revision(PublishKnowledgeRevisionCommand(
+        space_id=space, parent_revision_id=head, expected_parent_revision_id=head, operation_ids=["fixture"],
+        graph_schema=snapshot.revision.graph_schema, graph_payload=payload, created_at=datetime.now(UTC),
+        domain_contract_ref=snapshot.revision.domain_contract_ref, semantic_profile_ref=snapshot.revision.semantic_profile_ref,
+    ))
+    convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
+    reader = worker.automatic_record_identity.select(repo,worker.native.binding(space),"voyage")
+    record = SimpleNamespace(label="Arrival", node_type="event", description=None)
+    assert reader.identity(record, [], [], 8, admission, spans[:1]).state == "create"
+    assert reader.identity(record, [], [], 8, admission, spans[1:]).entity_id == "a"
+    edge = SimpleNamespace(edge_id="order", from_node_id="start", to_node_id="end")
+    def link(key):
+        _, facts = reader.edge(key,"a",precedence=True)
+        return worker.recap_precedence_operation(edge,{"start":(key,"event"),"end":("a","event")},None,facts)
+    with pytest.raises(ValueError,match="precedence_would_create_cycle"):
+        link("c")
+    assert link("d").target.durable_object_id == "a"

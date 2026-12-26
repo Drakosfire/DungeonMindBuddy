@@ -63,7 +63,7 @@ class CandidateReader:
         return {key for key, name in result.names if normalize_for_match(name) == normalized}
 
     def _subject(self, key, *, occurrence=None):
-        from .automatic_markdown_publication import _identity_rows, _occurrence_witnesses
+        from .automatic_markdown_publication import _identity_rows, _occurrence_rows, _occurrence_witnesses
 
         with open_record_object_if_active(
             self.repo.record_database, **self._options(), entity_id=key, expand_related=False,
@@ -75,8 +75,9 @@ class CandidateReader:
             identities, scoped = _identity_rows({a.assertion_id: a for a in assertions}, self.campaign)
             matched = frozenset()
             if occurrence:
-                admission, spans = occurrence
-                matched = _occurrence_witnesses(item.support, admission, spans, identities)
+                admission, spans, session, label = occurrence
+                eligible = _occurrence_rows(identities, self.campaign, session, label)
+                matched = _occurrence_witnesses(item.support, admission, spans, eligible)
             return identities, tuple(scoped.values()), matched
 
     def identity(self, record, quotes, blocks, session, admission, spans):
@@ -88,7 +89,7 @@ class CandidateReader:
         matched = set()
         for key in sorted(keys):
             rows, _, supported = self._subject(
-                key, occurrence=(admission, spans) if session is not None and not linked else None,
+                key, occurrence=(admission, spans, session, record.label) if session is not None and not linked else None,
             )
             identities.extend(rows)
             matched.update(supported)
