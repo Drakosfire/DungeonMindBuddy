@@ -5,7 +5,7 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 from application_state.play.authored_field import FieldVersion
 from . import document_journal as journal, play_document_edit, play_journal
 from .document_destination import _prior_rows
-from .document_patch import Patch
+from .document_patch import Patch, SelectedPatch
 from .passage_action import _authorize
 from .repository import get_world_state
 
@@ -28,9 +28,11 @@ def previous(conn, turn, actor, observed: UUID):
 
 def render(version, text, patch, *, followup):
     label = "Scene notes" if version.address.field == "scene_note" else "Closing reflections"
-    if (type(patch) is not Patch or patch.title != label
+    if (type(patch) not in (Patch, SelectedPatch) or patch.title != label
             or patch.target != ("previous" if followup else "named")):
         raise Conflict("Wrong Play field")
+    if isinstance(patch, SelectedPatch) and patch.operation not in ("replace", "before", "after"):
+        raise Conflict("Unexpected Play span")
     if patch.operation == "append":
         # Play stores plain notes. Preserve existing bytes and start a new line.
         line = patch.replacement

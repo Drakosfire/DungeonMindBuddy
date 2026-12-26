@@ -110,8 +110,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
         if kwargs.get("name") == "undo_document":
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
-            if "chat_drafts" in state:
-                scenario.offered = state["chat_drafts"]
+            if "chat_drafts" in state or "play_fields" in state:
+                scenario.offered = state.get("chat_drafts", state.get("play_fields"))
                 return validate(dict(destination=scenario.destination))[0]
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
@@ -160,6 +160,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                     client_work_state="none", conversation_baseline=baseline, graph_selection=None,
                     graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
                                        focus=dict(kind="none", campaign_id=None, session_id=None)))
+                if surface == "play" and hasattr(scenario, "play_origin"):
+                    scenario.payload["origin_work"] = scenario.play_origin
                 if hasattr(scenario, "selection"):
                     scenario.payload["authored_references"] = scenario.selection
             data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload, status=status,
@@ -3029,3 +3031,79 @@ def test_draft_edit_distinct_sets(chat, choice):
     assert read(first) == (NEW if choice == "answer1_draft2" else OLD)
     assert read(latest) == sibling
     assert chat.read().markdown == (NEW if choice == "document" else OLD)
+
+
+@pytest.mark.parametrize("field", ["scene_note", "closing_reflections"])
+@pytest.mark.parametrize("mode", ["edit", "stale", "page"])
+def test_play_field_edit(chat, field, mode):
+    from application_state.content import service
+    from application_state.play.authored_field import PlayField, replace_field
+    from application_state.play.service import create_world_play_run
+    from application_state.play.session_review import commit_review, ReviewCommand
+    from application_state.unit_of_work import unit_of_work
+    from tests.application_state.session_encounter_helpers import session_request
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+    from evals.buddy_benchmark.play_targeting import REQUESTS, NOTE, CORRECTION
+
+    scene = field == "scene_note"
+    plan = service.create_world_plan(title="Harbor Prep", world_id=WORLD)
+    key = str(plan.work_object_id)
+    plan, rev = service.commit_plan(key, V2_SOURCE_MARKDOWN.replace("The Gate", "Immediate aftermath"),
+        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    run = uuid4()
+    request = session_request(world_id=WORLD, playable_artifact_id=plan.work_object_id,
+        expected_playable_revision=rev.revision_n, expected_playable_content_sha256=rev.content_sha256)
+    create_world_play_run(world_id=WORLD, run_id=run, request=request)
+    address = PlayField(world_id=WORLD, run_id=run, field=field, scene_id="scene:gate" if scene else None)
+    original = NOTE+" Earlier."
+    if scene:
+        with unit_of_work() as conn:
+            replace_field(conn, address.read(conn)[0], text=original, command_id=uuid4())
+    else:
+        commit_review(world_id=WORLD, run_id=str(run), command_id=str(uuid4()), request=ReviewCommand(
+            action="end", expected_revision=0, expected_run_revision=1,
+            expected_content_sha256=rev.content_sha256, final_thoughts=original))
+
+    def current():
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    before = current()
+    chat.play_origin = dict(work=dict(kind="run", object_id=str(run), expected_revision=before[0].run_revision,
+        play_content_basis=dict(edition_revision=0, content_sha256=before[0].content_sha256)),
+        play_target=dict(beat_id="beat:arrival", scene_id="scene:gate"),
+        play_field=dict(field=field, review_revision=before[0].review_revision + (mode=="stale")))
+    chat.vote = "edit_document"
+    chat.destination = "current_play"
+    title = "Scene notes" if scene else "Closing reflections"
+    chat.edit = dict(title=title, target="named", operation="append", replacement=NOTE, first_id=None, last_id=None)
+    if mode == "page":
+        chat.destination = "document"
+        chat.edit = dict(title="Mirathorn", target="named", operation="replace", original="dusk", replacement="dawn")
+        chat.post("play", "Replace dusk with dawn in Mirathorn.")
+        assert chat.read().markdown == NEW and current() == before
+        return
+    first = chat.post("play", REQUESTS[field][0])
+    assert chat.offered == {"current_play":field}
+    if mode == "stale":
+        assert not first.get("saved_document") and current() == before and "document" not in chat.input
+        return
+    assert chat.input["document"]["current_scene_title"] == ("Immediate aftermath" if scene else None)
+    assert first["saved_document"]["field"] == field
+    assert chat.exported_document(first) == first["saved_document"]
+    assert current()[1] == original+"\n"+NOTE
+    chat.destination = "previous_play"
+    def correct():
+        anchors = chat.input["document"]["anchors"]
+        first = max(int(i) for i, word in anchors.items() if word == "Ask")
+        return dict(title=title, target="previous", operation="replace", replacement=CORRECTION,
+                    first_id=first, last_id=len(anchors))
+    chat.edit = correct
+    second = chat.post("workspace", REQUESTS[field][1], previous=first)
+    assert chat.offered == {"previous_play":field}
+    assert current()[1] == original+"\n"+CORRECTION
+    assert chat.post(repeat=True)["saved_document"] == second["saved_document"]
+    chat.undo(second)
+    assert current()[1] == original+"\n"+NOTE
+    chat.undo(first)
+    assert current()[1] == original and chat.read().markdown == OLD
