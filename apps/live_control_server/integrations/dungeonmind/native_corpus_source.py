@@ -78,6 +78,7 @@ class NativeCorpusContext:
     repository: Any
     selective_query: Any = None
     _selected_metadata: NativeTextSourceMetadata | None = None
+    record_catalog: bool = False
 
     @cached_property
     def admitted_source_metadata(self):
@@ -170,6 +171,8 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
                                   open_access=None, retained_catalog=False):
     """Freeze membership in R and one coherent acquisition epoch, never latest IDs.
 
+    With retained_catalog, the host opener handles snapshot fallback and
+    alternate repositories. Core owns the record catalog for native storage.
     Dependencies are trusted host/test seams. No request supplies a repository,
     binding record, provider data or body. Source ownership does not grant Graph
     authority. Missing heads and integrity failures propagate as unavailable;
@@ -199,8 +202,7 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
 
     try:
         access = None
-        if (retained_catalog and open_access is None
-                and type(repo) in (native._GraphRepository, native.GraphReadRepository)):
+        if retained_catalog and type(repo) in (native._GraphRepository, native.GraphReadRepository):
             from dungeonmind.infrastructure.postgres.record_source_catalog import (
                 open_record_source_catalog_if_active,
             )
@@ -219,6 +221,7 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
                 repo, space_id=space, revision_id=revision_id, authorize=authorize,
                 domain_contract=resolve_domain, audience_labels=(GM_LABEL, PLAYER_LABEL),
             )
+        record_catalog = access is not None
         if access is None:
             opener = open_access or open_native_text_source_access_context
             access = opener(repository=repo, space_id=space,
@@ -238,7 +241,7 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
     if resolve_identity(managed_world_id) != bound:
         raise ValueError("Native source ownership changed during context preparation")
     _guest_access(principal, managed_world_id)
-    return NativeCorpusContext(authority, bound, access, resolve_identity, principal, repo)
+    return NativeCorpusContext(authority, bound, access, resolve_identity, principal, repo, record_catalog=record_catalog)
 
 
 def open_native_corpus_member(prepared, evidence_ref_id):
