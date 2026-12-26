@@ -79,3 +79,32 @@ def test_open_reserved_world_and_save_first_page(
     assert _admit(tmp_path, page.document_id) == saved
     assert repo.get_head(space).head_revision_id == saved.published_revision_id
     assert len(repo.head_events(space)) == 2
+
+
+@pytest.mark.parametrize("choice", [None, "records"])
+def test_deployment_passes_storage_choice_and_defaults_to_snapshots(monkeypatch, tmp_path, choice):
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import shutil
+    import subprocess
+
+    if not shutil.which("docker") or subprocess.run(
+        ["docker", "compose", "version"], capture_output=True,
+    ).returncode:
+        pytest.skip("requires Docker Compose for offline configuration rendering")
+    compose = Path(__file__).resolve().parents[1] / "deploy/production/compose.production.yaml"
+    key = config.NEW_WORLD_GRAPH_STORAGE_ENV
+    env = {name: "fixture" for name in re.findall(r"\$\{([A-Z0-9_]+):\?", compose.read_text())}
+    env.update(PATH=os.environ["PATH"], BUDDY_PERSISTENT_ROOT=str(tmp_path))
+    if choice:
+        env[key] = choice
+    rendered = subprocess.check_output(
+        ["docker", "compose", "--env-file", os.devnull, "-f", str(compose), "config", "--format", "json"],
+        cwd=tmp_path, env=env,
+    )
+    actual = json.loads(rendered)["services"]["buddy"]["environment"][key]
+    assert actual == (choice or "snapshots")
+    monkeypatch.setenv(key, actual)
+    assert config.new_world_record_storage() == (choice == "records")
