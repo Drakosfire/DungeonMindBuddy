@@ -2238,7 +2238,7 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
     assert page_text(tmp_path, chat.doc) == source
 
 
-@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "adventure", "build_collision",
+@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "source_race", "adventure", "build_collision",
                                   "caret_eof", "caret_lf", "caret_extra_lf", "caret_dirty_lf",
                                   "caret_live", "caret_named", "caret_plan", "caret_collision", "caret_competing", "caret_mismatch", "caret_unknown", "caret_live_stale", "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
@@ -2343,7 +2343,7 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             chat.edit.update(destination="build", position="", card_title="")
     if mode == "unknown_title":
         payload["message"] = "Use this selection to add another encounter to my prep."
-    if mode == "clarify":
+    if mode in ("clarify", "source_race"):
         chat.edit.update(operation="clarify", section_id=None, replacement="")
     events = []
     outcomes = []
@@ -2420,7 +2420,32 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     assert events[-1] == "result", (events, chat.calls)
     assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
     assert page_text(tmp_path, page.document_id) == ("Changed." if mode == "stale" else source)
-    if mode in ("clarify", "unknown_title"):
+    if mode in ("clarify", "source_race"):
+        asked = outcomes[0]
+        assert asked["user_question"]["mode"] == "edit_location", asked
+        assert not asked.get("saved_document")
+        chat.answer = "place"
+        chat.edit.update(operation="section_end", section_id="section1", replacement="Alpha appears.")
+        if mode == "source_race":
+            patch = chat.edit
+            def race():
+                save_page(tmp_path, page.document_id, "Later source.")
+                return patch
+            chat.edit = race
+        reply = chat.post("workspace", "End of Encounters", previous=asked)
+        if mode == "source_race":
+            assert not reply.get("saved_document")
+            assert chat.read().markdown == target
+            assert page_text(tmp_path, page.document_id) == "Later source."
+            return
+        assert reply["saved_document"]["document_id"] == chat.doc
+        assert chat.input["selected_source"] == "Alpha."
+        assert "Private other paragraph" not in str(chat.input)
+        assert "Alpha appears." in chat.read().markdown
+        chat.undo(reply)
+        assert chat.read().markdown == target
+        return
+    if mode == "unknown_title":
         assert outcomes[0]["assistant_text"].startswith("Select the passage again")
         assert not outcomes[0].get("user_question")
         assert not outcomes[0].get("saved_document")
@@ -2610,3 +2635,60 @@ def test_build_edit_with_composed_adventure(chat):
     saved = chat.post("workspace", "Replace dusk with dawn on the Mirathorn Build page.")
     assert saved["saved_document"]["document_id"] == str(chat.doc)
     assert service.snapshot_plan(key) == before and chat.input["adventure"]["cards"] == {}
+
+
+@pytest.mark.parametrize("mode", ["explicit", "topic", "cancel", "ambiguous", "stale", "during_write"])
+def test_location_answer(chat, mode):
+    source = "## Coast\n\n### Encounters\n\nFog.\n\n## Inland\n\n### Encounters\n\nRock."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify", section_id=None,
+                     first_id=None, last_id=None, replacement="")
+    original = "Add Rain at the end of Encounters in Mirathorn."
+    asked = chat.post("build", original)
+    assert asked["user_question"]["mode"] == "edit_location"
+    assert library.read_active_messages(WORLD)["messages"][-1]["user_question"] == asked["user_question"]
+    chat.calls.clear()
+    if mode == "topic":
+        chat.answer = "new"
+        chat.discuss(asked)
+    elif mode == "cancel":
+        cancelled = chat.post("workspace", "Cancel request", previous=asked, answer=dict(action="cancel"))
+        assert not cancelled.get("saved_document") and not chat.calls
+    else:
+        chat.answer = "unresolved" if mode == "ambiguous" else "place"
+        patch = dict(chat.edit, operation="section_end", section_id="section2", replacement="Rain.")
+        def write():
+            if mode == "during_write":
+                chat.save("Other edit.")
+            return patch
+        chat.edit = write
+        if mode == "stale":
+            chat.save("Other edit.")
+        result = chat.post("workspace", "Under Coast" if mode != "ambiguous" else "Maybe",
+                           previous=asked, answer=dict(action="text"))
+        if mode == "explicit":
+            assert result.get("saved_document"), result["assistant_text"]
+            assert chat.input["pending_edit"] == original
+            assert chat.read().markdown == source.replace("Fog.", "Fog.\n\nRain.")
+            chat.undo(result)
+        else:
+            assert not result.get("saved_document")
+            assert bool(result.get("user_question")) == (mode == "ambiguous")
+            assert (("writer",) in chat.calls) == (mode == "during_write")
+    assert chat.read().markdown == ("Other edit." if mode in ("stale", "during_write") else source)
+
+
+def test_location_answer_cannot_convert_quoted_content_into_a_destination(chat):
+    source = "## Encounters\n\nFog."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="clarify", section_id=None,
+                     first_id=None, last_id=None, replacement="")
+    asked = chat.post("build", "Add the exact text ‘See Mirathorn.’ to the prep document.")
+    assert asked["user_question"]["mode"] == "edit_location"
+    chat.answer = "place"
+    chat.edit.update(operation="section_end", section_id="section1", replacement="See Mirathorn.")
+    result = chat.post("workspace", "End of Encounters", previous=asked)
+    assert not result.get("saved_document")
+    assert chat.read().markdown == source
