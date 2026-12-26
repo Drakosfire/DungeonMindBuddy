@@ -14,6 +14,7 @@
       "tests/test_paid_attack.py",
       "tests/test_elapsed_speed.py",
       "tests/test_graph_cast.py",
+      "tests/test_cast_permissions.py",
       "tests/test_character_binding.py",
       "tests/test_character_review.py",
       "tests/test_character_structure.py",

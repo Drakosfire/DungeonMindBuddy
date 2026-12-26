@@ -70,6 +70,13 @@ class Undo(BaseModel):
     undo: UUID
 
 
+class Offers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(gt=0)
+    actor: str = Field(min_length=1, max_length=128)
+    offers: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class Attempt(BaseModel):
     slot: int | None = Field(
         default=None, strict=True, ge=1, le=9, exclude_if=lambda v: v is None
@@ -113,6 +120,40 @@ def _attack_catalog():
     return json.loads(raw)
 
 
+def available(pair, sheet, query):
+    """Read-only, occurrence-keyed. Rebind against the saved pin on every cast."""
+    if (
+        not pair
+        or pair[1].interpretation.review != "accepted"
+        or pair[1].interpretation.version != query.offers
+    ):
+        raise Conflict("Reopen the accepted character sheet.")
+    rows = []
+    fields = _Fields(*pair)
+    for span in fields.spans:
+        if not re.fullmatch(r"spellName[0-9]+", span.locator.field or ""):
+            continue
+        probe = Attempt(
+            actor=query.actor,
+            revision=query.revision,
+            version=query.offers,
+            occurrence=span.id,
+            cast=UUID(int=0),
+        )
+        try:
+            spec, _, _ = bind(pair, sheet, probe)
+        except Conflict as exc:
+            if not isinstance(
+                exc.__cause__, (KeyError, TypeError, ValueError, StopIteration)
+            ):
+                raise
+            continue
+        rows.append(
+            {"occurrence": span.id, "name": spec["name"], "paid": "slots" in spec}
+        )
+    return {"status": "offers", "rows": rows}
+
+
 def bind(pair, sheet, attempt):
     if (
         not pair
@@ -140,12 +181,11 @@ def bind(pair, sheet, attempt):
             if r["name"] == name and reference in r["references"]
         )
         cls = read("CastingClass0")
-        (profile,) = (
+        prior = [
             item
             for item in spec["grants"]
             if item["caster"] == cls.lower() and item["source"] == source
-        )
-        spec = {**spec, **profile}
+        ]
         classes = sheet["classes"].strip()
         match = re.fullmatch(re.escape(cls) + r"\s+(\d+)", classes, re.IGNORECASE)
         if not match:
@@ -153,6 +193,28 @@ def bind(pair, sheet, attempt):
         level = int(match[1])
         if sheet.get("level") not in (None, level):
             raise Gap
+        ability = read("CastingAbility0").lower()
+        if prior:
+            (profile,) = prior
+        else:
+            decision = attack_worker.ask(
+                {
+                    "permission": {
+                        "action": spec["action"],
+                        "source": source,
+                        "caster": cls.lower(),
+                        "ability": ability,
+                        "level": level,
+                        "classes": {cls.lower(): level},
+                    }
+                }
+            )
+            if decision.get("status") == "hold":
+                raise Gap("Unqualified grant")
+            if decision.get("status") != "qualified":
+                raise Conflict("Check the installed class permissions.")
+            profile = decision["grant"]
+        spec = {**spec, **profile}
         if "slots" in spec:
             if attempt.selected:
                 raise Gap("Review this grant")
@@ -164,7 +226,6 @@ def bind(pair, sheet, attempt):
             v is not None for v in (attempt.slot, attempt.adjust, attempt.sequences)
         ):
             raise Gap("Cantrip")
-        ability = read("CastingAbility0").lower()
         if spec.get("temporary") or spec.get("removal") or spec.get("timed"):
             if ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
                 raise Gap
@@ -756,7 +817,7 @@ def handle(scope, owner, encounter_id, attempt, authorize):
                         "status": "saved",
                         "record": saved.model_dump(mode="json", by_alias=True),
                     }
-            elif last.cast == attempt.cast:
+            elif isinstance(attempt, Attempt) and last.cast == attempt.cast:
                 if not last.undone and last.request == digest(
                     attempt.model_dump(mode="json")
                 ):
@@ -801,7 +862,12 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         ).fetchone()
         if not found:
             raise Conflict("Pinned sheet changed.")
-        binding = bind(storage._history(conn, pin), found[0], attempt)
+        pair = storage._history(conn, pin)
+        if isinstance(attempt, Offers):
+            reply = available(pair, found[0], attempt)
+            authorize()
+            return reply
+        binding = bind(pair, found[0], attempt)
         spec, _, grant = binding
         rows = []
         if "caps" in spec:
