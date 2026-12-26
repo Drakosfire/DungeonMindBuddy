@@ -11,12 +11,46 @@ has changed. The setting does not convert existing Worlds.
 
 Use an isolated, owner-preserving restore. Install the matching Buddy,
 WorldKeeper and Core pins and migrate the Core copy through
-`0052_record_genesis`. Check the application role against the ordinary
-record reader and writer requirements. In particular, initialization needs
-SELECT on `dungeonmind.knowledge_graph_storage` and
-`dungeonmind.knowledge_record_versions` in addition to normal publication
-and receipt access. Migration 0052 adds no grants. Keep permission to
-update registrations with maintenance.
+`0052_record_genesis`. Migration 0052 adds no grants. Keep registration
+updates and deletion privileges separate from the ordinary graph writer.
+
+### Check the serving writer
+
+Creating an empty World can succeed even when confirming the first person
+will fail. Connect to the restored Core database as the intended Buddy
+graph writer. This read-only query lists missing table privileges for
+registration reads, record inserts, publication results and Undo.
+
+```sql
+SELECT relation_name, privilege
+FROM (VALUES
+    ('dungeonmind.knowledge_graph_storage', 'SELECT'),
+    ('dungeonmind.knowledge_record_versions', 'SELECT'),
+    ('dungeonmind.knowledge_record_versions', 'INSERT'),
+    ('dungeonmind.knowledge_prospective_publication_results', 'SELECT'),
+    ('dungeonmind.knowledge_prospective_publication_results', 'INSERT'),
+    ('dungeonmind.knowledge_native_source_withdrawals', 'SELECT'),
+    ('dungeonmind.knowledge_native_source_withdrawals', 'INSERT')
+) AS required(relation_name, privilege)
+WHERE NOT has_table_privilege(current_user, relation_name, privilege);
+```
+
+Review any rows with the database owner. An empty result covers only these
+table grants. Verify normal source, head, revision and receipt access by
+adding a person, connecting them to an existing location and undoing the
+connection. Use the serving role throughout. Verify that repeating each
+confirmation leaves the head unchanged and repeating Undo leaves the
+withdrawal epoch unchanged.
+
+If confirmation returns an unverified outcome, retain the operation ID.
+The evidence may already be saved. After correcting access, look up that
+operation under the same owner and World binding. Reuse a committed result.
+If the same review is still prepared or the service explicitly offers a
+confirmation retry, resume that operation only. An unknown status alone
+does not establish that publication failed. Keep the draft and check the
+receipt again. Never replace an unresolved operation with a fresh one.
+
+### Verify first publication
 
 In the isolated application, set the option to `records`, open an empty
 World as its owner, save a page, reopen and verify the citation. Retry
