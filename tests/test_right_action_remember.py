@@ -20,3 +20,35 @@ def test_catalog_changes_only_remember_work():
     assert action.questions[0].options == ("discuss", "read_source")
     with pytest.raises(ValueError):
         remember(expanded, "remember")
+
+
+def test_runtime_inventory_matches_measured_descriptions():
+    from application_state.agent_conversation.remember_action import CHOICES
+    from evals.right_action_intent.remember import CHOICES as measured
+
+    assert CHOICES == measured
+
+
+def test_inventory_checks_world_and_distinguishes_unavailable(monkeypatch):
+    from types import SimpleNamespace as NS
+    from fastapi import HTTPException
+    from apps.live_control_server.services import world_inventory as inventory
+
+    adapter = NS(request=NS(owner_scope=NS(kind="world", world_id="one"), graph_request=NS(world_id="one")),
+                 native_principal=NS(role="gm", auth_method="hosted_owner", managed_world_id="two"),
+                 authorize_saved_context=lambda _: None, root=None)
+    with pytest.raises(HTTPException):
+        inventory.snapshot(adapter)
+    adapter.native_principal.managed_world_id = "one"
+    adapter.native_principal.auth_method = "hosted_guest"
+    assert not inventory.available(adapter)
+    adapter.native_principal.auth_method = "hosted_owner"
+    monkeypatch.setattr(inventory.build_related_pages, "discover", lambda request: [])
+    monkeypatch.setattr(inventory, "statblock_data_root", lambda root: root)
+
+    def unavailable(*args, **kwargs):
+        raise OSError
+
+    monkeypatch.setattr(inventory.statblock_saved_revision, "iter_saved_mechanics", unavailable)
+    snapshot = inventory.snapshot(adapter)
+    assert snapshot.pages == () and snapshot.statblocks is None

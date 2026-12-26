@@ -13,7 +13,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from . import types as t
 from .revision_objective import RevisionResponse, decide_response
 from .revision_destination import Destination
@@ -60,7 +60,15 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
         default=None, exclude_if=lambda value: value is None)
 
 
+class WorldInventory(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    world_id: str
+    pages: tuple[str, ...] | None
+    statblocks: tuple[str, ...] | None
+
+
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    inventory: WorldInventory | None = Field(default=None, exclude_if=lambda value: value is None)
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -77,7 +85,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     @classmethod
     def registered_world_action(cls, value):
         from .surface_action_catalog import ACCENT_PREVIEWS, WORLD_SUGGESTIONS, CANCEL_CONNECT, CAPABILITIES, EDITABLE_CHAT
-        if (value is not None and value not in (CANCEL_CONNECT, EDITABLE_CHAT) and value not in CAPABILITIES
+        if (value is not None and value not in (CANCEL_CONNECT, EDITABLE_CHAT, "find", "list") and value not in CAPABILITIES
                 and value not in WORLD_SUGGESTIONS and value not in ACCENT_PREVIEWS):
             raise ValueError("Unknown World action")
         return value
@@ -86,7 +94,10 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     def separate_suggestion(self):
         from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
-        if (self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS
+        catalog = self.world_action in ("find", "list")
+        if catalog != (self.inventory is not None):
+            raise ValueError("Inventory snapshot requires a matching choice")
+        if (catalog or self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS
                 or self.world_action in ACCENT_PREVIEWS):
             operation = "discover_more" if self.world_action in SUGGESTIONS_WITH_SOURCE else "finish_retrieval"
             if (type(self) is not NativeRetrievalSelectedV1 or self.operation != operation

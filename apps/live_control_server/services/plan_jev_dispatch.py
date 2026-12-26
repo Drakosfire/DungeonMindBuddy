@@ -307,6 +307,9 @@ class PlanJevDispatch:
                 if (fields["world_opening_version"] == "v4" and not fields.get("revision_objective")
                         and not fields["reference_kinds"]):
                     fields["source_scope"] = "optional_v1"
+                    from .world_inventory import available as inventory_available
+                    if inventory_available(adapter):
+                        fields["inventory_menu"] = "v1"
                     if "edit_document" in fields["capabilities"]:
                         fields["combat_note_wording"] = "v1"
                     origin = getattr(adapter.request, "origin_work", None)
@@ -444,13 +447,15 @@ class PlanJevDispatch:
             DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS,
         )
         menu = next(q.options for q in self._world_request.questions if q.name == "requested_work")
+        if getattr(self.parent, "inventory_menu", None):
+            menu = (*menu, "find", "list")
         reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
         proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
         from application_state.agent_conversation.surface_action_catalog import (
             ACCENT_PREVIEWS, EDITABLE_CHAT,
         )
         session_responses = ("clarify_request", "play_edit", "different_destination") if session else ()
-        responses = tuple(k for k in menu if k in ACCENT_PREVIEWS or k == EDITABLE_CHAT or k in session_responses)
+        responses = tuple(k for k in menu if k in ACCENT_PREVIEWS or k in (EDITABLE_CHAT, "find", "list") or k in session_responses)
         from .conversation_opening import registered_actions
         actions = registered_actions(self.adapter, menu)
         return menu, reads, proposals, actions, responses
@@ -913,6 +918,9 @@ class PlanJevDispatch:
                     selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
+                    if selected_fields["world_action"] in ("find", "list"):
+                        from .world_inventory import snapshot
+                        selected_fields["inventory"] = snapshot(self.adapter)
                     event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
                 event_type, kind = t.PlanJevRetrievalSelectionV1, 'plan_jev_retrieval_selected_v1'
