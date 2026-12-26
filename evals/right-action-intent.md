@@ -780,3 +780,18 @@ readers first and retain them if disabling activation after new writes.
 
 These are routing observations only. Verify caret preservation, warning,
 Move, Save and Undo separately. This change does not enable #9198.
+
+## Remember inventory extension
+
+Keep the frozen B04 matrix and earlier Right Action verdicts intact. Append these
+contrasts to the Elderwyld domain comparison. Preserve the original multi-turn
+question, prior messages and authority on both arms. Score exact Action choices
+and record Domain separately. Measure paired Action time independently of full
+visible latency. Never infer delivery from a vote.
+
+| Action ID | Direct | Contrast | Workflow |
+| --- | --- | --- | --- |
+| FIND | Check for an imported statblock or dedicated page after prep discussion. | Find a named sheet without treating mentions as dedicated pages. | Preserve distinct record identities for duplicate names. |
+| LIST | Enumerate saved statblocks by name. | List sheet titles without reading contents. | Follow a lookup with a filtered list in the same World. |
+
+Retain a source question asking about recorded facts as a negative control.
