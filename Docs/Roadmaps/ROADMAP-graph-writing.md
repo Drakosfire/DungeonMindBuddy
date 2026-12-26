@@ -64,6 +64,13 @@ quote with Core’s verified digests. Only support passages are selectable.
 Context evidence and evidence from other sources stay out of the list.
 Opening the review does not create an admission or advance the graph.
 
+A manual save checks selected facts against the reviewed source and
+keeps the signed record parent with the original operation. Confirmation
+checks the current page before its first write. Recap chronology uses the
+selected events and admitted campaign timeline. Keep the original packet
+on lookup failure. Retry it to recover a verified child without publishing
+again. An unsaved pre-conversion packet requires fresh review.
+
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.

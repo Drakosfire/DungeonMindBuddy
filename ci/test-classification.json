@@ -1677,6 +1677,7 @@
       "tests/test_record_graph_discovery.py",
       "tests/test_record_connected_page.py",
       "tests/test_record_creature_draft.py",
+      "tests/test_record_manual_confirmation.py",
       "tests/test_record_manual_review.py",
       "tests/test_record_map_publication.py",
       "tests/test_record_plan_history.py",
