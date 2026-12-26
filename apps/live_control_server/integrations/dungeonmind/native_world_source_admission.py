@@ -142,7 +142,16 @@ def workspace_admission_id(binding, world_id, document_id, revision, digest):
 
 
 def _descriptors(repository, space_id, revision_id):
-    head = records.metadata(repository, space_id, revision_id)
+    from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
+
+    try:
+        head = records.metadata(repository, space_id, revision_id)
+    except KnowledgeReadContextIntegrityError as exc:
+        raise NativeWorldSourceAdmissionError(
+            "native_revision_missing", "Selected native World revision is unavailable"
+        ) from exc
+    except Exception as exc:
+        raise _authority_failure(exc, default_code="native_revision_unavailable") from exc
     if head is not None:
         return _resolve_descriptors(head.domain_contract_ref, head.semantic_profile_ref)
     snapshot = repository.get_revision(space_id, revision_id)
@@ -756,11 +765,17 @@ def admit_native_world_source(
                     "Source is saved; native World admission is pending",
                     status_code=mapped.status_code,
                 ) from exc
-            latest, _latest_bytes, latest_digest, _latest_admission_id = _load_exact_snapshot(
-                root, document_id, expected_revision, expected_body_sha256
+            latest, _, latest_digest, latest_id, latest_binding = _load_exact_snapshot(
+                root, document_id, expected_revision, expected_body_sha256,
+                expected_campaign_id=expected_campaign_id,
             )
+            if latest_binding != sealed_world_binding:
+                raise NativeWorldSourceAdmissionError(
+                    "native_graph_binding_changed", "Source World binding changed during admission"
+                ) from exc
             if (
-                latest.loaded_revision != snapshot.loaded_revision
+                latest_id != admission_id
+                or latest.loaded_revision != snapshot.loaded_revision
                 or latest_digest != body_sha256
                 or latest.markdown != snapshot.markdown
             ):

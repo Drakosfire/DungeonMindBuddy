@@ -76,3 +76,57 @@ def test_saved_page_reopens_original_and_recovers_new_source(
         _admit(tmp_path, page.document_id)
     assert len(calls) == 1
     assert repo.get_head(space).head_revision_id == saved.published_revision_id
+
+
+def test_competing_record_publication_retries_the_same_campaign_page(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch,
+):
+    from dataclasses import replace
+
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    world, original = _committed_source(tmp_path)
+    space = world.world_id
+    first = _admit(tmp_path, original.document_id)
+    repo = native._repository()
+    convert_lane(native.records._database(repo), space, first.published_revision_id)
+    _, page = _committed_source(
+        tmp_path, world=world, provisioned=True, markdown="A campaign page.\n", campaign_id="a-campaign",
+    )
+    snapshot = native.get_committed_page_snapshot(tmp_path, page.document_id)
+    attempts = []
+    dispatch = RecordSourceCommand.dispatch
+
+    def compete(self, database, intent):
+        if not attempts:
+            other = replace(self, request=self.request.model_copy(update={
+                "admission_id": "source:competing",
+                "origin": self.request.origin.model_copy(update={"object_id": "other"}),
+            }), authorize=lambda *_: True)
+            dispatch(other, database, other.prepare(database))
+        attempts.append(self.request)
+        dispatch(self, database, intent)
+
+    monkeypatch.setattr(RecordSourceCommand, "dispatch", compete)
+    saved = native.admit_native_world_source(
+        tmp_path, page.document_id, expected_revision=snapshot.loaded_revision,
+        expected_body_sha256=snapshot.content_sha256, expected_campaign_id="a-campaign",
+    )
+    assert saved.state == "admitted"
+    before, after = attempts
+    assert before.expected_parent_revision_id != after.expected_parent_revision_id
+    assert before.model_copy(update={"expected_parent_revision_id": after.expected_parent_revision_id}) == after
+    assert repo.get_head(space).head_revision_id == saved.published_revision_id
+
+    with pytest.raises(native.NativeWorldSourceAdmissionError) as missing:
+        native._descriptors(repo, space, "revision:missing")
+    assert missing.value.status_code == 409 and missing.value.code == "native_revision_missing"
+
+    def unavailable(*_):
+        raise PersistenceUnavailableError("offline")
+
+    monkeypatch.setattr(native.records, "metadata", unavailable)
+    with pytest.raises(native.NativeWorldSourceAdmissionError) as offline:
+        native._descriptors(repo, space, saved.published_revision_id)
+    assert offline.value.status_code == 503 and offline.value.code == "authority_unavailable"
