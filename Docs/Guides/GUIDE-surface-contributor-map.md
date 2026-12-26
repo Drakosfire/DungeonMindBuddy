@@ -249,9 +249,9 @@ discovery and historical query reopening are separate reads.
 
 For [saved Plan citations and replay](../../apps/live_control_server/services/record_plan_history.py),
 use the original grant and retained revision. Verify the query descriptors
-against that revision and recheck current access. Open each assertion’s
-admitted evidence inside its read transaction. Share the passage budget
-across the grant and compare the result with the saved read before display.
+against that revision and recheck current access. Read the assertions
+and their admitted evidence in one transaction. Open each distinct span
+once across the grant and compare the result with the saved read before display.
 This support-only context has no catalog. Workspace destination checks
 and resumed discovery still request a catalog.
 [History tests](../../tests/test_record_plan_history.py) forbid whole graph

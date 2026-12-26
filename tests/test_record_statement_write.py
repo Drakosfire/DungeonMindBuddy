@@ -28,6 +28,18 @@ PREPARE = "/api/live/source-statements/prepare"
 CONFIRM = "/api/live/source-statements/confirm"
 
 
+def convert_lane(db, space, parent):
+    pin = dict(space_id=space, expected_head_revision_id=parent)
+    with db.transaction() as conn:
+        # Only the function-scoped synthetic database created by native_core_dsn.
+        if not re.fullmatch(r"dmb_recap_source_test_[a-f0-9]{12}", conn.info.dbname):
+            pytest.fail("requires an isolated Core fixture")
+        conn.execute("ALTER TABLE dungeonmind.knowledge_revisions DROP CONSTRAINT native_record_activation_pending")
+        conn.execute("ALTER TABLE dungeonmind.knowledge_graph_storage DROP CONSTRAINT graph_storage_activation_pending")
+    report = import_record_history(db, **pin)
+    assert convert_record_history(db, **pin) == report
+
+
 @pytest.fixture
 def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, request):
     scenario = getattr(request, "param", "native")
@@ -64,15 +76,7 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
         from tests.test_source_statements import commit
         lane.before, lane.saved = commit(lane)
         parent = lane.saved["result"]["receipt"]["published_revision_id"]
-    pin = dict(space_id=space, expected_head_revision_id=parent)
-    with db.transaction() as conn:
-        # Only the function-scoped synthetic database created by native_core_dsn.
-        if not re.fullmatch(r"dmb_recap_source_test_[a-f0-9]{12}", conn.info.dbname):
-            pytest.fail("requires an isolated Core fixture")
-        conn.execute("ALTER TABLE dungeonmind.knowledge_revisions DROP CONSTRAINT native_record_activation_pending")
-        conn.execute("ALTER TABLE dungeonmind.knowledge_graph_storage DROP CONSTRAINT graph_storage_activation_pending")
-    report = import_record_history(db, **pin)
-    assert convert_record_history(db, **pin) == report
+    convert_lane(db, space, parent)
 
     raw = BODY.encode()
     end = first_end

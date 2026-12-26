@@ -1026,31 +1026,32 @@ def _read_assertions(
 ):
     query = context.query
     inventory = {m.assertion_id: m for m in (query.assertion_matches if matches is None else matches)}
-    # All selected assertions share the same passage budget and frozen spans.
-    # Never retain a scoped source view or mutable Core response between reads.
+    if not identities:
+        return (), ()
     materialize = partial(
-        _materialize_assertions, context=context, inventory=inventory, verified_spans={}, requested=set(),
+        _materialize_assertions, context, inventory, identities,
         measure_detail=measure_detail, historical_view=historical_view, reserve_transfer=reserve_transfer,
     )
     if isinstance(context.pinned, RecordHead):
-        from .record_plan_history import read_assertions
-        return read_assertions(context, identities, principal, materialize)
+        from .record_plan_history import assertion_grant
+        with assertion_grant(context, identities, principal) as selected:
+            return materialize(selected.results, selected.support)
     read_context, access, _, _ = context.pinned
     with measure_detail("native_graph_assertion_lookup"):
         if isinstance(read_context, RetainedSelectiveQuery):
             evidence_results = read_context.get_assertions_evidence(identities)
         else:
             evidence_results = EvidenceReadService().get_assertions_evidence(read_context, identities)
-
-    return materialize(identities, evidence_results, access)
+    return materialize(evidence_results, access)
 
 
 def _materialize_assertions(
-    identities, evidence_results, access, *, context, inventory, verified_spans, requested,
-    measure_detail, historical_view, reserve_transfer,
+    context, inventory, identities, evidence_results, access, *, measure_detail, historical_view, reserve_transfer,
 ):
     authority = context.query.authority
     reads, unavailable = [], []
+    # Share frozen verified spans and a single ordered transfer across the entire grant.
+    verified_spans = {}
 
     def admitted_supports(identity, result):
         with measure_detail("native_graph_assertion_verification"):
@@ -1076,11 +1077,8 @@ def _materialize_assertions(
         limit = MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS * MAX_NATIVE_TEXT_PASSAGE_WAVES
         support_ids = tuple(dict.fromkeys(
             ref.evidence_ref_id for _, _, _, supports in selected for ref in supports
-            if not ref.evidence_ref_id.startswith('pdf-region:') and ref.evidence_ref_id not in requested
-        ))[:limit - len(requested)]
-        requested.update(support_ids)
-        if not support_ids:
-            opened = {}
+            if not ref.evidence_ref_id.startswith('pdf-region:')
+        ))[:limit]
 
     for identity, assertion, refs, supports in selected:
         if assertion is None:
