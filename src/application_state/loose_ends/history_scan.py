@@ -410,7 +410,7 @@ def _bind_link_decisions(candidates, review):
         repair = decision.repair
         original = candidates[key]
         if repair is not None and (
-            decision.supported or not repair.developments
+            decision.supported or len(set(repair.onset + repair.developments)) < 2
             or not set(repair.onset) <= set(original.onset)
             or not set(repair.developments) <= set(original.developments)
         ):

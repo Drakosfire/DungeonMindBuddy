@@ -80,8 +80,8 @@ Chronology by itself does not establish fulfillment or causation. Different name
 or campaigns can still refer to the same commitment if the text supports the link.
 
 If the original finding holds as written, set supported true and repair null.
-Otherwise set supported false. If an opening and a genuinely linked development
-remain, return a repaired finding. Select only a subset of the original opening
+Otherwise set supported false. If at least two observations can still support a
+connected finding, return a repair. Select only a subset of the original opening
 IDs and a subset of the original development IDs. Keep their roles. Remove
 unsupported status claims and rewrite the title and explanation to describe
 only the selected evidence. If no defensible connection remains, set repair

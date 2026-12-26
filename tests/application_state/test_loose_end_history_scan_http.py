@@ -153,9 +153,12 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
     lantern = "Neri promised to deliver the blue lantern to the quay keeper."
     speech = "At a later River Guild meeting, Neri was called up to judge the parade."
     delivery = "The quay keeper accepted the promised blue lantern from Neri."
-    _save(world, "old", 1, "Flood season", f"{shelter}\n{lantern}")
+    bridge = "The masons offered to shore up the river bridge."
+    equipment = "The masons would need two sets of braces before they could shore up the bridge."
+    _save(world, "old", 1, "Flood season", f"{shelter}\n{lantern}\n{bridge}\n{equipment}")
     page, revision = _save(world, "new", 2, "Parade", f"{delivery}\n{speech}\nBEYOND THE CUTOFF.")
-    kinds = {shelter: "planned", lantern: "commitment", speech: "related_event", delivery: "fulfilled"}
+    kinds = {shelter: "planned", lantern: "commitment", speech: "related_event", delivery: "fulfilled",
+             bridge: "commitment", equipment: "planned"}
     checks = []
 
     def infer(schema, instructions, packet, *, authorize):
@@ -174,10 +177,14 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
                 {"title": "Blue lantern delivered at the parade", "status": "fulfilled",
                  "explanation": "Neri delivered the blue lantern by judging the parade.",
                  "onset": ["1.2"], "developments": ["2.1", "2.2"]},
+                {"title": "The Guild judged the bridge repair", "status": "open",
+                 "explanation": "The bridge work was a parade entry.",
+                 "onset": ["1.3", "1.4", "2.2"], "developments": []},
             ]), {}
         assert schema is HistoricalLinkReview
         assert {row["id"]: row["passages"] for row in packet["observations"]} == {
-            "1.1": [shelter], "1.2": [lantern], "2.1": [delivery], "2.2": [speech],
+            "1.1": [shelter], "1.2": [lantern], "1.3": [bridge], "1.4": [equipment],
+            "2.1": [delivery], "2.2": [speech],
         }
         checks.append(packet)
         kept = ["2.1", "1.1"] if len(checks) == 2 else ["2.1"]
@@ -186,6 +193,10 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
             {"finding": 2, "supported": False, "repair": {
                 "title": "Blue lantern delivered", "status": "fulfilled", "explanation": delivery,
                 "onset": ["1.2"], "developments": kept,
+            }},
+            {"finding": 3, "supported": False, "repair": {
+                "title": "Braces for the bridge", "status": "open", "explanation": equipment,
+                "onset": ["1.3", "1.4"], "developments": [],
             }},
         ]
         return HistoricalLinkReview(decisions=links if len(checks) > 1 else links[:1]), {"provider": "synthetic"}
@@ -216,7 +227,7 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
     assert client.get(HISTORY + "/latest", headers=OWNER).json()["findings"] is None
     done = client.post(step, headers=OWNER)
     assert done.status_code == 200, done.text
-    isolated, fulfilled = done.json()["findings"]
+    isolated, fulfilled, bridge_work = done.json()["findings"]
     assert isolated["title"] == shelter
     assert isolated["status"] == "uncertain"
     assert [line["excerpt"] for line in isolated["evidence"]] == [shelter]
@@ -226,5 +237,8 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
     assert fulfilled["explanation"] == delivery
     assert "judging the parade" not in done.text
     assert [line["excerpt"] for line in fulfilled["later_evidence"]] == [delivery]
+    assert bridge_work["status"] == "open"
+    assert [line["excerpt"] for line in bridge_work["evidence"]] == [bridge, equipment]
+    assert bridge_work["later_evidence"] == []
     assert client.post(step, headers=OWNER).json() == done.json()
     assert len(checks) == 3
