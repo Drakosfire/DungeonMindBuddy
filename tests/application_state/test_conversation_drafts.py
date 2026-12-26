@@ -481,3 +481,35 @@ def _check_portrait_claim_with_read_only_review(scope, review_id, asset_id):
         with pytest.raises(ApplicationStateConflictError, match="Retry the pending portrait Save"):
             claim(conn, **scope, review_id=review_id, **{**operation, "operation_id": uuid4()})
         conn.rollback()
+
+
+def test_numbered_draft_outline_and_locked_identity(application_state_dsn):
+    service = AgentConversationService()
+    world = "turn-world"
+    conversation = _new(service, world, expected_revision=0).conversation_id
+    scope = _finish_draft(service, world, conversation, "Original answer", 1)
+    text = "## Encounters\n\n### Gate\n\nA bell."
+    address = conversation_drafts.DraftAddress(**scope, draft_number=2)
+    with connect(application_state_dsn) as conn:
+        conversation_drafts.create_drafts(conn, **scope, passages=["First", "Second"])
+        conversation_drafts.edit_draft(conn, **scope, expected_revision=2, draft_number=2, markdown=text)
+        selected, body = address.read(conn)
+        assert selected.revision == 3 and body == text
+        assert [s.path for s in selected.outline(body).sections] == [("Encounters",), ("Encounters", "Gate")]
+        with pytest.raises(ApplicationStateConflictError):
+            selected.outline("Original answer")
+        for change in (dict(conversation_id=uuid4()), dict(world_id="foreign"), dict(turn_id=uuid4())):
+            with pytest.raises(ApplicationStateNotFoundError):
+                address.model_copy(update=change).read(conn)
+        for number in (True, 0, -1, "2"):
+            with pytest.raises(ValueError):
+                conversation_drafts.DraftAddress(**scope, draft_number=number)
+    service.edit_conversation_draft(**scope, expected_revision=1, draft_number=1, markdown="Sibling")
+    with connect(application_state_dsn) as conn:
+        assert selected.locked_text(conn) == text
+    service.edit_conversation_draft(**scope, expected_revision=3, draft_number=2, markdown="Peer")
+    service.edit_conversation_draft(**scope, expected_revision=5, draft_number=2, markdown=text)
+    with connect(application_state_dsn) as conn:
+        with pytest.raises(ApplicationStateConflictError):
+            selected.locked_text(conn)
+        assert address.read(conn)[0].revision == 6

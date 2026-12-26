@@ -1,7 +1,14 @@
 """Persist editable assistant drafts without rewriting their producing turns."""
 
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import Field
 from psycopg.rows import dict_row
 
+from application_state.content.document_outline import DocumentOutline
+from application_state.content.types import sha256_utf8
+from .collaboration import Closed
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateNotFoundError,
@@ -103,17 +110,7 @@ def create_drafts(conn, *, world_id, conversation_id, turn_id, passages):
 def edit_draft(conn, *, world_id, conversation_id, turn_id, expected_revision, markdown, draft_number=1):
     """Serialize draft edits on the producing turn inside the caller's transaction."""
     scope = (world_id, conversation_id, turn_id)
-    turn = conn.execute(
-        """
-        SELECT turn_id FROM agent.turn
-        WHERE world_id = %s AND conversation_id = %s AND turn_id = %s
-        FOR UPDATE
-        """,
-        scope,
-    ).fetchone()
-    if turn is None:
-        raise ApplicationStateNotFoundError("Conversation draft not found")
-
+    _lock_producer(conn, scope)
     current = open_draft(
         conn, world_id=world_id, conversation_id=conversation_id, turn_id=turn_id, draft_number=draft_number,
     )
@@ -134,3 +131,53 @@ def edit_draft(conn, *, world_id, conversation_id, turn_id, expected_revision, m
             """,
             (*scope, draft_number, markdown, turn_id),
         ).fetchone()
+
+
+def _lock_producer(conn, scope):
+    turn = conn.execute(
+        """
+        SELECT turn_id FROM agent.turn
+        WHERE world_id = %s AND conversation_id = %s AND turn_id = %s
+        FOR UPDATE
+        """,
+        scope,
+    ).fetchone()
+    if turn is None:
+        raise ApplicationStateNotFoundError("Conversation draft not found")
+
+
+class DraftAddress(Closed):
+    """Server-scoped address. Never use a model-supplied turn or World ID."""
+    world_id: str = Field(min_length=1)
+    conversation_id: UUID
+    turn_id: UUID
+    draft_number: Annotated[int, Field(strict=True, gt=0, le=2147483647)]
+
+    def read(self, conn):
+        row = open_draft(conn, **self.model_dump())
+        if row.get("variant_review_ids"):
+            raise ApplicationStateConflictError("Reviewed variants require their own editor")
+        text = row["markdown"]
+        version = DraftVersion(address=self, revision=row["revision"], content_sha256=sha256_utf8(text))
+        return version, text
+
+
+class DraftVersion(Closed):
+    """Identity for one authorized edit. The caller owns access and Send scope."""
+    address: DraftAddress
+    revision: int = Field(strict=True, gt=0)
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def outline(self, markdown):
+        if sha256_utf8(markdown) != self.content_sha256:
+            raise ApplicationStateConflictError("Draft text differs from the selected revision")
+        # The database allocates revision IDs across the entire producing turn.
+        return DocumentOutline.capture(self.address.turn_id, self.revision, markdown)
+
+    def locked_text(self, conn):
+        address = self.address
+        _lock_producer(conn, (address.world_id, address.conversation_id, address.turn_id))
+        current, text = address.read(conn)
+        if current != self:
+            raise ApplicationStateConflictError("Draft changed after selection")
+        return text
