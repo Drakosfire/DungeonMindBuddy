@@ -27,6 +27,7 @@ class TypeAnswer(BaseModel):
 
 
 class Ruling(BaseModel):
+    distance_ft: int | None = Field(None,ge=0,le=2147483647,exclude_if=lambda v:v is None)
     defenses: (
         dict[str, Literal["normal", "resistance", "immunity", "vulnerability"]] | None
     ) = Field(None, max_length=2, exclude_if=lambda v: v is None)
@@ -57,6 +58,8 @@ class Sight(BaseModel):
 class Settlement(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     revision: int = Field(gt=0)
+    advantage: bool = False
+    disadvantage: bool = False
     settle: str = Field(min_length=1, max_length=128)
     scope: Literal["monster", "character"]
     defense: Literal["normal", "resistance", "immunity", "vulnerability"]
@@ -164,6 +167,8 @@ def applicability(saved, attempt, spec, grant, pools):
             raise Conflict("Recheck caster conditions.")
     elif actor.conditions:
         return {"status": "hold", "reason": "the caster’s unresolved conditions"}
+    if any(e.roll_grant and e.roll_grant.retry and actor.id in e.target_ids for e in (saved.draft.effects.active if saved.draft.effects else [])):
+        return {"status":"hold","reason":"Incapacitated"}
     if grant.get("status") == "choice":
         return grant
     if pools and all(r["remaining"] == 0 for r in pools):
@@ -675,6 +680,7 @@ def evaluate(saved, attempt, binding):
     automatic, ranks = roll_cast.bindings(state)
     next_attacks = []
     sources = {}
+    recipients = {}
     sight_blocked = set()
     policies = None
     relevant = set()
@@ -699,6 +705,15 @@ def evaluate(saved, attempt, binding):
                 )
             continue
         if effect.prevention or effect.terrain or effect.delayed:
+            continue
+        if effect.roll_grant and effect.roll_grant.retry:
+            if actor in effect.target_ids:
+                raise Conflict("The caster is incapacitated.")
+            facts["effects"][effect.id]={"rule":"reviewed:maintenance-only"}
+            for target in effect.target_ids:
+                if target in targets:
+                    recipients.setdefault(target,[]).append(effect.roll_grant.program)
+                    sources.setdefault(target,[]).append(effect.roll_grant.program)
             continue
         if term := effect.condition:
             if policies is None:
@@ -774,6 +789,8 @@ def evaluate(saved, attempt, binding):
         for effect in base["base"]["effects"].values():
             if effect["rule"] == "reviewed:maintenance-only":
                 effect["targets"] = []
+        if recipients:
+            base["recipient_grants"]=recipients
         return save_cast.resolve(
             base,
             attempt,
@@ -808,6 +825,11 @@ def evaluate(saved, attempt, binding):
     snap["review"]["snapshot"] = digest(x)
     if next_attacks:
         snap["review"]["next_attacks"] = next_attacks
+    if recipients:
+        distances={k:attempt.rulings[k].distance_ft for k in recipients}
+        if None in distances.values():
+            raise Conflict("Enter the distance to each affected target.")
+        snap["review"].update(recipient_grants=recipients,distance_ft=distances)
     if sources:
         snap["review"]["condition_sources"] = sources
     data = {
