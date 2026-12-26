@@ -184,6 +184,7 @@
       "apps/live-control-ui/src/buildSurface/WorldbuildingEvidenceCorrection.test.tsx",
       "apps/live-control-ui/src/buildSurface/buildBareEntryCampaign.test.ts",
       "apps/live-control-ui/src/buildSurface/buildComposeBridge.test.ts",
+      "apps/live-control-ui/src/buildSurface/retainBuildSelection.test.ts",
       "apps/live-control-ui/src/buildSurface/buildDocumentNavigation.test.ts",
       "apps/live-control-ui/src/buildSurface/buildManualKnowledge.test.ts",
       "apps/live-control-ui/src/buildSurface/buildMarkdownCanvasAdapter.test.tsx",

@@ -17,6 +17,11 @@ export function retainBuildSelection(editor:Editor) {
       if(element?.closest('[contenteditable]')!==root) return null;
       const pos=editor.view.posAtDOM(node,offset);
       if(pos<0 || pos>doc.content.size || !doc.resolve(pos).parent.inlineContent) return null;
+      // A browser edit may still be waiting for the editor's mutation observer.
+      if(node.nodeType===Node.TEXT_NODE) {
+        const start=pos-offset, end=start+(node.nodeValue?.length??0);
+        if(start<0 || end>doc.content.size || doc.textBetween(start,end,'\n','\uFFFC')!==node.nodeValue) return null;
+      }
       return pos;
     }
     const anchor=resolve(selection.anchorNode,selection.anchorOffset);
