@@ -2640,6 +2640,17 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "A drowned bell" in saved["assistant_text"] and "editor_json" not in str(saved)
         suggestion = "build_suggestion_id" if build_placement else "plan_suggestion_id"
         assert (suggestion in saved) == proposed
+        if proposed:
+            completed = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+            records = completed.graph_context_execution.events
+            if build_placement:
+                proof, = [row.build_suggestion.placement for row in records if getattr(row, "build_suggestion", None)]
+            else:
+                proof, = [row.adventure for row in records if getattr(row, "adventure", None)]
+            assert proof.history_format == "complete_v2"
+            location, = [json.loads(call.content) for call in decisions.calls
+                         if "target" in json.loads(call.content)["questions"]]
+            assert location["state"]["dialogue_reference"] == [row.model_dump() for row in proof.dialogue]
         assert len(draft_requests) == int(not correction and placement not in {"chat", "stale", "split_source"})
         assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + 2 * int(source)
         if source:
