@@ -5,7 +5,7 @@ from uuid import uuid4
 import psycopg
 
 from application_state.content import pages
-from application_state.loose_ends.history_scan_types import HistoricalAnalysis, RecapObservations
+from application_state.loose_ends.history_scan_types import HistoricalAnalysis, HistoricalLinkReview, RecapObservations
 from apps.live_control_server.routes import loose_ends
 from tests.application_state.test_loose_end_history_scope_http import _save
 from tests.application_state.test_loose_ends_http import OWNER, WORLD, _client, _seed
@@ -35,6 +35,8 @@ def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(
             return RecapObservations.model_validate({"observations": [
                 {"kind":kind, "statement":statement, "lines":[1]},
             ]}), {"provider": "synthetic", "input_tokens": 1}
+        if schema is HistoricalLinkReview:
+            return HistoricalLinkReview(decisions=[{"finding": 1, "supported": True}]), {}
         assert schema is HistoricalAnalysis
         if packet["question"] == "Check reversed campaigns":
             assert [(row["campaign_order"], row["kind"]) for row in packet["observations"]] == [
@@ -97,6 +99,8 @@ def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(
     assert client.get(latest, headers=OWNER).json()["progress"]["read"] == 1
     assert client.post(start, headers=OWNER, json=create).json()["progress"]["read"] == 1
     assert client.post(step, headers=OWNER).json()["progress"]["read"] == 2
+    synthesized = client.post(step, headers=OWNER)
+    assert synthesized.status_code == 200 and synthesized.json()["findings"] is None
     finished = client.post(step, headers=OWNER)
     assert finished.status_code == 200, finished.text
     finding, = finished.json()["findings"]
@@ -105,15 +109,17 @@ def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(
     assert finding["later_evidence"][0]["excerpt"] == "The parcel arrived."
     assert finding["later_evidence"][0]["work_revision_id"] == str(later.work_revision_id)
     assert client.post(step, headers=OWNER).json() == finished.json()
-    assert len(called) == 3
+    assert len(called) == 4
     assert client.get(WORLD, headers=OWNER).json() == []
 
     repeat = {**create, "scan_id": str(uuid4()), "question": "Check cached evidence"}
     kept = client.post(start, headers=OWNER, json=repeat).json()
     assert kept["progress"]["read"] == kept["progress"]["reused"] == 2
-    replayed = client.post(f"{start}/{repeat['scan_id']}/advance", headers=OWNER).json()
+    repeat_step = f"{start}/{repeat['scan_id']}/advance"
+    assert client.post(repeat_step, headers=OWNER).json()["findings"] is None
+    replayed = client.post(repeat_step, headers=OWNER).json()
     assert replayed["findings"] == finished.json()["findings"]
-    assert len(called) == 4
+    assert len(called) == 6
 
     pages.update_page(str(final.page.work_object_id), world_id=world, expected_revision=final.page.object_revision,
                       status="discarded")
@@ -136,3 +142,77 @@ def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(
     reversed_finding, = reverse_result.json()["findings"]
     assert reversed_finding["status"] == "uncertain"
     assert reversed_finding["later_evidence"] == []
+
+
+def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payoff(application_state_dsn, monkeypatch):
+    _seed(application_state_dsn)
+    client = _client(monkeypatch)
+    world = "lantern-reach"
+    shelter = "The River Guild proposed opening the flood shelter if the river rose."
+    lantern = "Neri promised to deliver the blue lantern to the quay keeper."
+    speech = "At a later River Guild meeting, Neri was called up to judge the parade."
+    delivery = "The quay keeper accepted the promised blue lantern from Neri."
+    _save(world, "old", 1, "Flood season", f"{shelter}\n{lantern}")
+    page, revision = _save(world, "new", 2, "Parade", f"{delivery}\n{speech}\nBEYOND THE CUTOFF.")
+    kinds = {shelter: "planned", lantern: "commitment", speech: "related_event", delivery: "fulfilled"}
+    checks = []
+
+    def infer(schema, instructions, packet, *, authorize):
+        authorize()
+        assert "BEYOND THE CUTOFF" not in str(packet)
+        if schema is RecapObservations:
+            return RecapObservations(observations=[
+                {"kind": kinds[line["text"]], "statement": line["text"], "lines": [line["id"]]}
+                for line in packet["lines"]
+            ]), {}
+        if schema is HistoricalAnalysis:
+            return HistoricalAnalysis(findings=[
+                {"title": "Neri organized the flood shelter", "status": "open",
+                 "explanation": "The Guild called Neri up to activate the shelter.",
+                 "onset": ["1.1", "2.2"], "developments": []},
+                {"title": "Blue lantern delivered", "status": "fulfilled", "explanation": delivery,
+                 "onset": ["1.2"], "developments": ["2.1"]},
+            ]), {}
+        assert schema is HistoricalLinkReview
+        assert {row["id"]: row["passages"] for row in packet["observations"]} == {
+            "1.1": [shelter], "1.2": [lantern], "2.1": [delivery], "2.2": [speech],
+        }
+        checks.append(packet)
+        links = [{"finding": 1, "supported": False}, {"finding": 2, "supported": True}]
+        return HistoricalLinkReview(decisions=links if len(checks) > 1 else links[:1]), {"provider": "synthetic"}
+
+    monkeypatch.setattr(loose_ends, "infer_history", infer)
+    scope = {
+        "campaigns": [
+            {"campaign_id": "old", "first_session": 1, "last_session": 1},
+            {"campaign_id": "new", "first_session": 2, "last_session": 2},
+        ],
+        "cutoff": {"document_id": str(page.page.work_object_id), "work_revision_id": str(revision.work_revision_id),
+                   "through": speech},
+    }
+    review = client.post(HISTORY + "/review", headers=OWNER, json=scope).json()
+    scan_id = str(uuid4())
+    start = client.post(HISTORY + "/scans", headers=OWNER,
+                        json={"scope": scope, "scan_id": scan_id, "review_digest": review["review_digest"]})
+    assert start.status_code == 200, start.text
+    step = f"{HISTORY}/scans/{scan_id}/advance"
+    for _ in range(3):
+        in_progress = client.post(step, headers=OWNER)
+        assert in_progress.status_code == 200 and in_progress.json()["findings"] is None
+    assert client.post(step, headers=OWNER).status_code == 409
+
+    client.close()
+    client = _client(monkeypatch)
+    assert client.get(HISTORY + "/latest", headers=OWNER).json()["findings"] is None
+    done = client.post(step, headers=OWNER)
+    assert done.status_code == 200, done.text
+    isolated, fulfilled = done.json()["findings"]
+    assert isolated["title"] == shelter
+    assert isolated["status"] == "uncertain"
+    assert [line["excerpt"] for line in isolated["evidence"]] == [shelter]
+    assert isolated["later_evidence"] == []
+    assert "activate the shelter" not in done.text
+    assert fulfilled["status"] == "fulfilled"
+    assert [line["excerpt"] for line in fulfilled["later_evidence"]] == [delivery]
+    assert client.post(step, headers=OWNER).json() == done.json()
+    assert len(checks) == 2
