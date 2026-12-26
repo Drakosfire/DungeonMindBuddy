@@ -393,6 +393,9 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   let saved:Origin["saved"];
   try {
     saved=savedOrigin(world,build?.savedSource,plan,play);
+    if (saved?.work.kind==="build" && draftReader?.build && source?.hasTextSelection?.()) {
+      saved={work:saved.work,text_selection:true};
+    }
   } catch { /* An unavailable registration cannot veto the message. */ }
   const pendingScene=save && plan?.pageReady && (plan.savedDirty || plan.saveInFlight) ? save.target : undefined;
   if (pendingScene && saved && (saved.work.object_id!==pendingScene.document_id

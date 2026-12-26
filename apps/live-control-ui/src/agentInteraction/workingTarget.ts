@@ -1,5 +1,6 @@
 import {conversationAccount} from "./conversationRequestStorage";
 import {admitMarkdownInsertion, insertReviewedMarkdownAtAnchor} from "../documentEditing/markdownInsertion";
+import {TextSelection} from "@tiptap/pm/state";
 import type {Editor} from "@tiptap/core";
 import type {WorldQuestionRequest} from "../api/types";
 import {useLayoutEffect, useMemo, useRef} from "react";
@@ -38,6 +39,7 @@ export function workingTarget(copy: WorkingCopy, account: string | null) {
 type Excerpt = NonNullable<WorldQuestionRequest["working_text"]>;
 export type ReadWorkingTarget = {
   (): ReturnType<typeof workingTarget>;
+  hasTextSelection?(): boolean;
   excerpt(): Excerpt | undefined;
   watchExcerpt?: (invalidate:()=>void) => () => void;
   prepare(change: Change): ((text: string) => boolean) | undefined;
@@ -161,6 +163,11 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
   return useMemo(() => {
     const read = () => current.current === target ? target : null;
     return Object.assign(read, {
+      hasTextSelection() {
+        if (!read() || !editor?.isEditable || editor.isDestroyed) return false;
+        const selection = editor.state.selection;
+        return selection instanceof TextSelection && !selection.empty;
+      },
       watchExcerpt(invalidate:()=>void) {
         if (!target || !editor || editor.isDestroyed) return () => {};
         return watchEditorExcerpt(editor,invalidate);
