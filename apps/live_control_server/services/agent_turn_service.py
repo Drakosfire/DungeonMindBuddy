@@ -2253,6 +2253,7 @@ class _PolicyExecutionAdapter:
         self.native_corpus_context = native_corpus_context
         self.native_source_authority = native_source_authority
         self.native_principal = native_principal
+        self._statement_dialogue = {}
         self.native_query_context, self.native_query = native_query_context, native_query
         self.pending_build_source_observation = pending_build_source_observation
         self.pending_build_conversation_observation = pending_build_conversation_observation
@@ -3791,7 +3792,24 @@ class _PolicyExecutionAdapter:
             "response_received": "response_received", "outcome_unknown": "outcome_unknown"}.get(event.outcome)
         return transition is not None and self.record_lifecycle({"transition": transition, "statusCode": event.http_status})
 
+    def authorize_statement_dialogue(self, frames):
+        from .native_statement_delivery import visible_answers
+
+        allowed = visible_answers(self.world_id, self.native_principal, frames)
+        # Keep only source keys for exchanges actually admitted to this turn.
+        # A later projection must not forget an earlier admitted exchange.
+        self._statement_dialogue.update({key: frames[key] for key in allowed})
+        return allowed
+
     def record_lifecycle(self, lifecycle: Mapping[str, Any], *, opening_authorization=None) -> bool:
+        frames = getattr(self, "_statement_dialogue", None)
+        if frames and lifecycle.get("transition") == "sdk_entered":
+            from .native_statement_delivery import visible_answers
+
+            if visible_answers(self.world_id, self.native_principal, frames) != frames.keys():
+                # Refuse the send. The ordinary known_not_sent acknowledgement
+                # still goes through the durable lifecycle below.
+                return False
         scope = (observe_claim_lock_waits(self.trace, "sdk_entry_claim_lock_wait")
                  if lifecycle.get("transition") == "sdk_entered" else nullcontext())
         with scope:
@@ -9333,16 +9351,11 @@ def execute_agent_turn(
                 conversation_id = (durable_turn.conversation_id if durable_turn is not None
                     else policy_conversation_id)
                 page = {"before_sequence": durable_turn.sequence} if durable_turn is not None else {}
-                from .native_statement_delivery import visible_answers
-
-                def authorize_statements(frames):
-                    return visible_answers(canonical_world_id, native_principal, frames)
-
                 with trace.measure_app_storage("turn_opening_conversation_history"):
                     if adapter.bootstrap is None and type(conversation_service) is AgentConversationService:
                         history, adapter.revision_objective, adapter.prior_graph_save_sha256 = (
                             conversation_service.opening_context(
-                                canonical_world_id, conversation_id, statement_authorizer=authorize_statements, **page,
+                                canonical_world_id, conversation_id, statement_authorizer=adapter.authorize_statement_dialogue, **page,
                             )
                         )
                     else:
@@ -9354,7 +9367,7 @@ def execute_agent_turn(
                             canonical_world_id, conversation_id, opening=True, **page)
                         history, adapter.revision_objective = opening_dialogue(
                             previous_turns, world_id=canonical_world_id, conversation_id=conversation_id,
-                            statement_authorizer=authorize_statements)
+                            statement_authorizer=adapter.authorize_statement_dialogue)
                         previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
                         adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
                 if discussion_retry:

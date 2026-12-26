@@ -404,7 +404,7 @@ def test_world_library_withholds_statement_text_across_delivery_views(lane, monk
         assert durable == original
 
 
-@pytest.mark.parametrize("withdraw", [False, True])
+@pytest.mark.parametrize("withdraw", [False, True, "at_send"])
 def test_followup_dialogue_rechecks_native_answer_before_model_request(lane, monkeypatch, tmp_path, withdraw):
     import json
     from uuid import uuid4
@@ -442,7 +442,7 @@ def test_followup_dialogue_rechecks_native_answer_before_model_request(lane, mon
         assert service.opening_context(*scope, statement_authorizer=authorize)[0][-1]["content"] == text
         assert service.list_build_dialogue(*scope, statement_authorizer=authorize)[-1]["assistant"] == text
         assert not service.opening_context(*scope)[0] and not service.list_build_dialogue(*scope)
-        if withdraw:
+        if withdraw is True:
             _withdraw(lane)
         monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("full revision read"))
         for _ in range(2):
@@ -451,10 +451,23 @@ def test_followup_dialogue_rechecks_native_answer_before_model_request(lane, mon
                                            statement_authorizer=authorize)
             build, _ = service.list_build_dialogue(*scope, with_objective=True, statement_authorizer=authorize)
             assert history == fallback
-            if withdraw:
+            if withdraw is True:
                 assert history == [] and build == []
             else:
                 assert history[-1]["content"] == text and build[-1]["assistant"] == text
+        transitions = []
+        if withdraw == "at_send":
+            from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
+
+            record = _PolicyExecutionAdapter.record_lifecycle
+
+            def withdraw_before_send(adapter, event, **options):
+                transitions.append(event["transition"])
+                if event["transition"] == "sdk_entered":
+                    _withdraw(lane)
+                return record(adapter, event, **options)
+
+            monkeypatch.setattr(_PolicyExecutionAdapter, "record_lifecycle", withdraw_before_send)
         client.app.state.agent_turn_runtime = WorldPiRuntime(
             decision_transport=Recorder(), decision_api_key="synthetic",
         )
@@ -467,10 +480,62 @@ def test_followup_dialogue_rechecks_native_answer_before_model_request(lane, mon
                 "expected_active_conversation_id": str(conversation), "observed_reply_id": str(previous.turn_id)})
         followup.pop("native_statement_selection")
         attempt = client.post("/api/live/agent/turn", json=followup)
-        assert captured, (attempt.status_code, attempt.text[:200])
-        assert any("B fled" in json.dumps(payload) for payload in captured) is (not withdraw)
+        if withdraw == "at_send":
+            assert attempt.status_code >= 400 and not captured and "B fled" not in attempt.text
+            assert transitions == ["sdk_entered", "known_not_sent"]
+        else:
+            assert captured, (attempt.status_code, attempt.text[:200])
+            assert any("B fled" in json.dumps(payload) for payload in captured) is (not withdraw)
         assert len(wire.requests) == 1
         assert service.list_turns(*scope)[0] == previous
+
+
+def test_build_frozen_statement_dialogue_cannot_enter_sdk_after_withdrawal(lane, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation import AgentConversationService
+    from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
+    from apps.live_control_server.services.build_jev_driver import freeze_interaction
+
+    commit(lane)
+    world = lane.world.world_id
+    service = AgentConversationService()
+    with native_client(lane, monkeypatch, tmp_path, Wire()) as client:
+        first = client.post("/api/live/agent/turn", json=request_for(lane))
+        assert first.status_code == 200, first.text
+
+    # Exercise the real Build history and prepared-decision gate. Stand in
+    # only for the admitted editor and the downstream acknowledgement store.
+    accepted = []
+
+    class BuildGate(_PolicyExecutionAdapter):
+        def __init__(self):
+            self.service, self.world_id, self.native_principal = service, world, GM
+            self._statement_dialogue = {}
+            self.trace, self.budget = None, {}
+            self.work = SimpleNamespace(build_source=SimpleNamespace(document_id="page", title="Notes"))
+            self.request = SimpleNamespace(
+                _admission=SimpleNamespace(pointer=service.get_world_pointer(world)),
+                build_write_capability=None, build_image_move_capture=None,
+                build_draft_context=None, build_authored_references=None,
+            )
+            self.last_provider_attempt_id = uuid4()
+            self._prepared_build_decision = SimpleNamespace(attempt_id=str(self.last_provider_attempt_id))
+
+        def _record_lifecycle(self, lifecycle, **options):
+            accepted.append(lifecycle["transition"])
+            return True
+
+    gate = BuildGate()
+    frozen = freeze_interaction(gate)
+    assert frozen["history"][0]["assistant"] == first.json()["answer"]["text"]
+    _withdraw(lane)
+    event = SimpleNamespace(request=gate._prepared_build_decision, outcome="sending", http_status=None)
+    assert gate.record_prepared_build_decision(event) is False
+    event.outcome = "known_not_sent"
+    assert gate.record_prepared_build_decision(event) is True
+    assert accepted == ["known_not_sent"]
+    assert freeze_interaction(BuildGate())["history"] == []
 
 
 def test_ordinary_post_persists_and_reopens_exact_native_clause(
