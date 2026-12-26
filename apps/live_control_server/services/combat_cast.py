@@ -190,20 +190,39 @@ def bind(pair, sheet, attempt):
             if item["caster"] == cls.lower() and item["source"] == source
         ]
         classes = sheet["classes"].strip()
-        match = re.fullmatch(re.escape(cls) + r"\s+(\d+)", classes, re.IGNORECASE)
-        if not match:
+        ranks = {}
+        for token in re.split(r"[,/+]", classes):
+            part = re.fullmatch(r"([^0-9]+?)\s+([1-9][0-9]?)", token.strip())
+            if not part:
+                raise Gap("Class levels")
+            class_name, count = part.groups()
+            class_name = class_name.lower()
+            if not class_name or class_name in ranks:
+                raise Gap("Class levels")
+            ranks[class_name] = int(count)
+        rank = ranks[cls.lower()]
+        level = sum(ranks.values())
+        if sheet.get("level") not in (None, level) or not 1 <= level <= 20:
             raise Gap
-        level = int(match[1])
-        if sheet.get("level") not in (None, level):
-            raise Gap
+        mixed = len(ranks) > 1
+        if mixed and fields.field("CLASS  LEVEL").text.strip() != classes:
+            raise Gap("Check class ranks")
         ability = read("CastingAbility0").lower()
         origin = source.lower() != cls.lower() and not prior
         if attempt.origin_ability is not None and not origin:
             raise Gap("Unexpected choice")
-        if prior:
+        if prior and not mixed:
             (profile,) = prior
         else:
             extra = {}
+            if mixed:
+                extra["progression"] = {
+                    "proficiency": int(fields.field("ProfBonus").text),
+                    "slots": paid_slots.capacities(
+                        fields, span.page, {"slots": range(1, 10)}
+                    ),
+                }
+
             if origin:
                 from .origin_occurrence import evidence
 
@@ -225,7 +244,7 @@ def bind(pair, sheet, attempt):
                         "caster": cls.lower(),
                         "ability": ability,
                         "level": level,
-                        "classes": {cls.lower(): level},
+                        "classes": ranks,
                     }
                 }
             )
@@ -358,7 +377,7 @@ def bind(pair, sheet, attempt):
             raise Gap
         fixed = int(attack[4] or 0)
         if fixed and (
-            "feature" not in spec or fixed != bonus - prof or level < step["minimum"]
+            "feature" not in spec or fixed != bonus - prof or rank < step["minimum"]
         ):
             raise Gap("Unexpected attack modifier")
     except (KeyError, TypeError, ValueError, StopIteration) as exc:
@@ -377,7 +396,7 @@ def bind(pair, sheet, attempt):
             if source.lower() == profile["caster"]
             else source,
             "level": level,
-            "class_level": level,
+            "class_level": rank,
             "ability": spec["ability"],
             "modifier": bonus - prof,
             "proficiency": prof,
