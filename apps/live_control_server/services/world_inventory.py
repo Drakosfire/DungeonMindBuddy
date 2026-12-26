@@ -31,7 +31,7 @@ def snapshot(adapter):
         pages = None
     try:
         sheets = tuple(name for name, _, _ in statblock_saved_revision.iter_saved_mechanics(
-            statblock_data_root(adapter.root), world_id=world) if name.strip())
+            statblock_data_root(adapter.root), world_id=world, optional_lookup=True) if name.strip())
     except (ApplicationStateError, ValueError, OSError, psycopg.Error, HTTPException):
         sheets = None
     return WorldInventory(world_id=world, pages=pages, statblocks=sheets)

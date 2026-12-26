@@ -43,12 +43,14 @@ def test_inventory_checks_world_and_distinguishes_unavailable(monkeypatch):
     adapter.native_principal.auth_method = "hosted_guest"
     assert not inventory.available(adapter)
     adapter.native_principal.auth_method = "hosted_owner"
-    monkeypatch.setattr(inventory.build_related_pages, "discover", lambda request: [])
+    monkeypatch.setattr(inventory.build_related_pages, "discover", lambda request: [dict(world_id="one", title="Available")])
     monkeypatch.setattr(inventory, "statblock_data_root", lambda root: root)
 
     def unavailable(*args, **kwargs):
-        raise OSError
+        from apps.live_control_server.services.statblock_acceptance_reconciliation import AcceptanceReconciliationError
+        assert kwargs == {"world_id": "one", "optional_lookup": True}
+        raise AcceptanceReconciliationError("busy", status_code=500)
 
     monkeypatch.setattr(inventory.statblock_saved_revision, "iter_saved_mechanics", unavailable)
     snapshot = inventory.snapshot(adapter)
-    assert snapshot.pages == () and snapshot.statblocks is None
+    assert snapshot.pages == ("Available",) and snapshot.statblocks is None
