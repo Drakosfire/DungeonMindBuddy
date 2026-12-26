@@ -1600,7 +1600,7 @@ describe("NativeGraphDemo", () => {
         operation_id: operationId, expected_revision_id: graph.revision_id },
     }));
     const api = makeApi({
-      readOperation: vi.fn().mockResolvedValue({
+      readChange: vi.fn().mockResolvedValue({
         status: "prepared", operation_id: operationId, review: { summary: "Create Mira." },
       }),
     });
@@ -1774,7 +1774,7 @@ describe("NativeGraphDemo", () => {
       <NativeGraphDemo api={{ ...api, readGraph, readChange }} mode="managed" stateScopeId="managed:test" embedded />
     </SurfaceContextProvider>);
     await user.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(readChange).toHaveBeenCalledExactlyOnceWith(operation);
+    expect(readChange).toHaveBeenCalledExactlyOnceWith(operation, true);
     await screen.findByText("Saved. The current graph is ready.");
     await act(async () => late.reject(new Error("Old response lost")));
     expect(api.prepare).toHaveBeenCalledTimes(2);
@@ -1862,6 +1862,30 @@ describe("NativeGraphDemo", () => {
     expect(api.readOperation).not.toHaveBeenCalled();
   });
 
+  it("never confirms a conflicting managed review, including after another status check", async () => {
+    const user = userEvent.setup();
+    const conflict = new NativeGraphDemoApiError("Other draft", "operation_id_conflict", 409);
+    const api = makeApi({
+      prepare: vi.fn().mockRejectedValue(conflict),
+      confirmChange: vi.fn(),
+      readChange: vi.fn(async (op: NativePrepareRequest, checkDraft?: boolean) => {
+        if (checkDraft) throw conflict;
+        return { status: "prepared" as const, operation_id: op.operation_id, review: { summary: "Other review" } };
+      }),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await user.click(await screen.findByRole("button", { name: "Check status" }));
+    await screen.findByRole("button", { name: "Check status" });
+    const op = vi.mocked(api.prepare).mock.calls[0]![0];
+    expect(vi.mocked(api.readChange!).mock.calls).toEqual([[op, true], [op, true]]);
+    expect(api.confirmChange).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByText("Other review")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Resume save|Retry save/ })).not.toBeInTheDocument();
+  });
+
   it.each([true, false])("keeps an interrupted confirmation explicit when retry is offered (%s)", async offered => {
     const user = userEvent.setup();
     const api = makeApi({
@@ -1877,7 +1901,7 @@ describe("NativeGraphDemo", () => {
     await user.click(screen.getByRole("button", { name: "Save object" }));
     await screen.findByRole("button", { name: "Check status" });
     const op = vi.mocked(api.prepare).mock.calls[0]![0];
-    expect(vi.mocked(api.readChange!).mock.calls).toEqual([[op], [op, true]]);
+    expect(vi.mocked(api.readChange!).mock.calls).toEqual([[op, true]]);
     expect(api.confirmChange).toHaveBeenCalledExactlyOnceWith(op);
     if (!offered) {
       expect(screen.queryByRole("button", { name: "Retry save" })).not.toBeInTheDocument();
@@ -1915,7 +1939,7 @@ describe("NativeGraphDemo", () => {
     const requests = vi.mocked(api.prepare).mock.calls.map(([op]) => op);
     expect(requests).toHaveLength(2);
     expect(requests[1]).toMatchObject({ kind: "connect", source_id: "entity:mira", expected_revision_id: createdGraph.revision_id });
-    expect(api.readChange).toHaveBeenCalledExactlyOnceWith(requests[0]);
+    expect(api.readChange).toHaveBeenCalledExactlyOnceWith(requests[0], true);
     expect(vi.mocked(api.confirmChange!).mock.calls).toEqual(requests.map(op => [op]));
     expect(api.readOperation).not.toHaveBeenCalled();
     expect(api.confirm).not.toHaveBeenCalled();

@@ -902,9 +902,14 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setNotice(null);
   }, [setSavedRead]);
 
-  function lookupOperation(operation: PendingNativeOperation) {
-    return mode === "managed" && api.readChange
-      ? api.readChange(operation) : api.readOperation(operation.operation_id);
+  async function lookupOperation(operation: PendingNativeOperation) {
+    // An ID alone may belong to a different draft after an operation conflict.
+    if (mode === "managed" && api.readChange) return api.readChange(operation, true);
+    const result = await api.readOperation(operation.operation_id);
+    if (mode === "managed" && result.status === "prepared") {
+      throw new Error("The saved review could not be matched to this draft.");
+    }
+    return result;
   }
 
   // A verified save survives a failed display read. Never turn this into
@@ -960,21 +965,16 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     if (!ownsOperation(owner, operation.operation_id)) return;
     setPendingStatus("checking");
     try {
-      let lookup = await lookupOperation(operation);
+      const lookup = await lookupOperation(operation);
       if (!ownsOperation(owner, operation.operation_id)) return;
-      if (lookup.status === "unknown" && !lookup.recovery_action && mode === "managed"
-        && pendingPhaseRef.current === "confirm" && api.readChange && api.confirmChange) {
-        // A read by ID cannot establish that this draft matches the saved review.
-        lookup = await api.readChange(operation, true);
-        if (!ownsOperation(owner, operation.operation_id)) return;
-        if (lookup.status === "unknown" && lookup.operation_id === operation.operation_id
-          && lookup.recovery_action === "retry_confirm") {
-          setPendingStatus("confirm_retry");
-          setPendingErrorCode(null);
-          setReviewSummary(null);
-          setNotice(null);
-          return;
-        }
+      if (mode === "managed" && api.readChange && api.confirmChange
+        && pendingPhaseRef.current === "confirm" && lookup.status === "unknown"
+        && lookup.operation_id === operation.operation_id && lookup.recovery_action === "retry_confirm") {
+        setPendingStatus("confirm_retry");
+        setPendingErrorCode(null);
+        setReviewSummary(null);
+        setNotice(null);
+        return;
       }
       await applyOperationLookup(lookup, operation, priorErrorCode, owner);
     } catch (error) {
