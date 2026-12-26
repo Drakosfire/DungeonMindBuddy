@@ -1030,6 +1030,7 @@
       "tests/application_state/test_turn_retry.py",
       "tests/application_state/test_world_discussion_retry.py",
       "tests/application_state/test_world_mechanics_associations_postgres.py",
+      "tests/application_state/test_index_world_reader.py",
       "tests/application_state/test_world_reference_identity.py",
       "tests/application_state/test_session_plan_spans.py",
       "tests/application_state/test_world_session_records.py",

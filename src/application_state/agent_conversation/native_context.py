@@ -41,7 +41,7 @@ class PlanWorkContextV1(Strict):
 
 class WorldDiscussionContextV1(Strict):
     surface_id: Literal["world"] = "world"
-    origin_surface_id: Literal["build", "plan", "play", "workspace"]
+    origin_surface_id: Literal["build", "plan", "play", "workspace", "index"]
     world_id: str
 
 
