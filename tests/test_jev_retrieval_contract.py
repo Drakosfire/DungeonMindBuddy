@@ -1967,9 +1967,10 @@ def test_cursor_menu_preserves_authority_history_and_replay(domain):
         bind_domain_v1(new, previous, response)
     with pytest.raises(ValueError, match="Placement wording"):
         type(new).model_validate_json(new.model_copy(update={"suggestion_origin": "plan"}).model_dump_json())
-    for only in ("write_document", "edit_document"):
-        with pytest.raises(ValueError, match="Placement wording"):
-            type(new).model_validate_json(new.model_copy(update={"capabilities": (only,)}).model_dump_json())
+    for menu in (new, direct):
+        for only in ("write_document", "edit_document"):
+            with pytest.raises(ValueError, match="Placement wording"):
+                type(menu).model_validate_json(menu.model_copy(update={"capabilities": (only,)}).model_dump_json())
 
 
 @pytest.mark.parametrize("origin,caps,expected", [
