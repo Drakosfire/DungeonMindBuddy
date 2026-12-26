@@ -328,7 +328,7 @@ class AgentTurnRequest(BaseModel):
         """World discussion is independent of saved work, including a Play Run."""
         return (
             (self.surface.surface_id in {"build", "plan"}
-             or (self.surface.surface_id in {"play", "workspace"} and self.client_work_state == "none"
+             or (self.surface.surface_id in {"play", "workspace", "index"} and self.client_work_state == "none"
                  and self.working_text is None))
             and self.primary_work is None
             and self.client_work_state in {"none", "new_unsaved"}
@@ -337,6 +337,8 @@ class AgentTurnRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
+        if self.surface.surface_id == "index" and self.graph_request.mode == "world" and not self.world_question:
+            raise ValueError("Index World requests require a draft-free World question")
         if self.conversation_baseline and self.conversation_baseline.retry_discussion and (
             not self.world_question or self.client_work_state != "none" or self.working_text
             or self.pending_scene or self.retry_of or self.continuation

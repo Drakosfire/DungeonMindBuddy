@@ -68,7 +68,7 @@ def _request(**updates: Any) -> AgentTurnRequest:
     return AgentTurnRequest.model_validate(payload)
 
 
-@pytest.mark.parametrize("origin", ["build", "plan", "play", "workspace"])
+@pytest.mark.parametrize("origin", ["build", "plan", "play", "workspace", "index"])
 @pytest.mark.parametrize("native", [False, True])
 def test_world_runtime_selection(monkeypatch, origin, native):
     from apps.live_control_server.services import agent_turn_service as service, play_jev_harness as play
@@ -5535,34 +5535,17 @@ def test_successful_persisted_plan_turn_refreshes_sliding_idle_ttl(
     assert binding["hermes_session_id"] == "plan-session"
 
 
-def test_unresolvable_requested_graph_fails_before_runtime(tmp_path: Path) -> None:
-    runtime = FakeRuntime()
-    request = _request(
-        graph_request={
-            "mode": "world",
-            "world_id": "world-1",
-            "campaign_id": None,
-            "revision_pin": None,
-            "focus": {"kind": "none", "session_id": None, "campaign_id": None},
-        }
-    )
-
-    def reject_graph(*_args: Any) -> Any:
-        raise AgentTurnServiceError(
-            "foreign graph", code="graph_scope_rejected", status_code=403
+def test_unresolvable_requested_graph_fails_before_runtime() -> None:
+    # Index scope is now validated before a resolver or runtime can be selected.
+    with pytest.raises(ValueError, match="requires the current World"):
+        _request(
+            owner_scope=None,
+            graph_request={
+                "mode": "world", "world_id": "world-1", "campaign_id": None,
+                "revision_pin": None,
+                "focus": {"kind": "none", "session_id": None, "campaign_id": None},
+            },
         )
-
-    with pytest.raises(AgentTurnServiceError, match="foreign graph"):
-        execute_agent_turn(
-            request,
-            root=tmp_path,
-            pointer_store=HermesSessionPointerStore(tmp_path / "pointers"),
-            owner_resolver=lambda _request: None,
-            work_resolver=lambda _request, _owner: None,
-            graph_resolver=reject_graph,
-            runtime=runtime,
-        )
-    assert runtime.invocations == []
 
 
 def test_successful_plan_turn_returns_one_sanitized_trace_event(
@@ -7108,7 +7091,7 @@ def test_clarification_cannot_dispatch_a_direct_graph_command():
     assert graph.command_for_turn(command.model_copy(update={"clarification_choice": choice})) is None
 
 
-def test_complete_only_index_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_path):
+def test_complete_only_index_graphless_write_uses_durable_turn_without_writer(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -7118,7 +7101,7 @@ def test_complete_only_index_graph_write_uses_durable_turn_without_writer(monkey
     request = _request(
         surface={"surface_id": "index", "instance_id": "index-main"},
         owner_scope={"kind": "world", "world_id": "test-world"},
-        graph_request={"mode": "world", "world_id": "test-world", "campaign_id": None, "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+        graph_request={"mode": "none"},
         message="Create a person named Witness and connect it to Tower as located in.",
         conversation_baseline={"expected_active_conversation_id": None,
                                "expected_pointer_revision": 0, "observed_reply_id": None},
@@ -7180,8 +7163,11 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(monkeypatc
         # World-only requests reject mismatched scope before dispatch.
         with pytest.raises(ValueError, match="requires the current World"):
             _request(**payload)
-        # Index also checks scope at the command boundary.
+        # Index rejects the same cross-World mismatch before command discovery.
         payload["surface"] = {"surface_id":"index", "instance_id":"home"}
+        with pytest.raises(ValueError, match="requires the current World"):
+            _request(**payload)
+        return
     request = _request(**payload, conversation_baseline={"expected_active_conversation_id": None,
                        "expected_pointer_revision": 0, "observed_reply_id": None})
     principal = SimpleNamespace(role=role, auth_method=auth_method, subject="test")
