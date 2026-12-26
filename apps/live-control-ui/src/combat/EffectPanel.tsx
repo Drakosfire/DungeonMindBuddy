@@ -1,3 +1,4 @@
+import {RecipientSave} from './RecipientSave';
 import {SightCheck} from './SightCheck';
 import {remainingRounds} from './ongoingEffects';
 import {LaterRoll,type Settle} from './LaterRoll';
@@ -20,6 +21,11 @@ function Decision({draft,row,change,advancing,settle}:{settle?:Settle;advancing?
   const apply=(result:'success'|'failure'|'applied'|'skipped')=>change(()=>resolvePrompt(
     result==='skipped'?draft:editPrompt(draft,edited),row.id,
     {result,resource,value:amount?Number(edited.amount):undefined}));
+  if(parent.roll_grant?.retry&&row.instruction_index!==null){
+    return <fieldset><legend>{actorLabel(draft,row.actor_id)} · {parent.name}</legend>
+      <RecipientSave {...{draft,row,settle}} retry={parent.roll_grant.retry} apply={apply}/>
+    </fieldset>
+  }
   if(parent.delayed){
     const d=parent.delayed;
     return <fieldset><legend>{actorLabel(draft,row.actor_id)} · {parent.name}</legend>
@@ -122,7 +128,7 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
       {item.prevention&&<div>{item.prevention.operation==='regain_hp'
         ? 'Cannot regain HP until the end of '+name(item.source_id)+'’s '+(item.prevention.source_turn_started?'current':'next')+' turn.'
         : 'No Opportunity Attacks until the start of '+name(item.target_ids[0])+'’s next turn. Other reactions are unaffected.'}</div>}
-      {item.roll_grant&&<div>Attacks and saving throws · {remainingRounds(item.roll_grant.remaining_cycles)} at {name(item.source_id)}’s initiative.</div>}
+      {item.roll_grant&&<div>{item.roll_grant.retry?item.roll_grant.retry.condition+' · '+item.roll_grant.retry.ability+' save at turn end':'Attacks and saving throws'} · {remainingRounds(item.roll_grant.remaining_cycles)} at {name(item.source_id)}’s initiative.</div>}
       {item.sense&&<div>Sight · {item.sense.feet} ft · {remainingRounds(item.sense.remaining_cycles)} at {name(item.source_id)}’s initiative.</div>}
       {item.speed?.expires==='elapsed'&&<div>Speed and special speeds +{item.speed.feet} ft · {remainingRounds(item.speed.remaining_cycles)} at {name(item.source_id)}’s initiative. Copies of this spell don’t stack.</div>}
       {item.speed?.expires==='source_next_start'&&<div>Speed and special speeds −{item.speed.feet} ft until the start of {name(item.source_id)}’s next turn. Apply only the strongest instance of this spell.</div>}
