@@ -701,3 +701,15 @@ it('holds each recipient at departure, survives reload and retains only failed s
   expect(repeat.effects!.pending[0].id).not.toBe(check.id);
   expect(endEffect(repeat,'hold').effects!.pending).toEqual([]);
 });
+
+it.each(['maintained','elapsed'] as const)('restores and expires %s armor without changing recorded AC',armor=>{
+ const grant:OngoingEffect={...focus,id:'armor',source_id:'wolf',concentration:armor==='maintained',summon_ids:[],target_ids:['target'],
+   roll_grant:{armor,action:'ac',program:'c'.repeat(64),remaining_cycles:1,awaiting_source:false}};
+ const initial=step(encounter());
+ const cast=beginEffect(initial,grant);
+ const restored=checkpoint(JSON.parse(JSON.stringify(step(step(cast)))));
+ expect(restored.effects!.active[0].roll_grant?.armor).toBe(armor);
+ const expired=step(restored);
+ expect(expired.effects!.active).toHaveLength(0);
+ expect(expired.entities.map(e=>e.ac)).toEqual(initial.entities.map(e=>e.ac));
+});
