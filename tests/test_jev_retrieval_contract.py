@@ -1997,3 +1997,41 @@ def test_domain_placement_only_on_eligible_build_openings(origin, caps, expected
     assert ballot._world_request.state == opening.state
     assert ("cursor" in ballot._world_request.questions[0].option_descriptions["change"]) == (
         expected == "caret_v6")
+
+
+@pytest.mark.parametrize("domain", ["change", "make", "run"])
+def test_play_field_criteria_preserve_domain_and_archived_action(domain):
+    from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
+    from application_state.agent_conversation.help_domain import prepare_domain_v1
+
+    source, _, _ = _domain_pair()
+    base = source.model_copy(update=dict(domain_menu="document_v4", authoring_intent="request_v2",
+        capabilities=("write_document", "edit_document")))
+    assert "play_field_wording" not in base.model_dump()
+    current = base.model_copy(update=dict(play_field_wording="v1"))
+    assert current.digest != base.digest
+    question = prepare_domain_v1(prepare_decision(base), menu=base.domain_menu)
+    q, = question.questions
+    wire = json.dumps(dict(model=question.model, state=question.state, questions={
+        "domain": dict(type="choice", instructions=q.question, criteria=q.option_descriptions)})).encode()
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in q.options})
+    response = result(answers={"domain": vote}).model_dump_json()
+    def replay(parent):
+        restored = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+        link = bind_domain_v1(restored, wire, response)
+        action = restored.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        return prepare_action_v1(action, link)
+    old, new = replay(base), replay(current)
+    assert old.state == new.state and old.questions[1:] == new.questions[1:]
+    before, after = old.questions[0], new.questions[0]
+    assert before.options == after.options
+    if domain == "change":
+        assert {k for k in before.options if before.option_descriptions[k] != after.option_descriptions[k]} == {"edit_document"}
+        original = before.option_descriptions["edit_document"]
+        assert "numbered chat draft" in original and "closing reflections" not in original
+        assert after.option_descriptions["edit_document"].startswith(original)
+        assert "closing reflections" in after.option_descriptions["edit_document"]
+    else:
+        assert before == after
+    with pytest.raises(ValueError, match="Play field wording"):
+        type(current).model_validate_json(current.model_copy(update={"capabilities":("write_document",)}).model_dump_json())

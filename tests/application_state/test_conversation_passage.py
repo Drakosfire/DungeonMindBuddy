@@ -3094,6 +3094,7 @@ def test_play_field_edit(chat, field, mode):
         drafts = AgentConversationService()
         untouched = drafts.open_conversation_draft(**scope)
     first = chat.post("play", REQUESTS[field][0], previous=previous)
+    assert "saved scene notes or closing reflections" in chat.menu["edit_document"]
     assert chat.offered == {"current_play":field}
     if mode == "stale":
         assert not first.get("saved_document") and current() == before and "document" not in chat.input
@@ -3129,6 +3130,7 @@ def test_play_field_edit(chat, field, mode):
             assert sibling.read(conn) == protected
     else:
         assert chat.offered == {"previous_play":field}
+    assert "saved scene notes or closing reflections" in chat.menu["edit_document"]
     assert current()[1] == original+"\n"+CORRECTION
     assert chat.post(repeat=True)["saved_document"] == second["saved_document"]
     chat.undo(second)

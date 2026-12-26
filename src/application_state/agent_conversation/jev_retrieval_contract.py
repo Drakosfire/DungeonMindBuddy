@@ -142,6 +142,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     # Stored separately from the menu version so registrations never determine how history is read.
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     authoring_intent: Literal["destination_v1", "request_v1", "request_v2", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     history_format: Literal["completed_pairs", "complete_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -164,6 +165,10 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
                 or self.revision_objective or self.reference_kinds or not self.authoring_intent
                 or not {"edit_document", "revise_passage"}.issubset(self.capabilities)):
             raise ValueError("Named document reading requires an ordinary World opening with both edit choices")
+        if self.play_field_wording and (
+                self.world_opening_version != "v4" or "edit_document" not in self.capabilities
+                or self.revision_objective or self.reference_kinds):
+            raise ValueError("Play field wording requires an ordinary World edit offer")
         if self.authoring_intent == "initial_destination_v1":
             if (self.dialogue or self.source_scope != "optional_v1"
                     or not {"edit_document", "revise_passage"}.issubset(self.capabilities)):
