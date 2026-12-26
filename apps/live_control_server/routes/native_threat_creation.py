@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from dungeonmind.domain.errors import DungeonMindError
+from dungeonmind.domain.errors import DungeonMindError, PersistenceUnavailableError
 from psycopg import Error as DatabaseError
 from worldkeeper.integrations.dungeonmind.record_commit import RecordLookupUnavailable
 from worldkeeper.application.preparation import InvalidWorldChange
@@ -33,7 +33,7 @@ def call(operation, *args, **kwargs):
     except (ApplicationStateError, ThreatDraftStoreError, GraphObjectAuthoringError,
             WorldGraphProjectionServiceError) as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    except (DatabaseError, RecordLookupUnavailable, CommittedChangeOutcomeUnknown, CommittedChangeVerificationUnavailable,
+    except (DatabaseError, PersistenceUnavailableError, RecordLookupUnavailable, CommittedChangeOutcomeUnknown, CommittedChangeVerificationUnavailable,
             CommittedChangeVerificationIntegrityFailure) as exc:
         raise HTTPException(status_code=503, detail="Native creature outcome needs recovery; keep the same review") from exc
     except (DungeonMindError, InvalidWorldChange, PreparedChangeIntegrityFailure, PreparedChangeStale,

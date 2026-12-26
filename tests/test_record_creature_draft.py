@@ -138,3 +138,35 @@ def test_creature_pdf_support_must_not_be_dropped(lane):
     result = c.client.post(c.url + "/prepare", json=c.request | {"pdf_regions": [region]})
     assert result.status_code == 409, result.text
     assert c.head() == before
+
+
+def test_last_allocation_lookup_unavailable_preserves_confirmation(lane, monkeypatch):
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
+    c = lane
+    packet = prepare(c)
+    dispatch = RecordAddCommand.dispatch
+    lookup = service.read_record_allocation_if_active
+    calls = []
+
+    def save(self, db, intent):
+        dispatch(self, db, intent)
+        calls.append(intent.publication_id)
+
+    def unavailable(*args, **kwargs):
+        if calls:
+            raise PersistenceUnavailableError("Lost final allocation lookup")
+        return lookup(*args, **kwargs)
+
+    monkeypatch.setattr(RecordAddCommand, "dispatch", save)
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "read_record_allocation_if_active", unavailable)
+        response = confirm(c, packet)
+        assert response.status_code == 503 and "keep the same review" in response.text
+    child = c.head()
+    recovered = confirm(c, packet)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["replayed"]
+    assert c.head() == child == recovered.json()["published_revision_id"]
+    assert calls == [recovered.json()["publication_id"]]
