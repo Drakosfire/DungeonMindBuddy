@@ -32,3 +32,7 @@ def test_caret_delivery(mode, stale):
     for wrong in ([], [("save", page, at)] + case["events"], case["events"][1:]):
         assert assess_caret(**{**case, "events":wrong})["status"] == "fail"
     assert assess_caret(**{**case, "observed_caret":start-1})["status"] == "fail"
+    if stale:
+        for missing in (None, bytes([255])):
+            with pytest.raises(ValueError):
+                assess_caret(**{**case, "intervening":{**prior, page:missing}})

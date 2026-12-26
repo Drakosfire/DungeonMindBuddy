@@ -212,6 +212,12 @@ def assess_caret(*, mode, variant, before, target, caret, relocated, observed_ca
     """
     if mode not in CARET_REQUESTS or variant not in ("primary", "stale_target"):
         raise ValueError("Unknown PAGE-EDIT-3 caret case")
+    for snapshot in (before, intervening):
+        if snapshot is not None:
+            for value in snapshot.values():
+                if type(value) is not bytes:
+                    raise ValueError("Expected exact UTF-8 document bodies")
+                value.decode("utf-8")
     body = before[target]
     if type(caret) is not int or not 0 < caret < len(body):
         raise ValueError("Expected an interior caret")
