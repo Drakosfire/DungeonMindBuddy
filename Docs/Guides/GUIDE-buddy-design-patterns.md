@@ -296,6 +296,11 @@ Use [SavedAction](../../apps/live-control-ui/src/agentInteraction/SavedAction.ts
   legible without reshaping the composer or bouncing an open Details panel.
   Preserve the draft or saved turn and offer an explicit recovery action when
   the outcome is uncertain.
+- Show **Open draft N** below a saved chat edit on every surface. Keep it
+  closed until requested. Open the current numbered editor inline at full
+  available width and focus the text. Opening it elsewhere in the thread
+  closes the previous editor while retaining local edits. Keep Undo beside
+  revision details and wrap the controls on narrow screens.
 - Show **Open saved passage in [title] ↗** below a committed revision in
   the shared conversation dock. Wrap long titles on narrow screens. Open
   Build in a new tab with the saved reader expanded at the verified lines.

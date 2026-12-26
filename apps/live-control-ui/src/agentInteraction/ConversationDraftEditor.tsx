@@ -1,3 +1,4 @@
+import {draftKey, useNumberedEditor} from "./DraftEditors";
 import { LiveApiError } from "../api/liveApi";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -137,7 +138,7 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [approvalTarget, setApprovalTarget] = useState(initialReview?.target);
   const number = scope.draftNumber;
-  const editKey = JSON.stringify([scope.worldId, scope.conversationId, scope.turnId, number]);
+  const editKey = draftKey(scope);
   const suffix = number === undefined ? "" : ` ${number}`;
   const [confirmed, setConfirmed] = useState(false);
   const [draft, setDraft] = useState<ConversationDraft | null>(initialReview?.draft ?? null);
@@ -243,7 +244,20 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
     }
   }
 
+  const openingFocus = useRef(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(()=>{
+    if (draft && !busy && openingFocus.current) {
+      editor.current?.focus();
+      openingFocus.current=false;
+    }
+  },[draft,busy]);
+  const claim = useNumberedEditor(editKey,busy,()=>{setDraft(null);setError("");setMarkdown("");});
   async function open(reopenProducer = false) {
+    if (number && !claim()) {
+      setError("Draft "+number+" is busy. Try again when it finishes.");
+      return;
+    }
     setConfirmed(false);
     setReview(null);
     setSavedVariant(false);
@@ -259,6 +273,7 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
       } else {
         const opening = edits?.get(editKey);
         const latest = await openConversationDraft(scope);
+        openingFocus.current=!!number;
         if (reopenProducer) setApprovalTarget(undefined);
         // Reauthorize on return. Never rebase a local edit onto unseen changes.
         const held = edits?.get(editKey);
@@ -314,7 +329,8 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
       {draft ? (
         <>
           <label htmlFor={id}>Draft{suffix} Markdown</label>
-          <textarea id={id} value={markdown} disabled={busy} onChange={event => {
+          {number && <small> · Revision {draft.revision}</small>}
+          <textarea ref={editor} id={id} value={markdown} disabled={busy} onChange={event => {
             setConfirmed(false);
             const text = event.target.value;
             if (text === draft.markdown) edits?.delete(editKey);
