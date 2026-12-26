@@ -361,7 +361,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 await rounds.close()
                 if event.inventory != "local_v1":
                     raise PiUnavailable("Missing local inventory selection")
-                result = await lookup(adapter, opening.parent, action, rounds.calls)
+                result = lookup(adapter, action, event.inventory_query)
                 completed = complete(adapter, result)
                 _acknowledge(worker, {"written": completed.assistant_text}, measure)
                 return completed

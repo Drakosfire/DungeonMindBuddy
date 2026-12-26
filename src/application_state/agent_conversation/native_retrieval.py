@@ -15,6 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from . import types as t
+from .inventory_answer import InventoryQuery
 from .revision_objective import RevisionResponse, decide_response
 from .revision_destination import Destination
 from .domain_link import DomainLinkV1
@@ -68,6 +69,7 @@ class WorldInventory(BaseModel):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    inventory_query: InventoryQuery | Literal["clarify"] | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory: WorldInventory | Literal["local_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -95,6 +97,8 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
         from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
         catalog = self.world_action in ("find", "list")
+        if self.inventory_query is not None and self.inventory != "local_v1":
+            raise ValueError("Unexpected inventory query")
         if catalog != (self.inventory is not None):
             raise ValueError("Inventory snapshot requires a matching choice")
         if (catalog or self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS
@@ -646,7 +650,7 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     from .domain_menu import check_segment
     check_segment(parent, auth.domain_step, result)
-    selected = decode_selection(parent, result)
+    selected = decode_selection(parent, result, domain_step=auth.domain_step)
     from .jev_retrieval_contract import selected_draft_origin, selected_saved_origin, selected_world_action
     from .surface_action_catalog import graph_guidance, preview_capability
     work = result.answers.get("requested_work")
@@ -661,6 +665,14 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         raise ValueError("Saved read differs from the controller choice")
     if event.draft_origin != selected_draft_origin(parent, result):
         raise ValueError("Draft request differs from the controller choice")
+    if getattr(parent, "inventory_menu", None) == "v2" and event.world_action in ("find", "list"):
+        from .remember_action import resolve
+        from .domain_link import prepare_action_v1
+        state = prepare_action_v1(parent, auth.domain_step).state
+        if event.inventory_query != (resolve(state, {k: v.selected for k,v in result.answers.items()}) or "clarify"):
+            raise ValueError("Inventory arguments differ from Jev")
+    elif event.inventory_query is not None:
+        raise ValueError("Inventory arguments outside the offered Action")
     if event.world_action != selected_world_action(parent, result):
         raise ValueError("World action differs from the controller choice")
     if event.revision_response != revision_response(parent, result):

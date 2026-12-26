@@ -1492,8 +1492,17 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "editable_chat_drafts" in choices and draft_choice in choices
                 answer = dict(type="choice", choice=draft_choice, confidence=1.,
                               probabilities={key: float(key == draft_choice) for key in choices})
+                arguments = {}
+                if domain == "remember":
+                    find = draft_choice == "find"
+                    for name, vote in dict(inventory_records="both", inventory_scope="named" if find else "all",
+                            inventory_word_0="skip", inventory_word_1="start" if find else "skip",
+                            inventory_output="names").items():
+                        options = body["questions"][name]["criteria"]
+                        arguments[name] = dict(type="choice", choice=vote, confidence=1.,
+                                               probabilities={k: float(k == vote) for k in options})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
-                    usage={"input_tokens":30,"output_tokens":6}, answers={"requested_work":answer,
+                    usage={"input_tokens":30,"output_tokens":6}, answers={**arguments, "requested_work":answer,
                         "source_scope":dict(type="choice", choice="exclude", confidence=1.,
                                             probabilities={"include":0., "exclude":1.})}))
             if placement and ({"requested_work", "target"} & body["questions"].keys()):
@@ -2602,7 +2611,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
             received = {o.provider_attempt_id for o in trace.observations
                         if getattr(o, "outcome", None) == "response_received" and getattr(o, "provider", None) == "openai"}
-            assert len(received) == 1 and not wire.calls
+            assert not received and not wire.calls
             assert saved == replay["saved_turn"] and not queries and not draft_requests
             row, = read_active_messages(world, retry_lineage=True)["messages"]
             assert row["assistant_text"] == saved["assistant_text"]
@@ -4712,23 +4721,9 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
     from apps.live_control_server.services import build_related_pages, statblock_saved_revision
     import httpx
 
-    sent = []
-
     async def arguments(self, req):
-        body = json.loads(req.content)
-        assert not sent and body["text"]["format"]["name"] == "inventory_query"
-        sent.append(body)
-        state = json.loads(body["input"][0]["content"])
-        assert state == dict(action=choice, user_utterance="Check the catalog.", completed_exchanges=[])
-        args = dict(records="both", terms=["Example"] if choice == "find" else [], output="names")
-        return httpx.Response(200, request=req, json=dict(
-            id="resp_arguments", object="response", created_at=1, status="completed",
-            model=body["model"], service_tier="fast",
-            output=[dict(type="message", id="msg_arguments", role="assistant", status="completed",
-                         content=[dict(type="output_text", text=json.dumps(args), annotations=[])])],
-            usage=dict(input_tokens=120, output_tokens=12, total_tokens=132)))
+        pytest.fail("Unexpected Luna request for inventory")
 
-    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", arguments)
     monkeypatch.setattr(build_related_pages, "discover", lambda request: [
         dict(world_id=request.owner_scope.world_id, title="Example")])
@@ -4736,6 +4731,5 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
                         lambda *a, **kw: [("Example", "a", None), ("Example", "b", None)])
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
         _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
-                          hosted=boundary, draft_choice=choice, message_override="Check the catalog.",
+                          hosted=boundary, draft_choice=choice, message_override="Find Example" if choice == "find" else "List everything",
                           writer_segments=[dict(kind="discussion", text="Example is listed.")])
-    assert len(sent) == 1

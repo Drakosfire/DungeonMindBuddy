@@ -1,5 +1,4 @@
 """GM-only name inventory. Never open individual page bodies or run discovery."""
-from types import SimpleNamespace
 from unicodedata import normalize
 
 from fastapi import HTTPException
@@ -7,7 +6,6 @@ import psycopg
 
 from application_state.agent_conversation.native_retrieval import WorldInventory
 from application_state.agent_conversation.inventory_answer import InventoryMatches, InventoryQuery, InventoryResult
-from .action_arguments import resolve_arguments
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.routes.statblock_storage import statblock_data_root
 from . import build_related_pages, statblock_saved_revision
@@ -80,29 +78,9 @@ def execute(action, query, catalog):
     return InventoryResult(world_id=catalog.world_id, query=query, results=results)
 
 
-async def lookup(adapter, parent, action, calls):
-    from .conversation_document import _context
-
-    def renew():
-        adapter.fence.renewer.renew_now()
-        _authorize(adapter)
-
-    def validate(raw):
-        return InventoryQuery.model_validate(raw), {}
-
-    _authorize(adapter)
-    state = _context([row.model_dump() for row in parent.dialogue], parent.question)
-    query = await resolve_arguments(
-        SimpleNamespace(renew=renew, calls=calls, trace=adapter.fence.trace,
-                        observe=adapter.context_capture.observe if adapter.context_capture else None),
-        dict(state, action=action), name="inventory_query", effort="low",
-        instructions="Bind only the selected inventory operation. Resolve references and corrections from dialogue. "
-                     "Choose pages, statblocks or both as requested. Terms are alternative literal substrings "
-                     "of titles or names, including relevant spelling variants from the conversation. "
-                     "Never invent aliases. Use [] for unfiltered List or unresolved Find. Use count for totals alone, "
-                     "names for existence checks or enumeration. Do not answer the question.",
-        schema=InventoryQuery.model_json_schema(), validate=validate)
-    if action == "find" and not query.terms:
+def lookup(adapter, action, query):
+    if query == "clarify":
+        query = InventoryQuery(records="both", terms=(), output="names")
         return InventoryResult(world_id=_authorize(adapter), query=query, results={})
     return execute(action, query, snapshot(adapter, query.records))
 

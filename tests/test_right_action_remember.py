@@ -96,3 +96,18 @@ def test_inventory_reply_uses_only_scoped_counts_and_literal_names():
     unavailable = catalog.model_copy(update={"statblocks": None})
     assert "couldn’t check saved statblock names" in render(execute("find", missing, unavailable))
     assert render(execute("find", listing, catalog)) == "Which name should I look for?"
+
+
+def test_inventory_argument_references_and_scope():
+    from application_state.agent_conversation.remember_action import ballots, resolve
+    state = dict(user_utterance="Find O'Neil’s Tower and Cloud",
+                 completed_exchanges=[dict(earlier_request="Ask Robin", earlier_reply="OK")])
+    choices = dict(requested_work="find", inventory_records="pages", inventory_scope="named",
+                   inventory_output="names", inventory_prior="ref_1", inventory_word_0="skip",
+                   inventory_word_1="start", inventory_word_2="join", inventory_word_3="skip",
+                   inventory_word_4="start")
+    assert all(choices[q.name] in q.options for q in ballots(state))
+    assert resolve(state, choices).terms == ("O'Neil’s Tower", "Cloud", "Robin")
+    assert resolve(state, dict(choices, inventory_scope="all")) is None
+    assert resolve(state, dict(choices, requested_work="list", inventory_scope="all")).terms == ()
+    assert resolve(state, dict(choices, requested_work="list", inventory_scope="unclear")) is None

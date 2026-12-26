@@ -309,7 +309,7 @@ class PlanJevDispatch:
                     fields["source_scope"] = "optional_v1"
                     from .world_inventory import available as inventory_available
                     if inventory_available(adapter):
-                        fields["inventory_menu"] = "v1"
+                        fields["inventory_menu"] = "v2"
                     if "edit_document" in fields["capabilities"]:
                         fields["combat_note_wording"] = "v1"
                     origin = getattr(adapter.request, "origin_work", None)
@@ -841,7 +841,8 @@ class PlanJevDispatch:
             if opening:
                 selected, first_batch = decode_opening_decision(self.parent, result)
             else:
-                selected = (decode_requested_work_decision if semantic else decode_selection)(self.parent, result)
+                selected = (decode_requested_work_decision(self.parent, result) if semantic else
+                            decode_selection(self.parent, result, domain_step=self.domain_step))
             execution = a.fence.plan_execution_checkpoint()
             placement = isinstance(self.parent, PlanRequestedWorkInputV2)
             if composed:
@@ -919,6 +920,9 @@ class PlanJevDispatch:
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
                     if selected_fields["world_action"] in ("find", "list"):
+                        from application_state.agent_conversation.remember_action import resolve
+                        selected_fields["inventory_query"] = resolve(self._world_request.state,
+                            {name: vote.selected for name, vote in result.answers.items()}) or "clarify"
                         selected_fields["inventory"] = "local_v1"
                     event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:

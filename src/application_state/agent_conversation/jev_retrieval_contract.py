@@ -142,7 +142,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     # Stored separately from the menu version so registrations never determine how history is read.
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    inventory_menu: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_menu: Literal["v1", "v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     authoring_intent: Literal["destination_v1", "request_v1", "request_v2", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -749,7 +749,7 @@ def validated_choice_answers(result: DecisionResult, expected, *, expected_model
     return choices
 
 
-def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) -> RetrievalSelection:
+def decode_selection(request: RetrievalDecisionInput, result: DecisionResult, *, domain_step=None) -> RetrievalSelection:
     """Decode actual typed GE choices. Confidence is never evidence authority."""
     if type(request) is NativePlayIntentDecisionInputV1:
         from .native_play_opening import decode_play_opening
@@ -772,6 +772,14 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         pending = request.revision_objective.pending_prompt()
         menu = {name: options for name, _, options in reply_questions(pending)}
         expected.update(menu)
+    if world_opening and request.inventory_menu == "v2" and getattr(domain_step, "selected", None) == "remember":
+        from .domain_link import prepare_action_v1
+        for q in prepare_action_v1(request, domain_step).questions:
+            if q.name.startswith("inventory_"):
+                vote = result.answers.get(q.name)
+                if vote is None or vote.selected not in q.options or set(vote.probabilities) != set(q.options):
+                    raise ValueError("Unbound inventory argument")
+                expected.add(q.name)
     choices = validated_choice_answers(result, expected)
     if "revision_reply" in choices and choices["revision_reply"] not in menu["revision_reply"]:
         raise ValueError("Unknown reply to a revision offer")
