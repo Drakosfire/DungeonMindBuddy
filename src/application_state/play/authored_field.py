@@ -46,6 +46,14 @@ class FieldVersion(BaseModel):
     text_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     present: bool = Field(strict=True)
 
+    @property
+    def counter(self):
+        return "run_revision" if self.address.field == "scene_note" else "review_revision"
+
+    def equivalent(self, other):
+        """Only this field's owning revision can advance during an undo chain."""
+        return self.model_copy(update={self.counter: getattr(other, self.counter)}) == other
+
 
 def _read(conn, state, address):
     run, manifest = state[:2]

@@ -179,3 +179,50 @@ def test_note_rejects_new_edition_without_progress_change(application_state_dsn)
         with pytest.raises(ApplicationStateConflictError):
             replace_field(conn, before, text="Outdated", command_id=uuid4())
         assert note.read(conn) == (after, "")
+
+
+@pytest.mark.parametrize("scene", [True, False])
+def test_play_field_undo_chain(application_state_dsn, scene):
+    from application_state.agent_conversation.play_document_edit import PlayChange, apply, reverse
+    from application_state.play.authored_field import PlayField, replace_field
+    from application_state.unit_of_work import checked_unit_of_work
+
+    _, _, aggregate = create_source_run()
+    run = str(aggregate.run.run_id)
+    scope = dict(world_id=WORLD, run_id=run)
+    if not scene:
+        commit_review(**scope, command_id=str(uuid4()), request=request(run, "end", final_thoughts="Original Ω"))
+    address = PlayField(**scope, field="scene_note" if scene else "closing_reflections",
+                        scene_id="scene:gate" if scene else None)
+    owner = dict(actor_key="actor", conversation_id=uuid4())
+    with checked_unit_of_work() as conn:
+        base, initial = address.read(conn)
+        first = apply(conn, base, text="One", turn_id=uuid4(), **owner)
+    with checked_unit_of_work() as conn:
+        second = apply(conn, first.after, text="Two", turn_id=uuid4(), **owner)
+        with pytest.raises(ApplicationStateConflictError):
+            reverse(conn, first, [second])
+        assert address.read(conn) == (second.after, "Two")
+    with checked_unit_of_work() as conn:
+        undo = reverse(conn, PlayChange.model_validate_json(second.model_dump_json()), [])
+        assert address.read(conn) == (undo.after, "One")
+    with checked_unit_of_work() as conn:
+        for chain in ([], [undo], [second, undo.model_copy(update={"actor_key": "other"})],
+                      [second, undo.model_copy(update={"turn_id": uuid4()})]):
+            with pytest.raises(ApplicationStateConflictError):
+                reverse(conn, first, chain)
+        restored = reverse(conn, first, [second, undo])
+        assert address.read(conn) == (restored.after, initial)
+        assert restored.after.present == base.present
+        assert base.equivalent(restored.after)
+    with pytest.raises(ValueError):
+        PlayChange.model_validate({**second.model_dump(), "original": "Tampered"})
+    with pytest.raises(ValueError):
+        PlayChange.model_validate({**first.model_dump(), "after": second.after})
+    with checked_unit_of_work() as conn:
+        edit = apply(conn, restored.after, text="One", turn_id=uuid4(), **owner)
+        manual = replace_field(conn, edit.after, text="Manual", command_id=uuid4())
+        same = replace_field(conn, manual, text="One", command_id=uuid4())
+        with pytest.raises(ApplicationStateConflictError):
+            reverse(conn, edit, [])
+        assert address.read(conn) == (same, "One")
