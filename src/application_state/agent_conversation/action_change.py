@@ -95,3 +95,20 @@ class SavedPlayEdit(Closed):
                 or not self.change.before or (self.field == "closing_reflections" and self.review_revision < 2)):
             raise ValueError("Expected a saved Play field change")
         return self
+
+
+class SavedCombatEdit(Closed):
+    """Historical coordinates. The private receipt retains the original prose."""
+    kind: Literal["combat_note"]
+    turn_id: UUID
+    encounter_id: UUID
+    participant_id: str = Field(min_length=1, max_length=128)
+    field: Literal["notes"]
+    revision: int = Field(strict=True, ge=2)
+    change: VerifiedChange
+
+    @model_validator(mode="after")
+    def require_edit(self):
+        if not self.change.before:
+            raise ValueError("Expected an existing Combat participant")
+        return self

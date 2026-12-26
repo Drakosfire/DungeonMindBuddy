@@ -661,7 +661,7 @@ def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
     assert pools.inspect_pool(pin, operation)["remaining"] == 2
 
 
-def _prepared_note(manual):
+def _prepared_note(manual, world="watch"):
     from application_state.combat_encounters import service
     from application_state.combat_encounters.authored_field import CombatNote
     from application_state.combat_encounters.manual_encounters import (
@@ -683,11 +683,11 @@ def _prepared_note(manual):
         actors = [CombatEntity(id=k, name="Guard", order=i, hp=8, conditions=["Hidden"], notes=k)
                   for i, k in enumerate(("east", "west"), 1)]
         save = SaveCombatEncounterRequest
-    record = service.create_encounter(world_id="watch", request=request)
+    record = service.create_encounter(world_id=world, request=request)
     record.draft.entities = actors
-    initial = service.save_encounter(world_id="watch", encounter_id=record.encounter_id,
+    initial = service.save_encounter(world_id=world, encounter_id=record.encounter_id,
                                     request=save(expected_revision=1, draft=record.draft))
-    field = CombatNote(world_id="watch", encounter_id=record.encounter_id, participant_id="west", field="notes")
+    field = CombatNote(world_id=world, encounter_id=record.encounter_id, participant_id="west", field="notes")
     return initial, field
 
 
