@@ -384,3 +384,18 @@ def test_review_identity_distinguishes_same_line_promises_and_changed_conflict_e
     revised = _ground(analysis("Disputed boat count", "Bring a rope"), current, observations,
                       earlier("The harbor ledger counted nine boats."), [], {}, retained)
     assert [item["kind"] for item in revised] == ["conflict"]
+
+
+def test_reordering_same_line_observations_does_not_transfer_a_review():
+    source = {"work_revision_id": uuid4(), "campaign_id": "harbor", "session": 3,
+              "markdown": "Lio promised to bring a rope and pay the toll."}
+    rope = Occurrence(kind="commitment", statement="Lio promised to bring a rope.", lines=[1])
+    toll = Occurrence(kind="commitment", statement="Lio promised to pay the toll.", lines=[1])
+    first = RecapAnalysis.model_validate({"proposals": [_proposal("new", "Bring a rope", observations=[1])]})
+    recorded, = _ground(first, source, [rope, toll], [], [], {}, set())
+    later = RecapAnalysis.model_validate({"proposals": [
+        _proposal("new", "Pay the toll", observations=[1]),
+        _proposal("new", "Supply the rope", observations=[2]),
+    ]})
+    retained = _ground(later, source, [toll, rope], [], [], {}, {recorded["fingerprint"]})
+    assert [item["title"] for item in retained] == ["Pay the toll"]

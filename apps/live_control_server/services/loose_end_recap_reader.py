@@ -80,14 +80,15 @@ def _key(value):
 
 def _proofs(observations, lines):
     """Identify separately extracted occurrences that cite the same saved lines."""
-    ordinals = Counter()
-    proofs = {}
-    for number, item in enumerate(observations, 1):
-        passages = tuple(sorted({" ".join(lines[line].split()) for line in item.lines}))
-        key = (item.kind, passages)
-        ordinals[key] += 1
-        proofs[number] = (*key, ordinals[key])
-    return proofs
+    keys = [
+        (item.kind, tuple(sorted({" ".join(lines[line].split()) for line in item.lines})))
+        for item in observations
+    ]
+    counts = Counter(keys)
+    return {
+        index: (*key, _key(item.statement) if counts[key] > 1 else "")
+        for index, (item, key) in enumerate(zip(observations, keys), 1)
+    }
 
 
 def _earlier(cur, world_id, source, recipe, observations):
@@ -113,10 +114,10 @@ def _earlier(cur, world_id, source, recipe, observations):
                        if item.kind not in _IGNORED)
     terms = set().union(*(_words(item.statement) for item in observations))
     frequency = Counter(word for _, occurrence, _ in entries for word in _words(occurrence.statement))
-    for_gain = [(sum(1 / frequency[word] for word in _words(occurrence.statement) & terms), entry)
-                for entry in entries for occurrence in [entry[1]]]
-    for_gain.sort(key=lambda item: item[0], reverse=True)
-    return [entry for score, entry in for_gain if score]
+    ranked = [(sum(1 / frequency[word] for word in _words(entry[1].statement) & terms), entry)
+              for entry in entries]
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    return [entry for score, entry in ranked if score]
 
 
 def _preceding_review(cur, world_id, source):
