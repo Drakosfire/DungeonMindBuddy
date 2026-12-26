@@ -2623,3 +2623,74 @@ def test_build_edit_with_composed_adventure(chat):
     saved = chat.post("workspace", "Replace dusk with dawn on the Mirathorn Build page.")
     assert saved["saved_document"]["document_id"] == str(chat.doc)
     assert service.snapshot_plan(key) == before and chat.input["adventure"]["cards"] == {}
+
+
+@pytest.mark.parametrize("mode", ["same_title", "stale", "wrong_card", "repeat_title"])
+def test_adventure_card_writer_existing_fields(chat, mode):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+    key = str(plan.work_object_id)
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:bay -->\n### Bay\n\nA closed gate.")
+    service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card2", card_title="Arch", target="named",
+                     title="Mirathorn", operation="rename_card", first_id=None, last_id=None, replacement="")
+    if mode == "repeat_title":
+        chat.edit["card_title"] = "Mirathorn"
+    saved = chat.post("build", f"In Mirathorn Adventure rename Gate under Coast to ‘{chat.edit['card_title']}’.")
+    assert saved["saved_document"]["plan_scene_id"] == "scene:gate"
+    first = start.replace("### Gate", "### " + chat.edit["card_title"])
+    assert service.snapshot_plan(key).markdown == first
+    chat.edit.update(target="previous", operation="replace_card_body", card_title="", replacement="A gull calls.")
+    if mode == "stale":
+        first += " Peer edit."
+        service.commit_plan(key, first, expected_world_id=WORLD,
+                            expected_revision=service.snapshot_plan(key).work_object.object_revision)
+    if mode == "wrong_card":
+        chat.edit["position"] = "card3"
+    edited = chat.post("workspace", "Replace just its body with A gull calls.", previous=saved)
+    assert chat.read().markdown == OLD
+    if mode in ("stale", "wrong_card"):
+        assert not edited.get("saved_document")
+        assert service.snapshot_plan(key).markdown == first
+        return
+    assert edited["saved_document"]["plan_scene_id"] == "scene:gate"
+    assert service.snapshot_plan(key).markdown == first.replace("A closed gate.", "A gull calls.", 1)
+    assert chat.exported_document(edited) == edited["saved_document"]
+    chat.undo(edited)
+    assert service.snapshot_plan(key).markdown == first
+    chat.undo(saved)
+    assert service.snapshot_plan(key).markdown == start
+
+
+@pytest.mark.parametrize("mode", ["duplicate_path", "title", "body", "substring"])
+def test_adventure_card_writer_ambiguous(chat, mode):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Harbor Prep", world_id=WORLD)
+    key = str(plan.work_object_id)
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+    if mode == "substring":
+        start = start.replace("### Gate", "### Harbor Preppers Gate")
+    if mode == "duplicate_path":
+        start += "\n\n" + start.replace("beat:coast", "beat:bay").replace("scene:gate", "scene:arch")
+    service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+    before = service.snapshot_plan(key)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card2", target="named", title="Harbor Prep",
+                     operation="rename_card", first_id=None, last_id=None, replacement="", card_title="Arch")
+    question = "Rename Gate under Coast in the Harbor Prep adventure to Arch."
+    if mode == "substring":
+        chat.edit.update(card_title="Harbor Prep")
+        question = "Rename Harbor Preppers Gate to ‘Harbor Prep’."
+    if mode == "title":
+        chat.edit.update(card_title="Return to Harbor Prep")
+        question = "Rename Gate to ‘Return to Harbor Prep’."
+    if mode == "body":
+        chat.edit.update(card_title="", operation="replace_card_body", replacement="Return to Harbor Prep")
+        question = "Replace Gate’s body with ‘Return to Harbor Prep’."
+    reply = chat.post("workspace", question)
+    assert not reply.get("saved_document")
+    assert service.snapshot_plan(key) == before and chat.read().markdown == OLD
