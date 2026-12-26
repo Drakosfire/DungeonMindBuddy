@@ -111,3 +111,15 @@ def test_inventory_argument_references_and_scope():
     assert resolve(state, dict(choices, inventory_scope="all")) is None
     assert resolve(state, dict(choices, requested_work="list", inventory_scope="all")).terms == ()
     assert resolve(state, dict(choices, requested_work="list", inventory_scope="unclear")) is None
+
+
+def test_history_options_obey_provider_limit_without_dropping_terms():
+    from application_state.agent_conversation.remember_action import ballots, resolve
+    state = dict(user_utterance="Where?", completed_exchanges=[
+        dict(earlier_request=" ".join(f"name{i}" for i in range(508)), earlier_reply="Last")])
+    questions = [q for q in ballots(state) if q.name.startswith("inventory_prior")]
+    assert [len(q.options) for q in questions] == [255,255,2]
+    choices = dict(requested_work="find", inventory_records="both", inventory_word_0="skip",
+                   inventory_scope="named", inventory_output="names", inventory_prior="none",
+                   inventory_prior_254="none", inventory_prior_508="ref_508")
+    assert resolve(state, choices).terms == ("Last",)

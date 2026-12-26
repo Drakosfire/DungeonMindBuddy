@@ -61,11 +61,13 @@ def ballots(state):
             "start": "First or only word of a target name or distinctive title fragment.",
             "join": "Further word in the same multi-word name or title fragment."})
     prior = references(state)
-    if prior:
-        yield ask("prior", "Resolve an implied name or alternate spelling from prior dialogue. "
+    # SystemOne accepts at most 255 options including the abstention.
+    for offset in range(0, len(prior), 254):
+        key = f"prior_{offset}" if offset else "prior"
+        yield ask(key, "Resolve an implied name or alternate spelling from prior dialogue. "
                   "Use a prior word only if it names the requested subject and adds a necessary search term.", {
             "none": "No additional name needed. Never add a superseded name.",
-            **{f"ref_{i}": word for i, word in enumerate(prior)}})
+            **{f"ref_{i}": word for i, word in enumerate(prior[offset:offset + 254], offset)}})
 
 
 def with_arguments(action):
@@ -86,9 +88,10 @@ def resolve(state, choices):
             elif vote != "skip":
                 terms.append(word)
             active = vote != "skip"
-        prior = choices.get("inventory_prior", "none")
-        if prior != "none":
-            terms.append(references(state)[int(prior.removeprefix("ref_"))])
+        refs = references(state)
+        for name, prior in choices.items():
+            if name.startswith("inventory_prior") and prior != "none":
+                terms.append(refs[int(prior.removeprefix("ref_"))])
     if not terms and (scope != "all" or choices["requested_work"] != "list"):
         return None
     return InventoryQuery(records=choices["inventory_records"], terms=tuple(dict.fromkeys(terms)),
