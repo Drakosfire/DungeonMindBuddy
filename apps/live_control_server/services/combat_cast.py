@@ -230,6 +230,16 @@ def bind(pair, sheet, attempt):
                 }
             )
             if decision.get("status") == "choice" and origin:
+                if attempt.origin_ability is not None or not decision.get("abilities"):
+                    raise Gap("Unexpected ability prompt")
+                # Do not offer an unresolved choice if the printed attack,
+                # scaling or another shared prerequisite would reject it.
+                for option in decision["abilities"]:
+                    bind(
+                        pair,
+                        sheet,
+                        attempt.model_copy(update={"origin_ability": option}),
+                    )
                 return spec, source, decision
             if decision.get("status") == "hold":
                 raise Gap("Unqualified grant")
