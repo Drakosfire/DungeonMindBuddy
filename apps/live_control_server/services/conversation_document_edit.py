@@ -12,7 +12,7 @@ from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import (
     CompetingPages, LiteralAppend, campaign, previous_edit_basis, resolve_edit,
 )
-from application_state.agent_conversation.document_patch import NewSection, ParagraphInsert, Patch, PatchFields, SelectedPatch, SectionInsert
+from application_state.agent_conversation.document_patch import MovePatch, NewSection, ParagraphInsert, Patch, PatchFields, SelectedPatch, SectionInsert
 from application_state.content.document_outline import DocumentOutline
 from application_state.agent_conversation.document_move import InsertedBlocks
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
@@ -96,17 +96,6 @@ class MoveArguments(SectionArguments):
 
 class RecapMoveArguments(MoveArguments, RecapEditArguments):
     pass
-
-
-class MovePatch(Patch):
-    operation: Literal["move_previous_before"]
-    insertion: InsertedBlocks
-    section_id: str
-
-    def apply(self, markdown, layout):
-        if layout is not None or self.original or self.replacement or self.target != "previous":
-            raise ValueError("Expected an exact previous insertion")
-        return self.insertion.move_before(markdown, self.section_id), None
 
 
 def _anchors(markdown):

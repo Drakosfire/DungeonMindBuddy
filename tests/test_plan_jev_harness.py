@@ -2657,6 +2657,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             conn.rollback()
         with pytest.raises(ValueError):
             DraftTarget(draft_number=2, answer_sequence=2**63)
+        if expected and surface == "build":
+            _draft_transactions(monkeypatch, service, producer, version.address)
         if expected and surface == "workspace":
             from tests.application_state.test_conversation_drafts import _finish_draft
             from application_state.agent_conversation.conversation_drafts import create_draft
@@ -4616,3 +4618,51 @@ def test_plain_build_placement(application_state_dsn, monkeypatch, tmp_path, req
             message_override="Rewrite the selection.", hosted=boundary, real_saved_page=True,
             saved_origin=origin, saved_markdown=body, placement="stale" if stale else "propose",
             writer_segments=[dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
+
+
+def _draft_transactions(monkeypatch, service, producer, address):
+    from types import SimpleNamespace
+    from application_state.agent_conversation.draft_command import DraftEdit, DraftTarget
+    from application_state.agent_conversation.document_patch import SectionInsert, MovePatch, InsertedBlocks
+    from application_state.unit_of_work import unit_of_work
+    from application_state.errors import ApplicationStateConflictError as Conflict
+    from tests.application_state.test_document_journal import prepare
+
+    source = "## Encounters\n\n### Gate\n\nA bell."
+    scope = address.model_dump()
+    service.edit_conversation_draft(**scope, expected_revision=2, markdown=source)
+    with unit_of_work() as conn:
+        before, text = address.read(conn)
+    outline = before.outline(text)
+    patch = SectionInsert(target="named", title="Draft 2", operation="section_end", section_id=outline.sections[0].key,
+                          outline=outline, original="", replacement="The water drains.")
+    added, _ = patch.apply(text, None)
+    previous = SimpleNamespace(conversation=producer.conversation_id, turn=producer.turn_id)
+    first = prepare(monkeypatch, producer.world_id, before, added, previous=previous,
+                    reply="Updated chat draft 2.", draft_text="Add at the end of Encounters in draft 2.")
+    admitted = (producer.turn_id,)
+    edit = DraftEdit(admitted, DraftTarget(draft_number=2, answer_sequence=None), patch)
+    fields = dict(selector="draft", observed=producer.turn_id, draft=edit)
+    for bad in [dict(observed=None), dict(markdown="Wrong"), dict(selector="named"),
+                dict(draft=DraftEdit((), edit.target, patch)), dict(working_copy_revision=1)]:
+        with pytest.raises(Conflict):
+            first.commit(**(fields | bad))
+    first.commit(**fields)
+    assert first.history()["revision"] == 4
+    with unit_of_work() as conn:
+        current, body = address.read(conn)
+    assert body == added
+    outline = current.outline(body)
+    insertion = InsertedBlocks.identify(outline, source, body)
+    move = MovePatch(target="previous", title="Draft 2", operation="move_previous_before",
+                     original="", replacement="", insertion=insertion, section_id=outline.sections[1].key)
+    moved, _ = move.apply(body, None)
+    second = prepare(monkeypatch, producer.world_id, current, moved, previous=first,
+                     reply="Updated chat draft 2.", draft_text="Move that above the first encounter.")
+    second.commit(selector="draft", observed=first.turn, draft=DraftEdit(admitted, None, move))
+    assert second.history()["revision"] == 5
+    assert service.open_conversation_draft(**scope)["markdown"] == moved
+    second.undo()
+    assert service.open_conversation_draft(**scope)["markdown"] == added
+    first.undo()
+    assert service.open_conversation_draft(**scope)["markdown"] == source
