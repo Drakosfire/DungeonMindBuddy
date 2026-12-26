@@ -136,7 +136,15 @@ class LaterDamage(_State):
     turn_started: bool
 
 
+class RollGrant(_State):
+    action: Identity
+    program: str = Field(pattern=r"^[0-9a-f]{64}$")
+    remaining_cycles: int = Field(ge=1, le=10)
+    awaiting_source: bool
+
+
 class OngoingEffect(_State):
+    roll_grant: RollGrant | None = Field(default=None, exclude_if=lambda value: value is None)
     delayed: LaterDamage | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -177,6 +185,14 @@ class OngoingEffect(_State):
 
     @model_validator(mode="after")
     def check_timed(self):
+        if self.roll_grant and (
+            not self.concentration or not 1 <= len(self.target_ids) <= 11
+            or self.summon_ids or self.owner_id or self.stages or self.instructions
+            or self.rounds_left is not None or self.end_queued_for or self.round_queued
+            or self.sense or self.prevention or self.condition or self.terrain
+            or self.speed or self.next_attack or self.delayed
+        ):
+            raise ValueError("A roll grant needs concentration, recipients and its own clock")
         if due := self.delayed:
             if (
                 self.id != "later:" + due.id or self.source_id != due.source
