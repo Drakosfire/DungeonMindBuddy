@@ -198,3 +198,31 @@ def test_quoted_paragraph_offers_skip_protected_nested_and_partial_matches():
     assert source.encode()[picked.start:picked.end] == b"Actors\n\n"
     with pytest.raises(ValueError):
         outline.paragraph_offers(source + "!", "Actors")
+
+
+def test_existing_adventure_ids_round_trip_in_journal_and_history():
+    from uuid import uuid4
+
+    from application_state.agent_conversation.action_change import SavedDocument
+    from application_state.agent_conversation.scene_document import SceneChange
+
+    version = dict(kind="plan", world_id="world", document_id=uuid4(), title="Prep",
+                   work_revision_id=uuid4(), revision_n=1, object_revision=2,
+                   content_sha256="a" * 64, presentation_sha256=None)
+    after = version | dict(work_revision_id=uuid4(), revision_n=2, object_revision=3,
+                           content_sha256="b" * 64)
+    journal = dict(turn_id=uuid4(), conversation_id=uuid4(), actor_key="gm",
+                   before=version, after=after, inverse=False)
+    history = dict(turn_id=journal["turn_id"], document_id=version["document_id"],
+                   title="Prep", work_revision_id=after["work_revision_id"],
+                   change=dict(before="Before", after="After"))
+    assert "plan_scene_id" not in SavedDocument(**history).model_dump()
+    for model, row in ((SceneChange, journal), (SavedDocument, history)):
+        for tail in ("immediate-aftermath", "a" * 32, "1._-" * 32):
+            scene = "scene:" + tail
+            saved = model(**row, plan_scene_id=scene)
+            assert model.model_validate_json(saved.model_dump_json()).plan_scene_id == scene
+        for bad in ("beat:x", "scene:", "scene:Upper", "scene:_abc", "scene:a/b",
+                    "scene:a:b", "scene:" + "x" * 129):
+            with pytest.raises(ValueError):
+                model(**row, plan_scene_id=bad)
