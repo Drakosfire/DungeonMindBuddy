@@ -1862,6 +1862,33 @@ describe("NativeGraphDemo", () => {
     expect(api.readOperation).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("keeps an interrupted confirmation explicit when retry is offered (%s)", async offered => {
+    const user = userEvent.setup();
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce(createdGraph),
+      confirmChange: vi.fn().mockRejectedValueOnce(new Error("lost")).mockImplementationOnce(savedCreate),
+      readChange: vi.fn(async (operation: NativePrepareRequest, checkDraft?: boolean) => ({
+        status: "unknown" as const, operation_id: operation.operation_id,
+        recovery_action: offered && checkDraft ? "retry_confirm" as const : undefined,
+      })),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await screen.findByRole("button", { name: "Check status" });
+    const op = vi.mocked(api.prepare).mock.calls[0]![0];
+    expect(vi.mocked(api.readChange!).mock.calls).toEqual([[op], [op, true]]);
+    expect(api.confirmChange).toHaveBeenCalledExactlyOnceWith(op);
+    if (!offered) {
+      expect(screen.queryByRole("button", { name: "Retry save" })).not.toBeInTheDocument();
+      return;
+    }
+    await user.click(screen.getByRole("button", { name: "Retry save" }));
+    await screen.findByText("Saved. The current graph is ready.");
+    expect(api.prepare).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.confirmChange!).mock.calls).toEqual([[op], [op]]);
+  });
+
   it("recovers a lost Add by ID then connects from its verified readback revision", async () => {
     const user = userEvent.setup();
     const linked = { ...createdGraph, revision_id: "revision-003", edges: [...graph.edges, {

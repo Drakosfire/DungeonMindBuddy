@@ -97,7 +97,7 @@ interface LayoutState {
   readonly revision: number;
 }
 
-type PendingStatus = "none" | "prepare_retry" | "not_sent" | "preparing" | "checking" | "not_found" | "rejected" | "unknown" | "prepared";
+type PendingStatus = "none" | "confirm_retry" | "prepare_retry" | "not_sent" | "preparing" | "checking" | "not_found" | "rejected" | "unknown" | "prepared";
 type NoticeKind = "success" | "info" | "warning" | "error";
 interface Notice { readonly kind: NoticeKind; readonly text: string; readonly accessDenied?: boolean }
 
@@ -960,8 +960,22 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     if (!ownsOperation(owner, operation.operation_id)) return;
     setPendingStatus("checking");
     try {
-      const lookup = await lookupOperation(operation);
+      let lookup = await lookupOperation(operation);
       if (!ownsOperation(owner, operation.operation_id)) return;
+      if (lookup.status === "unknown" && !lookup.recovery_action && mode === "managed"
+        && pendingPhaseRef.current === "confirm" && api.readChange && api.confirmChange) {
+        // A read by ID cannot establish that this draft matches the saved review.
+        lookup = await api.readChange(operation, true);
+        if (!ownsOperation(owner, operation.operation_id)) return;
+        if (lookup.status === "unknown" && lookup.operation_id === operation.operation_id
+          && lookup.recovery_action === "retry_confirm") {
+          setPendingStatus("confirm_retry");
+          setPendingErrorCode(null);
+          setReviewSummary(null);
+          setNotice(null);
+          return;
+        }
+      }
       await applyOperationLookup(lookup, operation, priorErrorCode, owner);
     } catch (error) {
       if (!ownsOperation(owner, operation.operation_id)) return;
@@ -2100,7 +2114,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     <section className="native-demo-review-card" aria-labelledby="native-demo-review-title">
       <p className="native-demo-eyebrow">{managedSave ? "SAVE STATUS" : "EXPLICIT REVIEW"}</p>
       <h2 id="native-demo-review-title">{operationName(pendingOperation)}</h2>
-      {reviewSummary ? <p className="native-demo-review-summary">{reviewSummary}</p> : <p className="native-demo-copy">The saved form draft and stable operation ID are being reconciled with DungeonMind.</p>}
+      {pendingStatus === "confirm_retry" ? (
+        <p className="native-demo-copy" role="status">Your draft matches the saved review. Retry with the same ID or check again for a receipt.</p>
+      ) : reviewSummary ? <p className="native-demo-review-summary">{reviewSummary}</p> : <p className="native-demo-copy">The saved form draft and stable operation ID are being reconciled with DungeonMind.</p>}
       <p className="native-demo-operation-id">Operation <code>{pendingOperation.operation_id}</code></p>
       {pendingStatus === "prepared" && reviewSummary ? (
         <>
@@ -2108,8 +2124,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           {pendingPhase === "prepare" ? <button className="native-demo-button native-demo-button--quiet" type="button" onClick={() => void setAsidePreparedForEditing()}>Edit draft (keep review record)</button> : null}
         </>
       ) : null}
-      {pendingStatus === "unknown" || pendingStatus === "prepare_retry" || pendingStatus === "not_sent" || pendingStatus === "not_found" || pendingStatus === "rejected" ? (
+      {pendingStatus === "unknown" || pendingStatus === "confirm_retry" || pendingStatus === "prepare_retry" || pendingStatus === "not_sent" || pendingStatus === "not_found" || pendingStatus === "rejected" ? (
         <div className="native-demo-recovery-actions">
+          {pendingStatus === "confirm_retry" && pendingPhase === "confirm" && managedSave ? (
+            <button className="native-demo-button native-demo-button--confirm" type="button"
+              onClick={() => void commitPrepared(pendingOperation, mountedOwnerRef.current)}>Retry save</button>
+          ) : null}
           {pendingStatus !== "not_sent" ? <button className="native-demo-button native-demo-button--light" type="button" onClick={() => void checkPendingStatus()}>Check status</button> : null}
           {(pendingStatus === "not_found" && pendingPhase === "prepare" && !stalePrepareRejectionRef.current || pendingStatus === "prepare_retry" && pendingPhase === "prepare" || pendingStatus === "not_sent") ? <button className="native-demo-button native-demo-button--quiet" type="button" onClick={() => void retrySamePrepare()}>Retry same operation ID</button> : null}
           {(pendingStatus === "rejected" && pendingErrorCode === "stale_revision" || pendingStatus === "not_found" && pendingPhase === "prepare" && pendingErrorCode === "stale_revision" && stalePrepareRejectionRef.current)
@@ -2119,7 +2139,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       ) : null}
       {pendingStatus === "checking" ? <p className="native-demo-checking" role="status">Checking the exact operation ID…</p> : null}
       {pendingStatus === "preparing" ? <p className="native-demo-checking" role="status">Waiting for DungeonMind to accept this exact request. Status checks stay unavailable until the response settles.</p> : null}
-      <p className="native-demo-no-cancel">If the response was lost, this panel keeps the same ID. It will never create a replacement operation automatically. Setting aside a prepared review only releases this tab's pointer; it does not delete server-side source or review records.</p>
+      {pendingStatus !== "confirm_retry" && <p className="native-demo-no-cancel">If the response was lost, this panel keeps the same ID. It will never create a replacement operation automatically. Setting aside a prepared review only releases this tab's pointer; it does not delete server-side source or review records.</p>}
     </section>
   ) : null;
 
@@ -2348,6 +2368,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
           {embedded ? (
             <aside className="native-demo-side-panel native-demo-side-panel--embedded"
+              data-confirm-retry={pendingStatus === "confirm_retry" || undefined}
               aria-label={pendingOperation ? "Pending graph review" : chronologyOpen ? "Chronology" : authoringPanelOpen ? "Graph actions" : activePanel !== "info" && selectedNode ? "Selected object details" : "Graph information"}>
               {pendingOperation ? reviewPanel : <>
                 {api.readChronology && <nav className="native-demo-sidebar-switch" aria-label="Graph sidebar">

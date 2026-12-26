@@ -78,7 +78,7 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projection
     setCurrent({ worldId, api: {
       ...owned.api, readGraph, readInitialGraph,
       confirmChange: confirmChange && (input => change(() => confirmChange(input))),
-      readChange: readChange && (input => change(() => readChange(input))),
+      readChange: readChange && ((...args) => change(() => readChange(...args))),
       async prepare(input) {
         const started = generation;
         const result = await owned.api.prepare(input);

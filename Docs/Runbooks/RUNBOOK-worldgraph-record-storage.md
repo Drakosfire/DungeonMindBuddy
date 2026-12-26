@@ -45,10 +45,12 @@ withdrawal epoch unchanged.
 If confirmation returns an unverified outcome, retain the operation ID.
 The evidence may already be saved. After correcting access, look up that
 operation under the same owner and World binding. Reuse a committed result.
-If the same review is still prepared or the service explicitly offers a
-confirmation retry, resume that operation only. An unknown status alone
-does not establish that publication failed. Keep the draft and check the
-receipt again. Never replace an unresolved operation with a fresh one.
+In the managed graph editor, use **Check status**. If the server verifies
+that the saved review matches the draft and offers **Retry save**, that
+button confirms the same operation. A status check alone cannot dispatch
+the confirmation. An unknown status does not establish that publication
+failed. Keep the draft and check again. Never replace an unresolved
+operation with a fresh one.
 
 ### Verify first publication
 

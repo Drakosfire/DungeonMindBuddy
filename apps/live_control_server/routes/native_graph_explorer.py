@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerMentionSearch,
+    NativeGraphExplorerLookupRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
 )
@@ -263,11 +264,23 @@ def confirm(
 
 @router.post("/operations/read")
 def read_operation(
-    body: NativeGraphExplorerOperationRequest,
+    body: NativeGraphExplorerLookupRequest,
     principal: Annotated[
         NativeGraphPrincipal, Depends(native_graph_explorer_dependency)
     ],
     representation: Annotated[str | None, Header(alias="X-Buddy-Graph-Response")] = None,
     display_token: Annotated[str | None, Header(alias="X-Buddy-Graph-Display")] = None,
 ):
-    return _operation_response(service.operation, body, principal, representation, display_token)
+    if isinstance(body, NativeGraphExplorerOperationRequest):
+        return _operation_response(service.operation, body, principal, representation, display_token)
+
+    # The journal comparison and receipt lookup share one lock. Never dispatch
+    # a write from a status request, even if a matching review can be resumed.
+    key = NativeGraphExplorerOperationRequest(
+        managed_world_id=body.managed_world_id, operation_id=body.operation_id,
+    )
+
+    def check_draft(request, actor, **options):
+        return service.operation(request, actor, resume=True, expected_request=body, **options)
+
+    return _operation_response(check_draft, key, principal, representation, display_token)
