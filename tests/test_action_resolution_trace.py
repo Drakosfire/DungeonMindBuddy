@@ -11,10 +11,11 @@ def resolution(monkeypatch, choice, share, *, revision=None, action=None, effect
     steps = []
     monkeypatch.setattr(provider_transcript, "application_step", lambda *args: steps.append(args))
     event = Row(controller_attempt_id="original", world_action=action, revision_response=revision)
-    vote = Row(selected=choice, probabilities={choice: share})
+    probabilities = {choice: share} if share is not None else {}
+    vote = Row(selected=choice, probabilities=probabilities.copy())
     result = Row(answers={"requested_work": vote, "requested_result": Row(selected="answer_in_chat")})
     _record_action_resolution(event, result, effective)
-    assert vote.selected == choice and vote.probabilities == {choice: share}
+    assert vote.selected == choice and vote.probabilities == probabilities
     return steps
 
 
@@ -38,3 +39,8 @@ def test_no_false_split_and_retained_read(monkeypatch):
     steps = resolution(monkeypatch, "propose_build_edit_with_source", 0.9, effective="read_source")
     assert steps == [("original", "Action resolution",
                       "The result vote selected a chat reply. Source lookup remains selected. No editor suggestion.")]
+
+
+def test_missing_probability_cannot_establish_a_split(monkeypatch):
+    assert resolution(monkeypatch, "write_document", None) == [
+        ("original", "Action resolution", "A majority could not be verified for write_document. Continue in chat.")]

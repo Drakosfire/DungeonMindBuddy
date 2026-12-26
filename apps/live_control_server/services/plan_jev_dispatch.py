@@ -1098,13 +1098,18 @@ def _record_action_resolution(event, result, effective):
     suggestion = work.selected in WORLD_SUGGESTIONS
     if lacks_action_majority(work.selected, work.probabilities):
         subject = "The proposed edit" if suggestion else f"The selected action ({work.selected})"
-        reason = f"{subject} did not receive more than half the Action vote."
+        share = (work.probabilities or {}).get(work.selected)
+        reason = (f"{subject} did not receive more than half the Action vote."
+                  if share is not None and 0 <= share <= 0.5
+                  else f"A majority could not be verified for {work.selected}.")
     elif not suggestion:
         return
     elif intent := result.answers.get("requested_result"):
         if intent.selected != "use_action":
             reason = "The result vote selected a chat reply."
-        elif not intent.probabilities or intent.probabilities.get("use_action", 0) <= 0.5:
+        elif not intent.probabilities or "use_action" not in intent.probabilities:
+            reason = "A majority could not be verified for using an action."
+        elif intent.probabilities["use_action"] <= 0.5:
             reason = "Using an action did not receive more than half the result vote."
         else:
             return
