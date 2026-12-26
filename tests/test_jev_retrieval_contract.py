@@ -1677,6 +1677,21 @@ class ToolArgumentOwnership(unittest.TestCase):
         self.assertEqual(fields["first_id"]["type"], "null")
         self.assertEqual(fields["last_id"]["type"], "null")
 
+    def test_move_previous_before_requires_an_offer(self):
+        from apps.live_control_server.services.conversation_document_edit import MoveArguments, SectionArguments, _schema
+        for contract, allowed in ((MoveArguments, True), (SectionArguments, False)):
+            operations = _schema(contract)["properties"]["operation"]["enum"]
+            self.assertEqual("move_previous_before" in operations, allowed)
+
+    def test_section_boundary_contract(self):
+        from apps.live_control_server.services.conversation_document_edit import SectionArguments, RecapSectionArguments, _schema
+        for model in (SectionArguments, RecapSectionArguments):
+            schema = _schema(model)
+            self.assertIn("section_id", schema["required"])
+            self.assertIn("section_end", schema["properties"]["operation"]["enum"])
+            self.assertNotIn("at_byte", schema["properties"])
+        self.assertNotIn("section_id", _schema()["properties"])
+
     def test_document_positions_are_resolved_by_buddy(self):
         from apps.live_control_server.services.conversation_document_edit import _schema
         fields = _schema()["properties"]

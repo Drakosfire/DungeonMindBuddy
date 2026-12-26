@@ -76,3 +76,24 @@ modifier. HP prevention excludes pure healing and leaves independent
 condition removal and temporary HP available. Opportunity Attacks are
 adjudicated by the GM. Never suppress other reactions. Activate a compatible
 reader before writing new effect terms and retain that reader for rollback.
+
+## H5 · Class permission boundary
+
+CombatPlayerSheet requests offers from the existing GM-only cast endpoint
+with the encounter revision, actor and accepted reading version. The
+server loads the pin and binds each occurrence. The browser no longer
+decides eligibility by matching the generated catalogs itself. Cast
+repeats binding with the current encounter and resource locks.
+
+RulesIngestion #204 exports permissions.json from the Gold class overlay
+in DungeonOverMind #416. RulesEngine #48 admits its digest and verifies
+both installed catalogs. The worker qualifies additional class sources.
+Existing class and invocation profiles stay on their original binding
+path. An offer means source qualification only. Payment, pending effects,
+turn and target eligibility are still checked during play.
+
+Run tests/test_cast_permissions.py with BUDDY_ATTACK_WORKER pointing at
+the pinned attacks binary. The transaction harness uses synthetic pinned
+readings, a real worker and isolated storage. The four Sorcerer examples
+exercise two cantrips and slots at levels 1 and 3, with repeat requests
+and Undo. This does not establish production sheet acceptance.
