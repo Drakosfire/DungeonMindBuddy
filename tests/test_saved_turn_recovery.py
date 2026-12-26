@@ -820,3 +820,25 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         mismatch = chat.client.post(TURN_URL, json=changed)
         assert mismatch.status_code == 409, mismatch.text[:300]
         assert writes == [saved["turn_id"]] and wire.calls == (0 if interrupted == "legacy" else 2)
+
+
+def test_world_command_delivery_without_work_index_campaign(world_chat, monkeypatch):
+    from apps.live_control_server.services import conversation_graph_write as commands
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Campaign scope must not be dropped for a direct Graph write")
+
+    monkeypatch.setattr(commands, "command_for_turn", forbidden)
+    monkeypatch.setattr(commands, "execute", forbidden)
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+        role="gm", subject="fixture", auth_method="hosted_owner"))
+    key = str(uuid4())
+    payload = dict(world_chat.payload, turn_id=key, client_thread_id=key,
+                   surface=dict(surface_id="index", instance_id=key),
+                   client_work_state="none", working_text=None,
+                   graph_request=dict(mode="campaign", campaign_id="one", revision_pin=None,
+                                      focus=dict(kind="none", session_id=None, campaign_id=None)),
+                   message="Create a person named Witness and connect it to Tower as located in.")
+    response = world_chat.client.post(TURN_URL, json=payload)
+    assert response.status_code == 410, response.text[:300]
+    assert _status(world_chat.client, world_chat.world, key).json() == {"status": "unseen"}

@@ -7937,6 +7937,7 @@ def execute_agent_turn(
     # Governed requests always reach the shared opening. Only legacy requests
     # without a Jev opening (including graphless legacy requests) use direct commands.
     if (not _governed_graph_turn(request) and not discussion_retry and request.retry_of is None
+            and (request.surface.surface_id != "index" or request.graph_request.mode == "none")
             and not answer and retained is None):
         graph_command = conversation_graph_write.command_for_turn(request)
     if (request.retry_of is not None and not read_only_retry
