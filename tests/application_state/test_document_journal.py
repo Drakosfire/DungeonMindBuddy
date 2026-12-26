@@ -449,7 +449,7 @@ def test_numbered_draft_history_and_undo(world, monkeypatch):
 
 @pytest.mark.parametrize("scene", [True, False])
 def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
-    from application_state.agent_conversation import play_document_edit, play_journal
+    from application_state.agent_conversation import play_journal
     from application_state.content import service as plans
     from application_state.play.authored_field import PlayField
     from application_state.play.service import create_world_play_run
@@ -475,25 +475,32 @@ def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
         with unit_of_work() as conn:
             return address.read(conn)
 
-    def commit(conn, turn, command, subject, reply):
-        before, _ = address.read(conn)
-        saved = play_document_edit.apply(conn, before, text=command.markdown, turn_id=turn.turn_id,
-            conversation_id=turn.conversation_id, actor_key=actor_key(subject))
-        journal._store(conn, saved, turn.turn_id)
-        return play_journal.link(saved, None)
+    from application_state.agent_conversation.document_patch import Patch
 
-    # Supply the effect below the future typed placement adapter.
-    monkeypatch.setitem(vars(catalog.EDIT_DOCUMENT.atomic), "commit", commit)
     args = dict(reply=play_journal.answer(address), draft_text="Change this field.")
     original = current()
-    first = prepare(monkeypatch, world, address, "Private insertion", **args)
-    first.commit()
+    patch = Patch(title="Scene notes" if scene else "Closing reflections", target="named",
+                  original="", operation="append", replacement="Private insertion")
+    inserted = patch.apply(original[1], None)[0]
+    first = prepare(monkeypatch, world, original[0], inserted, **args)
+    with pytest.raises(Conflict):
+        first.commit(selector="play", play=patch, markdown="Different text")
+    with pytest.raises(Conflict):
+        first.commit(selector="play", play=patch, target=original[0].model_copy(
+            update={"review_revision": original[0].review_revision + 1}))
+    assert current() == original
+    first.commit(selector="play", play=patch)
     link = first.history()
     assert link["kind"] == "play_field" and link["run_id"] == str(run)
     assert link["scene_id"] == address.scene_id and link["field"] == address.field
     assert "Private" not in str(link) and "document_id" not in link
-    second = prepare(monkeypatch, world, address, "Private correction", previous=first, **args)
-    second.commit()
+    correction = Patch(title=patch.title, target="previous", operation="replace",
+                       original="Private insertion", replacement="Private correction")
+    corrected = correction.apply(inserted, None)[0]
+    second = prepare(monkeypatch, world, current()[0], corrected, previous=first, **args)
+    with pytest.raises(Conflict):
+        second.commit(selector="previous_play", play=correction, observed=uuid4())
+    second.commit(selector="previous_play", play=correction, observed=first.turn)
     with pytest.raises(Conflict):
         first.undo()
     with pytest.raises(Conflict):
@@ -504,10 +511,10 @@ def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
         patch.setattr(journal, "_store", fail)
         with pytest.raises(Conflict, match="No receipt"):
             second.undo()
-    assert current()[1] == "Private correction"
+    assert current()[1] == corrected
     undone = second.undo()
     assert second.history()["change"]["undo"] == undone.model_dump(mode="json")
-    assert current()[1] == "Private insertion"
+    assert current()[1] == inserted
     restored = first.undo()
     final = current()
     assert final[0].equivalent(original[0]) and final[1] == original[1]

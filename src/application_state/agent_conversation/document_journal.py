@@ -21,6 +21,8 @@ from .document_receipt import Change, PlanVersion, Version, prove_restored, veri
 
 if TYPE_CHECKING:
     from .draft_command import DraftEdit
+    from .document_patch import Patch
+    from application_state.play.authored_field import FieldVersion
     from .conversation_drafts import DraftVersion
     from .document_caret import InlineInsert
     from .document_destination import LiteralAppend
@@ -36,7 +38,7 @@ class Write:
     dispatch: "Dispatch"
     principal: object
     pointer_revision: int
-    target: "Version | PlanVersion | creation.NewPage | DraftVersion"
+    target: "Version | PlanVersion | creation.NewPage | DraftVersion | FieldVersion"
     working_copy_revision: int | None
     markdown: str
     presentation: pages.PagePresentation | None
@@ -47,6 +49,7 @@ class Write:
     card: scene_document.Insert | scene_document.Move | scene_document.FieldEdit | None = None
     caret: "InlineInsert | None" = None
     draft: "DraftEdit | None" = None
+    play: "Patch | None" = None
 
 
 def verified_change(turn):
@@ -205,6 +208,12 @@ def commit(conn, turn, command, subject, reply):
     actor = actor_key(subject)
     target = command.target
     from .conversation_drafts import DraftVersion
+    from application_state.play.authored_field import FieldVersion
+    if isinstance(target, FieldVersion):
+        from .play_command import commit as commit_play
+        return commit_play(conn, turn, command, actor, reply)
+    if command.play is not None:
+        raise Conflict("Play edit requires a Play field")
     if isinstance(target, DraftVersion):
         from .draft_command import commit as commit_draft
         return commit_draft(conn, turn, command, actor, reply)
