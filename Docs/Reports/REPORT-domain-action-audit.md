@@ -297,6 +297,216 @@ All six returned models matched the requests. Jev 1.14.0 used 4,190 input and 51
 
 The 22 mounted Build and Adventure cases passed on each branch, including declined suggestions with and without lookup. Chromium checked that Step through and Full flow show the outcome on Action without adding a tool step. One signed-in Build discussion in the isolated test World saved a reply and left the page text unchanged. Its 3.5-second trace showed Discuss directly, so the split-vote path has controlled coverage only.
 
+## Editor context and legacy entry
+
+### Row 11 · What reaches the writer
+
+Across 423 retained Elderwyld rehearsal exports, 282 had a Domain request
+and earlier completed exchanges in the same run folder and conversation.
+273 matched the prior transcript exactly. Nine preserved all text and added
+the Undo annotation in `dialogue_projection.py:121`. Of those 282, 278 had
+one comparable writer and matching dialogue across Domain, Action and the
+writer. Four lacked a single comparable writer. The exports include replays.
+None exercised the editor placement ballot.
+
+Two separate mounted checks isolated the downstream limits with controlled
+providers. These PRs are pending, with the reader listed before activation.
+
+- [Placement history #9190](https://github.com/Drakosfire/DungeonMindBuddy/pull/9190)
+  with #9191 and #9192. Given five prior exchanges in Build and Adventure,
+  placement went from six speaker messages to ten and retained a correction
+  beyond character 1,200. Domain, Action and writer already received all ten.
+- [Build insertion #9196](https://github.com/Drakosfire/DungeonMindBuddy/pull/9196)
+  with #9197 and #9198. With 11,758 characters of retained Session 31 text,
+  the page-end writer request grew from 5,787 to 16,384 bytes. The caret
+  request without a location map grew from 4,598 to 16,419 bytes. Both
+  gained the full page. The caret position still lacked surrounding text
+  in that fixture. Adventure already supplies the draft beside its locator
+  in `adventure_reservation.py:132–135`.
+
+For insertion, the only changed requests among 14 matched pairs were the
+two Build writer calls. Both Home follow-ups were byte-identical between
+arms. The reader passed 47 focused checks and activation passed 49. These
+checks establish request contents and replay. Live answer quality, elapsed
+time, tokens, cost and signed-in behavior remain unverified.
+
+### Build with a captured cursor
+
+A second controlled comparison used the Build editor capture of the same
+Session 31 text. The editor added one terminal newline (11,759 characters)
+and recorded position 6,226. The harness preserved editor JSON, draft,
+cursor and end offer, binding them to the disposable fixture identity.
+The simulated placement provider answered all 13 offered questions.
+The initial single-answer simulator could not exercise this path.
+
+| Writer request | Reader #9197 | Activation #9198 |
+| --- | ---: | ---: |
+| Append | 5,789 bytes | 16,387 bytes |
+| Insert at cursor | 5,333 bytes | 17,157 bytes |
+
+The cursor request preserved both 360-character anchors exactly. The
+20 characters on each side joined at one unique location in the page.
+Activation also supplied the exact complete draft for both operations.
+Only the two initial writer requests changed across 14 matched calls.
+Both Home follow-ups were byte-identical between arms. No live model
+quality, billing, latency or deployed behavior is established here.
+
+### Full draft insertion quality hold
+
+[OverMind #411](https://github.com/Drakosfire/DungeonOverMind/pull/411)
+at `734afe1c`, completed receipt `fa06b1b815dc3c15d3114b49`. Rebuilt
+the controlled capture from serving branch `9a4e4be5520`. All 14 requests
+matched the reader. Replayed only the four distinct writer requests once
+against GPT-6 Luna fast, low effort, using the same captured Elderwyld page.
+The prompts asked for a warning at the end or cursor. Earlier calls and
+placement were controlled. No hosted mutation or new routing score.
+
+| Target and version | Seconds to first JSON delta / completion | Input / output tokens | List estimate USD |
+| --- | ---: | ---: | ---: |
+| Append serving | 1.423 / 1.781 | 1,039 / 179 | 0.0001934 |
+| Append #9198 | 1.560 / 2.159 | 3,318 / 213 | 0.0004383 |
+| Cursor #9198 | 1.705 / 2.283 | 3,472 / 243 | 0.0004687 |
+| Cursor serving | 1.835 / 2.405 | 939 / 429 | 0.0003084 |
+
+Estimates use Buddy's planner_pricing short-context rates and zero cached
+input. Fast tier and cache writes may change the bill. One observation per
+position cannot establish a latency trend.
+
+Two blind reviewers in opposite presentation orders preferred serving on
+both items. All four replies contained one proposal, no copied paragraph
+and no save claim. The serving append gave a grounded conditional warning.
+The full draft proposal introduced events as already observed. At the cursor
+the full draft moved later information into an earlier scene. The serving
+proposal also invented immediate cues. Neither fit the exact location.
+Applying both cursor outputs to independent in-memory editor copies split
+the same word at the captured position. Both appends preserved the prefix.
+
+Hold #9198 for quality review. Preserve complete context and address the
+difference between recorded events and proposed material. Treat the cursor
+boundary separately from the writer. Do not silently relocate a requested
+insertion. This result does not grade placement history or document edits.
+
+### Insertion guidance after the Action
+
+[OverMind #412](https://github.com/Drakosfire/DungeonOverMind/pull/412)
+at `d49c7060`, receipt `8f1eef6222cdf6bca99b77dc`. In #9198 the selected
+insertion still included the generic World discussion paragraph from
+`response_prompt.py:294`, including instructions to supply a visible cue
+and player choice. Both requests also carried the Build review component.
+The contrast replaced just the discussion paragraph with instructions for
+the selected insertion, local chronology and conditional risks. The full
+draft, placement and all other request bytes stayed unchanged. Only two
+new writer calls ran. Four controls came from #411.
+
+| Target | Seconds | Input / output tokens | List estimate USD | Blind order, best first |
+| --- | ---: | ---: | ---: | --- |
+| Append | 2.071 | 3,292 / 199 | 0.0004287 | Serving, revised, #9198 |
+| Cursor | 2.557 | 3,446 / 401 | 0.0005451 | Revised, serving, #9198 |
+
+Two fresh blinded reviewers saw opposite orders and agreed on both rankings.
+The revised append gave practical advice but moved possible awareness from
+one actor to another without support. The revised cursor warning respected
+the local scene and gave a conditional risk. Both were single proposals.
+Reapplying the two outputs in memory preserved the page prefix on append
+and split the word at the original cursor. No campaign mutation occurred.
+
+Keep the #9198 hold. The revised prompt lost to serving on append. This
+single observation per position cannot isolate the effect of one sentence
+or establish a latency trend. Keep attribution and editor placement as
+separate acceptance checks. No release or routing credit.
+
+### Insertion position and follow-up identity
+
+[Build #9205](https://github.com/Drakosfire/DungeonMindBuddy/pull/9205)
+at `6f3a44cfd86` shows the split word before Save. Move clears the warning
+at a boundary. The position and Save authority stay unchanged. Browsers
+without Intl.Segmenter omit the warning. The 46 component checks include
+a formatting boundary after an emoji and a hard break. Type checking
+passed. Local Chromium component checks at 390 and 1100 px used controlled
+review transport. All three CI checks passed after a rerun of the job
+that failed in a separate World selection test.
+
+[Edit and Undo #9206](https://github.com/Drakosfire/DungeonMindBuddy/pull/9206)
+at `0783723b07f` addresses rows 05 and 06. The first divergence was in
+`document_destination._resolve`. Testing each title separately made
+discussion of Mirathorn Prep count as discussion of Mirathorn too.
+Use the existing catalog-wide matcher for each utterance. Distinct
+mentions and duplicate titles still block ambiguous continuation.
+
+In the same controlled HTTP case on disposable PostgreSQL, parent
+`08c20777b42` returned no saved document on the Build follow-up.
+The candidate edited the longer title's page, preserved its neighbor,
+then reversed only that edit from Play after another discussion.
+Same-ID replay returned the same inverse. Reloaded history annotated
+the edit and preserved the creation. The new journey passed separately
+after 65 focused checks. Controlled model responses isolate execution.
+They give no fresh Elderwyld routing, provider cost or latency measurement.
+
+**Elderwyld scope.** On the retained rehearsal dump `cac347ddd03f`,
+test each active page title against the same 51 titles individually and
+as a complete catalog. All 51 resolved uniquely both ways. Deduplicate the
+earlier requests and replies supplied to requested_work in retained direct
+authoring captures from Slice 8 and Domain routing. Of 32 distinct texts,
+28 had no title and four had one. Neither set exposed a nested conflict.
+The controlled regression demonstrates the fix. These retained inputs
+establish no improvement in Elderwyld outcomes.
+
+**Release status.** Main contains #9205 at `a9f736c64bd` and #9206 at
+`8e433606f46`. The [Build port #9208](https://github.com/Drakosfire/DungeonMindBuddy/pull/9208)
+merged at `0c1b8a47dca`. The [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51887190506)
+timed out connecting over SSH on both attempts before a staging receipt.
+The last confirmed live revision remains `9a4e4be5520`. Verify current
+receipts and host access before retrying. The [Undo port #9209](https://github.com/Drakosfire/DungeonMindBuddy/pull/9209)
+requires #9208 live first. Its combined tree `a47d4eef2c3b` passed 66 focused
+checks with the serving lock. The serving inventory already omitted
+`tests/test_previous_recap_contract.py`, which passed separately.
+Signed-in movement, save, follow-up and reversal remain open.
+
+### Row 17 · Fresh World and legacy Index
+
+At `7ed99ff35fc`, validate fresh World requests with null primary work,
+no pending answer and client work state `none`. Compare the 24 distinct
+messages in the rehearsal exports, OM04 and eight retained typed Graph
+examples against the predicates in `agent_turn_service.py:145–183,7928–7933`.
+
+Each of workspace, Build, Plan and Play skipped direct Graph parsing for
+all 33 inputs. None selected the specialized Build lore confirmation.
+The dock constructs this World shape in `conversationDelivery.ts:22–33`.
+`WorldAgentConversation.tsx:447,461` uses workspace for unbound origins.
+
+The older Index shape passed request validation but took a different route.
+Its parser recognized two Add and two Create and Connect requests. OM04
+matched Add while the J02 standalone paraphrase did not. This is a routing
+difference before Jev. No model or effect ran. Owner and permission checks
+still apply. The probe does not identify active external callers.
+
+[Reader #9201](https://github.com/Drakosfire/DungeonMindBuddy/pull/9201)
+at `49d999335a8` adds App 0295 and history support. Its seven checks passed.
+[Activation #9202](https://github.com/Drakosfire/DungeonMindBuddy/pull/9202)
+at `f7ad8c90eca` depends on that reader. GitHub checks target main, so
+verify the activation again when retargeted. Neither PR is deployed.
+
+A local integration of that stack with main `13a5ef97546` produced tree
+`c272c16cc7b948d512416ee13fccc469fc942d16`. With the updated Core and
+WorldKeeper lock, all 33 inputs per surface reached the shared routing
+predicate across workspace, Build, Plan, Play and Index. Index previously
+routed 0 of 33 through that predicate. This measures entry, not Jev accuracy.
+
+Forty focused checks passed with disposable PostgreSQL and controlled
+providers and Graph writes. In `test_world_command_delivery_without_work`,
+normal completion, interrupted delivery and legacy recovery each recorded
+one write. Reload preserved the original receipt and surface instance.
+A changed message conflicted. A campaign request returned 410 before any
+write. `test_index_world_reader_reconcile_existing` reopened a completed
+classic discussion with its saved Graph revision. Preserve the v1 reply
+projection and command recovery when changing the fresh path.
+
+A wider local selection on `0be1f6b4df5` before the final campaign guard
+failed 19 tests, all also failing on the reader, including 11 stale test
+fences missing `plan_provider_checkpoint`. Treat wider coverage as open.
+Verify real client use and signed-in delivery separately. Graphless legacy
+requests still have direct discovery. Never widen them to World authority.
+
 ## Plain page discovery
 
 [Main #8981](https://github.com/Drakosfire/DungeonMindBuddy/pull/8981) and [serving #8982](https://github.com/Drakosfire/DungeonMindBuddy/pull/8982) shipped in [51697126872](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51697126872) on the second activation attempt after a connection timeout. This follows the two signed-in misses in the [citation report](REPORT-typed-arguments.md).

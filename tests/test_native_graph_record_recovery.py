@@ -461,3 +461,107 @@ def test_authority_only_reads_the_reviewed_change(monkeypatch):
     )
     assert recovery._read_commit("db", "source", "policy", "review") == "verified"
     assert calls == [("db", "source", "policy"), "review"]
+
+
+def _chain(reservation):
+    from apps.live_control_server.services.pi_graph_connect import dependent_id
+
+    record, identity, _, _ = reservation
+    record["request"].update(
+        kind="create_and_connect",
+        existing_id="ent:person",
+        predicate="knows",
+        new_object_end="source",
+        next_operation_id=dependent_id(identity),
+        next_target_id="ent:harbor",
+        next_predicate="visits",
+    )
+    _save_request(record)
+    return record
+
+
+def test_chain_binds_followup_without_changing_evidence_or_operation(reservation):
+    record = _chain(reservation)
+    original = recovery._reservation(*reservation)
+    assert original.foreign_refs == ["dmb:graph-chain:v1:" + record["request_sha256"]]
+    assert "ent:harbor" not in original.body_text and "visits" not in original.body_text
+    assert original == recovery._reservation(*reservation)
+    record["request"]["next_target_id"] = "ent:other"
+    _save_request(record)
+    altered = recovery._reservation(*reservation)
+    assert original.admission_id == altered.admission_id
+    assert original.foreign_refs != altered.foreign_refs
+    assert original.body_text == altered.body_text
+    for field in ("next_operation_id", "next_target_id", "next_predicate"):
+        del record["request"][field]
+    _save_request(record)
+    single = recovery._reservation(*reservation)
+    assert single.foreign_refs == [] and original.body_text == single.body_text
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"next_operation_id": str(uuid4())},
+        {"next_target_id": ""},
+        {"next_predicate": " leading"},
+        {"next_predicate": "bad label"},
+        {"next_predicate": "knows", "next_target_id": "ent:person"},
+        {"next_target_id": None},
+    ],
+)
+def test_invalid_followup_never_builds_a_source(reservation, change):
+    record = _chain(reservation)
+    record["request"].update(change)
+    _save_request(record)
+    with pytest.raises((ValueError, graph.NativeGraphExplorerError)):
+        recovery._reservation(*reservation)
+
+
+@pytest.mark.parametrize("change", [{"next_target_id": "ent:other"}, {"next_predicate": "guards"}])
+def test_core_rejects_substitution_against_bound_followup(reservation, change, monkeypatch):
+    from dungeonmind.application.vnext.native_source_admission import (
+        build_native_source_write_parts,
+        source_record_command_sha256,
+    )
+    from dungeonmind.application.vnext.record_publication import RecordPublicationIntent
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+    from dungeonmind.infrastructure.postgres import record_source
+
+    record = _chain(reservation)
+    _, identity, principal, bound = reservation
+
+    def rebuild():
+        return recovery.reserved_source(
+            record,
+            identity=identity,
+            principal=principal,
+            bound=bound,
+            domain=None,
+            profile=None,
+            authorize=lambda *_: True,
+        )
+
+    original = rebuild().request
+    parts = build_native_source_write_parts(request=original)
+    intent = RecordPublicationIntent(
+        original.space_id,
+        original.admission_id,
+        source_record_command_sha256(original, parts),
+        "a" * 64,
+    )
+    reads = []
+    monkeypatch.setattr(
+        record_source,
+        "read_record_append",
+        lambda db, **kw: reads.append(kw["intent"]),
+    )
+    rebuild().read(None, intent)
+    assert reads == [intent]
+    record["request"].update(change)
+    _save_request(record)
+    with pytest.raises(
+        PersistenceIntegrityError, match="source intent command mismatch"
+    ):
+        rebuild().read(None, intent)
+    assert reads == [intent]

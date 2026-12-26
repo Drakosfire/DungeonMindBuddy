@@ -986,9 +986,10 @@ def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
     )
 
 
+@pytest.mark.parametrize("headers", [{}, {"X-Buddy-Graph-Response": "change-v1"}])
 @pytest.mark.parametrize("journal_status", ["unknown", "committed"])
 def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
-    explorer, journal_status
+    explorer, journal_status, headers
 ):
     x = explorer
     graph = _read(x).json()["graph"]
@@ -1005,7 +1006,9 @@ def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
     prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
     assert prepared.status_code == 200 and prepared.json()["status"] == "prepared"
     body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
-    committed = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
+    committed = x.client.post(
+        "/api/live/native-graph-explorer/confirm", json=body, headers=headers
+    )
     assert committed.status_code == 200 and committed.json()["status"] == "committed"
     expected_head = committed.json()["graph"]["graph"]["revision_id"]
     row = InMemoryExplorerStore.rows[
@@ -1029,7 +1032,7 @@ def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
         changed_result.model_dump(mode="json")
     )
     recovered = x.client.post(
-        "/api/live/native-graph-explorer/operations/read", json=body
+        "/api/live/native-graph-explorer/operations/read", json=body, headers=headers
     )
     assert recovered.status_code == 200
     assert recovered.json()["status"] == "unknown"
@@ -2092,3 +2095,37 @@ def test_players_default_world_requires_explicit_adoption(explorer):
     with pytest.raises(service.NativeGraphExplorerError, match="cannot create player"):
         service.prepare(draft, x.principal)
     assert _snapshot(x.lane.repo) == before
+
+
+def test_incremental_display_requires_stable_support_even_on_reuse(explorer, monkeypatch):
+    from apps.live_control_server.services import native_graph_display as display
+
+    _seed_objects(explorer)
+    support = object()
+    seen = []
+
+    def observe(*args):
+        seen.append(args)
+        return support
+
+    monkeypatch.setattr(display, "_support", observe)
+    headers = {"X-Buddy-Graph-Projection": "1"}
+    path = "/api/live/native-graph-explorer/graph"
+    body = {"managed_world_id": "managed", "compact": True}
+    original = explorer.client.post(path, json=body, headers=headers)
+    assert original.status_code == 200 and not seen
+    assert "x-buddy-graph-display" not in original.headers
+    headers["X-Buddy-Graph-Display"] = "1"
+    initial = explorer.client.post(path, json=body, headers=headers)
+    assert initial.content == original.content
+    assert len(initial.headers["x-buddy-graph-display"]) == 64
+    assert len(seen) == 2 and seen[0] == seen[1]
+    headers["X-Buddy-Graph-Projection"] = initial.headers["x-buddy-graph-projection"]
+    unchanged = explorer.client.post(path, json=body, headers=headers)
+    assert unchanged.status_code == 204 and "x-buddy-graph-display" in unchanged.headers
+    monkeypatch.setattr(display, "_support", lambda *_: object())
+    changed = explorer.client.post(path, json=body, headers=headers)
+    assert changed.status_code == 204 and "x-buddy-graph-display" not in changed.headers
+    monkeypatch.setattr(display, "_support", lambda *_: None)
+    missing = explorer.client.post(path, json=body, headers=headers)
+    assert missing.status_code == 204 and "x-buddy-graph-display" not in missing.headers

@@ -83,6 +83,16 @@ Earlier ingestion designs are useful context, but check their status and date
 before relying on a statement about “today.” Current code, the applicable
 contract and fresh evidence govern the particular path being changed.
 
+## Resolving descriptors on an existing revision
+
+After authorizing the World and revision, use the [native descriptor helper](../../apps/live_control_server/integrations/dungeonmind/native_registry_source.py)
+to resolve the domain and semantic profile by their stored digests.
+For record-backed Worlds the helper reads only publication metadata.
+A later edit leaves an older retained pin usable. A retired or missing
+revision fails closed. Fact admission and write authorization still run
+separately. A source context that requests the full graph can still
+require an export.
+
 ## Checking a new Graph Add
 
 For a World already known to use records, first check the scoped App
@@ -106,9 +116,15 @@ The revision, source epoch and descriptors must agree across both reads.
 A visible match stops the Add. Otherwise Buddy offers the requested kind
 if the World supports it. This decision does not reserve or save anything.
 
-Snapshots, ambiguous names, missing kinds and connected actions retain
-the general lookup, including family-name clues where needed. A failed
-record read stops the request without trying a wider lookup.
+For a free-text Connect or a request that needs family-name clues, Buddy
+asks Core for every admitted alias sharing a word or punctuation mark
+with the message. A ranked subset could hide a second match. In a record
+World, Core reads the names, their subjects’ classifications and summaries
+for namesakes in one database snapshot. Buddy checks the head and source
+epoch again before returning results and checks access and binding on exit.
+A repeated hint still requires a visible fixed endpoint because withdrawal
+can change visibility at the same revision. A failed read stops the request.
+Snapshot Worlds keep their existing predicate lookup.
 
 ### Checking a dependent link
 
@@ -120,12 +136,12 @@ displayed predicate in the requested direction, using the same label as
 the full Graph catalogue. The result reports whether that link already
 exists. It cannot confirm a pending save or authorize a new one.
 
-## Preparing a standalone Add or Connect on records
+## Preparing an Add or Connect on records
 
 The internal [preparation service](../../apps/live_control_server/services/native_graph_record_prepare.py)
 runs inside the actor and World's locked App journal transaction. Call it
 only on a registered record World for a standalone creation, a directed
-link or an exact retry before review. Route existing reviews and terminal
+link, a single creation with a relationship or an exact retry before review. Route existing reviews and terminal
 rows to operation lookup. After checking the operation ID, Buddy chooses
 the writer for the authorized World. A selection failure stops the request.
 Existing snapshot reviews keep their original codec.
@@ -140,7 +156,15 @@ visibility and duplicates at the exact source revision before saving
 the review. An endpoint can lose its last visible source without a
 revision change. Recheck visibility before showing the endpoint IDs
 again on a saved review. The managed service uses this path for standalone
-Add and Connect. A combined creation with a relationship is separate.
+Add and Connect.
+
+For a single combined creation, the internal service validates the new
+object kind and checks the existing endpoint before reservation and again
+at the source revision. Only that endpoint and the new evidence may be
+requested by WorldKeeper. The direction is part of the saved request.
+When conversation binds a second relationship, Buddy checks both
+existing targets before reservation and at the source revision. The
+first WorldKeeper review still requests only the first target.
 
 Buddy saves the request and any worker recovery pointer together, then
 checkpoints the uncertain outcome before source dispatch. On retry,
@@ -152,6 +176,26 @@ for a link, the two selected endpoint IDs. The review must name the
 verified source revision as parent and match the submitted operations.
 Buddy checks the journal readback before returning a review. Preparation
 only publishes evidence. Confirmation and verified readback are separate.
+
+### Binding a second instruction during source recovery
+
+The internal record source builder can reconstruct a chained request.
+It validates the deterministic follow-up operation ID, target and label.
+The first source includes an opaque reference to the exact canonical
+journal request. This binds the second instruction without representing
+the second relationship as a saved fact. The source admission ID stays
+stable across retries. A different target or predicate changes the source
+command and cannot reuse the original admission. Single requests retain
+their original source format.
+
+The second instruction starts only after Buddy reopens the original
+source and verifies both saved IDs and their current visibility. The
+verified child revision is the expected parent of the separate Connect.
+An intervening edit can leave just the first pair saved. Keep that
+receipt and report the remaining connection separately. A retry checks
+the original operation IDs without resolving names again. Access denial
+or a changed binding after dispatch can leave a committed second link.
+Keep the outcome uncertain until the same operation can be verified.
 
 ## Confirming a record-backed Add or Connect
 
@@ -169,6 +213,21 @@ canvas revision and the ID occurs on the canvas. A committed response can
 therefore omit the ID. The public record writer also accepts links between
 existing objects. Database activation constraints remain in place.
 
+### Confirming a creation with one relationship
+
+WorldKeeper submits the exact prepared intent. Under the publication
+locks Core checks the existing endpoint again, verifies the new object
+and its direct facts, and checks the relationship direction and predicate.
+A refusal leaves the already admitted evidence in history. The creation
+and relationship publish in one subsequent revision or neither publishes.
+
+Confirmation and operation lookup verify the original child and current
+visibility together. Buddy returns both result IDs only when the directed
+edge and endpoints appear on both canvases and the original canvas is
+complete. If the result cannot be identified, the verified commit stands.
+A retry uses the original operation ID. Conversation can use the smaller
+receipt described below.
+
 ### Internal connection confirmation
 
 For an already prepared Connect, call `resolve_link` with the scoped
@@ -181,10 +240,10 @@ verification failures alone cannot establish a rejection.
 
 Buddy verifies the exact committed assertion against the reviewed source,
 target and native predicate. It returns an assertion ID only when Core
-admits that edge at the original child and current head. This internal
-receipt omits names and the canvas.
+admits that edge at the original child and current head. The conversation
+receipt below adds the names admitted at the original child.
 
-For public Connect and conversation recovery, use the managed service.
+For public Connect, use the managed service.
 A duplicate response includes the current canvas only after checking the
 edge and requested revision again. On confirmation and replay, return the
 assertion ID and original labels only when the edge is admitted at both
@@ -215,6 +274,23 @@ visible object in one read transaction. Buddy takes the name only from
 the admitted assertion identified by the committed name binding. It must
 match the reviewed name and belong to the created object. If the object
 is hidden the reply withholds its name and ID.
+
+For Connect, use the same operation ID to confirm or reopen the saved
+relationship. Core checks the directed edge at the original child and
+current head and selects the two endpoint names at the child under
+current source access. Missing or conflicting names use the same labels
+as the graph. The receipt retains the source object and assertion ID for
+Undo. A hidden or withdrawn edge returns no names or IDs. A duplicate
+found during preparation requires no journal entry or canvas.
+
+For a single creation with a relationship, Core admits both parts and
+the current names of the two endpoints in one read snapshot. Buddy
+displays the names in the verified direction. Missing and competing
+names use the same placeholders as the current canvas. The saved node ID
+always identifies the new object, including when it is the target. If the
+creation or edge is hidden, the conversation shows neither result ID.
+Preparation, confirmation and recovery reuse the same operation ID.
+Each step of a chained creation uses its own verified receipt.
 
 The internal receipt carries no canvas. The managed HTTP endpoints keep
 their usual graph responses. Clients cannot select this internal response
@@ -291,3 +367,61 @@ The caller must first authenticate the review, validate the statement
 payload and admit its passage at the reviewed parent. Restoring a packet
 does not grant access or prove a save. Only WorldKeeper and Core can
 authorize the publication and verify its committed result.
+
+## Reopening a statement after record edits
+
+The [statement answer reader](../../apps/live_control_server/services/native_statement_answer_context.py)
+uses the admitted subject at the selected revision and verifies the statement
+again at its original publication. For a converted publication it checks the
+original receipt and result bindings using the conversion proof. Current
+source access still controls whether the supporting text can be opened.
+
+Ancestry runs from the selected revision back to the publication. Snapshot
+links keep their original `graph_sha256`. A record link has
+`record_header_sha256` instead. The original v1 receipt still requires
+the original graph digest and parent. Reading intervening links does not
+require reconstructing their graphs.
+
+For a statement created on record storage, the reader checks the v2
+receipt against the original child header, parent and ordered results.
+It checks the statement entity against the exact creation operation.
+It admits the evidence at the selected revision and again at publication,
+checks the source identity, span and quoted bytes, and rechecks the source
+epoch before returning support. Another span from the same source cannot
+substitute for the reviewed passage. An unavailable or withdrawn source
+cannot supply a quote, even when the statement itself is historical.
+
+## Reviewing a saved proposal after another edit
+
+The [proposal service](../../apps/live_control_server/services/source_statement_proposals.py)
+reopens the extraction revision under the current reader's authority. It
+reconstructs the original domain and profile references, including their
+schema versions, from that admitted revision. The proposal still needs the
+authorized name catalog. Reopening it does not require a second snapshot
+for those references.
+
+A review uses the same verified extraction and checks the path back from
+the proposed parent using publication headers on record storage. A valid
+path proves descent only. Statement preparation still checks the current
+parent, the selected evidence and the exact change. Buddy checks access
+and the World binding again before saving a new decision. Replaying the
+same decision reopens the original evidence and returns the stored packet
+without a new generation or publication. A changed intent or unavailable
+source prevents replay.
+
+These read checks do not enable preparation or publication of new
+record-backed statements.
+
+### Sources admitted after conversion
+
+Start with the selected evidence at the requested World revision. Buddy
+uses that admitted text to check the exact source receipt at the current
+source epoch. The same text under a different admission is insufficient.
+A record receipt remains in its native format. An original snapshot
+admission still goes through its own publication verifier.
+
+The proposal reader opens the other spans in one batch and checks each
+against the ordered receipt bindings. A hidden or mismatched span blocks
+the proposal before generation. Withdrawal also blocks later retrieval
+and replay. These checks establish source correspondence only and do
+not grant permission to publish a statement.

@@ -528,12 +528,15 @@ def test_graph_destination_reuses_one_author_grant(application_state_dsn, tmp_pa
     _check_exact_reopenable_citation(lane, monkeypatch, workspace=True)
 
 
-def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_region=None, workspace=False):
+def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_region=None, workspace=False,
+                                    after_conversion=False):
     """APP-read prefix plus actual SDK writer/citation owner, not ordinary Build delivery."""
     from application_state.agent_conversation.native_writer import model_frame
     from application_state.agent_conversation.native_completion import normalize_output
     from tests.test_surface_native_completion import producing_case, answer
-    from apps.live_control_server.services.native_statement_clause_reads import open_clause, open_assertion_source
+    from apps.live_control_server.services.native_statement_clause_reads import (
+        graph_workspace_claim, open_assertion_source, open_clause,
+    )
     core, _service, turn = read_human(lane, statement=statement)
     context, record = turn.graph_context_receipt, turn.graph_context_execution
     work = dict(world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
@@ -572,8 +575,19 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     # ordinary Build factory/completion persistence is still a separate gate.
     completed = turn.model_copy(update={'status': 'completed', 'completion': result,
         'graph_context_execution': stored})
-    monkeypatch.setattr(native, 'reopen_context', lambda query, principal: core
-        if query == core.query and principal == GM else pytest.fail('Original pinned query changed'))
+    if after_conversion:
+        from tests.test_record_statement_write import convert_lane
+
+        space = lane.world.world_id
+        monkeypatch.setattr(native, "resolve_managed_world_binding", lambda _: bound(lane))
+        expected = graph_workspace_claim(completed, citations, GM)
+        assert not isinstance(expected, str), expected
+        convert_lane(lane.repo.record_database, space, lane.repo.get_head(space).head_revision_id)
+        monkeypatch.setattr(lane.repo, "_read_record_graph", lambda *_: pytest.fail("whole graph"))
+        monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("whole revision"))
+    else:
+        monkeypatch.setattr(native, 'reopen_context', lambda query, principal, *, support_only: core
+            if query == core.query and principal == GM else pytest.fail('Original pinned query changed'))
     service = SimpleNamespace(inspect_turn=lambda **_: completed)
     index = 0 if pdf_region is None else next(
         i for i, citation in enumerate(citations) if getattr(citation, 'region', None) == pdf_region
@@ -581,7 +595,6 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     opened = (open_clause if statement else open_assertion_source)(world_id=turn.world_id,
         turn_id=turn.turn_id, citation_index=index, principal=GM, service=service)
     assert opened.citation == citations[index]
-    from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
     with monkeypatch.context() as probe:
         calls = []
         reader = native.read_authored_reference
@@ -594,6 +607,14 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
             assert len({c.assertion_id for c in citations}) > 1
             assert not isinstance(destination, str), destination
             assert len(calls) == 1
+            if after_conversion:
+                assert destination == expected
+                lane.repo.withdraw_native_source(
+                    space_id=lane.world.world_id, source_artifact_id=opened.citation.source_artifact_id,
+                    source_revision_id=opened.citation.source_revision_id,
+                )
+                assert graph_workspace_claim(completed, citations, GM) == "unavailable"
+                assert len(calls) == 1
         else:
             assert destination == "unsupported"
             assert not calls
