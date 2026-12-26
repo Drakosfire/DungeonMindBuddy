@@ -1835,10 +1835,24 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     before = pages.snapshot_page(str(original.work_object_id), world_id=case.world)
     case.writer.saved_offer = dict(kind="revision_offer", text="Change the original to say B stayed?",
         author_quote="B stayed", basis_quote="retains the qualified description")
+
+    service = AgentConversationService()
+    previous = case.turn
+
+    def followup(message):
+        pointer = service.get_world_pointer(case.world)
+        assert pointer.active_conversation_id == previous.conversation_id
+        return case.request | dict(turn_id=str(uuid4()), message=message, conversation_baseline=dict(
+            expected_active_conversation_id=str(previous.conversation_id), expected_pointer_revision=pointer.revision,
+            observed_reply_id=str(previous.turn_id)))
+
     def send(message):
-        result = case.client.post("/api/live/agent/turn", json=case.request | dict(turn_id=str(uuid4()), message=message))
+        nonlocal previous
+        result = case.client.post("/api/live/agent/turn", json=followup(message))
         assert result.status_code == 200, result.text[:300]
-        return AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+        previous = service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+        return previous
+
     send("B stayed. Offer to correct the original account.")
     if role == "amended":
         case.writer.revision_relation = "amend"
@@ -1869,7 +1883,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
             return verify(*args)
         monkeypatch.setattr(comparison, "verified_request", changed)
     if role == "withdraw_at_entry":
-        result = case.client.post("/api/live/agent/turn", json=case.request | dict(turn_id=str(uuid4()), message="Do it."))
+        result = case.client.post("/api/live/agent/turn", json=followup("Do it."))
         assert result.status_code != 200
         assert len(checks) == 3 and not sent_comparisons()
         assert pages.snapshot_page(str(original.work_object_id), world_id=case.world) == before
