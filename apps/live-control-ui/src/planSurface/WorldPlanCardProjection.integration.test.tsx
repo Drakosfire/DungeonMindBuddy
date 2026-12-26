@@ -1,3 +1,4 @@
+import { observeDocumentReceipt } from "../agentInteraction/documentReceipt";
 import { chooseAdventure } from "../test/chooseAdventure";
 import { readSelectedPlanDraft } from "./clearTrashedPlanRecovery";
 import { withPlanStructureEditing } from "./planCardEditing";
@@ -832,4 +833,68 @@ it("identifies a missing linked card and clears the notice on deliberate navigat
   fireEvent.click(screen.getByRole("button", { name: "Show card: Glass Regent" }));
   expect(screen.queryByText(/The linked card is unavailable/)).toBeNull();
   expect(apis.commit).not.toHaveBeenCalled();
+});
+
+it("refreshes the mounted outline on a matching conversation save and Undo", async () => {
+  const apis = installApiMocks(navigationMarkdown);
+  window.history.replaceState({}, "", `/adventure?world=${worldId}&documentId=${documentId}&view=cards`);
+  renderPlan();
+  const original = "Show card: Glass Regent";
+  await screen.findByRole("button", { name: original });
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  const saved = await read.mock.results[0].value;
+  const notice = {world:worldId, documentId, turn:"insert", undone:false};
+  const count = read.mock.calls.length;
+  act(() => observeDocumentReceipt({...notice, documentId: secondDocumentId}));
+  expect(read).toHaveBeenCalledTimes(count);
+  function next(revision:number, markdown:string) {
+    read.mockResolvedValueOnce({...saved, markdown, loaded_revision:revision,
+      record:{...saved.record, revision}, content_sha256:committedDigest});
+  }
+  next(5, navigationMarkdown.replace("Glass Regent", "New encounter"));
+  act(() => observeDocumentReceipt(notice));
+  await screen.findByRole("button", {name:"Show card: New encounter"});
+  next(6, navigationMarkdown);
+  act(() => observeDocumentReceipt({...notice, undone:true}));
+  await screen.findByRole("button", {name:original});
+  expect(apis.commit).not.toHaveBeenCalled();
+});
+
+it("preserves typing during a conversation snapshot read", async () => {
+  const {apis} = await mountOwner();
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  const saved = await read.mock.results[0].value;
+  let resolve!: (value: typeof saved) => void;
+  read.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  act(() => observeDocumentReceipt({world:worldId, documentId, turn:"move", undone:false}));
+  act(() => { liveEditor().commands.insertContent("A local note "); });
+  await act(async () => resolve({...saved, loaded_revision:5, record:{...saved.record, revision:5},
+    markdown:navigationMarkdown, content_sha256:committedDigest}));
+  expect(liveEditor().getText()).toContain("A local note");
+  expect(agentState()).toMatchObject({dirty:true, revision:4});
+  expect(apis.commit).not.toHaveBeenCalled();
+});
+
+it("retains an edit during opening and clears a failed refresh notice after Undo", async () => {
+  installApiMocks(navigationMarkdown);
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  const saved = await read.getMockImplementation()!(documentId);
+  let resolve!: (value: typeof saved) => void;
+  read.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  read.mockResolvedValueOnce({...saved, loaded_revision:5, record:{...saved.record,revision:5},
+    markdown:navigationMarkdown.replace("Glass Regent","New encounter"), content_sha256:committedDigest});
+  window.history.replaceState({}, "", `/adventure?world=${worldId}&documentId=${documentId}&view=cards`);
+  renderPlan();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  const notice = {world:worldId, documentId, turn:"insert", undone:false};
+  act(() => observeDocumentReceipt(notice));
+  await act(async () => resolve(saved));
+  await screen.findByRole("button", {name:"Show card: New encounter"});
+  read.mockRejectedValueOnce(new Error("offline"));
+  act(() => observeDocumentReceipt({...notice, turn:"move"}));
+  await screen.findByText(/Could not refresh the Adventure/);
+  read.mockResolvedValueOnce({...saved, loaded_revision:7, record:{...saved.record,revision:7}});
+  act(() => observeDocumentReceipt({...notice, turn:"move", undone:true}));
+  await screen.findByRole("button", {name:"Show card: Glass Regent"});
+  expect(screen.queryByText(/Could not refresh the Adventure/)).toBeNull();
 });
