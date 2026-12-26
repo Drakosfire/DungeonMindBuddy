@@ -3,21 +3,23 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useHostedAuthStatus } from "../../auth/HostedAuthGate";
 import { guestBuildActive } from "../../guestWorld/guestBuildSession";
 import { useSelectedWorld } from "../../selectedWorld/SelectedWorldContext";
-import { changeScenePin, listLooseEnds, listScenePins, type ScenePin, type ScenePinTarget, type Thread } from "./looseEndsApi";
+import { changeScenePin, listLooseEnds, listScenePins, type ScenePin, type Thread } from "./looseEndsApi";
+import { OpportunitiesPanel } from "./OpportunitiesPanel";
+import type { OpportunityScene } from "./opportunitiesApi";
 import "./sceneLooseEndPins.css";
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Try again.";
 }
 
-export function SceneLooseEndPins(target: ScenePinTarget & { sourceRevision: string | number }) {
+export function SceneLooseEndPins(target: OpportunityScene) {
   const auth = useHostedAuthStatus();
   const world = useSelectedWorld();
   if (world.kind !== "managed" || world.worldId !== target.worldId || guestBuildActive() || (auth.status !== "authenticated" && auth.status !== "local_operator")) return null;
   return <ScenePinPanel key={JSON.stringify([auth.subject, target])} target={target} />;
 }
 
-function ScenePinPanel({ target }: { target: ScenePinTarget }) {
+function ScenePinPanel({ target }: { target: OpportunityScene }) {
   const { worldId, surface, workId, sceneId } = target;
   const [pins, setPins] = useState<ScenePin[]>();
   const [threads, setThreads] = useState<Thread[]>();
@@ -122,5 +124,6 @@ function ScenePinPanel({ target }: { target: ScenePinTarget }) {
       </>}
       <button type="button" disabled={busy} onClick={() => setSelecting(false)}>Cancel</button>
     </form> : <button type="button" disabled={busy} onClick={openPicker}>＋ Pin a loose end</button>)}
+    {pins && <OpportunitiesPanel worldId={worldId} scene={target} />}
   </aside>;
 }

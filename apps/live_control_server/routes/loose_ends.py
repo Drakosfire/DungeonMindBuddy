@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, HTTPException, Path, Request, Response
 
 from application_state.errors import ApplicationStateError
-from application_state.loose_ends import history_scan, history_scope, scene_pins, service
+from application_state.loose_ends import history_scan, history_scope, opportunities, scene_pins, service
 from application_state.loose_ends.history_scan_types import HistoryScan, StartHistoryScan
 from application_state.loose_ends.types import Command, Detail, Thread
 
@@ -20,6 +20,10 @@ LOOSE_ENDS_PATH = "/api/live/worlds/{world_id}/loose-ends"
 LOOSE_END_PATH = LOOSE_ENDS_PATH + "/{thread_id}"
 SCENE_PINS_SUFFIX = "/scene-pins/{surface}/{work_id}/{scene_id}"
 SCENE_PINS_PATH = LOOSE_ENDS_PATH + SCENE_PINS_SUFFIX
+SCENE_IDEAS_SUFFIX = SCENE_PINS_SUFFIX + "/ideas"
+SCENE_IDEAS_PATH = LOOSE_ENDS_PATH + SCENE_IDEAS_SUFFIX
+SCENE_IDEA_PATH = SCENE_IDEAS_PATH + "/{cue_id}"
+OPPORTUNITIES_PATH = LOOSE_ENDS_PATH + "/opportunities"
 HISTORY_CATALOG_PATH = LOOSE_ENDS_PATH + "/history/catalog"
 HISTORY_REVIEW_PATH = LOOSE_ENDS_PATH + "/history/review"
 HISTORY_LATEST_PATH = LOOSE_ENDS_PATH + "/history/latest"
@@ -45,7 +49,7 @@ def _call(request, response, world_id, operation, *args, write=False, model_work
         def authorize():
             current = loose_ends_principal(request, world_id, authorize_local=enforce_native_graph_gm)
             if current.role != "gm" or current.subject != principal.subject:
-                raise HTTPException(403, "Historical scans are private to the GM")
+                raise HTTPException(403, "Loose end discovery is private to the GM")
 
         identity.update(authorize=authorize, infer=infer_history)
     try:
@@ -83,6 +87,35 @@ def list_scene_pins(
     request: Request, response: Response,
 ):
     return _call(request, response, world_id, scene_pins.list_pins, surface, work_id, scene_id)
+
+
+@router.get(SCENE_IDEAS_SUFFIX, response_model=list[scene_pins.IdeaCue])
+def list_scene_ideas(
+    world_id: WorldId, surface: scene_pins.Surface, work_id: UUID, scene_id: SceneId,
+    request: Request, response: Response,
+):
+    return _call(request, response, world_id, scene_pins.list_ideas, surface, work_id, scene_id)
+
+
+@router.post(SCENE_IDEAS_SUFFIX, response_model=list[scene_pins.IdeaCue])
+def pin_scene_idea(
+    world_id: WorldId, surface: scene_pins.Surface, work_id: UUID, scene_id: SceneId, body: scene_pins.IdeaCue,
+    request: Request, response: Response,
+):
+    return _call(request, response, world_id, scene_pins.change_idea, surface, work_id, scene_id, body)
+
+
+@router.delete(SCENE_IDEAS_SUFFIX + "/{cue_id}", response_model=list[scene_pins.IdeaCue])
+def unpin_scene_idea(
+    world_id: WorldId, surface: scene_pins.Surface, work_id: UUID, scene_id: SceneId, cue_id: UUID,
+    request: Request, response: Response,
+):
+    return _call(request, response, world_id, scene_pins.change_idea, surface, work_id, scene_id, cue_id)
+
+
+@router.post("/opportunities", response_model=opportunities.Suggestions)
+def suggest_opportunities(world_id: WorldId, body: opportunities.Request, request: Request, response: Response):
+    return _call(request, response, world_id, opportunities.suggest, body, model_work=True)
 
 
 @router.post(SCENE_PINS_SUFFIX, response_model=list[scene_pins.ScenePin])

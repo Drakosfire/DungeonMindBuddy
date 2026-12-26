@@ -17,7 +17,7 @@ from apps.live_control_server.services.play_run_edition_structure import Edition
 from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
 
 from .service import _require_world, _thread
-from .types import LedgerInput, ShortText
+from .types import LedgerInput, Reason, ShortText, Title
 
 Surface = Literal["prep", "run"]
 SCENE_PATTERN = r"^scene:[a-z0-9][a-z0-9._-]{0,127}$"
@@ -35,7 +35,13 @@ class ScenePin(BaseModel):
     cue: str
 
 
-def _prep_scenes(conn, world_id: str, work_id: UUID):
+class IdeaCue(LedgerInput):
+    cue_id: UUID
+    title: Title
+    cue: Reason
+
+
+def prep_source(conn, world_id: str, work_id: UUID):
     obj = content.get_work_object(conn, work_id)
     if obj is None or obj.world_id != world_id or obj.kind != "plan" or obj.status != "active":
         raise ApplicationStateNotFoundError("Saved Adventure not found in this World.")
@@ -48,6 +54,11 @@ def _prep_scenes(conn, world_id: str, work_id: UUID):
     )
     if source.object_revision != obj.object_revision or source.active_source_title is None:
         raise ApplicationStateConflictError("Saved Adventure changed. Reload it before pinning.")
+    return source
+
+
+def _prep_scenes(conn, world_id: str, work_id: UUID):
+    source = prep_source(conn, world_id, work_id)
     try:
         return parse_playable_structure(source.revision.markdown).membership.scenes
     except EditionStructureError as exc:
@@ -125,10 +136,51 @@ def change_pin(
         raise ApplicationStateConflictError("This World is being changed. Reopen it before pinning.") from exc
 
 
+def _idea_cues(cur, key) -> list[IdeaCue]:
+    cur.execute("""
+        SELECT cue_id, idea_title AS title, cue FROM loose_ends.scene_pin
+        WHERE world_id = %s AND playable_id = %s AND scene_id = %s AND thread_id IS NULL
+        ORDER BY lower(idea_title), cue_id
+        """, key)
+    return [IdeaCue.model_validate(row) for row in cur.fetchall()]
+
+
+def list_ideas(world_id: str, surface: Surface, work_id: UUID, scene_id: str, *, owner_subject: str | None):
+    with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+        _require_world(cur, world_id, owner_subject)
+        playable_id = _scene_source(conn, world_id, surface, work_id, scene_id)
+        return _idea_cues(cur, (world_id, playable_id, scene_id))
+
+
+def change_idea(world_id: str, surface: Surface, work_id: UUID, scene_id: str, command: IdeaCue | UUID, *,
+                owner_subject: str | None):
+    try:
+        with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+            _require_world(cur, world_id, owner_subject, lock=True)
+            playable_id = _scene_source(conn, world_id, surface, work_id, scene_id)
+            key = world_id, playable_id, scene_id
+            if isinstance(command, IdeaCue):
+                cur.execute("""
+                    INSERT INTO loose_ends.scene_pin (world_id, playable_id, scene_id, cue_id, idea_title, cue)
+                    VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING
+                    """, (*key, command.cue_id, command.title, command.cue))
+                saved = _idea_cues(cur, key)
+                if command not in saved:
+                    raise ApplicationStateConflictError("A different cue already uses this identity.")
+                return saved
+            cur.execute("""
+                DELETE FROM loose_ends.scene_pin WHERE world_id = %s AND playable_id = %s AND scene_id = %s
+                AND cue_id = %s AND thread_id IS NULL
+                """, (*key, command))
+            return _idea_cues(cur, key)
+    except (LockNotAvailable, ObjectNotInPrerequisiteState) as exc:
+        raise ApplicationStateConflictError("This World is being changed. Reopen it before pinning.") from exc
+
+
 def review_adventure_pins(conn, world_id: str, document_id: UUID) -> tuple[int, str]:
     """Read the consent stamp while the caller holds the Adventure row lock."""
     count, digest = conn.execute("""
-        SELECT count(*), sha256(string_agg(pg_catalog.record_send(pin.*), ''::bytea ORDER BY scene_id, thread_id))
+        SELECT count(*), sha256(string_agg(pg_catalog.record_send(pin.*), ''::bytea ORDER BY scene_id, thread_id, cue_id))
         FROM loose_ends.scene_pin pin WHERE world_id = %s AND playable_id = %s
         """, (world_id, document_id)).fetchone()
     return count, digest.hex() if digest else ""
