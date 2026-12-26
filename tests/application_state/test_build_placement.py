@@ -112,6 +112,24 @@ def test_world_reservation_retains_only_chosen_location(captured_page, target):
     identity = dict(turn_id=proof.turn_id, attempt=1, idempotency_key=editor.idempotency_key,
                     conversation_id=editor.conversation_id)
     work = saved.writer_work(execution, dialogue=(), **identity)
+    assert "placement_format" not in saved.model_dump()
+    if target == "caret":
+        fresh = BuildPlacement(opening, editor, question=intent.message, title="Shores", dialogue=(),
+                               explicit_caret=True)
+        explicit = dict(votes, target="explicit_caret", scope="unresolved", scope0="include")
+        assert fresh.resolve(explicit) == "caret"
+        assert fresh.resolve(dict(explicit, scope="named")) is None
+        assert fresh.resolve(dict(explicit, target="caret")) is None
+        with pytest.raises(ValueError, match="offered"):
+            location.resolve(explicit)
+        record = saved.model_dump()
+        record.update(placement_format="explicit_caret_v1", answers=explicit,
+                      arguments_sha256=argument_digest(fresh, editor, explicit))
+        current = BuildReservation.model_validate(record)
+        assert current.writer_work(execution, dialogue=(), **identity) == work
+        assert current.reservation(execution).basis == editor.basis
+        with pytest.raises(ValueError, match="offered"):
+            current.model_copy(update={"placement_format": None}).resolve(execution)
     assert "history_format" not in saved.model_dump()
     history = [dict(role=role, content=f"{i} " + "x"*1250 + " left")
                for i in range(5) for role in ("user", "assistant")]

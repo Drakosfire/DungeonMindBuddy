@@ -20,6 +20,7 @@ from . import plan_document_edit, scene_document
 from .document_receipt import Change, PlanVersion, Version, prove_restored, verify_undo
 
 if TYPE_CHECKING:
+    from .document_caret import InlineInsert
     from .document_destination import LiteralAppend
     from .conversation_objective import Dispatch
 
@@ -42,6 +43,7 @@ class Write:
     campaign_token: str | None = None
     literal: "LiteralAppend | None" = None
     card: scene_document.Insert | scene_document.Move | None = None
+    caret: "InlineInsert | None" = None
 
 
 def verified_change(turn):
@@ -186,6 +188,9 @@ def commit(conn, turn, command, subject, reply):
             or command.dispatch.capability != (WRITE if creating else EDIT) or reply != answer(target.title, created=creating)):
         raise Conflict("Document lost its original conversation or reply")
     conn.execute("SET LOCAL lock_timeout = '500ms'")
+    if command.caret is not None and (not isinstance(target, Version) or command.selector != "caret"
+            or command.literal is not None or command.presentation is not None):
+        raise Conflict("Incompatible Build caret target")
     if isinstance(target, PlanVersion):
         if (command.campaign_token or command.literal or command.presentation is not None
                 or command.card is None):
@@ -216,9 +221,17 @@ def commit(conn, turn, command, subject, reply):
         _authorize(command.principal, turn.world_id, actor)
     else:
         from .document_destination import campaign, locate
-        if (locate(conn, turn, actor, command.observed, selector=command.selector,
-                   literal=command.literal) != (command.selector, target)
-                or campaign(conn, target) != command.campaign_token):
+        if command.caret is not None:
+            _authorize(command.principal, turn.world_id, actor)
+            located = Version.locked(conn, turn.world_id, target.document_id)
+            source, _ = located.history(conn)
+            if (located != target or command.caret.apply(turn, located, command.pointer_revision,
+                                                       source.markdown) != command.markdown):
+                raise Conflict("Build caret insertion changed")
+        elif locate(conn, turn, actor, command.observed, selector=command.selector,
+                    literal=command.literal) != (command.selector, target):
+            raise Conflict("The selected document has changed")
+        if campaign(conn, target) != command.campaign_token:
             raise Conflict("The selected document has changed")
         _authorize(command.principal, turn.world_id, actor)
         source, layout = target.history(conn)

@@ -1,0 +1,76 @@
+"""A private Build capture authorizes one exact inline splice, never a page rewrite."""
+from dataclasses import dataclass
+import json
+
+from application_state.build_proposal.prose_catalog import freeze_build_prose_catalog, resolve_draft_caret
+from application_state.build_proposal.types import BuildWriteCapability
+from application_state.content.page_presentation import leading_yaml
+from application_state.content.types import sha256_utf8
+from application_state.errors import ApplicationStateConflictError as Conflict
+from .plan_authoring import strict_json
+from .plan_slot_layout import prose_editor_node_size
+from .types import WorldQuestionIntentV1, submitted_turn_intent_fingerprint_v2
+
+
+@dataclass(frozen=True)
+class InlineInsert:
+    intent: WorldQuestionIntentV1
+    editor: BuildWriteCapability
+    text: str
+
+    def apply(self, turn, page, pointer_revision, markdown):
+        intent = self.intent
+        capture = self.editor
+        basis = capture.basis
+        if (not isinstance(intent, WorldQuestionIntentV1) or intent.surface_id != "build"
+                or intent.world_id != turn.world_id or not intent.origin_work or intent.origin_work.text_selection
+                or intent.working_text or intent.client_work_state != "none"
+                or submitted_turn_intent_fingerprint_v2(intent) != turn.submitted_intent_fingerprint_v2
+                or capture.conversation_id != turn.conversation_id or capture.idempotency_key != turn.idempotency_key
+                or capture.expected_pointer_revision != pointer_revision):
+            raise Conflict("Caret belongs to another Send")
+        # tiptapJsonToSemanticMarkdown emits a final LF even when the saved
+        # Page ends at its last character. Only that suffix leaves all inline
+        # positions identical. Never normalize the bytes sent to the journal.
+        pin = intent.origin_work.work
+        draft = capture.draft_markdown
+        same_body = draft == markdown or (not markdown.endswith(("\n", "\r")) and draft == markdown + "\n")
+        if (turn.world_id != page.world_id or page.presentation_sha256 is not None
+                or (pin.object_id, pin.expected_revision, pin.expected_content_sha256)
+                != (str(page.document_id), page.object_revision, page.content_sha256)
+                or (basis.world_id, basis.document_id, basis.registry_revision, basis.content_sha256)
+                != (page.world_id, pin.object_id, pin.expected_revision, pin.expected_content_sha256)
+                or not capture.boundary_editor_json or not same_body
+                or page.content_sha256 != sha256_utf8(markdown) or leading_yaml(markdown)):
+            raise Conflict("Caret requires the exact saved Build draft")
+        if not self.text.strip() or any(c in self.text for c in "\0\r\n"):
+            raise Conflict("Expected a single inline insertion")
+        try:
+            return self._splice(markdown)
+        except ValueError as exc:
+            raise Conflict("Insertion would change the Markdown structure") from exc
+
+    def _splice(self, markdown):
+        basis = self.editor.basis
+        editor = self.editor.boundary_editor_json
+        at = resolve_draft_caret(basis, editor, self.editor.draft_markdown).byte_offset
+        raw = markdown.encode()
+        updated = (raw[:at] + self.text.encode() + raw[at:]).decode()
+        # Match the entire new Markdown against the expected editor tree.
+        # A heading, link or delimiter can otherwise reinterpret adjacent text.
+        doc = strict_json(editor)
+        position = 0
+        for block in doc["content"]:
+            end = position + prose_editor_node_size(block)
+            if position < basis.caret < end:
+                text = "".join(node["text"] for node in block["content"]).encode("utf-16-le")
+                split = 2 * (basis.caret - position - 1)
+                literal = text[:split].decode("utf-16-le") + self.text + text[split:].decode("utf-16-le")
+                block["content"] = [{"type": "text", "text": literal}]
+                break
+            position = end
+        expected = json.dumps(doc, ensure_ascii=False)
+        freeze_build_prose_catalog(basis.model_copy(update={
+            "editor_sha256": sha256_utf8(expected), "draft_sha256": sha256_utf8(updated),
+        }), expected, updated)
+        return updated
