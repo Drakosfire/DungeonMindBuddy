@@ -657,3 +657,11 @@ it('keeps a granted sense through reload and expires on the source cycle',()=>{
   expect(atAnchor.effects!.active[0].sense).toMatchObject({feet:150,awaiting_source:true});
   expect(step(atAnchor).effects!.active).toHaveLength(0);
 });
+it('keeps a concentrating roll grant through reload and expires on the source cycle',()=>{
+  const grant:OngoingEffect={...focus,id:'vision',source_id:'wolf',concentration:true,summon_ids:[],target_ids:['target'],
+    roll_grant:{action:'vision',program:'b'.repeat(64),remaining_cycles:1,awaiting_source:false}};
+  const cast=beginEffect(step(encounter()),grant);
+  const atAnchor=checkpoint(JSON.parse(JSON.stringify(step(step(cast)))));
+  expect(atAnchor.effects!.active[0].roll_grant).toMatchObject({awaiting_source:true});
+  expect(step(atAnchor).effects!.active).toHaveLength(0);
+});
