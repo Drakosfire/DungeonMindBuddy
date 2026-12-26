@@ -161,3 +161,32 @@ The committed starter is at revision 2. The mounted setup checks the
 active page inventory and verifies that the conversation is empty before
 Send. This setup pin enables matched comparisons. The acquisition probes
 remain partial, so a lack of observed reads does not pass the effects check.
+
+## Build targeting · cross-document saved states
+
+Extend PAGE-EDIT-3 with a separate journey. Keep its original selection and
+stale-target controls and scores unchanged. The Session 33 intent cases
+measure routing only. Neither those results nor a successful proposal prove
+that an encounter was saved in the intended section.
+
+The retained 51-page Elderwyld copy includes Session 31 and predates the
+Session 32 recap and Session 33 prep pages. On an isolated restore, reuse
+the Session 32 recap creation and Session 33 saved scaffold requests. Verify
+the recap type, campaign, selected passage and actual destination outline.
+Record setup failures separately. Freeze both document identities and the
+first encounter and section-end boundaries before sending the two requests
+in [build_targeting.py](buddy_benchmark/build_targeting.py). Use equivalent
+clones for serving and candidate. Switch surfaces before the second Send.
+
+Supply ordered immutable root blocks including marks and references from
+independent document reads after insert, move, reload, Undo move and Undo
+insert. Compare all protected documents at each checkpoint. Exclude changing
+revision metadata from content equality and verify revisions and effects in
+the journal separately. Missing snapshots stay unproven. Independently grade
+whether the added span contains one encounter drawn from the highlighted
+source. Never use the model's proposed range as the expected destination.
+
+This score measures saved content only. Require separate evidence for routing,
+selection capture, permissions, actual mutations, visible results, recovery,
+latency and usage before reporting end-to-end delivery. Keep private inputs
+and traces out of the repository.
