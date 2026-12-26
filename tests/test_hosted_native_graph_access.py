@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_native_manual_knowledge import manual_case as manual_case
 import pytest
 from pypdf import PdfWriter
@@ -87,6 +88,7 @@ OPERATIONS = ("graph", "prepare", "confirm", "operations/read")
 # recap_lane substitutes binding for its own test scope; restore the actual
 # function here so the real catalog-to-native binding validator is exercised.
 _REAL_NATIVE_BINDING = explorer_service.native.binding
+_REAL_NATIVE_READ_REPOSITORY = explorer_service.native.read_repository
 
 
 class _OfflineClient:
@@ -775,20 +777,27 @@ def test_graph_open_refuses_world_removal_before_native_access(hosted, monkeypat
     assert hosted.records["managed"].native_graph_binding == reserved
 
 
-def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, application_state_dsn):
+@pytest.fixture
+def record_graph_repo(native_core_dsn):
+    from dungeonmind.infrastructure.postgres import PostgresNativeSourceEvidenceRepository
+    from dungeonmind.infrastructure.postgres.database import PostgresDatabase
+
+    return PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+
+
+def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, application_state_dsn, record_graph_repo, native_core_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
-    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
 
     x = hosted
     reserved = NativeGraphProvisioningRecord(
         native_world_id="world:" + "a" * 32, provisioning_id="provision:" + "b" * 32,
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
-    repository = InMemoryNativeSourceEvidenceRepository()
-    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
+    repository = record_graph_repo
     monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
-    monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: repository)
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", native_core_dsn)
+    monkeypatch.setattr(explorer_service.native, "read_repository", _REAL_NATIVE_READ_REPOSITORY)
 
     def check_exclusion():
         import psycopg
@@ -839,7 +848,7 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, appl
     }
     prepared = x.client.post("prepare", json=request)
     assert prepared.status_code == 200, prepared.text
-    assert prepared.json()["status"] == "prepared"
+    assert prepared.json()["status"] == "prepared", prepared.text
     operation = {key: request[key] for key in ("managed_world_id", "operation_id")}
     committed = x.client.post("confirm", json=operation)
     assert committed.status_code == 200, committed.text
@@ -861,26 +870,30 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, appl
                   "target_id": bridge_id, "predicate": "located_in"}
     prepared = x.client.post("prepare", json=connection)
     assert prepared.status_code == 200, prepared.text
-    assert prepared.json()["status"] == "prepared"
+    assert prepared.json()["status"] == "prepared", prepared.text
     result = x.client.post("confirm", json={key: connection[key] for key in ("managed_world_id", "operation_id")})
     assert result.status_code == 200, result.text
     reopened = x.client.post("graph", json={"managed_world_id": "managed"})
     assert any(edge["source_id"] == person_id and edge["target_id"] == bridge_id
                for edge in reopened.json()["graph"]["edges"])
+    # A replay from the reservation cannot activate an already populated graph.
+    populated = repository.get_head(reserved.native_world_id)
+    x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    assert x.client.request("POST", path).status_code == 503
+    assert x.records["managed"].native_graph_binding == reserved
+    assert repository.get_head(reserved.native_world_id) == populated
 
 
-def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch, application_state_dsn):
+def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch, application_state_dsn, record_graph_repo):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
-    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
 
     x = hosted
     reserved = NativeGraphProvisioningRecord(
         native_world_id="world:" + "c" * 32, provisioning_id="provision:" + "d" * 32,
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
-    repository = InMemoryNativeSourceEvidenceRepository()
-    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
+    repository = record_graph_repo
     monkeypatch.setattr(source, "_repository", lambda: repository)
     original = source._ensure_native_source_space
     def revoke_after_genesis(*args, **kwargs):
@@ -903,10 +916,9 @@ def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activatio
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch, application_state_dsn):
+def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch, application_state_dsn, record_graph_repo):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
-    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
     from dungeonmind.application.vnext import initialize_empty_knowledge_space
     from datetime import datetime, UTC
 
@@ -915,9 +927,9 @@ def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch, appl
         native_world_id="world:" + "e" * 32, provisioning_id="provision:" + "f" * 32,
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
-    repository = InMemoryNativeSourceEvidenceRepository()
+    repository = record_graph_repo
     domain, profile = source._genesis_descriptors()
-    initialize_empty_knowledge_space(repository=repository, space_id=reserved.native_world_id,
+    initialize_empty_knowledge_space(repository=source._genesis_repository(repository), space_id=reserved.native_world_id,
         initialization_id="unrelated-genesis", created_at=datetime(2026, 11, 10, tzinfo=UTC),
         domain_contract=domain, semantic_profile=profile)
     head = repository.get_head(reserved.native_world_id)
@@ -928,13 +940,12 @@ def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch, appl
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, application_state_dsn):
+def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, application_state_dsn, record_graph_repo):
     from hashlib import sha256
     from datetime import datetime, UTC
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
-    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
-    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
     from graph_memory.vnext.domain_runtime import GM_LABEL
 
@@ -943,15 +954,13 @@ def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, app
         native_world_id="world:" + "1" * 32, provisioning_id="provision:" + "2" * 32,
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
-    repository = InMemoryNativeSourceEvidenceRepository()
-    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
+    repository = record_graph_repo
     monkeypatch.setattr(source, "_repository", lambda: repository)
     source._ensure_native_source_space(repository, "managed", reserved.native_world_id)
     text = "A lantern lights the bridge."
     body_digest = sha256(text.encode()).hexdigest()
     domain, profile = source._genesis_descriptors()
-    receipt = publish_native_text_source_evidence(repository=repository, domain_contract=domain,
-        semantic_profile=profile, request=NativeTextSourceAdmissionV1(
+    command = RecordSourceCommand(NativeTextSourceAdmissionV1(
             space_id=reserved.native_world_id, admission_id="source-test",
             expected_parent_revision_id=repository.get_head(reserved.native_world_id).head_revision_id,
             created_at=datetime(2026, 11, 10, tzinfo=UTC), body_text=text,
@@ -960,7 +969,11 @@ def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, app
             origin={"namespace": "dungeonbuddy.source", "object_id": "page", "revision_id": "sha256:" + body_digest},
             spans=[dict(client_ref="span:test", evidence_role="support", start_byte=0, end_byte=len(text.encode()),
                         expected_slice_sha256=body_digest)],
-        ))
+    ), domain, profile, lambda *_: True)
+    intent = command.prepare(repository._database)
+    command.dispatch(repository._database, intent)
+    receipt = command.read(repository._database, intent)
+    assert receipt is not None
     head = repository.get_head(reserved.native_world_id)
     def save(record, *, expected_revision):
         x.records[record.world_id] = record
@@ -970,56 +983,20 @@ def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, app
     result = x.client.request("POST", path)
     assert result.status_code == 200, result.text
     assert repository.get_head(reserved.native_world_id) == head
-    assert repository.get_revision(reserved.native_world_id, receipt.published_revision_id) is not None
+    assert head.head_revision_id == receipt.publication_receipt.published_revision_id
+    assert command.read(repository._database, intent) == receipt
 
 
-def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypatch, application_state_dsn):
-    from datetime import datetime, UTC
+def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch, application_state_dsn, record_graph_repo):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
-    from dungeonmind.application.vnext.materialization import encode_native_graph_payload
-    from dungeonmind.contracts.vnext import Entity
-    from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
-    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
-
-    x = hosted
-    reserved = NativeGraphProvisioningRecord(
-        native_world_id="world:" + "3" * 32, provisioning_id="provision:" + "4" * 32,
-    )
-    x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
-    repository = InMemoryNativeSourceEvidenceRepository()
-    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
-    monkeypatch.setattr(source, "_repository", lambda: repository)
-    source._ensure_native_source_space(repository, "managed", reserved.native_world_id)
-    root = repository.get_revision(reserved.native_world_id, repository.get_head(reserved.native_world_id).head_revision_id)
-    repository.publish_revision(PublishKnowledgeRevisionCommand(
-        space_id=reserved.native_world_id, parent_revision_id=root.revision.revision_id,
-        expected_parent_revision_id=root.revision.revision_id, operation_ids=["semantic-successor"],
-        graph_schema=root.revision.graph_schema,
-        graph_payload=encode_native_graph_payload(entities={"ent:unreviewed": Entity(entity_id="ent:unreviewed")},
-                                                 assertions={}, aliases={}, evidence={}),
-        domain_contract_ref=root.revision.domain_contract_ref,
-        semantic_profile_ref=root.revision.semantic_profile_ref, created_at=datetime(2026, 11, 10, tzinfo=UTC),
-    ))
-    head = repository.get_head(reserved.native_world_id)
-    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
-    assert x.client.request("POST", path).status_code == 503
-    assert x.records["managed"].native_graph_binding == reserved
-    assert repository.get_head(reserved.native_world_id) == head
-
-
-def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch, application_state_dsn):
-    from application_state.world_catalog.types import NativeGraphProvisioningRecord
-    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
-    from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
 
     x = hosted
     reserved = NativeGraphProvisioningRecord(
         native_world_id="world:" + "5" * 32, provisioning_id="provision:" + "6" * 32,
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
-    repository = InMemoryNativeSourceEvidenceRepository()
-    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
+    repository = record_graph_repo
     monkeypatch.setattr(source, "_repository", lambda: repository)
     original = source._ensure_native_source_space
     def change_reservation(*args, **kwargs):

@@ -111,12 +111,12 @@ def _check_reserved_parent(world_id, repo, revision_id, check):
     initial = get_world_container(world_id)
     if initial.native_graph_binding.status != "provisioning":
         return
+    if revision_id is None:
+        raise ApplicationStateConflictError("Convert the reserved World to records before saving an Event.")
     try:
-        receipt = _record_initialization(repo, initial, revision_id, check)
+        _record_initialization(repo, initial, revision_id, check)
     except WorldGraphBindingError as exc:
         raise ApplicationStateConflictError("Verify the reserved World before saving another Event.") from exc
-    if receipt is None:
-        raise ApplicationStateConflictError("Storage changed during Event review.")
 
 
 def _finish_binding(world_id, identity, repo, revision_id, check):
@@ -144,13 +144,13 @@ def prepare(world_id, draft, principal, *, authorize_write):
     publication_id = _publication_id(draft)
     check = _check_binding(world_id, identity, authorize_write)
     head = records.current(repo, space, check)
+    _check_reserved_parent(world_id, repo, head.revision_id if head is not None else None, check)
     prior = (records.existing(repo, head, publication_id, "event", check) if head is not None
              else get_prospective_publication(space, publication_id, repository=repo))
     if prior is not None:
         raise ApplicationStateConflictError("This Event operation is already published. Retry its confirmation.")
     now = datetime.now(UTC)
     if head is not None:
-        _check_reserved_parent(world_id, repo, head.revision_id, check)
         head, evidence_ids, regions = records.register(repo, bound, head, (draft.region,), now, check)
         change = _intent(space, draft, evidence_ids[0],
                          audience_schema=head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
@@ -247,6 +247,8 @@ def confirm(world_id, request, principal, *, authorize_write):
             "evidence_ref_id": evidence_id,
             "replayed": replayed,
         }
+    if head is None:
+        _check_reserved_parent(world_id, repo, None, check)
     prior = (records.existing(repo, head, publication_id, "event", check) if head is not None
              else get_prospective_publication(space, publication_id, repository=repo))
     if prior is not None:
