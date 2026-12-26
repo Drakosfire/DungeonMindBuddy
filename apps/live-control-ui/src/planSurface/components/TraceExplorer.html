@@ -511,7 +511,21 @@ function showPageChoice(box,doc,edit){
  })
 }
 function showEditReceipt(box){
+ if(Object.hasOwn(trace,'terminal_status')&&trace.terminal_status!=='completed')return
  const doc=bundle.benchmark_saved_document
+ const saved=trace.exchange?.saved_document
+ if(saved!=null){
+  if(trace.terminal_status!=='completed'||!trace.turn_id||trace.turn_id!==saved.turn_id||
+     !saved.document_id||!saved.work_revision_id||typeof saved.title!=='string'||typeof saved.change?.after!=='string')return
+  element(box,'h3','Saved document · '+saved.title)
+  element(box,'p',(saved.change.before??'Created')+' → '+saved.change.after)
+  if(saved.change.undo)element(box,'strong','Undone before this export.')
+  if(doc?.turn_id===saved.turn_id&&doc.document_id===saved.document_id&&
+     doc.work_revision_id===saved.work_revision_id&&typeof bundle.benchmark_diff==='string')
+   detail(box,'Saved changes',bundle.benchmark_diff,true)
+  detail(box,'Save record',saved)
+  return
+ }
  if(!obj(doc)||!trace.turn_id||trace.turn_id!==doc.turn_id||!doc.work_revision_id||typeof doc.title!=='string')return
  element(box,'h3','Saved document · '+doc.title)
  if(typeof doc.change?.before==='string'&&typeof doc.change.after==='string')element(box,'p',doc.change.before+' → '+doc.change.after)
@@ -860,6 +874,7 @@ function render(){
   for(const s of (mode==='Step through'?steps:allSteps))if(mode==='Full flow'||(mode==='Step through'&&s===steps[index])||s.group===groups[mode]||(['History','Performance','Models'].includes(mode)&&s.group==='preparation')||(s.route&&['Decisions','Tools & effects'].includes(mode))||(mode==='Decisions'&&s.routing))renderStep(s,mode)
   if(mode==='Evidence')detail($('display'),'Resolved historical passages',bundle.historical_passages??[],true)
   if(mode==='Tools & effects'||mode==='Full flow'){
+   if(mode==='Tools & effects')showEditReceipt($('display'))
    detail($('display'),'Application decisions',trace.decision_actions??[],true)
    if(bundle.schema==='buddy_operation_trace_v1')detail($('display'),bundle.outcome,bundle.result,true)
    else detail($('display'),'Recorded reply',trace.exchange?.assistant_text??'Unavailable',true)
