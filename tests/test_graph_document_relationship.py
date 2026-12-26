@@ -270,7 +270,10 @@ def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mo
         from tests.test_record_statement_write import convert_lane
 
         repo = native._GraphRepository(PostgresDatabase(request.getfixturevalue("native_core_dsn")))
-        monkeypatch.setattr(source, "_source_world_binding", lambda *_: case.binding)
+        from apps.live_control_server.services.managed_world_graph_projection import ManagedWorldSourceIdentity
+
+        identity = ManagedWorldSourceIdentity(**vars(case.binding), source_root_relpath="sources")
+        monkeypatch.setattr(source, "_source_world_binding", lambda *_: identity)
     domain, profile = source._genesis_descriptors()
     from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_custom_predicate_profile
     profile = dungeonbuddy_dnd5e_custom_predicate_profile()
