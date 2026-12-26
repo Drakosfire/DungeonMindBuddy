@@ -2912,13 +2912,15 @@ def test_adventure_card_writer_existing_fields(chat, mode):
     assert service.snapshot_plan(key).markdown == start
 
 
-@pytest.mark.parametrize("mode", ["duplicate_path", "title", "body"])
+@pytest.mark.parametrize("mode", ["duplicate_path", "title", "body", "substring"])
 def test_adventure_card_writer_ambiguous(chat, mode):
     from application_state.content import service
     plan = service.create_world_plan(title="Harbor Prep", world_id=WORLD)
     key = str(plan.work_object_id)
     start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
              "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+    if mode == "substring":
+        start = start.replace("### Gate", "### Harbor Preppers Gate")
     if mode == "duplicate_path":
         start += "\n\n" + start.replace("beat:coast", "beat:bay").replace("scene:gate", "scene:arch")
     service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
@@ -2927,6 +2929,9 @@ def test_adventure_card_writer_ambiguous(chat, mode):
     chat.edit = dict(destination="adventure", position="card2", target="named", title="Harbor Prep",
                      operation="rename_card", first_id=None, last_id=None, replacement="", card_title="Arch")
     question = "Rename Gate under Coast in the Harbor Prep adventure to Arch."
+    if mode == "substring":
+        chat.edit.update(card_title="Harbor Prep")
+        question = "Rename Harbor Preppers Gate to ‘Harbor Prep’."
     if mode == "title":
         chat.edit.update(card_title="Return to Harbor Prep")
         question = "Rename Gate to ‘Return to Harbor Prep’."
