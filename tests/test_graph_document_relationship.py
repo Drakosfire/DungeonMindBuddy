@@ -451,11 +451,55 @@ def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mo
     assert retry.status_code == 200, retry.text
     assert retry.json() == receipt.json()
     assert repo.get_head(space).head_revision_id == identifier
+    assert repo.open_native_source_view(space).epoch == epoch + 1
     if storage == "record":
         duplicate = post(f"{prefix}/native-prepare", json={"review": review, "operation_id": str(uuid4())})
         assert duplicate.status_code == 409, duplicate.text
         assert duplicate.json()["detail"]["code"] == "relationship_review_invalid"
-    assert repo.open_native_source_view(space).epoch == epoch + 1
+        if not hosted_mode:
+            _reuse_endpoint(post, prefix, review, repo, space)
+
+
+def _reuse_endpoint(post, prefix, review, repo, space):
+    from copy import deepcopy
+
+    def entities():
+        with repo.record_database.transaction() as conn:
+            return {row["name"]: row["entity"] for row in conn.execute(
+                """SELECT body->>'subject_entity_id' AS entity, body#>>'{value,value}' AS name
+                   FROM dungeonmind.knowledge_record_versions
+                   WHERE space_id=%s AND kind='assertions' AND end_at IS NULL
+                     AND body->>'predicate'='dnd5e:name'""", (space,),
+            )}
+
+    before = entities()
+    change = deepcopy(review)
+    change["source"]["node_id"] = before["Brin"]
+    change["quote"] = "Brin owns"
+    change["target"]["label"] = "Forge"
+
+    def preview():
+        return post(f"{prefix}/native-prepare", json={"review": change, "operation_id": str(uuid4())})
+
+    for field, other in (("kind", "location"), ("label", "Incorrect")):
+        change["source"][field] = other
+        refusal = preview()
+        assert refusal.status_code == 409 and refusal.json()["detail"]["code"] == "relationship_review_invalid"
+        change["source"][field] = review["source"][field]
+    prepared = preview()
+    assert prepared.status_code == 200, prepared.text
+    packet = {"review": change, **prepared.json()}
+    committed = post(f"{prefix}/native-confirm", json=packet)
+    assert committed.status_code == 200, committed.text
+    assert post(f"{prefix}/native-confirm", json=packet).json() == committed.json()
+    after = entities()
+    assert set(after) == {"Brin", "Shop", "Forge"} and before.items() <= after.items()
+    with repo.record_database.transaction() as conn:
+        count = conn.execute(
+            """SELECT count(*) AS n FROM dungeonmind.knowledge_record_versions
+               WHERE space_id=%s AND kind='entities' AND end_at IS NULL""", (space,),
+        ).fetchone()
+    assert count["n"] == 3
 
 
 
