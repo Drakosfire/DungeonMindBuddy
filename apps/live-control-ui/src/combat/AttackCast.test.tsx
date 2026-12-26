@@ -559,3 +559,16 @@ it('asks for a tied origin ability and resubmits the reviewed choice',async()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Charisma'}));
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({occurrence:'row',origin_ability:'Charisma'}));
 });
+it('reviews manual labels for just this cast',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const actor=playerActor({pc_id:'pc',revision:1,operation_id:crypto.randomUUID(),created_at:'',
+    digest:'b'.repeat(64),sheet:fromFields([{CharacterName:'Test','CLASS  LEVEL':'Ranger 6'}])},'w');
+  const send=vi.fn().mockResolvedValueOnce({status:'review',labels:['Ward'],token:'opaque'})
+    .mockResolvedValue({status:'hold',reason:'test'});
+  render(<AttackCast state="review" inspecting name="Fire Bolt" actor={actor} occurrence="row" version="reading"
+    casting={{key:'source',send}} close={()=>{}} draft={{entities:[actor]} as CombatEncounterDraft}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Check Fire Bolt'}));
+  fireEvent.click(await screen.findByRole('button',{name:'No effect on this cast'}));
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({occurrence:'row',label_review:'opaque'}));
+});
