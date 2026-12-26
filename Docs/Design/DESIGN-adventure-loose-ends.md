@@ -22,6 +22,21 @@ decision and wording, carries forward the source's evidence, and links to the
 source history. A merged record stays readable from its history link and from
 the Merged status filter.
 
+## Private card cues
+
+On a saved Adventure card in Prep, open **Loose end cues** and pin a record.
+Add an optional reminder for this card. In Run, the same cue appears on the
+card from the session's admitted Adventure. A cue belongs to the card's stable
+identity and is private to the GM. Use the remove button on the cue to unpin it.
+
+The cue and the thread's tracking status have separate lifecycles. Closing a
+record keeps its cue available on the card. Removing a cue keeps the ledger
+record and its decision history available. The
+[scene-pin check](../../tests/application_state/test_loose_end_scene_pins_http.py)
+covers both surfaces and verifies that a card with the same ID in another
+Adventure has its own cues. The permanent deletion preview counts the
+Adventure's cues and requires another review after a cue changes.
+
 ## Authority and verification
 
 [Buddy application state](../../src/application_state/README.md) owns the
@@ -43,8 +58,8 @@ to verify Adventure entry, reload, and keyboard and narrow layouts.
 
 ## Delivery
 
-Manual tracking establishes the records and decisions. Private scene cues
-follow in Prep and Run. Ordered, cutoff-bound historical discovery supplies
+Manual tracking and private card cues establish Buddy's GM workflow.
+Ordered, cutoff-bound historical discovery supplies
 revision-pinned evidence. Contextual opportunities use that evidence and the
 scene in view. Saved recap reconciliation reuses the historical evidence
 pipeline and presents changes for GM review.

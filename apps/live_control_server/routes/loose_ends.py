@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, HTTPException, Path, Request, Response
 
 from application_state.errors import ApplicationStateError
-from application_state.loose_ends import service
+from application_state.loose_ends import scene_pins, service
 from application_state.loose_ends.types import Command, Detail, Thread
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
@@ -16,6 +16,8 @@ from apps.live_control_server.services.hosted_native_graph_access import (
 
 LOOSE_ENDS_PATH = "/api/live/worlds/{world_id}/loose-ends"
 LOOSE_END_PATH = LOOSE_ENDS_PATH + "/{thread_id}"
+SCENE_PINS_SUFFIX = "/scene-pins/{surface}/{work_id}/{scene_id}"
+SCENE_PINS_PATH = LOOSE_ENDS_PATH + SCENE_PINS_SUFFIX
 router = APIRouter(prefix=LOOSE_ENDS_PATH, tags=["loose ends"])
 
 WorldId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,62}$")]
@@ -55,3 +57,22 @@ def read_loose_end(world_id: WorldId, thread_id: UUID, request: Request, respons
 @router.post("", response_model=Detail)
 def change_loose_end(world_id: WorldId, body: Annotated[Command, Body()], request: Request, response: Response):
     return _call(request, response, world_id, service.apply_command, body, write=True)
+
+
+SceneId = Annotated[str, Path(pattern=scene_pins.SCENE_PATTERN)]
+
+
+@router.get(SCENE_PINS_SUFFIX, response_model=list[scene_pins.ScenePin])
+def list_scene_pins(
+    world_id: WorldId, surface: scene_pins.Surface, work_id: UUID, scene_id: SceneId,
+    request: Request, response: Response,
+):
+    return _call(request, response, world_id, scene_pins.list_pins, surface, work_id, scene_id)
+
+
+@router.post(SCENE_PINS_SUFFIX, response_model=list[scene_pins.ScenePin])
+def change_scene_pin(
+    world_id: WorldId, surface: scene_pins.Surface, work_id: UUID, scene_id: SceneId,
+    body: scene_pins.PinCommand, request: Request, response: Response,
+):
+    return _call(request, response, world_id, scene_pins.change_pin, surface, work_id, scene_id, body)
