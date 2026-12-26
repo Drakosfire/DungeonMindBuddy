@@ -43,6 +43,10 @@ def assess_target_states(*, before, source, target, first, end, snapshots, one_e
         size = len(body) - len(original)
         added = body[end:end + size]
         checks["insert"] = size > 0 and body == original[:end] + added + original[end:]
-        if checks["insert"] and moved is not None:
-            checks["move"] = moved.get(target) == original[:first] + added + original[first:]
+        if checks["insert"]:
+            expected = original[:first] + added + original[first:]
+            if moved is not None:
+                checks["move"] = moved.get(target) == expected
+            if reopened is not None and reopened.get(target) != expected:
+                checks["reload"] = False
     return _assessment(checks)
