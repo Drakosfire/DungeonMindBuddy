@@ -596,3 +596,27 @@ def test_conversation_drafts_reverse_target_only(application_state_dsn):
         assert latest.revision == 10 and text == "New"
         with pytest.raises(ApplicationStateConflictError, match="Missing intervening"):
             edits.reverse(conn, second.model_copy(update={"after": latest}), [])
+
+
+@pytest.mark.parametrize("original", ["", " \n\t "])
+def test_undo_restores_blank_draft_exactly(application_state_dsn, original):
+    from application_state.agent_conversation import draft_document_edit as edits
+
+    service = AgentConversationService()
+    world = "turn-world"
+    conversation = _new(service, world, expected_revision=0).conversation_id
+    scope = _finish_draft(service, world, conversation, "Answer", 1)
+    address = conversation_drafts.DraftAddress(**scope, draft_number=2)
+    with connect(application_state_dsn) as conn:
+        conversation_drafts.create_drafts(conn, **scope, passages=["First", "Second"])
+    service.edit_conversation_draft(**scope, expected_revision=2, draft_number=2, markdown=original)
+    with connect(application_state_dsn) as conn:
+        base, _ = address.read(conn)
+        saved = edits.apply(conn, base, markdown="New scene", turn_id=uuid4(),
+                            conversation_id=conversation, actor_key="gm")
+        with pytest.raises(ApplicationStateConflictError, match="visible"):
+            edits.apply(conn, saved.after, markdown=original, turn_id=uuid4(),
+                        conversation_id=conversation, actor_key="gm")
+        edits.reverse(conn, saved, [])
+    assert service.open_conversation_draft(**scope, draft_number=2) == dict(revision=5, markdown=original)
+    assert service.open_conversation_draft(**scope, draft_number=1) == dict(revision=1, markdown="First")
