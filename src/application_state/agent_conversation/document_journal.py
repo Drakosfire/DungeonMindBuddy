@@ -42,7 +42,7 @@ class Write:
     observed: UUID | None = None
     campaign_token: str | None = None
     literal: "LiteralAppend | None" = None
-    card: scene_document.Insert | scene_document.Move | None = None
+    card: scene_document.Insert | scene_document.Move | scene_document.FieldEdit | None = None
     caret: "InlineInsert | None" = None
 
 

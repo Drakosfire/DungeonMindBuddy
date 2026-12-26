@@ -2870,3 +2870,41 @@ def test_paragraph_destination_requires_independent_proof(chat, mode):
     reply = chat.post("workspace", "Under Inland" if previous else instruction, previous=previous)
     assert "paragraph2" in chat.input["document"]["paragraphs"]
     assert not reply.get("saved_document") and chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["same_title", "stale", "wrong_card"])
+def test_adventure_card_writer_existing_fields(chat, mode):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+    key = str(plan.work_object_id)
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:bay -->\n### Bay\n\nA closed gate.")
+    service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card2", card_title="Arch", target="named",
+                     title="Mirathorn", operation="rename_card", first_id=None, last_id=None, replacement="")
+    saved = chat.post("build", "In Mirathorn Adventure rename Gate under Coast to Arch.")
+    assert saved["saved_document"]["plan_scene_id"] == "scene:gate"
+    first = start.replace("### Gate", "### Arch")
+    assert service.snapshot_plan(key).markdown == first
+    chat.edit.update(target="previous", operation="replace_card_body", card_title="", replacement="A gull calls.")
+    if mode == "stale":
+        first += " Peer edit."
+        service.commit_plan(key, first, expected_world_id=WORLD,
+                            expected_revision=service.snapshot_plan(key).work_object.object_revision)
+    if mode == "wrong_card":
+        chat.edit["position"] = "card3"
+    edited = chat.post("workspace", "Replace just its body with A gull calls.", previous=saved)
+    assert chat.read().markdown == OLD
+    if mode != "same_title":
+        assert not edited.get("saved_document")
+        assert service.snapshot_plan(key).markdown == first
+        return
+    assert edited["saved_document"]["plan_scene_id"] == "scene:gate"
+    assert service.snapshot_plan(key).markdown == first.replace("A closed gate.", "A gull calls.", 1)
+    assert chat.exported_document(edited) == edited["saved_document"]
+    chat.undo(edited)
+    assert service.snapshot_plan(key).markdown == first
+    chat.undo(saved)
+    assert service.snapshot_plan(key).markdown == start
