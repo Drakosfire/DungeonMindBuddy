@@ -2069,13 +2069,42 @@ def test_conversation_graph_command_asks_for_a_nonblank_name():
 
 
 @pytest.mark.parametrize("recap_lane", ["source_order_manual"], indirect=True)
-def test_players_recover_exact_graph_identity_after_interrupted_save(explorer, monkeypatch, recap_lane):
+@pytest.mark.parametrize("record_storage", [False, True])
+def test_players_recover_exact_graph_identity_after_interrupted_save(
+    explorer, monkeypatch, recap_lane, request, record_storage,
+):
     import base64
     from io import BytesIO
     from pypdf import PdfWriter
     from apps.live_control_server.routes import players
 
     x = explorer
+    if record_storage:
+        from dungeonmind.application.vnext import initialize_empty_knowledge_space
+        from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+        from tests.test_record_statement_write import convert_lane
+
+        monkeypatch.setenv(
+            "DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL",
+            request.getfixturevalue("native_core_dsn"),
+        )
+        repo = _NATIVE_GRAPH_WRITER()
+        space = x.bound["native_world_id"]
+        root = initialize_empty_knowledge_space(
+            repository=repo, space_id=space, initialization_id="record-players-fixture",
+            created_at=datetime(2026, 10, 31, tzinfo=UTC),
+            domain_contract=x.lane.domain, semantic_profile=x.lane.profile,
+            graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        )
+        convert_lane(repo.record_database, space, root.published_revision_id)
+        monkeypatch.setattr(service.native, "repository", lambda **_: repo)
+        monkeypatch.setattr(service.native, "read_repository", _NATIVE_GRAPH_READER)
+
+        def no_snapshot(*args, **kwargs):
+            pytest.fail("player creation called the snapshot writer")
+
+        monkeypatch.setattr(service, "publish_native_text_source_evidence", no_snapshot)
+        monkeypatch.setattr(service.transport, "runtime", no_snapshot)
     x.app.include_router(players.router)
     monkeypatch.setattr(players, "require_build_pdf_access", lambda *_: x.principal)
     path = "/api/live/worlds/managed/players"
@@ -2089,6 +2118,12 @@ def test_players_recover_exact_graph_identity_after_interrupted_save(explorer, m
                    graph_revision=start["graph"]["revision_id"], operation_id=str(uuid4()), expected=0,
                    sheet=dict(name="Mira", level=5, player="Private label", extraction="manual"),
                    pdf=base64.b64encode(buffer.getvalue()).decode())
+    generic = x.client.post("/api/live/native-graph-explorer/prepare", json={
+        **x.bound, "expected_revision_id": start["graph"]["revision_id"],
+        "operation_id": str(uuid4()), "kind": "create_object",
+        "name": "Mira", "object_kind": "player_character",
+    })
+    assert generic.status_code == 422
     calls = []
 
     def append(scope, **kwargs):
