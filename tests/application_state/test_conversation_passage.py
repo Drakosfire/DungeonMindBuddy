@@ -950,7 +950,7 @@ def test_resume_restored_document(chat, mode):
 
 
 @pytest.mark.parametrize("mode", ["created", "edited", "discussion", "other", "named", "stale",
-                                  "wrong_actor", "later_save", "reversed", "known", "unknown", "archived"])
+                                  "wrong_actor", "later_save", "reversed", "known", "unknown", "nested", "archived"])
 def test_chat_undo_target(chat, mode, monkeypatch):
     from application_state.agent_conversation import document_destination
     monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 1)
@@ -960,14 +960,17 @@ def test_chat_undo_target(chat, mode, monkeypatch):
     from application_state.unit_of_work import unit_of_work
 
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, session_literal=None, background_campaigns=[], campaign=None, markdown=OLD)
-    first = chat.post("workspace", "Create Sundial. " + OLD)
+    created_title = "Mirathorn Prep" if mode == "nested" else "Sundial"
+    chat.creation = dict(mode="compose", title=created_title, kind="lore", session=None, session_literal=None, background_campaigns=[], campaign=None, markdown=OLD)
+    first = chat.post("workspace", f"Create {created_title}. " + OLD)
     latest = first
-    if mode != "created":
+    if mode not in ("created", "nested"):
         chat.vote = "edit_document"
         chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
         latest = chat.post("plan", "Replace dusk with dawn in Mirathorn.", previous=first)
     saved = latest
+    if mode == "nested":
+        latest = chat.discuss(saved, "How would the mood change in Mirathorn Prep?")
     if mode in ("discussion", "other", "stale"):
         latest = chat.discuss(saved, "Why Maelthor?" if mode == "other" else "How would the mood change?")
     if mode == "archived":
@@ -987,7 +990,7 @@ def test_chat_undo_target(chat, mode, monkeypatch):
         target = "named" if title else "previous"
         turn = SimpleNamespace(world_id=WORLD, conversation_id=UUID(first["conversation_id"]),
                                sequence=sequence + 1, user_text=f"Undo {title}." if title else "Undo that.")
-        if mode in ("created", "edited", "discussion", "known"):
+        if mode in ("created", "edited", "discussion", "known", "nested"):
             change = resolve_undo(conn, turn, actor, observed, target=target, title=title)
             assert change.turn_id == UUID(saved["turn_id"])
             assert str(change.after.document_id) == saved["saved_document"]["document_id"]
