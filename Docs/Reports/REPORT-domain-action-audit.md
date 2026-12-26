@@ -164,11 +164,18 @@ On the serving tree 410 frontend and 33 controlled database tests passed. These 
 
 **Signed-in result with one extra selection.** Home requested a page title after a preview request describing birds. Build restored the question. Sending only Riverglass via ordinary chat reached passage comparison directly (trace 9f988711-fc71-4c3e-8e8d-afdc96dbebe1, 1.033 s, one Jev call, 515 input and 41 output tokens, estimated $0.000022). Jev selected mention with confidence 0.19 and assigned original 0.08. The single excerpt persisted after reload. Selecting it produced the exact three-to-seven correction and preserved the location. Only Apply updated Build. Undo restored three through reload. The wording differed from the prior failure, so this verifies continuation without establishing a model-quality gain.
 
-Investigate the redundant single-excerpt choice separately from title routing. The first unsent title also disappeared as Build finished loading. Re-entered once before Send. Reproduce draft loss independently. No Elderwyld benchmark credit.
+The redundant single-excerpt choice was resolved separately in #9170. The first unsent title also disappeared as Build finished loading. Re-entered once before Send. Reproduce draft loss independently. No Elderwyld benchmark credit.
 
 ### Single-paragraph preview after a title reply
 
 Signed-in smoke on #9170 in the isolated test World repeated the #9164 Home request and Riverglass follow-up in Build. The title turn went straight to Luna (254 input, 70 output, 2.888 s trace window). This avoided the earlier Jev comparison and extra user choice. Total flow latency was not compared. The preview survived reload with Three still in the editor. Apply changed it to Seven. Undo reported interruption. Check Undo confirmed restoration and Three persisted after reload. The cause of the interruption remains unknown. Direct writes and competing paragraphs retain comparison. This check adds no Elderwyld benchmark credit.
+
+### Undo and Build draft ownership
+
+[Undo recovery #9173](https://github.com/Drakosfire/DungeonMindBuddy/pull/9173) [shipped as #9174](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51868694746). After an uncertain response Buddy reads the latest active messages once. A matching saved inverse confirms Undo without another write. Missing, older or mismatched records retain manual verification. Signed-in reopening showed Three in the editor and the previous Seven marked Undone. The lost response was simulated in tests. The initial patch and unchanged main had the same 53 history test failures by name. The serving inventory separately lacked a classification for test_previous_recap_contract.py.
+
+[Build loading #9176](https://github.com/Drakosfire/DungeonMindBuddy/pull/9176) reproduced the unsent title disappearing before Send. The hidden starter editor claimed the draft while Build was opening a saved page. Delaying that registration lets the existing pending draft follow the arriving page. Tests kept unrelated starter text separate in both idle and loading states with no automatic Send. Both trees passed ten focused checks and typecheck.
+[Serving #9177](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51869865951) passed signed-in verification in the isolated test World. A browser network change interrupted the initial reload before typing. On a fresh load the same unsent test message was visible during “Opening page…” and after Riverglass appeared. The composer retained focus. The tester cleared only the unsent test text. No message was submitted and the original paragraph remained unchanged.
 
 ### Formatted titles and tied Domain votes
 
