@@ -177,3 +177,18 @@ def test_scene_insert_at_eof_and_move():
 def test_scene_rejects_invalid_parent_or_structure(change):
     with pytest.raises(ValueError):
         _insert(**change).render()
+
+
+def test_scene_range_stops_at_choice():
+    from apps.live_control_server.services.plan_scene_location import outline
+
+    gate = next(c for c in outline(_CARDS) if c.identity == "scene:gate")
+    assert _CARDS[gate.end:].startswith("<!-- dmb-playable-element:v2 kind=choice")
+
+
+@pytest.mark.parametrize("change", [
+    {"title": "#"}, {"prose": "<!-- invisible -->"}, {"prose": "Text\n\n~~~\nopen"},
+])
+def test_scene_rejects_empty_or_unclosed_content_at_eof(change):
+    with pytest.raises(ValueError):
+        _insert(beat="beat:hill", **change).render()

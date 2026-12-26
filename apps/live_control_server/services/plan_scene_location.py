@@ -48,14 +48,17 @@ def outline(source: str) -> tuple[Card, ...]:
             if roots and block.level <= 3:
                 raise ValueError("Unmarked card boundary")
             continue
-        if marker.kind in ("beat", "scene"):
+        if marker.kind in ("beat", "scene", "choice"):
             roots.append((marker.id, codec._heading_text(tokens, block), offsets[marker.line]))
     expected = {b.beat_id for b in plan.beats} | parents.keys()
-    if not expected or {key for key, _, _ in roots} != expected:
+    if not expected or {key for key, _, _ in roots if not key.startswith("choice:")} != expected:
         raise ValueError("Expected matching v2 cards")
     cards = []
     end = beat_end = len(source)
     for key, title, start in reversed(roots):
+        if key.startswith("choice:"):
+            end = start
+            continue
         parent = parents.get(key)
         cards.append(Card(key, title, parent, start, end if parent else beat_end))
         if not parent:
@@ -97,6 +100,15 @@ class SceneInsertion:
             prefix += newline
         prose = self.prose.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
         chunk = f"<!-- dmb-playable-element:v2 kind=scene id={self.scene} -->\n### {self.title}\n\n{prose}\n\n"
+        # Confirm a subsequent card would still parse, including at EOF.
+        tokens = MarkdownIt("commonmark", {"html": True}).parse(chunk + "## Boundary\n")
+        blocks = codec._line_blocks(tokens)
+        if (blocks[1].kind != "heading" or not codec._heading_text(tokens, blocks[1]).strip()
+                or blocks[-1].kind != "heading" or blocks[-1].start != chunk.count("\n")
+                or not any(t.type == "text" and t.content.strip()
+                           for token in tokens if token.map and 2 <= token.map[0] < blocks[-1].start
+                           for t in token.children or [])):
+            raise ValueError("Expected a visible title and prose with a closed body")
         result = prefix + chunk.replace("\n", newline) + suffix
         after = outline(result)
         new = next((c for c in after if c.identity == self.scene), None)
