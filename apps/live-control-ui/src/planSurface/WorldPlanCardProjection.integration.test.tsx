@@ -823,3 +823,13 @@ it("opens the recorded PDF citation from a freshly mounted Plan card", async () 
     read.mockRestore();
   }
 });
+
+it("identifies a missing linked card and clears the notice on deliberate navigation", async () => {
+  const apis = installApiMocks(navigationMarkdown);
+  window.history.replaceState({}, "", `/adventure?world=${worldId}&documentId=${documentId}&card=scene%3Agone&view=cards`);
+  renderPlan();
+  expect(await screen.findByText(/The linked card is unavailable in this draft. Showing/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Show card: Glass Regent" }));
+  expect(screen.queryByText(/The linked card is unavailable/)).toBeNull();
+  expect(apis.commit).not.toHaveBeenCalled();
+});
