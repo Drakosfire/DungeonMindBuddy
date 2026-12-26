@@ -15,6 +15,7 @@ function setup(error: Error, mismatch = "") {
         change:{...change, after:mismatch === "change" ? "Eight" : "Seven",
           undo:mismatch === "missing" ? undefined : {operation_id:"inverse",receipt:"42"}}}}],
   } as api.ActiveConversationMessages);
+  if (mismatch === "failed read") read.mockRejectedValue(Object.assign(new Error(), {status:409}));
   render(<SavedAction world="world" conversation="chat" turn="turn" passage={passage} summary={null}/>);
   fireEvent.click(screen.getByRole("button",{name:"Undo"}));
   return {post,read};
@@ -26,7 +27,7 @@ it("recovers an interrupted Undo from the saved passage without another write",a
   expect(read).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledTimes(1);
 });
-it.each(["conversation","turn","document","change","missing"])("requires matched receipt for %s",async mismatch=>{
+it.each(["conversation","turn","document","change","missing","failed read"])("requires matched receipt for %s",async mismatch=>{
   const {post}=setup(new Error("lost reply"),mismatch);
   expect(await screen.findByRole("button",{name:"Check Undo"})).toBeEnabled();
   expect(post).toHaveBeenCalledTimes(1);

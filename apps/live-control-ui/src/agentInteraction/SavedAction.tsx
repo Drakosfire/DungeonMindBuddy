@@ -42,7 +42,9 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
         if (status && [401, 403, 404, 409].includes(status)) throw error;
         // An interrupted acknowledgement may follow a committed write. Only
         // read history automatically. Another POST requires a user gesture.
-        const history = await readActiveConversationMessages(world, undefined, AbortSignal.timeout(8000));
+        const history = await readActiveConversationMessages(world, undefined, AbortSignal.timeout(8000))
+          .catch(() => null);
+        if (!history) throw error;
         const row = history.messages.find(item => item.turn_id === turn);
         if (history.world_id !== world || history.conversation_id !== conversation ||
             row?.status !== "completed") throw error;
