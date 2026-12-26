@@ -30,14 +30,14 @@ from tests.test_source_statements import (
 )
 
 
-@pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records"])
+@pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records", "reserved-records"])
 def test_pdf_event_preserves_review_and_reopens_citation(
     native_core_dsn, application_state_dsn, tmp_path, monkeypatch, lane,
 ):
     from dungeonmind.application.vnext.materialization import NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA
 
-    reserved = lane == "reserved"
-    record = lane in {"records", "audience-records"}
+    reserved = lane in {"reserved", "reserved-records"}
+    record = lane in {"records", "audience-records", "reserved-records"}
     token = token_urlsafe(32)
     for key, value in {
         WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: native_core_dsn,
@@ -287,7 +287,7 @@ def test_pdf_event_preserves_review_and_reopens_citation(
                     )
                 assert catalog_owner.get_world(world.world_id).record.native_graph_binding.status == "provisioning"
                 assert repo.get_head(space).head_revision_id == saved_head
-        if record:
+        if record and not reserved:
             from dungeonmind.domain.errors import PersistenceUnavailableError
             with monkeypatch.context() as failure:
                 read = RecordAddCommand.read
@@ -361,7 +361,18 @@ def test_pdf_event_preserves_review_and_reopens_citation(
             )
 
         if record:
-            withdraw()
+            with monkeypatch.context() as change:
+                original_binding = native.binding
+
+                def withdraw_during_readback(target):
+                    value = original_binding(target)
+                    withdraw()
+                    return value
+
+                change.setattr(native, "binding", withdraw_during_readback)
+                refused = client.post(events + "/confirm", json=packet, headers=auth)
+                assert refused.status_code in (409, 503), refused.text
+                assert receipt["node_id"] not in refused.text
             refused = client.post(events + "/confirm", json=packet, headers=auth)
         else:
             service = pdf_adventure_events.service
