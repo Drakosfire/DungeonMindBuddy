@@ -141,3 +141,136 @@ def test_subject_keeps_verified_sibling_when_one_proof_fails(converted, monkeypa
     assert after.json()["gap_codes"] == ["statement_bundle_unavailable"]
     assert after.json()["statements"] == [{**valid["bundle"], "revision_id": revision}]
     assert "private" not in after.text and omitted["bundle"]["payload"]["quote"] not in after.text
+
+
+def _selection(lane, revision):
+    from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
+    from apps.live_control_server.services.native_statement_answer_context import authority
+    from graph_memory.ingestion.selection_context import NativeStatementSelectionV1
+
+    space = lane.world.world_id
+    pin = read_retained_record_metadata_if_active(
+        lane.repo.record_database, space_id=space, revision_id=revision,
+        authorize=lambda _, world, key: (world, key) == (space, revision),
+    )
+    return NativeStatementSelectionV1(
+        managed_world_id=space, campaign_id=lane.selection.campaign_id, revision_id=revision,
+        subject_id=lane.ids["B"], domain_ref=authority(pin.domain_contract_ref, "domain"),
+        profile_ref=authority(pin.semantic_profile_ref, "profile"),
+    )
+
+
+@pytest.mark.parametrize("converted", ["saved", "extension-saved", "native", "record-v1", "record-v2"], indirect=True)
+def test_answer_reopens_the_verified_original_without_expanding_the_world(converted, monkeypatch, tmp_path):
+    from application_state.agent_conversation import AgentConversationService
+    from apps.live_control_server.services.native_statement_answer_context import build_frame
+    from tests import test_agent_native_statement_answers as answers
+
+    lane, root, api, advance = converted
+    world = lane.world.world_id
+    result = _save(lane, api)
+    child = result["receipt"]["published_revision_id"]
+    latest = advance("after-save")
+    selection = _selection(lane, latest)
+    seen = []
+    original = reader.open_record_object_if_active
+
+    def traced(db, **options):
+        assert options["expand_related"] is False
+        seen.append((options["entity_id"], options["revision_id"]))
+        return original(db, **options)
+
+    monkeypatch.setattr(reader, "open_record_object_if_active", traced)
+    frame = build_frame(selection, GM)
+    support, = frame.supports
+    assert frame.status == "complete"
+    assert support.payload == result["bundle"]["payload"]
+    assert support.publication_receipt == result["receipt"]
+    assert [row["revision_id"] for row in support.ancestry] == [latest, child]
+    statement = support.statement_id
+    assert seen == [(lane.ids["B"], latest), (statement, latest), (statement, child)]
+    with pytest.raises(ValueError, match="Selected native subject is unavailable in this scope"):
+        build_frame(selection, replace(GM, role="player"))
+    with pytest.raises(ValueError, match="Selected native subject is unavailable in this scope"):
+        build_frame(selection.model_copy(update={"campaign_id": "other"}), GM)
+
+    # The test client normally constructs its selector from a snapshot.
+    monkeypatch.setattr(answers, "selection_for", lambda _: selection)
+    request = answers.request_for(lane)
+    service = AgentConversationService()
+    def baseline():
+        pointer = service.get_world_pointer(world)
+        return {
+            "expected_active_conversation_id": (
+                str(pointer.active_conversation_id) if pointer.active_conversation_id else None
+            ),
+            "expected_pointer_revision": pointer.revision, "observed_reply_id": None,
+        }
+
+    request["conversation_baseline"] = baseline()
+    wire = answers.Wire()
+    with answers.native_client(lane, monkeypatch, tmp_path, wire) as transport:
+        with monkeypatch.context() as denied:
+            denied.setattr(reader.native, "statement_publication", lambda *_: None)
+            refused = transport.post("/api/live/agent/turn", json={**request, "turn_id": "missing-proof"})
+            assert refused.status_code == 409, refused.text
+            assert refused.json()["detail"]["code"] == "native_statement_context_unavailable"
+            assert support.clause_text not in refused.text and not wire.requests
+
+        # The first submission can open an empty World conversation.
+        # A new question captures its current pointer. A retry keeps it.
+        request["conversation_baseline"] = baseline()
+        reply = transport.post("/api/live/agent/turn", json=request)
+        assert reply.status_code == 200, reply.text
+        turn, = service.list_turns(world, service.get_active_conversation(world).conversation_id)
+        assert turn.status == "completed" and turn.graph_context_receipt.frame == frame
+        url = f"/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-source-clauses/0"
+        advance("after-answer")
+        seen.clear()
+        opened = transport.get(url)
+        assert opened.status_code == 200 and opened.json()["content"] == support.clause_text
+        assert seen == [(lane.ids["B"], latest), (statement, latest), (statement, child)]
+        replay = transport.post("/api/live/agent/turn", json=request)
+        assert replay.status_code == 200 and replay.json()["native_statement_context"]["delivery_replay"]
+        assert len(wire.requests) == 1
+        lane.repo.withdraw_native_source(space_id=world, source_artifact_id=root.source_artifact_id,
+                                         source_revision_id=root.source_revision_id)
+        refused = transport.get(url)
+        assert refused.status_code == 409 and support.clause_text not in refused.text
+
+
+@pytest.mark.parametrize("converted", ["record-v2"], indirect=True)
+@pytest.mark.parametrize("failure", ["allocation", "lineage", "epoch", "proof"])
+def test_answer_cannot_replace_missing_or_changed_original_proof(converted, monkeypatch, failure):
+    from apps.live_control_server.services.native_statement_answer_context import build_frame
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+
+    lane, _, api, advance = converted
+    child = _save(lane, api)["receipt"]["published_revision_id"]
+    selection = _selection(lane, advance("before-answer"))
+    monkeypatch.setattr(reader.service, "get_prospective_publication", lambda *_a, **_k: pytest.fail("legacy proof"))
+    if failure == "allocation":
+        monkeypatch.setattr(reader.native, "statement_publication", lambda *_: None)
+    elif failure == "lineage":
+        monkeypatch.setattr(reader.native, "retained_lineage", lambda *_: None)
+    elif failure == "epoch":
+        original = reader.native.statement_publication
+
+        def interrupt(*args):
+            result = original(*args)
+            advance("before-original")
+            return result
+
+        monkeypatch.setattr(reader.native, "statement_publication", interrupt)
+    else:
+        admission = reader.native.statement_admission
+
+        def refuse_original(repo, space, access, *args, **kwargs):
+            if access.revision_id == child:
+                raise PersistenceIntegrityError("private original proof")
+            return admission(repo, space, access, *args, **kwargs)
+
+        monkeypatch.setattr(reader.native, "statement_admission", refuse_original)
+    with pytest.raises(ValueError) as caught:
+        build_frame(selection, GM)
+    assert "private" not in str(caught.value)

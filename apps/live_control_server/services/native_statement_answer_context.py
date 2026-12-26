@@ -42,6 +42,16 @@ def build_frame(selection, principal):
         raise ValueError("Native statement World differs from principal World")
     bound = statements.native.binding(selection.managed_world_id)
     repo = statements.native.repository()
+    from .record_statement_read import open_subject
+
+    with open_subject(
+        repo, bound, principal, selection.managed_world_id, selection.revision_id,
+        selection.campaign_id, selection.subject_id,
+    ) as active:
+        if active is not None:
+            records, subject = active
+            return _compose(selection, principal, repo, bound, subject, records.identity, records=records)
+
     space = bound["native_world_id"]
     try:
         pinned = statements._context(
@@ -50,28 +60,40 @@ def build_frame(selection, principal):
     except (PersistenceIntegrityError, PermissionError) as exc:
         raise ValueError("Selected immutable native revision is unavailable") from exc
     access = pinned[1]
-    h = _identity(access.parsed.identity)
+    if (access.space_id, access.revision_id) != (space, selection.revision_id):
+        raise ValueError("Native authority reference differs from selection")
+    subject = EntityReadService().get_complete_entity(pinned[0], selection.subject_id)
+    return _compose(selection, principal, repo, bound, subject, access.parsed.identity, pinned=pinned)
+
+
+def _compose(selection, principal, repo, bound, subject, identity, *, records=None, pinned=None):
+    space = bound["native_world_id"]
+    h = _identity(identity)
     if (
-        (access.space_id, access.revision_id) != (space, selection.revision_id)
-        or (h["space_id"], h["revision_id"]) != (space, selection.revision_id)
+        (h["space_id"], h["revision_id"]) != (space, selection.revision_id)
         or h["domain_ref"] != selection.domain_ref
         or h["profile_ref"] != selection.profile_ref
     ):
         raise ValueError("Native authority reference differs from selection")
-    subject = EntityReadService().get_complete_entity(pinned[0], selection.subject_id)
     if not subject.found or not subject.assertions:
         raise ValueError("Selected native subject is unavailable in this scope")
     if statements.native.binding(selection.managed_world_id) != bound:
         raise ValueError("Native binding changed during context composition")
-    read = statements._subject_bundles(
-        repo, space, selection.revision_id, selection.campaign_id,
-        selection.subject_id, principal, pinned, subject,
-    )
+    if records is None:
+        read = statements._subject_bundles(
+            repo, space, selection.revision_id, selection.campaign_id,
+            selection.subject_id, principal, pinned, subject,
+        )
+    else:
+        read = statements._collect_subject(
+            space, selection.revision_id, selection.campaign_id,
+            selection.subject_id, subject, records.selected_bundle,
+        )
     gaps = list(read["gap_codes"])
     supports = []
     for bundle in read["statements"]:
         try:
-            supports.append(build_support(repo, space, selection.revision_id, bundle, pinned))
+            supports.append(build_support(repo, space, selection.revision_id, bundle, pinned, records=records))
         except (PersistenceIntegrityError, PermissionError) as exc:
             raise ValueError("Native statement publication proof unavailable") from exc
         except statements.StatementUnavailableError:
@@ -102,7 +124,7 @@ def build_frame(selection, principal):
     )
 
 
-def _publication_links(repo, space, revision_id, child):
+def _publication_links(repo, space, revision_id, child, require_records):
     links = statements.native.retained_lineage(repo, space, revision_id, child)
     if links is not None:
         for link in links:
@@ -117,6 +139,8 @@ def _publication_links(repo, space, revision_id, child):
                 raise ValueError("Native correspondence header proof differs")
             yield row
         return
+    if require_records:
+        raise ValueError("Missing record statement lineage")
     cursor = revision_id
     while cursor is not None:
         node = repo.get_revision(space, cursor)
@@ -129,10 +153,10 @@ def _publication_links(repo, space, revision_id, child):
         cursor = row["parent_revision_id"]
 
 
-def publication_path(repo, space, revision_id, child):
+def publication_path(repo, space, revision_id, child, require_records=False):
     """Verify every link between an admitted selection and its required ancestor."""
     rows, seen, cursor = [], set(), revision_id
-    for row in _publication_links(repo, space, revision_id, child):
+    for row in _publication_links(repo, space, revision_id, child, require_records):
         if (cursor is None or cursor in seen or row["space_id"] != space
                 or row["revision_id"] != cursor):
             raise ValueError("Native correspondence ancestry differs or cycles")
@@ -144,8 +168,8 @@ def publication_path(repo, space, revision_id, child):
     return rows
 
 
-def _ancestry(repo, space, revision_id, receipt):
-    rows = publication_path(repo, space, revision_id, receipt["published_revision_id"])
+def _ancestry(repo, space, revision_id, receipt, *, require_records=False):
+    rows = publication_path(repo, space, revision_id, receipt["published_revision_id"], require_records)
     published = rows[-1]
     if "record_header_sha256" in published:
         proof = KnowledgePublicationReceiptV2.model_validate(receipt)
@@ -160,7 +184,7 @@ def _ancestry(repo, space, revision_id, receipt):
 
 
 def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=False, measure_detail=nullcontext,
-                  open_passage=statements._open_statement_passage):
+                  open_passage=statements._open_statement_passage, records=None):
     """One original publication/source proof, shared by both read owners."""
     original_passage = None
 
@@ -175,7 +199,7 @@ def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=Fa
     with measure_detail("native_graph_statement_lineage"):
         original = statements._recover(
             repo, space, bundle["payload"], open_passage=verify_original,
-            correspondence=(revision_id, bundle["statement_id"]),
+            correspondence=(revision_id, bundle["statement_id"]), records=records,
         )
         if (
             original is None
@@ -183,10 +207,16 @@ def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=Fa
             or original["bundle"]["assertion_ids"] != bundle["assertion_ids"]
         ):
             raise ValueError("Original qualified statement publication unavailable")
-        ancestry = _ancestry(repo, space, revision_id, original["receipt"])
+        ancestry = _ancestry(repo, space, revision_id, original["receipt"], require_records=records is not None)
     payload = bundle["payload"]
     with measure_detail("native_graph_source_open"):
-        opened = open_passage(pinned[1], payload["proof"]["evidence_ref_id"])
+        evidence_id = payload["proof"]["evidence_ref_id"]
+        if records is None:
+            opened = open_passage(pinned[1], evidence_id)
+            epoch = pinned[1].source_view.epoch
+        else:
+            opened = records.passages.get(evidence_id)
+            epoch = records.epoch
         if opened is None:
             raise statements.StatementUnavailableError("statement_source_unavailable", "Exact source passage unavailable")
     clause = payload["clause"]
@@ -194,7 +224,7 @@ def build_support(repo, space, revision_id, bundle, pinned, *, with_body_size=Fa
         opened != original_passage
         or opened.pin.evidence_ref_id != payload["proof"]["evidence_ref_id"]
         or opened.pin.content_sha256 != clause["source_sha256"]
-        or repo.open_native_source_view(space).epoch != pinned[1].source_view.epoch
+        or repo.open_native_source_view(space).epoch != epoch
     ):
         raise ValueError("Source changed during statement correspondence")
     support = {

@@ -231,6 +231,14 @@ current document policy and shared source epoch before returning the result.
 [Subject tests](../../tests/test_record_statement_read.py) use the same isolated
 Core and application fixtures as the statement writer.
 
+[Native answers and citation reopening](../../apps/live_control_server/services/native_statement_answer_context.py)
+verify the selected passage against the saved statement at its original
+publication. The two scopes share a role, campaign and current source
+authority. Retain only the verified passage when closing a statement read.
+Verify the exact allocation and chain of headers, including converted history.
+Missing record proofs cannot delegate to a snapshot or an unpinned head.
+A failed original proof stops the request before provider dispatch.
+
 For a passage added before conversion, keep the extension ID in the
 statement proof. The internal packet binds both the original source and
 the extension receipt. Only the extension owns that span. Recovery checks

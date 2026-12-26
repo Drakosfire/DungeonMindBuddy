@@ -511,12 +511,19 @@ def _checked_bundle(repo, space, revision, campaign, statement_id, statement, ac
     }
 
 
-def _recover(repo, space, payload, *, open_passage=_open_statement_passage, correspondence=None):
+def _recover(repo, space, payload, *, open_passage=_open_statement_passage, correspondence=None, records=None):
     operation = mapping.publication_id(payload["clause"])
     aggregate = None
     if correspondence is not None:
         revision_id, statement_id = correspondence
         aggregate = native.statement_publication(repo, space, revision_id, operation, statement_id)
+    if records is not None:
+        if aggregate is None:
+            _refuse("statement_receipt_invalid", "Original record allocation is unavailable")
+        return _verified_result(
+            space, payload, aggregate, correspondence,
+            lambda revision, key: records.bundle(key, revision=revision, open_passage=open_passage),
+        )
     if aggregate is None:
         aggregate = get_prospective_publication(space, operation, repository=repo)
     if aggregate is None:

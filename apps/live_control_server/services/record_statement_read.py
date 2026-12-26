@@ -23,6 +23,8 @@ class RecordStatements:
         self.principal = principal
         self.pin = pin
         self.epoch = None
+        self.identity = None
+        self.passages = {}
         self.documents = {}
 
     def _sources(self, space, sources):
@@ -36,8 +38,8 @@ class RecordStatements:
         return projected
 
     @contextmanager
-    def open_object(self, key):
-        pin = self.pin
+    def open_object(self, key, *, revision=None):
+        pin = self.pin if revision is None else self.pin.model_copy(update={"revision_id": revision})
         options = _options(self.bound, pin, self.principal, key)
         options["source_projection"] = self._sources
         with open_record_object_if_active(
@@ -56,6 +58,7 @@ class RecordStatements:
                 ):
                     raise PermissionError("Different object selected")
                 if self.epoch is None:
+                    self.identity = access.parsed.identity
                     self.epoch = access.source_view.epoch
                 if access.source_view.epoch != self.epoch:
                     raise PermissionError("Source authority changed")
@@ -65,13 +68,24 @@ class RecordStatements:
         require_explorer_access(self.principal, self.pin.managed_world_id)
         return native.binding(self.pin.managed_world_id) == self.bound
 
-    def bundle(self, key):
-        with self.open_object(key) as selected:
+    def _remember(self, access, evidence_id):
+        # Keep only the verified passage. The scoped source view expires
+        # when the statement transaction closes.
+        passage = service._open_statement_passage(access, evidence_id)
+        if self.passages.setdefault(evidence_id, passage) != passage:
+            raise PermissionError("Selected passage changed")
+        return passage
+
+    def selected_bundle(self, key):
+        return self.bundle(key, open_passage=self._remember)
+
+    def bundle(self, key, *, revision=None, open_passage=service._open_statement_passage):
+        with self.open_object(key, revision=revision) as selected:
             if selected is None:
                 raise PermissionError("Statement storage changed")
             return service._checked_bundle(
-                self.repo, self.pin.native_world_id, self.pin.revision_id, self.pin.campaign_id,
-                key, selected.complete, selected.support, converted_access=self.allowed,
+                self.repo, self.pin.native_world_id, selected.support.revision_id, self.pin.campaign_id,
+                key, selected.complete, selected.support, open_passage, converted_access=self.allowed,
             )
 
     def check_release(self):
