@@ -348,9 +348,32 @@ matched Add while the J02 standalone paraphrase did not. This is a routing
 difference before Jev. No model or effect ran. Owner and permission checks
 still apply. The probe does not identify active external callers.
 
-Trace those callers before replacing fresh direct discovery. Keep original
-retry and pre-transfer receipt recovery at `agent_turn_service.py:7958,8083`
-independent. No historical command should become a fresh write.
+[Reader #9201](https://github.com/Drakosfire/DungeonMindBuddy/pull/9201)
+at `49d999335a8` adds App 0295 and history support. Its seven checks passed.
+[Activation #9202](https://github.com/Drakosfire/DungeonMindBuddy/pull/9202)
+at `f7ad8c90eca` depends on that reader. GitHub checks target main, so
+verify the activation again when retargeted. Neither PR is deployed.
+
+A local integration of that stack with main `13a5ef97546` produced tree
+`c272c16cc7b948d512416ee13fccc469fc942d16`. With the updated Core and
+WorldKeeper lock, all 33 inputs per surface reached the shared routing
+predicate across workspace, Build, Plan, Play and Index. Index previously
+routed 0 of 33 through that predicate. This measures entry, not Jev accuracy.
+
+Forty focused checks passed with disposable PostgreSQL and controlled
+providers and Graph writes. In `test_world_command_delivery_without_work`,
+normal completion, interrupted delivery and legacy recovery each recorded
+one write. Reload preserved the original receipt and surface instance.
+A changed message conflicted. A campaign request returned 410 before any
+write. `test_index_world_reader_reconcile_existing` reopened a completed
+classic discussion with its saved Graph revision. Preserve the v1 reply
+projection and command recovery when changing the fresh path.
+
+A wider local selection on `0be1f6b4df5` before the final campaign guard
+failed 19 tests, all also failing on the reader, including 11 stale test
+fences missing `plan_provider_checkpoint`. Treat wider coverage as open.
+Verify real client use and signed-in delivery separately. Graphless legacy
+requests still have direct discovery. Never widen them to World authority.
 
 ## Plain page discovery
 
