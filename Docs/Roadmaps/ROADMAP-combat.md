@@ -4,6 +4,10 @@
 
 ## H5 resume
 
+See the [standing goal and latest verification](#standing-h4h5-goal--deterministic-projection-of-all-srd-spells).
+
+### Historical H5.1–H5.3 handoff
+
 - **Workstream** — H5.1–H5.3, live casting from the pinned Combat sheet.
 - **Settled decisions** — Use a reviewed occurrence, an explicit SRD ruling and the pinned RulesEngine worker. Buddy owns the encounter revision, commit, retry and undo. Keep manual play available.
 - **Verified result** — [Signed-in verification](../Reports/REPORT-H5-casting.md#signed-in-verification) on serving commit `729d6fbc9abc` covered Eldritch Blast resuming at beam two after reload and Fire Bolt using a single attack with two damage dice. Each cast committed once and Undo restored the starting HP. This proof covers two cantrips in a disposable standard encounter.
@@ -282,9 +286,34 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+**H4/H5 · Sight verified in standard Combat.** Of 339 SRD roots, 40
+construct (38 retained and two new), one is partial and 298 remain held.
+The live generated catalog contains 39 actions across 10 attacks, 19
+saves, six recovery, one temporary HP and three timed grants. Count
+admission separately from complete automation.
+
+[Paired replay](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/sense_grants)
+used one compiler. Both spells already linked to a sense. Darkvision
+worked first. Adding the willing recipient, range, consumed material and
+Truesight consequences to Gold unlocked True Seeing. The 65 negative
+checks and retained programs held. Both examples were known in advance.
+
+After [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51407758768),
+signed-in disposable casts survived reload with a slot receipt each.
+Darkvision (8 hours) changed light interpretation at 150 feet and stopped
+at 151. True Seeing (1 hour) required confirmation of 25+ GP material,
+reported all six consequences at 120 feet and stopped at 121. Undo removed
+each grant and restored the level 2 and 6 pools to 3/3 and 1/1.
+
+The GM supplies distance, willingness, reach and material use. The sight
+query explains automatic visual illusion saves. Roll interception,
+inventory reconciliation and cross-encounter time remain outside this
+proof. Durations were inspected without waiting for expiry.
+
+
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
 · [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
-· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/reaction_eligibility)
+· [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/sense_grants)
 
 **H5 · Immediate cast damage receipts.** Buddy [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8768)
 then [writer](https://github.com/Drakosfire/DungeonMindBuddy/pull/8771)
@@ -318,7 +347,7 @@ The local 360px fixture verified caster and recipient removal and expiry.
 Signed-in production reloaded the unchanged disposable encounter at
 revision 234, round five. No production increase was written.
 
-Next bind the typed touch contribution, slot ceiling, components and
+Original acceptance criteria — bind the typed touch contribution, slot ceiling, components and
 cost through the factory. Wizard list membership alone cannot prove
 preparation. Check the accepted sheet. The current cast request caps
 targets at seven while this scale reaches nine. Keep save and attack
