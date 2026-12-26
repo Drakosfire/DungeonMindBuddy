@@ -347,10 +347,9 @@ def test_read_is_exact_native_projection_without_any_writes(explorer):
     assert _snapshot(x.lane.repo) == before
 
 
-def _converted_explorer_repo(explorer, monkeypatch, native_core_dsn):
+def _postgres_explorer_repo(explorer, monkeypatch, native_core_dsn):
     from dungeonmind.application.vnext import initialize_empty_knowledge_space
     from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-    from tests.test_record_statement_write import convert_lane
 
     monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", native_core_dsn)
     repo = _NATIVE_GRAPH_WRITER()
@@ -361,9 +360,16 @@ def _converted_explorer_repo(explorer, monkeypatch, native_core_dsn):
         domain_contract=explorer.lane.domain, semantic_profile=explorer.lane.profile,
         graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
     )
-    convert_lane(repo.record_database, space, root.published_revision_id)
     monkeypatch.setattr(service.native, "repository", lambda **_: repo)
     monkeypatch.setattr(service.native, "read_repository", _NATIVE_GRAPH_READER)
+    return repo, root.published_revision_id
+
+
+def _converted_explorer_repo(explorer, monkeypatch, native_core_dsn):
+    from tests.test_record_statement_write import convert_lane
+
+    repo, revision_id = _postgres_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    convert_lane(repo.record_database, explorer.bound["native_world_id"], revision_id)
     return repo
 
 
@@ -751,18 +757,27 @@ def test_prepare_retry_action_requires_an_intact_pre_review_journal(status, part
     assert (result.get("recovery_action") == "retry_prepare") is expected
 
 
-def test_unconverted_graph_owns_no_runtime_writer(explorer):
-    graph = _read(explorer).json()["graph"]
-    before = _snapshot(explorer.lane.repo)
+def test_unconverted_graph_owns_no_runtime_writer(explorer, monkeypatch, native_core_dsn):
+    from dungeonmind.infrastructure.postgres import vnext_knowledge
+
+    repo, revision_id = _postgres_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    space = explorer.bound["native_world_id"]
+    before = repo.get_head(space)
+
+    def no_writer(*args, **kwargs):
+        pytest.fail("Graph preparation invoked the snapshot writer")
+
+    monkeypatch.setattr(vnext_knowledge, "_insert_revision", no_writer)
+    monkeypatch.setattr(service.transport, "runtime", no_writer)
     operation_id = str(uuid4())
     result = explorer.client.post("/api/live/native-graph-explorer/prepare", json={
-        **explorer.bound, "expected_revision_id": graph["revision_id"],
+        **explorer.bound, "expected_revision_id": revision_id,
         "operation_id": operation_id, "kind": "create_object",
         "name": "Unpublished Person", "object_kind": "person",
     })
     assert result.status_code == 503
     assert result.json()["detail"]["code"] == "native_preparation_unavailable"
-    assert _snapshot(explorer.lane.repo) == before
+    assert repo.get_head(space) == before
     assert (explorer.principal.subject, explorer.bound["managed_world_id"], operation_id) not in (
         InMemoryExplorerStore.rows
     )
@@ -870,7 +885,7 @@ def test_converted_graph_recovery_uses_read_only_postgres(explorer, native_core_
 @pytest.mark.parametrize("headers", [{}, {"X-Buddy-Graph-Response": "change-v1"}])
 @pytest.mark.parametrize("journal_status", ["unknown", "committed"])
 def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
-    explorer, journal_status, headers
+    explorer, journal_status, headers, monkeypatch,
 ):
     x = explorer
     graph = _read(x).json()["graph"]
@@ -904,6 +919,9 @@ def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
     )
     publication_key = (x.bound["native_world_id"], publication_id)
     original_result = x.lane.repo._prospective_results[publication_key]
+    original_fingerprint = x.lane.repo._prospective_fingerprints[publication_key]
+    saved_commit = row["committed_json"]
+    assert saved_commit is not None
     changed_result = original_result.model_copy(
         update={"prospective_request_sha256": "f" * 64}
     )
@@ -922,6 +940,18 @@ def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
         == expected_head
     )
     assert row["status"] == "unknown"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(x.lane.repo, "get_publication_receipt", lambda *_: None)
+        patch.setattr(x.lane.repo, "get_prospective_publication", lambda *_: None)
+        unresolved = x.client.post("/api/live/native-graph-explorer/operations/read", json=body, headers=headers)
+        assert unresolved.status_code == 200 and unresolved.json()["status"] == "unknown"
+        assert row["committed_json"] == saved_commit
+    x.lane.repo._prospective_results[publication_key] = original_result
+    x.lane.repo._prospective_fingerprints[publication_key] = original_fingerprint
+    exact = x.client.post("/api/live/native-graph-explorer/operations/read", json=body, headers=headers)
+    assert exact.status_code == 200 and exact.json()["status"] == "committed"
+    assert exact.json()["created_node_id"] == committed.json()["created_node_id"]
 
 
 def test_v2_and_v3_predicate_capabilities_follow_immutable_profiles():

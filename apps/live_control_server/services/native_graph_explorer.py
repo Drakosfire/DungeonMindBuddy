@@ -1455,7 +1455,11 @@ def _operation_lookup(
                 message="The exact native publication could not be verified against its saved review. Its outcome remains uncertain; keep this operation ID.",
             )
         return _committed_response(record, bound, principal, aggregate)
-    if state == "uncertain" or record["status"] == "committed":
+    if (
+        state == "uncertain"
+        or record["status"] == "committed"
+        or record.get("committed") is not None
+    ):
         if receipt_only:
             raise NativeGraphExplorerError("receipt_unavailable", "Graph receipt unavailable", 503)
         return _status_response(
