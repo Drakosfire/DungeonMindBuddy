@@ -222,6 +222,12 @@ def check_healing(monkeypatch, setup, modifier):
     a.answers = [{"request": q["request"], "value": {"faces": [2, 3]}}]
     assert run()["status"] == run()["status"] == "saved"
     assert current[0].draft.entities[1].hp == 20 + modifier
+    next_offer = next(
+        row
+        for row in run(offers(a).model_copy(update={"revision": 3}))["rows"]
+        if row["occurrence"] == a.occurrence
+    )
+    assert next_offer["reason"] == "turn limit"
     assert latest(None, None, None, None, "slot:1") == (2, 0)
     assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
     assert current[0].draft.entities[1].hp == 15
@@ -318,6 +324,7 @@ def test_single_class_summary_cannot_hide_mixed_evidence():
 
 def test_review_labels_on_each_cast(monkeypatch):
     from uuid import uuid4
+
     saved, a, pair, sheet = mixed()
     saved.draft.entities[0].conditions = ["Res Cold", "Ward"]
     current, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
@@ -353,3 +360,16 @@ def test_exhausted_pools_keep_management(monkeypatch):
     a.sequences = None
     assert run(offers(a))["rows"][0]["state"] == "empty"
     assert all(r["remaining"] == 0 for r in run()["pools"])
+
+
+@pytest.mark.parametrize(
+    "name,ref", [("False Life", "SRD 5.2.1 129"), ("Longstrider", "PHB-2024 293")]
+)
+def test_conditions_hold_specialized_offers(monkeypatch, name, ref):
+    saved, a, pair, sheet = wizard()
+    saved.draft.entities[0].conditions = ["Unknown"]
+    sheet["attacks"] = ""
+    for item in pair[1].evidence.spans:
+        item.text = {"spellName1": name, "spellPage1": ref}.get(item.id, item.text)
+    _, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run(offers(a))["rows"][0]["state"] == run()["status"] == "hold"
