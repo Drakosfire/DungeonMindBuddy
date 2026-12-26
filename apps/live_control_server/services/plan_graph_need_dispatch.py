@@ -158,17 +158,17 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
         raise ValueError('Graph acquisition requires the exact authorized decision and owner')
     if settled:
         query = settled[0].query
-        if settled[0].source_authority is not None:
-            source = prepare_graph(settled[0].source_authority)
-            adapter.native_corpus_context = source
-            adapter.native_source_authority = settled[0].source_authority
+        authority = settled[0].source_authority
+        source = prepare_graph(authority) if authority is not None else getattr(adapter, "native_corpus_context", None)
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
         if type(query) is NativePlanQueryUnavailableV1:
             context = None
         else:
-            from .native_graph_reads import reopen_context
-            context = reopen_context(query, adapter.native_principal)
-        adapter.native_query_context, adapter.native_query = context, query
+            from .native_graph_reads import reopen_settled_context
+            context = reopen_settled_context(query, adapter.native_principal, source)
+        # Previously pinned source contexts stay with their original owner.
+        publish_prepared_source_and_graph(adapter, context=context, query=query,
+            source=source if authority is not None else None, authority=authority)
         return
     if starts or failures:
         raise AgentTurnServiceError('The earlier Graph acquisition has an uncertain outcome and cannot be repeated.',

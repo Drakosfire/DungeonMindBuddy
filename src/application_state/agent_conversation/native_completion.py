@@ -49,7 +49,7 @@ NativeSegment = Annotated[
 
 class SurfaceNativeCompletionV1(Strict):
     schema_: Literal['dmb_surface_native_completion_v1'] = Field(default='dmb_surface_native_completion_v1', alias='schema')
-    surface_id: Literal["build", "plan", "play", "workspace"]
+    surface_id: Literal["build", "plan", "play", "workspace", "index"]
     context_receipt_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     producing_provider_attempt_id: UUID
     answer_basis: Literal['mixed_evidence'] = 'mixed_evidence'

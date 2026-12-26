@@ -1,6 +1,7 @@
-from tests.test_hosted_native_graph_access import hosted, recap_lane  # noqa: F401
 """Saved selection adapter through the real governed HTTP boundary; isolated native port."""
+from tests.test_hosted_native_graph_access import hosted, recap_lane  # noqa: F401
 from tests.test_graph_document_source import case as case
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.page_fixtures import page_text, save_page
 from apps.live_control_server.services.workspace_document_registry import get_workspace_document
 from types import SimpleNamespace
@@ -230,8 +231,11 @@ def test_native_relationship_intent_retains_reviewed_passage_and_text(case):
     }
 
 
-@pytest.mark.parametrize("hosted_mode", [False, True], ids=["local", "hosted"])
-def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mode, request):
+@pytest.mark.parametrize(("hosted_mode", "storage"), [
+    (False, "snapshot"), (True, "snapshot"), (False, "record"), (True, "record"),
+    (False, "edited"), (False, "converted"), (False, "audience"),
+])
+def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mode, storage, request):
     post = case.client.post
     if hosted_mode:
         import json
@@ -259,48 +263,89 @@ def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mo
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from apps.live_control_server.services import graph_document_relationship as reader
 
-    repo = InMemoryNativeSourceEvidenceRepository()
+    if storage == "snapshot":
+        repo = InMemoryNativeSourceEvidenceRepository()
+    else:
+        from dungeonmind.infrastructure.postgres import PostgresDatabase
+        from tests.test_record_statement_write import convert_lane
+
+        repo = native._GraphRepository(PostgresDatabase(request.getfixturevalue("native_core_dsn")))
+        from apps.live_control_server.services.managed_world_graph_projection import ManagedWorldSourceIdentity
+
+        identity = ManagedWorldSourceIdentity(**vars(case.binding), source_root_relpath="sources")
+        monkeypatch.setattr(source, "_source_world_binding", lambda *_: identity)
     domain, profile = source._genesis_descriptors()
     from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_custom_predicate_profile
     profile = dungeonbuddy_dnd5e_custom_predicate_profile()
-    space = 'space:relationship'
+    space = case.binding.native_world_id
     now = datetime.now(UTC)
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+
+    audience = storage == "audience"
     genesis = initialize_empty_knowledge_space(
         repository=repo, space_id=space, initialization_id='init:relationship',
         created_at=now, domain_contract=domain, semantic_profile=profile,
+        **({'graph_schema': NATIVE_AUDIENCE_GRAPH_SCHEMA} if audience else {}),
     )
     review = intent(case)
     request = DocumentRelationshipRequest.model_validate(review)
     body = reader.get_committed_page_snapshot(case.root, case.record.document_id).markdown
-    root = publish_native_text_source_evidence(
-        repository=repo, domain_contract=domain, semantic_profile=profile,
-        request=NativeTextSourceAdmissionV1(
-            space_id=space, admission_id='admission:relationship',
-            expected_parent_revision_id=genesis.published_revision_id, created_at=now,
-            body_text=body, expected_body_sha256=request.document_source.content_sha256,
-            source_classification=source.SOURCE_CLASSIFICATION, authority='primary',
-            visibility={'kind': 'public'},
-            spans=[{
-                'client_ref': 'opening', 'evidence_role': 'context',
-                'start_byte': 0, 'end_byte': 1,
-                'expected_slice_sha256': __import__('hashlib').sha256(body.encode()[:1]).hexdigest(),
-            }],
-        ),
-    )
     monkeypatch.setattr(native, 'repository', lambda: repo)
     def refuse_classic_capture(*args, **kwargs):
         pytest.fail('Native preparation attempted classic source capture')
 
     monkeypatch.setattr(reader, 'resolve_graph_document_source', refuse_classic_capture)
-    monkeypatch.setattr(native, 'binding', lambda _: {'native_world_id': space})
-    monkeypatch.setattr(source, 'get_native_world_source_status', lambda *a, **kw: SimpleNamespace(
-        state='admitted', document_id=case.record.document_id, world_id=request.world_id,
-        space_id=space, body_sha256=request.document_source.content_sha256,
-        admission_id=root.admission_id, source_artifact_id=root.source_artifact_id,
-        source_revision_id=root.source_revision_id,
-    ))
+    monkeypatch.setattr(native, 'binding', lambda _: vars(case.binding).copy())
+    if audience:
+        from application_state.world_catalog.service import get_world
+        from application_state.world_catalog.types import NativeGraphBindingRecord
+        from tests.application_state.world_catalog_fixtures import store_world
+
+        binding = NativeGraphBindingRecord(
+            native_world_id=space, binding_version=case.binding.binding_version, status="active",
+            validated_at=now.isoformat(), validated_head_revision_id=genesis.published_revision_id,
+        )
+        store_world(get_world(request.world_id).record.model_copy(update={"native_graph_binding": binding}))
+        monkeypatch.setattr(source, "_repository", lambda: repo)
+        admitted = source.admit_native_world_source(
+            case.root, case.record.document_id, expected_revision=case.record.revision,
+            expected_body_sha256=request.document_source.content_sha256,
+        )
+        assert admitted.state == "admitted"
+    else:
+        root = publish_native_text_source_evidence(
+            repository=repo, domain_contract=domain, semantic_profile=profile,
+            request=NativeTextSourceAdmissionV1(
+                space_id=space, admission_id='admission:relationship',
+                expected_parent_revision_id=genesis.published_revision_id, created_at=now,
+                body_text=body, expected_body_sha256=request.document_source.content_sha256,
+                source_classification=source.SOURCE_CLASSIFICATION, authority='primary',
+                visibility={'kind': 'public'},
+                spans=[{
+                    'client_ref': 'opening', 'evidence_role': 'context',
+                    'start_byte': 0, 'end_byte': 1,
+                    'expected_slice_sha256': __import__('hashlib').sha256(body.encode()[:1]).hexdigest(),
+                }],
+            ),
+        )
+        monkeypatch.setattr(source, 'get_native_world_source_status', lambda *a, **kw: SimpleNamespace(
+            state='admitted', document_id=case.record.document_id, world_id=request.world_id,
+            space_id=space, body_sha256=request.document_source.content_sha256,
+            admission_id=root.admission_id, source_artifact_id=root.source_artifact_id,
+            source_revision_id=root.source_revision_id,
+        ))
     head = repo.get_head(space)
     epoch = repo.open_native_source_view(space).epoch
+    if storage in ("record", "edited", "audience"):
+        convert_lane(repo.record_database, space, head.head_revision_id)
+
+        def forbidden(*args, **kwargs):
+            pytest.fail("loaded the World or all its identities")
+
+        monkeypatch.setattr(native, "access_context", forbidden)
+        monkeypatch.setattr(reader, "authoring_identities", forbidden)
+        monkeypatch.setattr(repo, "get_revision", forbidden)
+
     prefix = '/api/live/graph-authoring/document-relationship'
     operation = str(uuid4())
     if hosted_mode:
@@ -365,16 +410,99 @@ def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mo
         assert repo.open_native_source_view(space).epoch == epoch
         hosted.records[world] = original_owner
 
+    if storage == "edited":
+        save_page(case.root, case.record.document_id, "Updated after preview.\n")
+        refused = post(f'{prefix}/native-confirm', json=confirmed)
+        assert refused.status_code == 409, refused.text
+        assert repo.get_head(space) == head and repo.open_native_source_view(space).epoch == epoch
+        return
+    if audience:
+        from dungeonmind.domain.errors import PersistenceUnavailableError
+        from dungeonmind.infrastructure.postgres.record_extension import RecordExtensionCommand
+        dispatch = RecordExtensionCommand.dispatch
+
+        def interrupted(self, db, intent):
+            dispatch(self, db, intent)
+            raise PersistenceUnavailableError("Lost reply after dispatch")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(RecordExtensionCommand, "dispatch", interrupted)
+            lost = post(f"{prefix}/native-confirm", json=confirmed)
+            assert lost.status_code == 503, lost.text
+        monkeypatch.setattr(RecordExtensionCommand, "dispatch", forbidden)
+        monkeypatch.setattr(reader, "resolve_reviewed_passage", forbidden)
     receipt = post(f'{prefix}/native-confirm', json=confirmed)
     assert receipt.status_code == 200, receipt.text
-    child = repo.get_revision(space, receipt.json()['child_revision_id'])
-    assert child.revision.parent_revision_id == head.head_revision_id
+    identifier = receipt.json()['child_revision_id']
+    if storage == "record" or audience:
+        with repo.record_database.transaction() as conn:
+            saved = conn.execute(
+                """SELECT expected_parent_revision_id, published_revision_id
+                   FROM dungeonmind.knowledge_publication_receipts
+                   WHERE space_id=%s AND publication_id=%s""",
+                (space, receipt.json()["dungeonmind_publication_id"]),
+            ).fetchone()
+        assert saved["expected_parent_revision_id"] == head.head_revision_id
+        assert saved["published_revision_id"] == identifier
+    else:
+        child = repo.get_revision(space, identifier)
+        assert child.revision.parent_revision_id == head.head_revision_id
+    if storage == "converted":
+        convert_lane(repo.record_database, space, identifier)
     assert repo.open_native_source_view(space).epoch == epoch + 1
     retry = post(f'{prefix}/native-confirm', json=confirmed)
     assert retry.status_code == 200, retry.text
     assert retry.json() == receipt.json()
-    assert repo.get_head(space).head_revision_id == child.revision.revision_id
+    assert repo.get_head(space).head_revision_id == identifier
     assert repo.open_native_source_view(space).epoch == epoch + 1
+    if storage == "record":
+        duplicate = post(f"{prefix}/native-prepare", json={"review": review, "operation_id": str(uuid4())})
+        assert duplicate.status_code == 409, duplicate.text
+        assert duplicate.json()["detail"]["code"] == "relationship_review_invalid"
+        if not hosted_mode:
+            _reuse_endpoint(post, prefix, review, repo, space)
+
+
+def _reuse_endpoint(post, prefix, review, repo, space):
+    from copy import deepcopy
+
+    def entities():
+        with repo.record_database.transaction() as conn:
+            return {row["name"]: row["entity"] for row in conn.execute(
+                """SELECT body->>'subject_entity_id' AS entity, body#>>'{value,value}' AS name
+                   FROM dungeonmind.knowledge_record_versions
+                   WHERE space_id=%s AND kind='assertions' AND end_at IS NULL
+                     AND body->>'predicate'='dnd5e:name'""", (space,),
+            )}
+
+    before = entities()
+    change = deepcopy(review)
+    change["source"]["node_id"] = before["Brin"]
+    change["quote"] = "Brin owns"
+    change["target"]["label"] = "Forge"
+
+    def preview():
+        return post(f"{prefix}/native-prepare", json={"review": change, "operation_id": str(uuid4())})
+
+    for field, other in (("kind", "location"), ("label", "Incorrect")):
+        change["source"][field] = other
+        refusal = preview()
+        assert refusal.status_code == 409 and refusal.json()["detail"]["code"] == "relationship_review_invalid"
+        change["source"][field] = review["source"][field]
+    prepared = preview()
+    assert prepared.status_code == 200, prepared.text
+    packet = {"review": change, **prepared.json()}
+    committed = post(f"{prefix}/native-confirm", json=packet)
+    assert committed.status_code == 200, committed.text
+    assert post(f"{prefix}/native-confirm", json=packet).json() == committed.json()
+    after = entities()
+    assert set(after) == {"Brin", "Shop", "Forge"} and before.items() <= after.items()
+    with repo.record_database.transaction() as conn:
+        count = conn.execute(
+            """SELECT count(*) AS n FROM dungeonmind.knowledge_record_versions
+               WHERE space_id=%s AND kind='entities' AND end_at IS NULL""", (space,),
+        ).fetchone()
+    assert count["n"] == 3
 
 
 

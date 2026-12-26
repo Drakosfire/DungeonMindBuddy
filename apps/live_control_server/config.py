@@ -15,6 +15,7 @@ EXTRACT_PROMOTE_SOURCE_ROOT_ENV = "DUNGEONMIND_EXTRACT_PROMOTE_SOURCE_ROOT"
 # Mounted World Graph authority selector (CUTOVER D.3A).
 # Unset / dungeonmind → DungeonMind. buddy_files / quiesced / unknown fail closed.
 # Legacy storage parser under graph_memory remains for HISTORICAL_TOOL until D.3B.
+NEW_WORLD_GRAPH_STORAGE_ENV = "DMB_NEW_WORLD_GRAPH_STORAGE"
 WORLD_GRAPH_AUTHORITY_ENV = "DUNGEONMIND_WORLD_GRAPH_AUTHORITY"
 WORLD_GRAPH_AUTHORITY_BUDDY_FILES = "buddy_files"
 WORLD_GRAPH_AUTHORITY_QUIESCED = "quiesced"
@@ -152,6 +153,16 @@ def world_graph_authority_mode(environ: dict[str, str] | None = None) -> str:
             f"expected {WORLD_GRAPH_AUTHORITY_DUNGEONMIND!r} or unset"
         )
     return raw
+
+
+def new_world_record_storage() -> bool:
+    """Choose storage for a new World only. Existing Worlds use Core's registration."""
+    selected = os.environ.get(NEW_WORLD_GRAPH_STORAGE_ENV, "snapshots").strip().lower()
+    if selected not in {"snapshots", "records"}:
+        raise WorldGraphAuthorityConfigurationError(
+            f"Expected snapshots or records for {NEW_WORLD_GRAPH_STORAGE_ENV}"
+        )
+    return selected == "records"
 
 
 def world_graph_authority_database_url() -> str | None:

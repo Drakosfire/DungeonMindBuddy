@@ -923,6 +923,9 @@ def test_world_content_stamp_classifies_app_tables(application_state_dsn):
     from application_state.world_catalog.purge_content import _paths
 
     separate = {
+        # Opaque graph cache generations hold no authored content. Local
+        # entries cascade with the World. The shared token has no World ID.
+        "workspace.graph_support_generation",
         # APP 0261 returns one private digest without exposing these records.
         "agent.conversation_identity", "agent.conversation_evidence_file", "agent.build_graph_reference_review",
         "agent.recovery_episode", "agent.recovery_attempt", "agent.conversation_erasure_file",

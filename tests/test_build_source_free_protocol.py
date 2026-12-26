@@ -1943,7 +1943,8 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
     def get_conversation(world, conversation):
         assert conversation == state.pointer.active_conversation_id
         return get_active(world)
-    def dialogue(world, conversation, *, with_objective):
+    def dialogue(world, conversation, *, with_objective, statement_authorizer):
+        assert callable(statement_authorizer)
         assert world == pointer.world_id and conversation == state.pointer.active_conversation_id
         assert with_objective is True
         state.history_reads += 1

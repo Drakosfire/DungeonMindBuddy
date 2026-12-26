@@ -29,6 +29,7 @@ from apps.live_control_server.models.threat_query_hydration import ThreatQueryHy
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
     NativeGraphExplorerMentionSearch,
+    NativeGraphExplorerLookupRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
 )
@@ -75,9 +76,7 @@ _REQUESTS = {
     f"{EXPLORER_PREFIX}/mentions/search": TypeAdapter(NativeGraphExplorerMentionSearch),
     f"{EXPLORER_PREFIX}/prepare": TypeAdapter(NativeGraphExplorerPrepareRequest),
     f"{EXPLORER_PREFIX}/confirm": TypeAdapter(NativeGraphExplorerOperationRequest),
-    f"{EXPLORER_PREFIX}/operations/read": TypeAdapter(
-        NativeGraphExplorerOperationRequest
-    ),
+    f"{EXPLORER_PREFIX}/operations/read": TypeAdapter(NativeGraphExplorerLookupRequest),
 }
 
 

@@ -14,6 +14,7 @@ from application_state.content.pages import read_selected_page_body_in_transacti
 from application_state.unit_of_work import unit_of_work
 from application_state.world_catalog.purge import WorldRemovalPending, lock_world_publication, world_publication_guard
 from apps.live_control_server import config
+from . import record_document_source as records
 from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentSnapshot,
     get_committed_page_snapshot,
@@ -32,6 +33,7 @@ from dungeonmind.application.vnext import (
 from dungeonmind.contracts.vnext.common import LabelsAllVisibility
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_BYTES,
+    NativeSourceAdmissionReceiptV2,
     NativeTextEvidenceSpanRequestV1,
     NativeTextSourceAdmissionV1,
     NativeTextSourceOriginV1,
@@ -140,6 +142,18 @@ def workspace_admission_id(binding, world_id, document_id, revision, digest):
 
 
 def _descriptors(repository, space_id, revision_id):
+    from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
+
+    try:
+        head = records.metadata(repository, space_id, revision_id)
+    except KnowledgeReadContextIntegrityError as exc:
+        raise NativeWorldSourceAdmissionError(
+            "native_revision_missing", "Selected native World revision is unavailable"
+        ) from exc
+    except Exception as exc:
+        raise _authority_failure(exc, default_code="native_revision_unavailable") from exc
+    if head is not None:
+        return _resolve_descriptors(head.domain_contract_ref, head.semantic_profile_ref)
     snapshot = repository.get_revision(space_id, revision_id)
     if snapshot is None:
         raise NativeWorldSourceAdmissionError("native_revision_missing", "Selected native World revision is missing")
@@ -281,6 +295,29 @@ def _origin(snapshot: WorkspaceDocumentSnapshot) -> NativeTextSourceOriginV1:
     )
 
 
+def _document_request(snapshot, native_world_id, admission_id, parent, body_bytes, body_sha256):
+    span = NativeTextEvidenceSpanRequestV1(
+        client_ref=WHOLE_DOCUMENT_SPAN_REF,
+        evidence_role="context",
+        start_byte=0,
+        end_byte=len(body_bytes),
+        expected_slice_sha256=body_sha256,
+    )
+    return NativeTextSourceAdmissionV1(
+        space_id=native_world_id,
+        admission_id=admission_id,
+        expected_parent_revision_id=parent,
+        created_at=_parse_timestamp(snapshot.record.updated_at, field="source updated_at"),
+        body_text=snapshot.markdown,
+        expected_body_sha256=body_sha256,
+        source_classification=SOURCE_CLASSIFICATION,
+        authority="primary",
+        visibility=LabelsAllVisibility(labels=[GM_LABEL]),
+        origin=_origin(snapshot),
+        spans=[span],
+    )
+
+
 def _verify_receipt_and_source(
     *,
     repository,
@@ -296,11 +333,13 @@ def _verify_receipt_and_source(
     record = snapshot.record
     world_id = record.world_id
     assert world_id is not None
-    domain, _profile = _descriptors(repository, native_world_id, receipt.published_revision_id)
+    publication = receipt.publication_receipt
+    revision = publication.published_revision_id
+    domain, profile = _descriptors(repository, native_world_id, revision)
     expected_origin = _origin(snapshot)
     if (
-        receipt.space_id != native_world_id
-        or receipt.admission_id != admission_id
+        publication.space_id != native_world_id
+        or publication.publication_id != admission_id
         or receipt.origin != expected_origin
         or len(receipt.bindings) != 1
         or receipt.bindings[0].client_ref != WHOLE_DOCUMENT_SPAN_REF
@@ -310,19 +349,38 @@ def _verify_receipt_and_source(
         )
     binding = receipt.bindings[0]
     try:
-        context = open_native_text_source_access_context(
-            repository=repository,
-            space_id=native_world_id,
-            revision_id=receipt.published_revision_id,
-            domain_contract=domain,
-            audience_labels=[GM_LABEL],
-        )
-        opened = open_admitted_native_text(context, binding.evidence_ref_id)
+        record_receipt = isinstance(receipt, NativeSourceAdmissionReceiptV2)
+        if record_receipt:
+            request = _document_request(
+                snapshot, native_world_id, admission_id, publication.expected_parent_revision_id,
+                body_bytes, body_sha256,
+            )
+            if not records.verify(
+                repository, request, domain, profile,
+                lambda: _require_source_binding(root, world_id, sealed_world_binding), receipt,
+            ):
+                raise NativeWorldSourceAdmissionError(
+                    "admission_readback_mismatch", "The saved source is no longer available"
+                )
+        else:
+            context = records.converted_access(
+                repository, native_world_id, revision, domain, GM_LABEL,
+                lambda: _require_source_binding(root, world_id, sealed_world_binding),
+            )
+            if context is None:
+                context = open_native_text_source_access_context(
+                    repository=repository,
+                    space_id=native_world_id,
+                    revision_id=revision,
+                    domain_contract=domain,
+                    audience_labels=[GM_LABEL],
+                )
+            opened = open_admitted_native_text(context, binding.evidence_ref_id)
     except NativeWorldSourceAdmissionError:
         raise
     except Exception as exc:
         raise _authority_failure(exc, default_code="native_readback_failed") from exc
-    if (
+    if not record_receipt and (
         opened.status != "available"
         or opened.body_text is None
         or opened.body_text.encode("utf-8") != body_bytes
@@ -343,12 +401,12 @@ def _verify_receipt_and_source(
         loaded_revision=snapshot.loaded_revision,
         body_sha256=body_sha256,
         admission_id=admission_id,
-        published_revision_id=receipt.published_revision_id,
+        published_revision_id=revision,
         source_artifact_id=receipt.source_artifact_id,
         source_revision_id=receipt.source_revision_id,
         evidence_ref_id=binding.evidence_ref_id,
-        span_start_byte=opened.span_start_byte,
-        span_end_byte=opened.span_end_byte,
+        span_start_byte=0,
+        span_end_byte=len(body_bytes),
     )
 
 
@@ -378,7 +436,10 @@ def get_native_world_source_status(
             admission_id=admission_id,
         )
     try:
-        receipt = repository.get_native_source_admission_receipt(native_world_id, admission_id)
+        receipt = records.receipt(
+            repository, native_world_id, admission_id,
+            lambda: _require_source_binding(root, world_id, sealed_world_binding),
+        )
     except Exception as exc:
         mapped = _authority_failure(exc, default_code="native_status_failed")
         if mapped.code != "authority_unavailable":
@@ -482,8 +543,18 @@ def _ensure_native_source_space(repository, world_id, native_world_id, *, author
             if authorize_world is not None:
                 authorize_world(world_id)
             try:
+                genesis_repository = repository
+                if config.new_world_record_storage():
+                    from dungeonmind.infrastructure.postgres.record_initialization import (
+                        PostgresRecordGenesisRepository,
+                    )
+
+                    database = records._database(repository)
+                    if database is None:
+                        raise RuntimeError("A direct record initialization repository is required.")
+                    genesis_repository = PostgresRecordGenesisRepository(database)
                 initialize_empty_knowledge_space(
-                    repository=repository, space_id=native_world_id,
+                    repository=genesis_repository, space_id=native_world_id,
                     initialization_id=initialization_id, created_at=created_at,
                     domain_contract=domain, semantic_profile=profile,
                     graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
@@ -577,7 +648,10 @@ def admit_native_world_source(
     native_world_id = sealed_world_binding.native_world_id
     repository = _repository()
     try:
-        prior = repository.get_native_source_admission_receipt(native_world_id, admission_id)
+        prior = records.receipt(
+            repository, native_world_id, admission_id,
+            lambda: _require_source_binding(root, world_id, sealed_world_binding),
+        )
     except Exception as exc:
         raise _authority_failure(exc, default_code="native_status_failed") from exc
     if prior is not None:
@@ -610,7 +684,6 @@ def admit_native_world_source(
             "world_removal_pending", "World removal prevents source publication.",
         ) from exc
 
-    expected_origin = _origin(snapshot)
     for attempt in range(MAX_ADMISSION_ATTEMPTS):
         if _source_world_binding(root, world_id) != sealed_world_binding:
             raise NativeWorldSourceAdmissionError(
@@ -626,25 +699,8 @@ def admit_native_world_source(
                 "native_genesis_missing", "Native World initialization did not create a head", status_code=503
             )
         domain, profile = _descriptors(repository, native_world_id, head.head_revision_id)
-        span = NativeTextEvidenceSpanRequestV1(
-            client_ref=WHOLE_DOCUMENT_SPAN_REF,
-            evidence_role="context",
-            start_byte=0,
-            end_byte=len(body_bytes),
-            expected_slice_sha256=body_sha256,
-        )
-        request = NativeTextSourceAdmissionV1(
-            space_id=native_world_id,
-            admission_id=admission_id,
-            expected_parent_revision_id=head.head_revision_id,
-            created_at=_parse_timestamp(record.updated_at, field="source updated_at"),
-            body_text=snapshot.markdown,
-            expected_body_sha256=body_sha256,
-            source_classification=SOURCE_CLASSIFICATION,
-            authority="primary",
-            visibility=LabelsAllVisibility(labels=[GM_LABEL]),
-            origin=expected_origin,
-            spans=[span],
+        request = _document_request(
+            snapshot, native_world_id, admission_id, head.head_revision_id, body_bytes, body_sha256,
         )
         _require_source_binding(root, world_id, sealed_world_binding)
         def authorize_write():
@@ -652,17 +708,39 @@ def admit_native_world_source(
                 authorize_world(world_id)
 
         authorize_write()
-        admission_repository = AuthorizedTextAdmissionRepository(
-            repository, authorize_write,
-            lambda: saved_source_write_fence(root, snapshot, sealed_world_binding, authorize_write),
-        )
+        def fence():
+            return saved_source_write_fence(root, snapshot, sealed_world_binding, authorize_write)
+
+        def check():
+            _require_source_binding(root, world_id, sealed_world_binding)
+            authorize_write()
+
         try:
-            receipt = publish_native_text_source_evidence(
-                repository=admission_repository,
-                request=request,
-                domain_contract=domain,
-                semantic_profile=profile,
-            )
+            # Reserved sources can still be used by a signed initial import.
+            # Keep its exact source receipt while writing evidence intervals.
+            selected = repository
+            if (sealed_world_binding.provisioning_id is not None
+                    and get_world_container(world_id).native_graph_binding.status == "provisioning"
+                    and records.metadata(repository, native_world_id, head.head_revision_id) is not None):
+                from dungeonmind.infrastructure.postgres.record_first_publication import (
+                    InitialPublication, PostgresFirstPublicationRepository,
+                )
+                initial = PostgresFirstPublicationRepository(
+                    records._database(repository),
+                    InitialPublication(native_world_id, _stable_id("dmb-world-genesis", native_world_id), admission_id),
+                )
+                if initial.accepts_source(head.head_revision_id):
+                    selected = initial
+            receipt = None
+            if selected is repository:
+                receipt = records.publish_if_active(repository, request, domain, profile, check, fence)
+            if receipt is None:
+                receipt = publish_native_text_source_evidence(
+                    repository=AuthorizedTextAdmissionRepository(selected, authorize_write, fence),
+                    request=request,
+                    domain_contract=domain,
+                    semantic_profile=profile,
+                )
             return _verify_receipt_and_source(
                 repository=repository,
                 snapshot=snapshot,
@@ -686,7 +764,10 @@ def admit_native_world_source(
                 ):
                     raise failure from None
             try:
-                recovered = repository.get_native_source_admission_receipt(native_world_id, admission_id)
+                recovered = records.receipt(
+                    repository, native_world_id, admission_id,
+                    lambda: _require_source_binding(root, world_id, sealed_world_binding),
+                )
             except Exception as probe_error:
                 raise NativeWorldSourceAdmissionError(
                     "authority_unavailable",
@@ -711,11 +792,17 @@ def admit_native_world_source(
                     "Source is saved; native World admission is pending",
                     status_code=mapped.status_code,
                 ) from exc
-            latest, _latest_bytes, latest_digest, _latest_admission_id = _load_exact_snapshot(
-                root, document_id, expected_revision, expected_body_sha256
+            latest, _, latest_digest, latest_id, latest_binding = _load_exact_snapshot(
+                root, document_id, expected_revision, expected_body_sha256,
+                expected_campaign_id=expected_campaign_id,
             )
+            if latest_binding != sealed_world_binding:
+                raise NativeWorldSourceAdmissionError(
+                    "native_graph_binding_changed", "Source World binding changed during admission"
+                ) from exc
             if (
-                latest.loaded_revision != snapshot.loaded_revision
+                latest_id != admission_id
+                or latest.loaded_revision != snapshot.loaded_revision
                 or latest_digest != body_sha256
                 or latest.markdown != snapshot.markdown
             ):
