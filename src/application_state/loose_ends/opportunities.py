@@ -16,7 +16,7 @@ from application_state.play import edition_service
 from application_state.unit_of_work import checked_unit_of_work
 
 from . import history_scan, scene_pins
-from .history_scan_types import ExactEvidence, HistoricalAnalysis
+from .history_scan_types import ExactEvidence, HistoricalResult
 from .service import _require_world, _THREADS
 from .types import LedgerInput, Note, Reason, SceneContext, Title
 
@@ -46,7 +46,10 @@ event announced in an older recap may already have happened. Check related
 developments and historical findings before proposing follow-up. Preserve the
 difference between playing a contest and awaiting its result. Treat an event
 as upcoming only with support from the selected scene or the GM's request,
-and keep even those plans conditional when the schedule is uncertain.
+and keep even those plans conditional when the schedule is uncertain. For compared
+accounts, use the supplied relation and both observation IDs. An unresolved
+comparison leaves identity or timing open. Compatible accounts do not establish a
+contradiction. An incompatible comparison does not decide which account is true.
 Prefer current commitments and player investment. Consider ordinary objects, past rewards
 or encounters when they can connect naturally to this scene. A previous award only
 establishes acquisition then. Current possession, availability and participation
@@ -181,7 +184,7 @@ def assemble_inputs(cur, world_id: str, focus: str, scene_title: str | None, sce
     words = _words(" ".join((focus, scene_title or "", scene_text, *search_terms)))
     grams = [_grams(word) for word in words if len(word) >= 5]
     indexed = history_scan._indexed_observations(rows)
-    findings = HistoricalAnalysis.model_validate(scan["result"]).findings if scan else []
+    findings = HistoricalResult.model_validate(scan["result"]).findings if scan else []
     campaign_order = {item["campaign"]["campaign_id"]: number for number, item
                       in enumerate(scan["coverage"]["campaigns"], 1)} if scan else {}
     statuses = {key: item.status for item in findings for key in item.onset + item.developments}
@@ -200,14 +203,20 @@ def assemble_inputs(cur, world_id: str, focus: str, scene_title: str | None, sce
     matched_findings = [findings[index] for overlaps, _, index in related_findings if overlaps][:_SHORTLIST]
     selected_findings = []
     for item in matched_findings:
-        onset = min(item.onset, key=lambda key: (indexed[key][0]["ordinal"], min(indexed[key][1].lines)))
+        onset = [min(item.onset, key=lambda key: (indexed[key][0]["ordinal"], min(indexed[key][1].lines)))]
         payoff_kind = history_scan._PROVEN_STATUS.get(item.status)
         developments = sorted(set(item.developments), key=lambda key: (
             indexed[key][1].kind == payoff_kind, indexed[key][0]["ordinal"], min(indexed[key][1].lines), key,
         ), reverse=True)[:_DEVELOPMENT_PROOFS]
-        for key in [onset, *developments]:
+        selected = {"status": item.status, "onset": onset, "developments": developments}
+        if item.comparison is not None:
+            accounts = [item.comparison.first.observation, item.comparison.second.observation]
+            selected["comparison"] = {"relation": item.comparison.relation, "accounts": accounts}
+            onset.extend(key for key in accounts if key in item.onset and key not in onset)
+            developments.extend(key for key in accounts if key in item.developments and key not in developments)
+        for key in [*onset, *developments]:
             observations[key] = indexed[key]
-        selected_findings.append({"status": item.status, "onset": [onset], "developments": developments})
+        selected_findings.append(selected)
     cur.execute(_THREADS + " AND status = 'open' ORDER BY updated_at DESC, thread_id", (world_id,))
     scored = [(_rank(_words(row["title"] + " " + row["description"]), words, grams, frequency), row)
               for row in cur.fetchall()]

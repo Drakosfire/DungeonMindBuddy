@@ -68,7 +68,10 @@ can leave individually recorded leads visible, with the outcome uncertain.
 A new question can reuse observations for the same saved revision, included
 text, and extraction configuration. Open a finding's evidence to see its exact
 saved lines. Buddy lists later in-scope evidence separately and checks its
-order before marking a finding fulfilled, partial, or cancelled.
+order before marking a finding fulfilled, partial, or cancelled. Compared
+accounts show the claims, exact evidence for each account, and what supports
+or leaves doubt about their connection. Where the accounts may describe
+different people or moments, Buddy leaves the distinction open for the GM.
 
 An analysis uses the reviewed revisions and cutoff. Buddy verifies the source
 scope when processing and before reopening the result. If a recap has changed

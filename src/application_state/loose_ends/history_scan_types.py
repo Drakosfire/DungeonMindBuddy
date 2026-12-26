@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from .history_scope import CampaignRange, HistoryScope, MissingRange, RecapReference
-from .types import LedgerInput, Note
+from .types import LedgerInput, Note, Title
 
 OccurrenceKind = Literal[
     "commitment", "unsettled_event", "planned", "skipped", "progress", "fulfilled", "cancelled",
@@ -47,10 +47,35 @@ class HistoricalAnalysis(LedgerInput):
     findings: list[Candidate]
 
 
+AccountRelation = Literal["incompatible", "unresolved", "compatible"]
+
+
+class AccountClaim(LedgerInput):
+    observation: Text
+    claim: Text
+
+
+class AccountComparison(LedgerInput):
+    subject: Title
+    first: AccountClaim
+    second: AccountClaim
+    relation: AccountRelation
+    explanation: Text
+
+
+class ReviewedCandidate(Candidate):
+    comparison: AccountComparison | None = None
+
+
+class HistoricalResult(LedgerInput):
+    findings: list[ReviewedCandidate]
+
+
 class LinkDecision(LedgerInput):
     finding: Annotated[int, Field(strict=True, ge=1)]
     supported: bool
     repair: Candidate | None = None
+    comparison: AccountComparison | None = None
 
 
 class HistoricalLinkReview(LedgerInput):
@@ -78,12 +103,24 @@ class ExactEvidence(RecapReference):
     excerpt: str
 
 
+class DisplayedAccount(BaseModel):
+    claim: str
+    evidence: list[ExactEvidence]
+
+
+class DisplayedComparison(BaseModel):
+    first: DisplayedAccount
+    second: DisplayedAccount
+    relation: AccountRelation
+
+
 class Finding(BaseModel):
     title: str
     status: HistoricalStatus
     explanation: str
     evidence: list[ExactEvidence]
     later_evidence: list[ExactEvidence]
+    comparison: DisplayedComparison | None = None
 
 
 class RecapPreview(BaseModel):
