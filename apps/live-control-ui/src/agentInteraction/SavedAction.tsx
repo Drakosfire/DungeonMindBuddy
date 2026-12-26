@@ -55,6 +55,7 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
             row.graph_write_receipt.additional_assertion_id === graph.additional_assertion_id
           : passage ? row.saved_passage?.document_id === documentId
           : row.saved_document?.document_id === documentId &&
+            row.saved_document?.plan_scene_id === documentLink?.plan_scene_id &&
             row.saved_document?.work_revision_id === documentLink?.work_revision_id;
         if (!sameTarget || !receipt?.change?.undo || receipt.change.before !== change.before ||
             receipt.change.after !== change.after) throw error;
@@ -83,10 +84,14 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
             Open saved relationship{graph.additional_assertion_id ? " " + (i + 1) : ""}
           </a>)}
       </>}
-      {documentLink && <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
+      {documentLink?.plan_scene_id && documentLink.turn_id === turn &&
+        <a target="_blank" rel="noopener noreferrer" href={"/adventure?" + new URLSearchParams({
+          world, documentId: documentLink.document_id, card: documentLink.plan_scene_id, view: "cards",
+        })}>Open card in {documentLink.title} ↗</a>}
+      {documentLink && !documentLink.plan_scene_id && <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
         world, documentId: documentLink.document_id,
       })}>Open {documentLink.title} ↗</a>}
-      {documentLink && documentLink.change.before !== null && documentLink.turn_id === turn &&
+      {documentLink && !documentLink.plan_scene_id && documentLink.change.before !== null && documentLink.turn_id === turn &&
         <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
           world, documentId: documentLink.document_id, savedPassage: turn,
         })}>Show change ↗</a>}

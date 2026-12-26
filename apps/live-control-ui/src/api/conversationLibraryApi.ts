@@ -57,13 +57,17 @@ export function isDocumentReversal(value:unknown, turn:Record<string,unknown>): 
 }
 
 export function isSavedDocument(value: unknown, turn: Record<string, unknown>): value is import('./types').SavedDocumentLink {
-  if (!exactObject(value, ['turn_id','document_id','work_revision_id','title','change'])) return false;
+  const adventure = Object.hasOwn(value ?? {}, 'plan_scene_id');
+  if (!exactObject(value, ['turn_id','document_id','work_revision_id','title','change',
+      ...(adventure ? ['plan_scene_id'] : [])])) return false;
   const link = value as Record<string, unknown>;
   const owner = turn.provenance as Record<string, unknown> | undefined;
   return owner?.capability_reply === true && owner.direct_graph_write == null && owner.graph_write_root_turn_id == null
     && !('graph_write_receipt' in turn || 'saved_passage' in turn || 'prepared_roster' in turn || 'user_question' in turn)
     && uuid(link.turn_id) && link.turn_id === turn.turn_id && uuid(link.document_id) && uuid(link.work_revision_id)
-    && typeof link.title === 'string' && Boolean(link.title.trim()) && isChange(link.change);
+    && typeof link.title === 'string' && Boolean(link.title.trim()) && isChange(link.change)
+    && (!adventure || (link.change.before !== null && typeof link.plan_scene_id === 'string'
+      && /^scene:[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(link.plan_scene_id)));
 }
 
 export function isSavedPassage(value: unknown, turn: Record<string, unknown>): value is import('./types').SavedPassageLink {
