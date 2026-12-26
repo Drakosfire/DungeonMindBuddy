@@ -153,3 +153,21 @@ it.each([true,false])("matches the Play field on interrupted Undo (%s)",async sa
   expect(await screen.findByText(same?"Undone":"Check Undo")).toBeVisible();
   expect(post).toHaveBeenCalledTimes(1);
 });
+
+it("drops the first field snapshot on Undo of the second edit and reopens restored text",async()=>{
+  const run=(run_revision:number,text:string)=>({run_revision,progress:{notes_by_element_id:{"scene:gate":text}}} as unknown as WorldPlayRunRecordV2);
+  vi.spyOn(runs,"getWorldPlayRun").mockResolvedValueOnce(run(4,"Corrected")).mockResolvedValueOnce(run(5,"Original"));
+  vi.spyOn(api,"undoSavedAction").mockResolvedValue({operation_id:"key",receipt:"inverse"});
+  render(<>
+    <SavedAction world="world" conversation="chat" turn="turn" summary={null} documentLink={play}/>
+    <SavedAction world="world" conversation="chat" turn="next" summary={null}
+      documentLink={{...play,turn_id:"next",run_revision:4}}/>
+  </>);
+  fireEvent.click(screen.getAllByRole("button",{name:"Show change"})[0]);
+  expect(await screen.findByText("Corrected")).toBeVisible();
+  fireEvent.click(screen.getAllByRole("button",{name:"Undo"})[1]);
+  expect(await screen.findByText("Undone")).toBeVisible();
+  expect(screen.queryByText("Corrected")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Show change"}));
+  expect(await screen.findByText("Original")).toBeVisible();
+});

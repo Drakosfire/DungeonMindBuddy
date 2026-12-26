@@ -1,4 +1,5 @@
-import {useState} from "react";
+import {watchDocumentReceipts} from "./documentReceipt";
+import {useEffect,useState} from "react";
 import {getWorldPlayRun} from "../api/liveApi";
 import type {SavedPlayEdit} from "../api/types";
 import {readSessionReview} from "../playSurface/review/sessionReviewApi";
@@ -12,8 +13,19 @@ async function read(world:string, link:SavedPlayEdit) {
   return review?.status==="ended" ? {revision:review.revision,text:review.final_thoughts} : null;
 }
 
+export function fieldKey(link:SavedPlayEdit) {
+  return JSON.stringify(["play",link.run_id,link.field,link.scene_id]);
+}
+
 /** A read-only view keeps the GM in the current conversation and never activates a Run. */
 export function PlayChange({world,link}:{world:string;link:SavedPlayEdit}) {
+  const [generation,refresh]=useState(0);
+  const id=fieldKey(link);
+  useEffect(()=>watchDocumentReceipts(world,id,()=>refresh(n=>n+1)),[world,id]);
+  return <Snapshot key={generation} world={world} link={link}/>;
+}
+
+function Snapshot({world,link}:{world:string;link:SavedPlayEdit}) {
   const [open,setOpen]=useState(false);
   const [result,setResult]=useState<Awaited<ReturnType<typeof read>>|undefined>();
   const revision=link.field==="scene_note"?link.run_revision:link.review_revision;

@@ -1,4 +1,4 @@
-import {PlayChange} from "./PlayChange";
+import {fieldKey,PlayChange} from "./PlayChange";
 import {draftKey, useDraftUndo} from "./DraftEditors";
 import type {DraftEdits} from "./ConversationDraftEditor";
 import {observeDocumentReceipt} from "./documentReceipt";
@@ -36,8 +36,9 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const busy = useRef(false);
   const [draftBusy,setDraftBusy] = useState(false);
   const undone = Boolean(change?.undo) || state === "done";
+  const playKey=play && fieldKey(play);
   const hasGraph = Boolean(graph);
-  const documentId = documentLink?.document_id ?? passage?.document_id;
+  const documentId = documentLink?.document_id ?? passage?.document_id ?? playKey;
   useEffect(() => {
     if (documentId) observeDocumentReceipt({world, documentId, turn, undone});
   }, [world, documentId, turn, undone]);
