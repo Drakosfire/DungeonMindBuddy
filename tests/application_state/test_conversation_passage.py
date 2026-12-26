@@ -2184,3 +2184,32 @@ def test_section_boundary_followup(chat):
     assert chat.read().markdown == source.replace("Fog.", "Rain.\n\nStorm.")
     chat.undo(result)
     assert chat.read().markdown == source.replace("Fog.", "Rain.")
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+@pytest.mark.parametrize("instruction", ["Move that above the first encounter.", "Put what you just added before Fog."])
+def test_move_previous_before(chat, instruction, tmp_path):
+    from tests.page_fixtures import page_text
+
+    prefix, first, suffix = "## Encounters\n\n", "### Fog\n\nMist.\n\n", "## Notes\n\nKeep."
+    source = prefix + first + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    storm = "### Storm\n\nÉlan’s thunder. 🐦"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement=storm)
+    saved = chat.post("workspace", "In Mirathorn add a storm at the end of Encounters.")
+    assert saved["saved_document"]
+    added = storm + "\n\n"
+    inserted = prefix + first + added + suffix
+    assert page_text(tmp_path, chat.doc) == inserted
+    chat.edit.update(operation="move_previous_before", target="previous", section_id="section2", replacement="")
+    moved = chat.post("plan", instruction, previous=saved)
+    assert chat.input["document"]["previous_insertion"] == added
+    assert moved.get("saved_document"), moved["assistant_text"]
+    assert chat.post(repeat=True)["turn_id"] == moved["turn_id"]
+    assert page_text(tmp_path, chat.doc) == prefix + added + first + suffix
+    chat.undo(moved)
+    assert page_text(tmp_path, chat.doc) == inserted
+    chat.undo(saved)
+    assert page_text(tmp_path, chat.doc) == source

@@ -103,3 +103,25 @@ def test_section_boundary_protects_branch_and_neighbor(operation, body, payload)
                           original="", section_id="section1", outline=DocumentOutline.capture(uuid4(), 1, body))
     with pytest.raises(ValueError):
         patch.apply(body, None)
+
+
+def test_move_previous_before_requires_unique_complete_delta():
+    from uuid import uuid4
+    from application_state.agent_conversation.document_move import InsertedBlocks
+    from application_state.content.document_outline import DocumentOutline
+
+    page = uuid4()
+    prior = "# A\n\n## B\n\nKeep.\n\n## C\n"
+    def delta(text):
+        return InsertedBlocks.identify(DocumentOutline.capture(page, 3, text), prior, text)
+
+    assert delta(prior.replace("Keep.", "Keep. More.")) is None
+    assert delta(prior.replace("Keep.", "Keep.\n\nKeep.")) is None
+    assert delta(prior.replace("Keep.", "A new paragraph.")) is None
+    inserted = prior.replace("## C", "## Added\n\nNew.\n\n## C")
+    change = delta(inserted)
+    assert change.move_before(inserted, "section2") == prior.replace("## B", "## Added\n\nNew.\n\n## B")
+    for text, key in [(inserted+"!", "section2"), (inserted, "section3"), (inserted, "section4"),
+                      (inserted, "section1"), (inserted, "section9")]:
+        with pytest.raises(ValueError):
+            change.move_before(text, key)
