@@ -28,6 +28,8 @@ from application_state.world_catalog.purge import lock_world_publication
 from apps.live_control_server.integrations.dungeonmind import record_document_source as records
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import restore_document_review
 from . import automatic_record_document as document
+from . import record_creature_pdf as creature_pdf
+from . import record_pdf_evidence as pdf
 
 from application_state.mechanics_revisions import service as revision_operations
 from .native_pdf_evidence import (
@@ -175,7 +177,7 @@ def _world_guard(bound, check):
         yield
 
 
-def _prepare_record(repo, bound, source, review):
+def _prepare_record(repo, bound, source, review, now, check):
     head = document.current(repo, bound)
     require(head is not None, "The creature source storage changed")
     pin = RecordAdmissionSelection(
@@ -187,6 +189,13 @@ def _prepare_record(repo, bound, source, review):
     context = {"space_id": pin.space_id, "revision_id": pin.revision_id,
                "source_epoch": pin.source_epoch, "document_selection": asdict(pin)}
     audience = head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+    if review.pdf_regions:
+        passages = (pin, *creature_pdf.selected_text(repo, head, review, check))
+        packet = pdf.prepare(
+            repo, head, review.pdf_regions, intent(review, audience_schema=audience),
+            review.publication_id, now, check, passages=passages,
+        )
+        return packet | {"passages": [asdict(passage) for passage in passages]}
     packet = document.prepare(repo, bound, context, review.publication_id,
                               intent(review, audience_schema=audience), frozenset(used.values()))
     return {"document": context, "review": packet, "audience": audience}
@@ -231,19 +240,23 @@ def prepare(root, draft_id, request, principal, *, authorize_write=None):
                                     revision_id=f"draft-version:{draft.version}")
     with locked_threat_draft(root, str(draft_id)) as current:
         require(current == draft, "The creature draft changed during review")
+        def check():
+            require(native.binding(request.world_id) == bound, "The World binding changed")
+            if authorize_write is not None:
+                authorize_write()
+
         head = document.current(repo, bound)
         if head is not None:
-            require(not regions, "The reviewed PDF regions need record-backed registration")
+            pdf_evidence_ids, pdf_regions, stored_region_evidence_ids = (), (), ()
+            if regions:
+                head, pdf_evidence_ids, pdf_regions, stored_region_evidence_ids = creature_pdf.register(
+                    repo, bound, head, regions, draft, check,
+                )
             parent = head.revision_id
         else:
             context, _ = native.access_context(repo, bound["native_world_id"])
             parent = context["revision_id"]
         source = _draft_source(bound, draft, admission_id, origin, digest, text, parent)
-
-        def check():
-            require(native.binding(request.world_id) == bound, "The World binding changed")
-            if authorize_write is not None:
-                authorize_write()
 
         admitted = records.receipt(repo, source.space_id, admission_id, check)
         if admitted is None:
@@ -262,9 +275,7 @@ def prepare(root, draft_id, request, principal, *, authorize_write=None):
         require(admitted.origin == origin and admitted.publication_receipt.space_id == bound["native_world_id"]
                 and admitted.publication_receipt.publication_id == admission_id and len(admitted.bindings) == 1
                 and admitted.bindings[0].client_ref == "whole-draft", "The retained source receipt changed")
-        if head is not None:
-            pdf_evidence_ids, pdf_regions, stored_region_evidence_ids = (), (), ()
-        else:
+        if head is None:
             context, access = native.access_context(repo, bound["native_world_id"])
             context, access, pdf_evidence_ids, pdf_regions = register_pdf_regions(
                 repo, bound["native_world_id"], regions, context, access,
@@ -285,7 +296,7 @@ def prepare(root, draft_id, request, principal, *, authorize_write=None):
             mechanics_locator=request.mechanics_locator,
             prepared_digest="0" * 64, principal=principal.subject, expires_at=now + timedelta(hours=1))
         if head is not None:
-            encoded = _prepare_record(repo, bound, source, review)
+            encoded = _prepare_record(repo, bound, source, review, now, check)
         else:
             source_matches(access, review)
             reviewed_intent = intent(
@@ -316,8 +327,12 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
     bound = native.binding(review.world_id)
     require(bound == review.binding, "The reviewed World binding changed")
     repo = native.repository()
-    record = "document" in request.prepared
-    if record:
+    mixed = "passages" in request.prepared
+    record = mixed or "document" in request.prepared
+    if mixed:
+        prepared = pdf.codec.restore_pdf_review(request.prepared["review"])
+        audience = request.prepared["audience"]
+    elif record:
         prepared = restore_document_review(request.prepared["review"])
         audience = request.prepared["audience"]
     else:
@@ -328,14 +343,14 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
             and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(draft_id)
             and prepared.prepared_operations == reviewed_intent.operations,
             "The prepared creature differs from the reviewed intent")
-    prior = existing(repo, bound, draft_id)
+    def check():
+        require(native.binding(review.world_id) == bound, "The World binding changed")
+        if authorize_write is not None:
+            authorize_write()
+
+    prior = None if mixed else existing(repo, bound, draft_id)
     if record:
         require(document.current(repo, bound) is not None, "The reviewed storage changed")
-
-        def check():
-            require(native.binding(review.world_id) == bound, "The World binding changed")
-            if authorize_write is not None:
-                authorize_write()
 
         @contextmanager
         def first_commit():
@@ -349,10 +364,29 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
                     yield
 
         check()
-        verified = document.commit(
-            repo, bound, request.prepared["document"], request.prepared["review"], first_commit,
-            PRODUCER, publication_id(draft_id), confirmed_by=principal.subject,
-        )
+        if mixed:
+            passages = tuple(RecordAdmissionSelection(**item) for item in request.prepared["passages"])
+            require(tuple(p.evidence_ref_id for p in passages) == (
+                review.source_evidence_id, *review.stored_region_evidence_ids,
+            ), "Reviewed creature support changed")
+            verified, recovered = pdf.commit(
+                repo, prepared, review.pdf_regions, check, first_commit, principal.subject,
+                client_id="creature", passages=passages,
+            )
+            require(len(verified.object_results) == 1 and verified.object_results[0].client_op_id == "creature",
+                    "The saved creature differs from its review")
+            creature_pdf.verify_reply(repo, bound, review, check, verified_epoch=prepared.record_parent.source_epoch)
+            return dict(
+                state="published", world_id=review.world_id, draft_id=str(draft_id),
+                native_world_id=bound["native_world_id"], binding_version=bound["binding_version"],
+                node_id=verified.object_results[0].durable_object_id, publication_id=publication_id(draft_id),
+                published_revision_id=verified.child_revision_id, replayed=recovered,
+            )
+        else:
+            verified = document.commit(
+                repo, bound, request.prepared["document"], request.prepared["review"], first_commit,
+                PRODUCER, publication_id(draft_id), confirmed_by=principal.subject,
+            )
     elif prior is None:
         require(document.current(repo, bound) is None, "Refresh the creature review after storage conversion")
         decode_publication_intent(request.token)
@@ -387,6 +421,7 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
                 and len(verified.object_results) == 1
                 and verified.object_results[0].durable_object_id == publication["node_id"],
                 "The saved creature differs from the verified publication")
-    if authorize_write is not None:
-        authorize_write()
+    if review.pdf_regions and document.current(repo, bound) is not None:
+        creature_pdf.verify_reply(repo, bound, review, check)
+    check()
     return publication

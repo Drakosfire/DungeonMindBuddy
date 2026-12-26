@@ -170,3 +170,203 @@ def test_last_allocation_lookup_unavailable_preserves_confirmation(lane, monkeyp
     assert recovered.json()["replayed"]
     assert c.head() == child == recovered.json()["published_revision_id"]
     assert calls == [recovered.json()["publication_id"]]
+
+
+def _region(c):
+    from datetime import UTC
+    from hashlib import sha256
+    from io import BytesIO
+
+    from dungeonmind.contracts.vnext.pdf_region import NativePdfSourceAdmissionV1
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    stream = BytesIO()
+    writer.write(stream)
+    data = stream.getvalue()
+    digest = sha256(data).hexdigest()
+    revision = c.lane.repo.retain_native_pdf_source(
+        NativePdfSourceAdmissionV1(
+            space_id=c.bound["native_world_id"], admission_id="fixture:statblock",
+            created_at=datetime.now(UTC), content_sha256=digest,
+            source_classification="dungeonbuddy.source:worldbuilding",
+            authority="primary", visibility={"kind": "public"},
+        ),
+        data,
+    )
+    region = dict(source_revision_id=revision.source_revision_id, content_sha256=digest,
+                  page=1, left=0.1, top=0.1, right=0.9, bottom=0.9)
+    c.request["pdf_regions"] = [region, region]
+    return revision
+
+
+@pytest.mark.parametrize("text", ["", "The guardian — reviewed."])
+def test_exact_pdf_creature_and_recovery(lane, monkeypatch, text):
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+    from apps.live_control_server.services import build_pdf_region_render
+
+    c = lane
+    revision = _region(c)
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: text)
+    packet = prepare(c)
+    review = packet["review"]
+    assert len(review["pdf_regions"]) == len(review["pdf_evidence_ids"]) == 1
+    assert len(review.get("stored_region_evidence_ids", [])) == int(bool(text))
+    assert len(packet["prepared"]["passages"]) == 1 + int(bool(text))
+    head = c.head()
+    again = prepare(c)
+    assert again["prepared"]["passages"] == packet["prepared"]["passages"]
+    assert c.head() == head
+    changed = packet | {"prepared": packet["prepared"] | {"passages": []}}
+    assert confirm(c, changed).status_code == 409
+    assert c.head() == head
+    read = RecordAddCommand.read
+
+    def lost(*args):
+        result = read(*args)
+        if result is not None:
+            raise PersistenceUnavailableError("reply lost")
+        return result
+
+    with monkeypatch.context() as failure:
+        failure.setattr(RecordAddCommand, "read", lost)
+        response = confirm(c, packet)
+        assert response.status_code == 503, response.text
+    saved = c.head()
+    assert saved != head
+    result = confirm(c, packet)
+    assert result.status_code == 200, result.text
+    assert result.json()["published_revision_id"] == saved
+    assert result.json()["replayed"] is True
+    assert c.head() == saved
+    c.lane.repo.withdraw_native_source(
+        space_id=c.bound["native_world_id"], source_artifact_id=revision.source_artifact_id,
+        source_revision_id=revision.source_revision_id,
+    )
+    denied = confirm(c, packet)
+    assert denied.status_code in (409, 503) and result.json()["node_id"] not in denied.text
+    assert c.head() == saved
+
+
+def test_pdf_text_withdrawal_before_first_confirmation(lane, monkeypatch):
+    from apps.live_control_server.services import build_pdf_region_render
+
+    c = lane
+    _region(c)
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: "Extracted text")
+    packet = prepare(c)
+    parent = c.head()
+    source = packet["prepared"]["passages"][1]
+    c.lane.repo.withdraw_native_source(
+        space_id=c.bound["native_world_id"], source_artifact_id=source["source_artifact_id"],
+        source_revision_id=source["source_revision_id"],
+    )
+    denied = confirm(c, packet)
+    assert denied.status_code == 409, denied.text
+    assert c.head() == parent
+    assert service.existing(c.lane.repo, c.bound, c.draft.draft_id) is None
+
+
+def test_converted_pdf_passage_is_reused_without_extraction(snapshot, monkeypatch):
+    from apps.live_control_server.services import build_pdf_region_render
+
+    c = snapshot
+    _region(c)
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: "Extracted text")
+    packet = prepare(c)
+    parent = c.head()
+    convert_lane(c.lane.repo.record_database, c.bound["native_world_id"], parent)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("existing reviewed source must not be re-extracted or load the full graph")
+
+    monkeypatch.setattr(type(c.lane.repo), "get_revision", forbidden)
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", forbidden)
+    assert confirm(c, packet).status_code == 409
+    new = prepare(c)
+    for key in ("source_evidence_id", "pdf_evidence_ids", "stored_region_evidence_ids"):
+        assert new["review"][key] == packet["review"][key]
+    assert c.head() == parent
+    saved = confirm(c, new)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["published_revision_id"] == c.head() != parent
+    assert saved.json()["replayed"] is False
+
+
+def test_withdrawn_during_extraction_cannot_persist_derived_text(lane, monkeypatch):
+    from apps.live_control_server.services import build_pdf_region_render
+    from apps.live_control_server.services.native_pdf_evidence import pdf_region_text_admission_id
+    from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
+
+    c = lane
+    revision = _region(c)
+    space = c.bound["native_world_id"]
+
+    def withdraw(*args, **kwargs):
+        c.lane.repo.withdraw_native_source(
+            space_id=space, source_artifact_id=revision.source_artifact_id,
+            source_revision_id=revision.source_revision_id,
+        )
+        return "Must not be persisted"
+
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", withdraw)
+    result = c.client.post(c.url + "/prepare", json=c.request)
+    assert result.status_code == 409, result.text
+    key = pdf_region_text_admission_id(NativePdfRegionV1.model_validate(c.request["pdf_regions"][0]))
+    assert service.records.receipt(c.lane.repo, space, key, lambda: None) is None
+
+
+@pytest.mark.parametrize("converted", [True, False])
+def test_pdf_withdrawn_after_committed_readback_hides_result(snapshot, monkeypatch, converted):
+    from apps.live_control_server.services import build_pdf_region_render
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
+    c = snapshot
+    revision = _region(c)
+    space = c.bound["native_world_id"]
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: "Armor")
+    if not converted:
+        convert_lane(c.lane.repo.record_database, space, c.head())
+    packet = prepare(c)
+    saved = confirm(c, packet)
+    assert saved.status_code == 200, saved.text
+    child = c.head()
+    if converted:
+        convert_lane(c.lane.repo.record_database, space, child)
+        replay = confirm(c, packet)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["node_id"] == saved.json()["node_id"]
+
+    def withdraw():
+        c.lane.repo.withdraw_native_source(
+            space_id=space, source_artifact_id=revision.source_artifact_id,
+            source_revision_id=revision.source_revision_id,
+        )
+
+    if converted:
+        existing = service.existing
+        calls = []
+
+        def withdraw_at_lookup(*args):
+            result = existing(*args)
+            calls.append(result)
+            if len(calls) == 2:
+                withdraw()
+            return result
+
+        monkeypatch.setattr(service, "existing", withdraw_at_lookup)
+    else:
+        read = RecordAddCommand.read
+
+        def withdraw_after_readback(*args):
+            result = read(*args)
+            assert result is not None
+            withdraw()
+            return result
+
+        monkeypatch.setattr(RecordAddCommand, "read", withdraw_after_readback)
+    refused = confirm(c, packet)
+    assert refused.status_code == 409 and saved.json()["node_id"] not in refused.text
+    assert c.head() == child

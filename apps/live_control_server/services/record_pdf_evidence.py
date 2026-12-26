@@ -91,10 +91,10 @@ def _source(pin, check):
     return RecordPdfUse(pin, allowed)
 
 
-def prepare(repo, head, regions, change, operation, now, check):
+def prepare(repo, head, regions, change, operation, now, check, *, passages=()):
     pin = PdfSupportSelection(
         head.space_id, head.revision_id, head.source_epoch,
-        tuple(region.model_dump_json() for region in regions),
+        tuple(region.model_dump_json() for region in regions), passages,
     )
     source = _source(pin, check)
     db = repo.record_database
@@ -126,11 +126,11 @@ def prepare(repo, head, regions, change, operation, now, check):
     }
 
 
-def commit(repo, prepared, regions, check, fence, principal, *, client_id):
+def commit(repo, prepared, regions, check, fence, principal, *, client_id, passages=()):
     proof = prepared.record_parent
     pin = PdfSupportSelection(
         proof.space_id, proof.parent_revision_id, proof.source_epoch,
-        tuple(region.model_dump_json() for region in regions),
+        tuple(region.model_dump_json() for region in regions), passages,
     )
     expected = compile_prepared_change_to_dungeonmind(prepared).prospective_contribution.model_dump_json()
 
