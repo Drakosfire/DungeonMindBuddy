@@ -20,6 +20,10 @@ LOOSE_ENDS_PATH = "/api/live/worlds/{world_id}/loose-ends"
 LOOSE_END_PATH = LOOSE_ENDS_PATH + "/{thread_id}"
 SCENE_PINS_SUFFIX = "/scene-pins/{surface}/{work_id}/{scene_id}"
 SCENE_PINS_PATH = LOOSE_ENDS_PATH + SCENE_PINS_SUFFIX
+SCENE_IDEAS_SUFFIX = SCENE_PINS_SUFFIX + "/ideas"
+SCENE_IDEAS_PATH = LOOSE_ENDS_PATH + SCENE_IDEAS_SUFFIX
+SCENE_IDEA_PATH = SCENE_IDEAS_PATH + "/{cue_id}"
+OPPORTUNITIES_PATH = LOOSE_ENDS_PATH + "/opportunities"
 HISTORY_CATALOG_PATH = LOOSE_ENDS_PATH + "/history/catalog"
 HISTORY_REVIEW_PATH = LOOSE_ENDS_PATH + "/history/review"
 HISTORY_LATEST_PATH = LOOSE_ENDS_PATH + "/history/latest"
@@ -85,7 +89,7 @@ def list_scene_pins(
     return _call(request, response, world_id, scene_pins.list_pins, surface, work_id, scene_id)
 
 
-@router.get(SCENE_PINS_SUFFIX + "/ideas", response_model=list[scene_pins.IdeaCue])
+@router.get(SCENE_IDEAS_SUFFIX, response_model=list[scene_pins.IdeaCue])
 def list_scene_ideas(
     world_id: WorldId, surface: scene_pins.Surface, work_id: UUID, scene_id: SceneId,
     request: Request, response: Response,
@@ -93,7 +97,7 @@ def list_scene_ideas(
     return _call(request, response, world_id, scene_pins.list_ideas, surface, work_id, scene_id)
 
 
-@router.post(SCENE_PINS_SUFFIX + "/ideas", response_model=list[scene_pins.IdeaCue])
+@router.post(SCENE_IDEAS_SUFFIX, response_model=list[scene_pins.IdeaCue])
 def pin_scene_idea(
     world_id: WorldId, surface: scene_pins.Surface, work_id: UUID, scene_id: SceneId, body: scene_pins.IdeaCue,
     request: Request, response: Response,
@@ -101,7 +105,7 @@ def pin_scene_idea(
     return _call(request, response, world_id, scene_pins.change_idea, surface, work_id, scene_id, body)
 
 
-@router.delete(SCENE_PINS_SUFFIX + "/ideas/{cue_id}", response_model=list[scene_pins.IdeaCue])
+@router.delete(SCENE_IDEAS_SUFFIX + "/{cue_id}", response_model=list[scene_pins.IdeaCue])
 def unpin_scene_idea(
     world_id: WorldId, surface: scene_pins.Surface, work_id: UUID, scene_id: SceneId, cue_id: UUID,
     request: Request, response: Response,

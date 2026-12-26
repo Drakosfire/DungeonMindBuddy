@@ -89,7 +89,7 @@ export function OpportunitiesPanel({ worldId, scene, onOpenThread }: {
         <textarea value={focus} onChange={event => setFocus(event.target.value)} rows={2}
           disabled={!!busy} maxLength={6000} required={!scene} />
       </label>
-      <button type="submit" className="loose-ends-primary" disabled={!!busy}>Find opportunities</button>
+      <button type="submit" className="loose-ends-primary" disabled={!!busy || !scene && !focus.trim()}>Find opportunities</button>
     </form>
     {error && <p role="alert">{error}</p>}
     {(busy || notice) && <p role="status">{busy || notice}</p>}

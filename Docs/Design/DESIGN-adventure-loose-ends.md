@@ -79,6 +79,8 @@ up, or choose **Find opportunities** on a saved card in Prep or Run. Buddy
 uses the saved scene when selected, open tracking records and relevant
 observations from the latest completed historical scan. A past award or
 ordinary encounter can suggest a callback even if nobody tracked it.
+Buddy derives related search terms from the question and scene before it
+selects relevant private records for the suggestion.
 
 Each suggestion gives a reason it fits the current context. **Recorded
 evidence** opens exact saved recap lines. **Prep idea** is a proposal for play.

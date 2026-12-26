@@ -121,11 +121,11 @@ def change_pin(
             key = (world_id, playable_id, scene_id)
             if command.pinned:
                 cur.execute("""
-                    INSERT INTO loose_ends.scene_pin AS pin (world_id, playable_id, scene_id, thread_id, cue_id, cue)
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                    INSERT INTO loose_ends.scene_pin AS pin (world_id, playable_id, scene_id, thread_id, cue)
+                    VALUES (%s, %s, %s, %s, %s)
                     ON CONFLICT (world_id, playable_id, scene_id, thread_id) DO UPDATE SET cue = excluded.cue
                     WHERE pin.cue IS DISTINCT FROM excluded.cue
-                    """, (*key, command.thread_id, command.thread_id, command.cue))
+                    """, (*key, command.thread_id, command.cue))
             else:
                 cur.execute("""
                     DELETE FROM loose_ends.scene_pin
@@ -180,7 +180,7 @@ def change_idea(world_id: str, surface: Surface, work_id: UUID, scene_id: str, c
 def review_adventure_pins(conn, world_id: str, document_id: UUID) -> tuple[int, str]:
     """Read the consent stamp while the caller holds the Adventure row lock."""
     count, digest = conn.execute("""
-        SELECT count(*), sha256(string_agg(pg_catalog.record_send(pin.*), ''::bytea ORDER BY scene_id, cue_id))
+        SELECT count(*), sha256(string_agg(pg_catalog.record_send(pin.*), ''::bytea ORDER BY scene_id, thread_id, cue_id))
         FROM loose_ends.scene_pin pin WHERE world_id = %s AND playable_id = %s
         """, (world_id, document_id)).fetchone()
     return count, digest.hex() if digest else ""

@@ -1,9 +1,10 @@
 """Check GM contextual evidence and private idea pins through mounted Adventure routes."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from application_state.loose_ends.history_scan_types import HistoricalAnalysis, RecapObservations
-from application_state.loose_ends.opportunities import IdeaSelections
+from application_state.loose_ends.opportunities import IdeaSelections, OpportunitySearch
+from application_state.play.lifecycle import set_world_play_session_trash
 from application_state.play.service import get_world_play_run_aggregate
 from apps.live_control_server.routes import loose_ends
 from tests.application_state.session_encounter_helpers import historical_world_run
@@ -22,11 +23,13 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
                          expected_playable_revision=revision.revision_n,
                          expected_playable_content_sha256=revision.content_sha256)
     unchanged = get_world_play_run_aggregate(world_id=world, run_id=run_id)
-    recap, saved = _save(world, "demo", 1, "Market recap", "Rin won a paper kite.\nThe bell ended the fair.\nFUTURE.")
+    recap, saved = _save(world, "demo", 1, "Market recap",
+                        "Rin won a paper kite.\nQUASAR SEAL. The bell ended the fair.\nFUTURE.")
     _save("river-reach", "demo", 1, "Foreign recap", "FOREIGN.")
     parked_id = str(uuid4())
     _change(client, {"action": "create", "thread_id": parked_id, "title": "PARKED IDEA"})
     parked = _change(client, {"action": "set_aside", "thread_id": parked_id, "version": 1})
+    _change(client, {"action": "create", "thread_id": str(uuid4()), "title": "COSMOLOGY FORMULA"})
     offered = []
 
     def infer(schema, instructions, packet, *, authorize):
@@ -35,11 +38,18 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
         if schema is RecapObservations:
             return RecapObservations(observations=[{
                 "kind": "fulfilled", "statement": "Rin won a paper kite.", "lines": [1],
+            }, {
+                "kind": "related_event", "statement": "QUASAR SEAL.", "lines": [2],
             }]), {}
         if schema is HistoricalAnalysis:
             return HistoricalAnalysis(findings=[]), {}
+        if schema is OpportunitySearch:
+            assert set(packet) == {"adventure_focus", "scene_preparation"}
+            return OpportunitySearch(terms=["kite", "paper models"]), {}
         assert schema is IdeaSelections
         assert "question" not in packet
+        assert "QUASAR SEAL" not in str(packet)
+        assert "COSMOLOGY FORMULA" not in str(packet)
         assert packet["scene_preparation"]["title"]
         assert packet["tracked_work"] == []
         observation, = packet["recap_observations"]
@@ -73,6 +83,7 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
     denied = {"Origin": OWNER["Origin"], "X-Test-Subject": "player"}
     assert client.post(path, headers=denied, json=body).status_code == 403
     assert client.post(path.replace(world, "river-reach"), headers=OWNER, json=body).status_code == 404
+    assert client.post(path, headers=OWNER, json={"focus": "   "}).status_code == 422
     assert client.post(path, headers=OWNER, json={
         **body, "scene": {**scene, "source_revision": document.object_revision + 1},
     }).status_code == 409
@@ -93,6 +104,14 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
     assert client.post(prep_path, headers=denied, json=cue).status_code == 403
     assert client.post(prep_path, headers=OWNER, json=cue).json() == [cue]
     assert client.post(prep_path, headers=OWNER, json=cue).json() == [cue]
+    assert client.get(f"{WORLD}/{parked_id}", headers=OWNER).json() == parked
+    assert len(client.get(WORLD, headers=OWNER).json()) == 2
+    tracked = _change(client, {"action": "create", "thread_id": cue["cue_id"], "title": idea["title"]})
+    linked = client.post(prep_path.removesuffix("/ideas"), headers=OWNER, json={
+        "thread_id": cue["cue_id"], "pinned": True, "cue": "Check the distinct tracked record.",
+    })
+    assert linked.status_code == 200, linked.text
+    assert client.get(prep_path, headers=OWNER).json() == [cue]
 
     client.close()
     client = _client(monkeypatch)
@@ -100,11 +119,18 @@ def test_saved_scene_opportunity_preserves_recorded_evidence_and_gm_decisions(ap
     assert client.get(run_path, headers=denied).status_code == 403
     run_scene = {**scene, "surface": "run", "work_id": run_id,
                  "source_revision": str(revision.work_revision_id)}
+    _change(client, {"action": "set_aside", "thread_id": cue["cue_id"], "version": tracked["thread"]["version"]})
     refreshed = client.post(path, headers=OWNER, json={**body, "scene": run_scene})
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json() == response.json()
     assert client.delete(f"{run_path}/{cue['cue_id']}", headers=OWNER).json() == []
     assert client.get(prep_path, headers=OWNER).json() == []
     assert client.get(f"{WORLD}/{parked_id}", headers=OWNER).json() == parked
-    assert len(client.get(WORLD, headers=OWNER).json()) == 1
+    assert client.get(prep_path.removesuffix("/ideas"), headers=OWNER).json() == linked.json()
+    assert len(client.get(WORLD, headers=OWNER).json()) == 3
     assert get_world_play_run_aggregate(world_id=world, run_id=run_id) == unchanged
+    set_world_play_session_trash(world_id=world, run_id=UUID(run_id), expected_revision=unchanged.run.run_revision,
+                                 expected_content_revision=0, restore=False)
+    assert client.post(path, headers=OWNER, json={**body, "scene": run_scene}).status_code == 409
+    assert client.post(path.replace(world, "river-reach"), headers=OWNER,
+                       json={**body, "scene": run_scene}).status_code == 404
