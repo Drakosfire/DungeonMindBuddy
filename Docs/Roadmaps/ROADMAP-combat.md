@@ -286,6 +286,18 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Gold-only transfer across the 296 held spells
+
+**Goal** · Measure complete new constructions from source-backed Gold
+alone. Freeze RulesIngestion d3e33266, RulesEngine c4551112 and Buddy
+9cff57c1 (roadmap edits only). Start from DungeonOverMind 21084b99.
+Reconcile 339 roots with the saved roll replay. Probe every hold, review
+plausible matches against full spell obligations and test justified graph
+changes without new adapters, spell registration or inference. Require
+the same 42 programs, keep the partial separate and report each remaining
+blocker. Count construction, engine execution and live admission separately.
+Rank remaining mechanics by reach and independent completion potential. A measured zero is valid. No deployment or catalog changes in H5.
+
 #### Persistent roll modifiers · H4 proven, H5 live
 
 **339-spell audit** · 40 → 42 constructed, one partial (Hideous
