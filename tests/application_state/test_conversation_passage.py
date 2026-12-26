@@ -110,6 +110,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
         if kwargs.get("name") == "undo_document":
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
+            if "combat_notes" in state:
+                scenario.combat_options = state["combat_notes"]
+                return validate(scenario.destination)[0]
             if "chat_drafts" in state or "play_fields" in state:
                 scenario.offered = state.get("play_fields", state.get("chat_drafts"))
                 scenario.draft_choices = set(state.get("chat_drafts", {}))
@@ -3137,3 +3140,72 @@ def test_play_field_edit(chat, field, mode):
     assert current()[1] == original+"\n"+NOTE
     chat.undo(first)
     assert current()[1] == original and chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("manual", [False, True])
+@pytest.mark.parametrize("mode", ["edit", "alternate", "duplicate", "missing", "page", "competing_page", "duplicate_title", "row_prefix", "title_prefix", "row_prefix_history", "title_prefix_history"])
+def test_combat_field_edit(chat, manual, mode):
+    with_history = mode.endswith("_history")
+    mode = mode.removesuffix("_history")
+    from tests.test_live_combat_encounters import _prepared_note
+    from application_state.unit_of_work import unit_of_work
+    from evals.buddy_benchmark.combat_targeting import requests, NOTE, FIX
+
+    _, field = _prepared_note(manual, WORLD, distinct=mode != "duplicate", title="O’Brien’s gate")
+    _, other = _prepared_note(manual, WORLD, distinct=True, title="Harbor")
+    def current(address=field):
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    protected = current(other)
+    before = current()
+    chat.vote = "edit_document"
+    if mode == "duplicate_title":
+        _prepared_note(manual, WORLD, distinct=True, title="O’Brien’s gate")
+    if mode in ("page", "competing_page"):
+        chat.destination = dict(destination="document", encounter=None, participant=None)
+        chat.edit = dict(title="Mirathorn", target="named", operation="replace", original="dusk", replacement="dawn")
+        chat.post("workspace", "Replace dusk with dawn in Mirathorn." +
+                  (" Leave Harbor alone." if mode == "competing_page" else ""))
+        assert hasattr(chat, "combat_options") == (mode == "competing_page")
+        assert chat.read().markdown == NEW and current() == before
+        return
+    name = "Guard" if mode == "duplicate" else "Guard 2"
+    message, correction = requests("O’Brien’s gate", name)
+    if mode == "alternate":
+        message = f'Give Guard 2 one more line in their O’Brien’s gate participant notes. “{NOTE}”'
+    if mode == "row_prefix":
+        message = requests("O’Brien’s gate", "Guard 20")[0]
+    if mode == "title_prefix":
+        message = requests("O’Brien’s gatehouse", name)[0]
+    chat.destination = dict(destination="combat_note", encounter="O’Brien’s gate",
+                            participant="Guard 1" if mode == "missing" else name)
+    chat.edit = dict(title="Participant notes", target="named", operation="append",
+                     replacement=NOTE, first_id=None, last_id=None)
+    previous = None
+    if with_history:
+        chat.vote = "discuss"
+        previous = chat.discuss(None, "What could Guard 2 at O’Brien’s gate notice?")
+        chat.vote = "edit_document"
+    first = chat.post("workspace", message, previous=previous)
+    if mode in ("duplicate", "missing", "duplicate_title", "row_prefix", "title_prefix"):
+        assert not first.get("saved_document") and current() == before
+        assert "document" not in chat.input
+        return
+    assert first["saved_document"]["participant_id"] == "west"
+    assert chat.exported_document(first) == first["saved_document"]
+    assert current()[1] == "west\n" + NOTE
+    chat.destination = dict(destination="previous_combat", encounter=None, participant=None)
+    def correct():
+        anchors = chat.input["document"]["anchors"]
+        start = next(int(i) for i, word in anchors.items() if word == "Ask")
+        return dict(title="Participant notes", target="previous", operation="replace",
+                    replacement=FIX, first_id=start, last_id=len(anchors))
+    chat.edit = correct
+    second = chat.post("workspace", correction, previous=first)
+    assert chat.combat_options["previous_edit"] and current()[1] == "west\n" + FIX
+    assert chat.post(repeat=True)["saved_document"] == second["saved_document"]
+    chat.undo(second)
+    assert current()[1] == "west\n" + NOTE
+    chat.undo(first)
+    assert current()[0].equivalent(before[0]) and current(other) == protected and chat.read().markdown == OLD

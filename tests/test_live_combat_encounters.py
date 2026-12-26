@@ -661,7 +661,7 @@ def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
     assert pools.inspect_pool(pin, operation)["remaining"] == 2
 
 
-def _prepared_note(manual, world="watch"):
+def _prepared_note(manual, world="watch", *, distinct=False, title="Watch"):
     from application_state.combat_encounters import service
     from application_state.combat_encounters.authored_field import CombatNote
     from application_state.combat_encounters.manual_encounters import (
@@ -674,15 +674,18 @@ def _prepared_note(manual, world="watch"):
         profile = ManualCombatProfile(profile_id="watch", name="Watch", system_id="watch",
             stats=[dict(field_id="post", label="Post", value_type="text", initial="East")],
             resources=[], pacing=dict(mode="ordered", rounds=False))
-        request = CreateManualEncounterRequest(profile=profile)
+        request = CreateManualEncounterRequest(profile=profile, title=title)
         actors = [ManualParticipant(id=k, name="Guard", values=initial_actor_values(profile),
                                     statuses=("Hidden",), notes=k) for k in ("east", "west")]
         save = SaveManualEncounterRequest
     else:
-        request = CreateCombatEncounterRequest(title="Watch")
+        request = CreateCombatEncounterRequest(title=title)
         actors = [CombatEntity(id=k, name="Guard", order=i, hp=8, conditions=["Hidden"], notes=k)
                   for i, k in enumerate(("east", "west"), 1)]
         save = SaveCombatEncounterRequest
+    if distinct:
+        actors[0].name = "Guard 1"
+        actors[1].name = "Guard 2"
     record = service.create_encounter(world_id=world, request=request)
     record.draft.entities = actors
     initial = service.save_encounter(world_id=world, encounter_id=record.encounter_id,
