@@ -370,7 +370,7 @@ def change(saved, attempt, result, payment=None):
             raise Conflict("Check concentration recipients and payment.")
         old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
         _timed(data, "timed:" + str(attempt.cast), grant["name"], attempt.actor,
-               grant["targets"], roll_grant=grant["roll_grant"])
+               grant["targets"], roll_grant=grant["roll_grant"], instructions=grant.get("instructions",[]))
     if (effect := result.get("condition_effect")) and effect["targets"]:
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")

@@ -136,7 +136,15 @@ class LaterDamage(_State):
     turn_started: bool
 
 
+class Retry(_State):
+    condition: Label
+    ability: Label
+    dc: int = Field(ge=1, le=100)
+    bonuses: dict[Identity, int] = Field(max_length=11)
+
+
 class RollGrant(_State):
+    retry: Retry | None = Field(default=None, exclude_if=lambda value: value is None)
     action: Identity
     program: str = Field(pattern=r"^[0-9a-f]{64}$")
     remaining_cycles: int = Field(ge=1, le=10)
@@ -185,10 +193,20 @@ class OngoingEffect(_State):
 
     @model_validator(mode="after")
     def check_timed(self):
+        retry = self.roll_grant.retry if self.roll_grant else None
+        if retry:
+            if (not set(self.target_ids) <= retry.bonuses.keys()
+                or self.source_id in self.target_ids
+                or any(abs(x)>100 for x in retry.bonuses.values())
+                or len(self.instructions)!=1):
+                raise ValueError("Check the save recipients")
+            step=self.instructions[0]
+            if (step.action,step.timing,step.whose,step.dc,step.ends_on_success)!=("save","end","target",retry.dc,"recipient"):
+                raise ValueError("Check the recurring save boundary")
         if self.roll_grant and (
             not self.concentration or not 1 <= len(self.target_ids) <= 11
-            or self.summon_ids or self.owner_id or self.stages or self.instructions
-            or self.rounds_left is not None or self.end_queued_for or self.round_queued
+            or self.summon_ids or self.owner_id or self.stages or (not retry and self.instructions)
+            or self.rounds_left is not None or (not retry and self.end_queued_for) or self.round_queued
             or self.sense or self.prevention or self.condition or self.terrain
             or self.speed or self.next_attack or self.delayed
         ):

@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "roll_grants.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "0c33224658e8a7cd8b2a39c42e814d2cba0f6c8e8faeb75d0d16abf33eb775de"
+        != (attack_worker.BUNDLE.parent / "roll_grants.sha256").read_text().strip()
     ):
         raise Conflict("Changed roll grant catalog.")
     return json.loads(raw)["rows"]
@@ -39,6 +39,15 @@ def bindings(state):
         if not spec:
             raise Conflict("Review this roll grant manually.")
         step = timed_cast._terms(spec)
+        if bool(term.retry) != bool(spec.get("recurring")):
+            raise Conflict("Check the saved grant kind.")
+        if term.retry:
+            if (term.retry.ability, term.retry.condition) != (
+                step["save"],
+                step["on_failure"]["name"],
+            ):
+                raise Conflict("Check the saved condition.")
+            continue
         rules[e.id] = term.action
         ranks[e.id] = dict(potency=abs(step["signed_die"]), cast_order=order)
     return rules, ranks
@@ -48,6 +57,7 @@ def resolve(saved, a, spec, grant, rows):
     step = timed_cast._terms(spec)
     state = saved.draft.effects
     active = state.active if state else []
+    recurring = spec.get("recurring")
     caster = rows[a.actor]
     if (
         (state and (state.pending or state.cursor < state.processed))
@@ -78,7 +88,11 @@ def resolve(saved, a, spec, grant, rows):
     replaced = [e.id for e in active if e.concentration and e.source_id == a.actor]
     rules, ranks = bindings(state)
     facts = {}
-    if any((e.condition or e.stages) and a.actor in e.target_ids for e in active):
+    if any(
+        (e.condition or e.stages or (e.roll_grant and e.roll_grant.retry))
+        and a.actor in e.target_ids
+        for e in active
+    ):
         raise Conflict("Resolve caster conditions manually.")
     for target, r in a.rulings.items():
         if (
@@ -87,12 +101,18 @@ def resolve(saved, a, spec, grant, rows):
             or r.cover
             or r.defense != "normal"
             or r.save is not None
-            or r.type_answer
+            or (r.type_answer and not recurring)
             or r.defenses is not None
             or r.remove
-            or r.condition_immune
+            or (r.condition_immune and not recurring)
         ):
             raise Conflict("Review this creature’s saving throw manually.")
+        if recurring:
+            expected = step["creature_type"]
+            if (
+                r.type_answer.tag if r.type_answer and r.type_answer.matches else None
+            ) != expected or (not expected and r.type_answer):
+                raise Conflict("Confirm the required creature type.")
         effects = []
         for i, e in enumerate(active):
             if target not in e.target_ids or e.id in replaced or e.owner_id in replaced:
@@ -100,7 +120,8 @@ def resolve(saved, a, spec, grant, rows):
             if e.id in rules:
                 effects.append(dict(id=e.id, spell=rules[e.id], start=i, **ranks[e.id]))
             elif not (
-                e.sense
+                (e.roll_grant and e.roll_grant.retry)
+                or e.sense
                 or e.speed
                 or e.prevention
                 or e.next_attack
@@ -113,6 +134,11 @@ def resolve(saved, a, spec, grant, rows):
             advantage=r.advantage,
             disadvantage=r.disadvantage,
             effects=effects,
+            **(
+                dict(immune=r.condition_immune, creature_type=step["creature_type"])
+                if recurring
+                else {}
+            ),
         )
     result = attack_worker.ask(
         {
@@ -145,6 +171,37 @@ def resolve(saved, a, spec, grant, rows):
         or len(set(recipients)) != len(recipients)
     ):
         raise Conflict("Check grant recipients and funding.")
+    instructions = []
+    extra = {}
+    if recurring:
+        condition = step["on_failure"]
+        if condition["incapacitated"]:
+            replaced.extend(
+                e.id
+                for e in active
+                if e.concentration
+                and e.source_id in recipients
+                and e.id not in replaced
+            )
+            if a.actor in recipients:
+                recipients = []
+        instructions = [
+            dict(
+                action="save",
+                timing="end",
+                whose="target",
+                instruction=step["save"] + " save",
+                amount="",
+                dc=grant["dc"],
+                ends_on_success="recipient",
+            )
+        ]
+        extra["retry"] = dict(
+            condition=condition["name"],
+            ability=step["save"],
+            dc=grant["dc"],
+            bonuses={k: a.rulings[k].modifier for k in recipients},
+        )
     return dict(
         status="proposal",
         cast=str(a.cast),
@@ -156,11 +213,60 @@ def resolve(saved, a, spec, grant, rows):
         roll_effect=dict(
             name=spec["name"],
             targets=recipients,
+            instructions=instructions,
             roll_grant=dict(
                 action=spec["action"],
                 program=spec["program"],
                 remaining_cycles=result["rounds"],
                 awaiting_source=False,
+                **extra,
             ),
         ),
     )
+
+
+def retry_save(saved, request, parent, prompt):
+    state = saved.draft.effects
+    target = prompt.actor_id
+    term = parent.roll_grant
+    retry = term.retry
+    rules, ranks = bindings(state)
+    if (
+        parent.end_queued_for != target
+        or target not in parent.target_ids
+        or prompt.dc != retry.dc
+        or request.save is None
+        or request.defense != "normal"
+    ):
+        raise Conflict("Check this turn's save.")
+    effects = [
+        dict(id=e.id, spell=rules[e.id], start=i, **ranks[e.id])
+        for i, e in enumerate(state.active)
+        if e.id in rules and target in e.target_ids
+    ]
+    result = attack_worker.ask(
+        {
+            "roll_cast": dict(
+                program=term.program,
+                cast=parent.id,
+                boundary=dict(event="turn_end", recipient=target, decision=prompt.id),
+                revision=saved.revision,
+                eligible=[target],
+                targets=[target],
+                confirmed=True,
+                dc=retry.dc,
+                facts={
+                    target: dict(
+                        modifier=request.save,
+                        advantage=request.advantage,
+                        disadvantage=request.disadvantage,
+                        effects=effects,
+                    )
+                },
+                answers=request.answers,
+            )
+        }
+    )
+    if result.get("status") not in ("ask", "resolved"):
+        raise Conflict("Review this save at the table.")
+    return result

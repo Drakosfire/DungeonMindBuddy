@@ -677,3 +677,27 @@ it('separates the concentrating caster from their own roll grant membership',()=
   expect(endFromRow(one,grant.id,'caster').effects!.active).toHaveLength(0);
   expect(endFromRow(cast,grant.id,'caster').effects!.active).toHaveLength(0);
 });
+
+it('holds each recipient at departure, survives reload and retains only failed saves',()=>{
+  const grant:OngoingEffect={...focus,id:'hold',summon_ids:[],target_ids:['wolf','target'],
+    roll_grant:{action:'grant',program:'a'.repeat(64),remaining_cycles:10,awaiting_source:false,
+      retry:{condition:'Paralyzed',ability:'Wisdom',dc:15,bonuses:{wolf:1,target:2}}},
+    instructions:[{action:'save',timing:'end',whose:'target',amount:'',instruction:'Wisdom save',dc:15,ends_on_success:'recipient'}]};
+  const cast=beginEffect(encounter(),grant);
+  const exit=(d:CombatEncounterDraft)=>prepareTurn(d,stepCombatTurn(d,'next'));
+  expect(exit(cast)).toBeNull();
+  const held=exit(step(cast))!;
+  const wolf=held.effects!.pending[0];
+  expect(wolf.actor_id).toBe('wolf');
+  const done=resolvePrompt(JSON.parse(JSON.stringify(held)) as CombatEncounterDraft,wolf.id,{result:'success'});
+  expect(done.effects!.active[0].target_ids).toEqual(['target']);
+  expect(exit(done)).toBeNull();
+  const other=exit(step(done))!;
+  const check=other.effects!.pending[0];
+  expect(check.actor_id).toBe('target');
+  const remains=resolvePrompt(other,check.id,{result:'failure'});
+  expect(exit(remains)).toBeNull();
+  const repeat=exit(step(step(step(remains))))!;
+  expect(repeat.effects!.pending[0].id).not.toBe(check.id);
+  expect(endEffect(repeat,'hold').effects!.pending).toEqual([]);
+});

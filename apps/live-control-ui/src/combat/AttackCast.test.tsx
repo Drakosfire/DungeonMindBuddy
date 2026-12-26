@@ -587,3 +587,18 @@ it.each([["Bless",4,null],["Bane",-4,"Charisma"]] as const)("targets a persisten
   fireEvent.click(cast);
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:2,targets:["ally"],requirements_checked:true,rulings:ability?{ally:{modifier:0}}:{},answers:[]}));
 });
+
+it('requires confirmation of a graph supplied target type for a recurring grant',async()=>{
+  const send=paidFixture([2,3],balances,true,{area:false,count:1,ability:'Wisdom',
+    roll_grant:{range_feet:60,seconds:60,visible:true,components:'V, S, M',on_failure:{name:'Paralyzed'},creature_type:'Humanoid'}},'Binding',true);
+  await screen.findByText(/L2 · 2\/3/);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Binding'}));
+  fireEvent.click(await screen.findByRole('button',{name:/Level 2 ·/}));
+  fireEvent.click(await screen.findByRole('button',{name:'Target Ally'}));
+  fireEvent.change(screen.getByLabelText('Ally save bonus'),{target:{value:'2'}});
+  const cast=screen.getByRole('button',{name:/Cast · Level 2/});
+  expect(cast).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Confirm Humanoid'));
+  fireEvent.click(cast);
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({targets:['ally'],rulings:{ally:{type_answer:{tag:'Humanoid',matches:true}}}}));
+});
