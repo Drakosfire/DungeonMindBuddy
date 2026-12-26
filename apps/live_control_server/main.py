@@ -24,6 +24,7 @@ from fastapi.responses import (
 )
 from apps.live_control_server.routes.conversation_library import router as conversation_library_router
 from apps.live_control_server.routes.conversation_work_plans import router as conversation_work_plans_router
+from apps.live_control_server.routes.loose_ends import LOOSE_END_PATH, LOOSE_ENDS_PATH, router as loose_ends_router
 from apps.live_control_server.routes.rules_lookup import router as rules_lookup_router
 from apps.live_control_server.services.agent_turn_http_timing import (
     CONTEXT_TRACE_REQUEST_HEADER,
@@ -204,6 +205,7 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     resolve_hosted_first_world,
     resolve_hosted_manual_knowledge,
     resolve_hosted_native_relationship,
+    resolve_hosted_loose_ends_world,
     resolve_hosted_plan_world_context,
     resolve_hosted_plan_inventory_page,
     resolve_hosted_committed_plan,
@@ -552,6 +554,9 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/threat-drafts/{draft_id}/mechanics-revisions"): resolve_hosted_statblock_revision_save,
     ("GET", "/api/live/threat-drafts/{draft_id}/mechanics-revision-operations/{operation_id}"): resolve_hosted_saved_statblock,
     ("POST", "/api/live/threat-drafts/{draft_id}/mechanics-revision-operations/{operation_id}:recover"): resolve_hosted_saved_statblock,
+    ("GET", LOOSE_ENDS_PATH): resolve_hosted_loose_ends_world,
+    ("GET", LOOSE_END_PATH): resolve_hosted_loose_ends_world,
+    ("POST", LOOSE_ENDS_PATH): resolve_hosted_loose_ends_world,
     ("GET", "/api/live/world-mechanics/associations"): resolve_hosted_statblock_inventory,
     ("POST", "/api/live/world-mechanics/associations"): resolve_hosted_mechanics_association,
     ("GET", "/api/live/world-mechanics/associations/creatures"): resolve_hosted_plan_world_context,
@@ -788,6 +793,7 @@ def create_app(*, local_frontend: Path | None = None) -> FastAPI:
     application.include_router(live_router)
     application.include_router(conversation_library_router)
     application.include_router(conversation_work_plans_router)
+    application.include_router(loose_ends_router)
     application.include_router(players_router)
     application.include_router(combat_encounters_router)
     application.include_router(combat_scene_templates_router)

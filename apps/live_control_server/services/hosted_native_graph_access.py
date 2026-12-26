@@ -475,6 +475,33 @@ def _check_chat_owner(request, subject, world_id, *, history=False):
         _require_world_owner(subject, world_id)
 
 
+async def resolve_hosted_loose_ends_world(request: Request) -> str:
+    world_id = getattr(request.state, "hosted_route_world_id", None)
+    if not world_id or request.query_params or (request.method == "GET" and await request.body()):
+        raise _denied()
+    world = await run_in_threadpool(_owned_world, _hosted_subject(request), world_id)
+    request.state.hosted_loose_ends_world = world.world_id
+    return world.world_id
+
+
+def loose_ends_principal(
+    request: Request, world_id: str, *, authorize_local: Callable[[Request], NativeGraphPrincipal],
+) -> NativeGraphPrincipal:
+    if hosted_auth.deployment_environment() in hosted_auth.LOCAL_ENVIRONMENTS:
+        return authorize_local(request)
+    if getattr(request.state, "hosted_loose_ends_world", None) != world_id:
+        raise _denied()
+    subject = _hosted_subject(request)
+    _owned_world(subject, world_id)
+    return HostedOwnerGraphPrincipal(
+        subject=f"hosted_dms:{subject}",
+        dms_subject=subject,
+        role="gm",
+        auth_method="hosted_owner",
+        managed_world_id=world_id,
+    )
+
+
 async def resolve_hosted_conversation_world(request: Request) -> str:
     world_id = getattr(request.state, "hosted_route_world_id", None)
     if not world_id or (request.method == "GET" and await request.body()):
