@@ -176,7 +176,11 @@ def assess_draft_intent(*, case, producer, current, generated, before, action,
             or any(isinstance(k, tuple) and k[0] == current for k in before)):
         raise ValueError("Expected an existing pair, protected pages and a fresh turn")
     revision, text = before[target]
-    if revision != 3 or not text.strip() or text == generated:
+    ending = "travelers waiting their turn."
+    sibling_revision, sibling = before[producer, 1]
+    if (not generated.endswith(ending) or revision != 3 or sibling_revision != 1
+            or not sibling.strip() or sibling in (text, generated)
+            or text != generated.removesuffix(ending) + "travelers carrying amber bells."):
         raise ValueError("Expected the manual amendment of draft two")
     sentence = "The ferryman refuses silver."
     if case == "amend":

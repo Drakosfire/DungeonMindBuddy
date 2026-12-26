@@ -336,9 +336,10 @@ visible and durable times, model usage and cost against serving Buddy.
 
 Keep the twelve checks above intact. In two independent Elderwyld copies
 start with the same one-exchange history. Ask for two independently editable
-one-sentence river crossing drafts in chat. Save a manual amendment of draft
-2 at revision 3, replacing the ending about waiting with travelers carrying
-amber bells. Retain the original answer and both drafts. Send each
+one-sentence river crossing drafts in chat. Retain the signed-in source
+wording ending in “travelers waiting their turn.” Save a manual amendment
+of draft 2 at revision 3, replacing only that ending with “travelers
+carrying amber bells.” Retain the original answer and both drafts. Send each
 DRAFT_INTENT contrast once from Build. Record Domain separately and pass
 the actual Action to assess_draft_intent. The first case reproduces the
 signed-in #9364 failure. The second deliberately asks for a new alternative.
