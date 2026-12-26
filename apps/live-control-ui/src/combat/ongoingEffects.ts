@@ -87,6 +87,7 @@ export interface OngoingEffect extends EffectLinks {
     ends:"end_of_casters_next_turn";extra_foot_per_foot:number;source_turn_started:boolean};
   prevention?: {action:string;program:string;kind:"prevent";operation:"regain_hp"|"opportunity_attack";
     expires:"source_next_end"|"target_next_start";source_turn_started:boolean};
+  roll_grant?: {action:string;program:string;remaining_cycles:number;awaiting_source:boolean};
   sense?: {action:string;program:string;feet:number;remaining_cycles:number;awaiting_source:boolean};
   speed?: {action:string;kind:"reduce_speed";feet:number;include_special:true;expires:"source_next_start"}
     | {action:string;kind:"increase_speed";feet:number;include_special:true;expires:"elapsed";remaining_cycles:number;awaiting_source:boolean};
@@ -223,6 +224,8 @@ export function validEffectState(draft: {schema?: string; effects?: EncounterEff
       (ban.source_turn_started&&ban.expires!=='source_next_end')))return false;
     if(effect.sense&&(effect.speed||effect.prevention||effect.condition||effect.next_attack||effect.terrain||
       effect.delayed||effect.target_ids.length!==1))return false;
+    if(effect.roll_grant&&(draft.schema!=="dmb_combat_encounter_draft_v1"||!effect.concentration||!effect.target_ids.length||effect.target_ids.length>11||
+      effect.stages||effect.owner_id||effect.instructions.length||effect.summon_ids.length||effect.end_queued_for||effect.round_queued||effect.rounds_left!==null))return false;
     const elapsed=!!effect.sense||effect.speed?.expires==='elapsed';
     if(elapsed&&(draft.schema!=='dmb_combat_encounter_draft_v1'||effect.end_queued_for||effect.round_queued||!effect.target_ids.length))return false;
     if((effect.sense||effect.speed||ban||roll)&&(effect.concentration||effect.stages||effect.owner_id||effect.instructions.length||
