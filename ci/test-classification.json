@@ -12,6 +12,7 @@
       "tests/test_combat_attacks.py",
       "tests/test_live_attack.py",
       "tests/test_paid_attack.py",
+      "tests/test_roll_cast.py",
       "tests/test_elapsed_speed.py",
       "tests/test_graph_cast.py",
       "tests/test_cast_permissions.py",
