@@ -190,3 +190,31 @@ This score measures saved content only. Require separate evidence for routing,
 selection capture, permissions, actual mutations, visible results, recovery,
 latency and usage before reporting end-to-end delivery. Keep private inputs
 and traces out of the repository.
+
+### PLAN-CARDS · Direct targeting in the Elderwyld Adventure
+
+Keep the existing Ferry Bell preview, missing-source and Conks cases intact.
+This separately scored workflow uses the same private populated restore,
+recap highlight and reconstructed Session 33 Prep as the Build journey.
+The production reference for initial setup is 71573fb46aa. The Build result
+from OverMind #419 establishes a document edit, not an Adventure edit.
+
+Create a distinct Adventure titled Session 33 Prep on both isolated copies.
+Retain the same-named Build page as a competing destination. Apply only the
+marker transformation in [plan_card_targeting.py](buddy_benchmark/plan_card_targeting.py)
+to the existing fixture. Require five parents, one scene and identical prose.
+This setup has no choices. Choice preservation is covered separately in
+the scorer tests. Require actual Adventure readback before either Send.
+
+Send REQUESTS in order, first from the selected Build recap, then after
+navigation away. Freeze the source, competing page, Plan ID, first encounter
+and subsequent parent before generation. Capture exact committed Markdown
+and all protected neighbors after insertion, move, reload and each Undo.
+Grade one useful encounter from the original source independently. The same
+scene ID, content, parent, existing choices and edges must survive the move.
+A review offer cannot satisfy a direct save. A missing read stays unproven.
+
+Before live measurement bind both products, setups, prompts and settings in
+a reviewed registration. Record actual Domain and Action, offered destinations,
+selected identity, editor and journal effects, Play invariants, timing, calls,
+tokens, cost and offline trace packages separately from the saved-state score.
