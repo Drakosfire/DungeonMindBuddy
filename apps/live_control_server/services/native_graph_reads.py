@@ -7,7 +7,7 @@ share the same pinned authority and binding checks.
 """
 from collections import Counter
 from collections.abc import Callable
-from functools import lru_cache, partial
+from functools import lru_cache, partial, wraps
 from contextlib import nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
@@ -57,6 +57,7 @@ class QueryContext:
     principal: object
     resolve_binding: object
     replay_neighborhood: Callable[[], dict | None] | None = None
+    discovery_access: object | None = None
 
 
 def _require_gm(principal):
@@ -558,6 +559,21 @@ def _query_descriptors(access, space, revision_id):
                 profile_ref=descriptor_reference(parsed.semantic_profile_ref, 'profile'))
 
 
+def _checked_discovery(fn):
+    from dungeonmind.domain.errors import DungeonMindError
+    from application_state.errors import ApplicationStateError
+
+    @wraps(fn)
+    def checked(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
+            raise ValueError("Native query authority unavailable") from exc
+
+    return checked
+
+
+@_checked_discovery
 def prepare_query(managed_world_id, question, principal, *, source_context=None,
                   revision_id=None, repository=None, resolve_binding=None,
                   scope_mode='world', campaign_id=None, authored_references=None,
@@ -606,6 +622,38 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         if revision_id is not None and revision_id != source.revision_id:
             raise ValueError('Independent native capabilities differ in pinned R')
         revision_id = source.revision_id
+    elif revision_id is None:
+        head = repo.get_head(space)
+        if head is None:
+            return None, NativePlanQueryUnavailableV1(managed_world_id=managed_world_id,
+                reason='native_graph_head_unavailable')
+        revision_id = head.head_revision_id
+
+    from .record_graph_discovery import discovery
+
+    records = (discovery(repo, bound, principal, revision_id, scope_mode, campaign_id)
+               if selective is None else None)
+    if records is None and getattr(source_context, "record_catalog", False):
+        raise ValueError("Graph storage changed after source preparation")
+    if records is not None:
+        access = source_context.access if source_context is not None else records.source_access()
+        h = _query_descriptors(access, space, revision_id)
+        if (records.head.source_epoch != access.source_view.epoch
+                or descriptor_reference(records.head.domain_contract_ref, "domain") != h["domain_ref"]
+                or descriptor_reference(records.head.semantic_profile_ref, "profile") != h["profile_ref"]):
+            raise ValueError("Graph discovery differs from the source revision")
+        if source_context is not None and (
+            source_context.principal != principal
+            or any(getattr(source_context.binding, key) != getattr(source, key)
+                   for key in ("managed_world_id", "native_world_id", "binding_version", "provisioning_id"))
+            or source_context.resolve_identity(managed_world_id) != source_context.binding
+            or source.domain_ref.model_dump(mode='json') != h['domain_ref']
+            or source.profile_ref.model_dump(mode='json') != h['profile_ref']
+            or source.acquisition_epoch != records.head.source_epoch
+        ):
+            raise ValueError("Prepared native query differs from its source authority")
+        pinned = records.head
+    elif source_context is not None:
         access = source_context.access
         parsed = access.parsed
         h = _query_descriptors(access, space, revision_id)
@@ -633,20 +681,17 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
                 )
         pinned = read, access, domain, profile
     else:
-        if revision_id is None:
-            head = repo.get_head(space)
-            if head is None:
-                return None, NativePlanQueryUnavailableV1(managed_world_id=managed_world_id,
-                    reason='native_graph_head_unavailable')
-            revision_id = head.head_revision_id
         with measure("native_turn_graph_projection"):
             pinned = statements._context(repo, space, revision_id, campaign_id, 'gm', scope_mode=scope_mode)
         h = _query_descriptors(pinned[1], space, revision_id)
     authority = NativePlanQueryAuthorityV1(managed_world_id=managed_world_id, native_world_id=space,
         binding_version=bound.binding_version, revision_id=revision_id,
         domain_ref=h['domain_ref'], profile_ref=h['profile_ref'],
-        acquisition_epoch=pinned[1].source_view.epoch, scope_mode=scope_mode, campaign_id=campaign_id)
+        acquisition_epoch=records.head.source_epoch if records is not None else pinned[1].source_view.epoch,
+        scope_mode=scope_mode, campaign_id=campaign_id)
     entities_by_revision = {}
+    revisions = {revision_id: records} if records is not None else {}
+    indexed = records if records is not None else selective
 
     def prefetch_entities(at_revision, entity_ids, context):
         pending = tuple(key for key in dict.fromkeys((at_revision, node) for node in entity_ids)
@@ -655,7 +700,9 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             return
         reader = EntityReadService()
         with measure("native_turn_graph_complete_entity_read"):
-            if selective is not None:
+            if records is not None:
+                results = revisions[at_revision].get_entity_claims(tuple(node for _, node in pending))
+            elif selective is not None:
                 results = selective.get_entity_claims(tuple(node for _, node in pending))
             elif len(pending) == 1:
                 results = (reader.get_complete_entity(context[0], pending[0][1]),)
@@ -676,7 +723,20 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             origin = pinned
             # A supplied source context may predate retirement of a selection.
             # Only reuse the context opened by this call at the same pin.
-            if ref.graph_revision != revision_id or source_context is not None:
+            if records is not None:
+                if ref.graph_revision not in revisions:
+                    try:
+                        prior = discovery(repo, bound, principal, ref.graph_revision, "world", None)
+                    except KnowledgeReadContextIntegrityError as exc:
+                        if world_attachments and str(exc) == "missing retained graph revision":
+                            unavailable_nodes.add(ref.node_id)
+                            continue
+                        raise
+                    if prior is None or prior.head.source_epoch != authority.acquisition_epoch:
+                        raise ValueError("Authored selection source authority changed")
+                    revisions[ref.graph_revision] = prior
+                origin = revisions[ref.graph_revision].head
+            elif ref.graph_revision != revision_id or source_context is not None:
                 try:
                     origin = statements._context(
                         repo, space, ref.graph_revision, None, 'gm', scope_mode='world')
@@ -703,8 +763,8 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         result_digest = digest({'authored_targets_only': authored_references.model_dump(mode='json', by_alias=True)})
     else:
         with measure("native_turn_graph_entity_search"):
-            result = (SearchReadService().search_entities(pinned[0], question) if selective is None
-                      else selective.search_entities(question))
+            result = (SearchReadService().search_entities(pinned[0], question) if indexed is None
+                      else indexed.search_entities(question))
         if (result.identity.space_id, result.identity.revision_id) != (space, revision_id):
             raise ValueError('Core search changed query authority')
         gaps = [] if result.completeness.status == 'complete' else ['native_search_partial']
@@ -743,7 +803,9 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     discovery_hops = []
     # Cache only the wire digest of an immutable record already admitted by
     # Core. Every query still runs scoped discovery, eligibility, and labels.
-    if selective is not None:
+    if records is not None:
+        assertion_digest = _wire_assertion_digest
+    elif selective is not None:
         assertion_digest = _selective_offer_digest(access.parsed.identity)
     elif source_context is not None:
         assertion_digest = _offer_digest_for_revision(access.parsed)
@@ -788,15 +850,16 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     labels = _navigation_labels(_entities,
         scope=((statements.CAMPAIGN_SCOPE_AXIS,campaign_id),) if scope_mode=='campaign' else None)
     objects = [NativeObjectMatchV1(entity_id=identity,label=labels[identity]) for identity in discovered]
+    scoped_read = None if indexed is not None else pinned[0]
     recap_bound = None
     if not authored_only and resolve_event_source_scope and _named_recap_words(question):
         with measure("native_turn_graph_named_recap_bound"):
-            recap_bound = _resolve_named_recap_bound(question, pinned[0], selective=selective)
+            recap_bound = _resolve_named_recap_bound(question, scoped_read, selective=indexed)
     episode_focus = None
     if not authored_only and resolve_event_source_scope and (episode_shape := _episode_request(question)):
         with measure("native_turn_graph_episode_campaign_focus"):
             episode_focus = _resolve_episode_campaign_focus(
-                episode_shape, objects, assertion_matches, pinned[0], selective=selective,
+                episode_shape, objects, assertion_matches, scoped_read, selective=indexed,
             )
     query = NativeGraphQueryV4(authority=authority, question=question, named_recap_bound=recap_bound,
         episode_campaign_focus=episode_focus,
@@ -813,12 +876,18 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             world_id=space, revision_id=revision_id, entities=replay_entities,
             roots={hop.from_node_id for hop in discovery_hops}, hops=discovery_hops,
         )
+    for reader in revisions.values():
+        reader.check_release()
+    if records is not None and source_context is not None:
+        if source_context.resolve_identity(managed_world_id) != source_context.binding:
+            raise ValueError("Source ownership changed during discovery")
     if resolve(managed_world_id) != bound:
         raise ValueError('Active Graph binding changed during native query')
     if selective is not None:
         pinned = selective.retain_complete_facts(), access, domain, profile
     require_guest_read_access(principal, managed_world_id)
-    return QueryContext(query, bound, pinned, repo, principal, resolve, replay_neighborhood), query
+    return QueryContext(query, bound, pinned, repo, principal, resolve, replay_neighborhood,
+                        access if records is not None else None), query
 
 
 def read_selected(

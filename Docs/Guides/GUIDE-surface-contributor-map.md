@@ -245,6 +245,17 @@ Verify the exact allocation and chain of headers, including converted history.
 Missing record proofs cannot delegate to a snapshot or an unpinned head.
 A failed original proof stops the request before provider dispatch.
 
+For [initial Graph discovery](../../apps/live_control_server/services/record_graph_discovery.py),
+pin the current or requested revision before searching. On record storage,
+Core searches the indexed terms and reads the matching objects, their
+incoming links and the necessary endpoint names. A human attachment
+requires a separate check at its selection revision. Only the question's
+revision supplies current offers. A source catalog grants no Graph access.
+Keep the source epoch, caller and binding fixed, recheck document visibility
+and retention before release, and discard the query on disagreement.
+[Discovery tests](../../tests/test_record_graph_discovery.py) compare the
+queries, grants and event scope with the full reader.
+
 For [selected Plan support](../../apps/live_control_server/services/native_graph_reads.py),
 begin with the authorized statement IDs and the discovery witnesses from
 the pinned query. Read only each selected statement and its publication

@@ -2186,7 +2186,8 @@ class _PolicyExecutionAdapter:
             if self.native_corpus_context is not None:
                 return self.native_corpus_context.access
             if self.native_query_context is not None:
-                return self.native_query_context.pinned[1]
+                discovery = getattr(self.native_query_context, "discovery_access", None)
+                return discovery if discovery is not None else self.native_query_context.pinned[1]
             return None
 
         budget = NativeRecapTransferBudget(recap_access)
