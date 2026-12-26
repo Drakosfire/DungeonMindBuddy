@@ -286,6 +286,40 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### Actor applicability · delivery goal
+
+Make already compiled actions available from the exact statblock loaded
+in standard Combat. Measure usable actor and action pairs separately from
+the 339 roots, 40 constructions and 39 live definitions. A new grant must
+leave the underlying action intact. No inference or special cases by PC,
+spell title or World. Deliver in order with regression checks at each step.
+
+1. Derive ordinary class grants across the catalog from supported list and
+   ability relationships. Bind to accepted occurrences. Prove Sorcerer 6
+   with Ray of Frost, Shocking Grasp, Thunderwave and Lightning Bolt.
+2. Distinguish Ranger Cure Wounds from Fiendish Legacy Fire Bolt on one
+   sheet. Require the selected legacy and ability. Scale by character level.
+3. Prove Healing Word on Bard 5 / Fighter 1. Separate total level, granting
+   class level and payment. Check the shared slot balance, retry and Undo.
+4. Use the same server decision for availability and execution. Distinguish
+   review, missing facts, exhausted slots and inspection only. Test relevant,
+   unrelated and unresolved conditions. Never discard an unknown modifier.
+
+Require all seven occurrences from the Old Bath House party and transfer
+to another compatible actor from sheet facts alone. Keep private fixtures
+out of Git. Test duplicate, revoked and stale readings, wrong sources and
+changed turns. Verify signed-in disposable casts, reload and undo before
+claiming delivery. Keep the real encounter unchanged. Record actual holds.
+
+Gold owns semantics. Rules Ingestion exports supported grants. RulesEngine
+evaluates applicability. Players owns accepted facts and choices. Combat
+owns encounter state, target selection and transactional payment. Keep
+manual play, existing special casts and prior grants available. Weapon
+construction, new spell mechanics and unrestricted multiclass progression
+remain separate.
+
+#### Prior release evidence
+
 **H4/H5 · Sight verified in standard Combat.** Of 339 SRD roots, 40
 construct (38 retained and two new), one is partial and 298 remain held.
 The live generated catalog contains 39 actions across 10 attacks, 19
