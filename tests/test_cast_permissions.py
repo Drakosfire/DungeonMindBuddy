@@ -314,3 +314,42 @@ def test_single_class_summary_cannot_hide_mixed_evidence():
     sheet["classes"] = "Bard 6"
     with pytest.raises(c.Conflict):
         c.bind(pair, sheet, a)
+
+
+def test_review_labels_on_each_cast(monkeypatch):
+    from uuid import uuid4
+    saved, a, pair, sheet = mixed()
+    saved.draft.entities[0].conditions = ["Res Cold", "Ward"]
+    current, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
+    assert run(offers(a))["rows"][0]["state"] == "review"
+    decision = run()
+    assert decision["labels"] == ["Res Cold", "Ward"]
+    a.label_review = decision["token"]
+    assert run()["pools"]
+    assert current[0] == saved
+    a.cast = uuid4()
+    with pytest.raises(c.Conflict):
+        run()
+
+
+def test_offers_explain_holds_and_recheck(monkeypatch):
+    saved, a, pair, sheet = actor("Ray of Frost", 311, "2d8 Cold")
+    saved.draft.entities[0].conditions = ["Unknown"]
+    _, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
+    row = run(offers(a))["rows"][0]
+    assert row["state"] == run()["status"] == "hold"
+    next(s for s in pair[1].evidence.spans if s.id == "spellSource1").text = "Other"
+    assert run(offers(a))["holds"][0]["state"] == "facts"
+
+
+def test_exhausted_pools_keep_management(monkeypatch):
+    saved, a, pair, sheet = mixed()
+    _, run, _ = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {str(r["level"]): 0 for r in run()["pools"]}
+    a.adjust = dict(a.sequences)
+    assert run()["status"] == "saved"
+    a.revision = 2
+    a.adjust = None
+    a.sequences = None
+    assert run(offers(a))["rows"][0]["state"] == "empty"
+    assert all(r["remaining"] == 0 for r in run()["pools"])
