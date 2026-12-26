@@ -39,6 +39,13 @@ def bindings(state):
         if not spec:
             raise Conflict("Review this roll grant manually.")
         step = timed_cast._terms(spec)
+        if spec.get("derived_ac") or term.armor:
+            if (not spec.get("derived_ac") or term.retry or
+                term.armor != ("maintained" if step["concentration"] else "elapsed")
+                or e.concentration != step["concentration"] or len(e.target_ids)!=1
+                or term.remaining_cycles>step["rounds"]):
+                raise Conflict("Check the saved armor grant.")
+            continue
         if bool(term.retry) != bool(spec.get("recurring")):
             raise Conflict("Check the saved grant kind.")
         if term.retry:
@@ -57,6 +64,7 @@ def resolve(saved, a, spec, grant, rows):
     step = timed_cast._terms(spec)
     state = saved.draft.effects
     active = state.active if state else []
+    armor = spec.get("derived_ac")
     recurring = spec.get("recurring")
     caster = rows[a.actor]
     if (
@@ -69,7 +77,7 @@ def resolve(saved, a, spec, grant, rows):
         raise Conflict("Resolve conditions and turn checks before casting.")
     if (
         a.reviewed
-        or a.willing
+        or (a.willing != bool(armor and step["requires_willing"] and a.targets))
         or a.consume_material
         or a.roll_mode
         or a.label_review
@@ -82,10 +90,12 @@ def resolve(saved, a, spec, grant, rows):
         if not r.defeated and not r.waiting_to_enter and r.hp and r.hp > 0
     ]
     if not set(a.targets) <= set(eligible) or set(a.rulings) != (
-        set(a.targets) if step["save"] else set()
+        set(a.targets) if step.get("save") else set()
     ):
         raise Conflict("Check the selected creatures and save bonuses.")
-    replaced = [e.id for e in active if e.concentration and e.source_id == a.actor]
+    replaced = [e.id for e in active if step["concentration"] and e.concentration and e.source_id == a.actor]
+    if armor and any(type(rows[k].ac) is not int or rows[k].ac < 0 for k in a.targets):
+        raise Conflict("Record a numeric AC first.")
     rules, ranks = bindings(state)
     facts = {}
     if any(
@@ -120,7 +130,7 @@ def resolve(saved, a, spec, grant, rows):
             if e.id in rules:
                 effects.append(dict(id=e.id, spell=rules[e.id], start=i, **ranks[e.id]))
             elif not (
-                (e.roll_grant and e.roll_grant.retry)
+                (e.roll_grant and (e.roll_grant.retry or e.roll_grant.armor))
                 or e.sense
                 or e.speed
                 or e.prevention
@@ -152,6 +162,7 @@ def resolve(saved, a, spec, grant, rows):
                 eligible=eligible,
                 targets=a.targets,
                 confirmed=a.requirements_checked,
+                **(dict(willing=a.willing) if armor else {}),
                 answers=a.answers,
                 facts=facts,
             )
@@ -172,7 +183,7 @@ def resolve(saved, a, spec, grant, rows):
     ):
         raise Conflict("Check grant recipients and funding.")
     instructions = []
-    extra = {}
+    extra = dict(armor="maintained" if step["concentration"] else "elapsed") if armor else {}
     if recurring:
         condition = step["on_failure"]
         if condition["incapacitated"]:
@@ -270,3 +281,26 @@ def retry_save(saved, request, parent, prompt):
     if result.get("status") not in ("ask", "resolved"):
         raise Conflict("Review this save at the table.")
     return result
+
+
+def armor_sources(state):
+    result = {}
+    for e in state.active if state else []:
+        if (term := e.roll_grant) and term.armor:
+            result.setdefault(e.target_ids[0], []).append(
+                dict(action=term.action, program=term.program, id=e.id, concentration=e.concentration)
+            )
+    return result
+
+
+def project_armor(saved):
+    state = saved.draft.effects
+    bindings(state)
+    sources = armor_sources(state)
+    projections = {}
+    for row in saved.draft.entities:
+        if row.id in sources and type(row.ac) is int and row.ac >= 0:
+            projections[row.id] = attack_worker.ask({"derived_ac":dict(
+                recorded=row.ac, grants=sources[row.id]
+            )})
+    return dict(status="armor", projections=projections)

@@ -48,6 +48,12 @@ class Ruling(BaseModel):
     scope: Literal["monster", "character"]
 
 
+class Armor(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int = Field(gt=0)
+    armor: Literal[True]
+
+
 class Sight(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     revision: int = Field(gt=0)
@@ -685,6 +691,10 @@ def evaluate(saved, attempt, binding):
     policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if effect.roll_grant and effect.roll_grant.armor:
+            if effect.concentration:
+                facts["effects"][effect.id] = {"rule":"reviewed:maintenance-only"}
+            continue
         if effect.id in automatic:
             facts["effects"][effect.id] = {"rule": automatic[effect.id]}
             continue
@@ -823,6 +833,9 @@ def evaluate(saved, attempt, binding):
             effect["targets"] = []
     x["spans"] = {k: v for k, v in x["spans"].items() if k in facts["effects"]}
     snap["review"]["snapshot"] = digest(x)
+    armor = roll_cast.armor_sources(state)
+    if armor and "save" not in spec:
+        snap["review"]["armor_grants"] = armor
     if next_attacks:
         snap["review"]["next_attacks"] = next_attacks
     if recipients:
@@ -972,6 +985,13 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         from . import cast_commit
 
         _require_integrity(saved)
+        if isinstance(attempt, Armor):
+            from .roll_cast import project_armor
+            if attempt.revision != saved.revision:
+                raise Conflict("Refresh before checking AC.")
+            reply = project_armor(saved)
+            authorize()
+            return reply
         if isinstance(attempt, Sight):
             from .timed_cast import sight
 

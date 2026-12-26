@@ -602,3 +602,41 @@ it('requires confirmation of a graph supplied target type for a recurring grant'
   fireEvent.click(cast);
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({targets:['ally'],rulings:{ally:{type_answer:{tag:'Humanoid',matches:true}}}}));
 });
+
+it('uses the derived minimum and requires a willing recipient',async()=>{
+ const send=paidFixture([2,3],balances,true,{area:false,count:1,ability:null,
+  roll_grant:{modifier:{operator:'minimum',value:17},seconds:3600,range:'Touch',components:'V, S, M',requires_willing:true,concentration:false}},'Ward',true);
+ await screen.findByText(/L2 · 2\/3/);
+ fireEvent.click(screen.getByRole('button',{name:'Cast Ward'}));
+ fireEvent.click(await screen.findByRole('button',{name:/Level 2 ·/}));
+ fireEvent.click(await screen.findByRole('button',{name:'Target Ally'}));
+ expect(screen.getByText(/AC minimum 17/)).toBeTruthy();
+ const cast=screen.getByRole('button',{name:/Cast · Level 2/});
+ expect(cast).toBeDisabled();
+ fireEvent.click(screen.getByLabelText(/Ally is willing/));
+ fireEvent.click(cast);
+ await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:2,targets:['ally'],willing:true,requirements_checked:true,rulings:{}}));
+});
+
+import {ArmorProvider,ArmorValue} from './DerivedArmor';
+import * as combatApi from './combatApi';
+
+it('shows the server total in both views and keeps the recorded input editable',async()=>{
+ const pc=playerActor({pc_id:'p',operation_id:crypto.randomUUID(),revision:1,digest:'a'.repeat(64),
+   created_at:'',sheet:fromFields([{CharacterName:'Scout'}])},'w');
+ const actor={...pc,id:'b',ac:12};
+ const draft={entities:[actor],effects:{active:[{id:'x',name:'Ward',target_ids:['b'],roll_grant:{armor:'elapsed'}}]}} as unknown as CombatEncounterDraft;
+ const response={status:'armor',projections:{b:{recorded:12,effective:17,applied:[{id:'x',operator:'minimum',value:17}]}}};
+ const request=vi.spyOn(combatApi,'castDecision').mockResolvedValue(response as unknown as Awaited<ReturnType<typeof combatApi.castDecision>>);
+ const view=(dirty:boolean)=><ArmorProvider world="w" id="enc" revision={3} draft={draft} dirty={dirty}>
+   <ArmorValue entity={actor}><input aria-label="base" defaultValue={actor.ac}/></ArmorValue>
+   <span>Target AC <ArmorValue entity={actor}/></span>
+ </ArmorProvider>;
+ const {rerender}=render(view(false));
+ await screen.findByText('Target AC 17');
+ expect(request).toHaveBeenCalledTimes(1);
+ expect(screen.getByLabelText('base')).toHaveValue('12');
+ expect(screen.getByText('Ward minimum 17')).toBeTruthy();
+ rerender(view(true));
+ expect(screen.queryByText('Target AC 17')).toBeNull();
+});
