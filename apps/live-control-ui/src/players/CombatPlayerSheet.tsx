@@ -78,16 +78,20 @@ function CombatSpells(props:ActionProps&{casting?:Casting;spend?:Spend;world:str
       description={id=>live?.occurrence===id?live.description:undefined}
       action={id=>{
         const row=rows?.find(r=>r.occurrence===id);
-        if(row&&props.casting&&reading)return {trigger:inspecting=><AttackCast inspecting={inspecting} paid={row.paid} key={props.casting!.key} casting={props.casting!}
+        if(row?.state==='hold')return {note:<p>Check {row.reason}.</p>};
+        if(row&&row.state!=='facts'&&props.casting&&reading)return {trigger:inspecting=><AttackCast state={row.state} inspecting={inspecting} paid={row.paid} key={props.casting!.key} casting={props.casting!}
           actor={props.actor} draft={props.draft} close={props.close} name={row.name}
           version={reading.interpretation.version} occurrence={id}/>};
         if(live&&live.occurrence===id&&props.spend)return {form:dismiss=>
           <StagedCast {...props} spend={props.spend!} card={live} dismiss={dismiss}/>};
-        if(!bound||bound.occurrence!==id)return;
+        if(!bound||bound.occurrence!==id){
+          if(rows&&props.casting)return {note:<p>{row?.reason??'Reference only · track manually.'}</p>};
+          return;
+        }
         if('gaps' in bound)return {note:<p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>};
         return {form:dismiss=><SummonAction {...props} offer={bound} dismiss={dismiss}/>};
       }}/>}
     {failed||rows===null?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:
-      result&&!bound&&saved!==undefined?<p>Review this revision in Players to enable sheet actions.</p>:null}
+      !version&&saved!==undefined?<p>Review this revision in Players to enable sheet actions.</p>:null}
   </>;
 }
