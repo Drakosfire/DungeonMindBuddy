@@ -380,7 +380,9 @@ export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError
         {discardError && <SurfaceContextStatus tone="error"><span role="alert">The browser couldn’t delete this draft. Your text is still here.</span></SurfaceContextStatus>}
       </>, actionsHost)}
       <DocumentConversationDock surface="build" contextLabel="Worldbuilding source" reader={reader}>
-        {hosts => <BuildConversationBinding readWorkingTarget={readWorkingTarget} localDraftKey={storageKey} source={null} hosts={hosts} />}
+        {/* While opening a page, leave typing in the pending Build slot.
+            The hidden starter owns neither the message nor its editor context. */}
+        {hosts => isLoading ? null : <BuildConversationBinding readWorkingTarget={readWorkingTarget} localDraftKey={storageKey} source={null} hosts={hosts} />}
       </DocumentConversationDock>
     </div>
     </BuildReferenceCapability>
