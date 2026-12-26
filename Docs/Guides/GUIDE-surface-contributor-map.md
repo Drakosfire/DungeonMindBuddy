@@ -239,6 +239,14 @@ Verify the exact allocation and chain of headers, including converted history.
 Missing record proofs cannot delegate to a snapshot or an unpinned head.
 A failed original proof stops the request before provider dispatch.
 
+For [selected Plan support](../../apps/live_control_server/services/native_graph_reads.py),
+begin with the authorized statement IDs and the discovery witnesses from
+the pinned query. Read only each selected statement and its publication
+under the current caller and the match’s campaign. Charge the shared
+passage budget at both revisions. Recheck the source epoch, document
+policy and World binding before returning any selected answers. Query
+discovery and historical query reopening are separate reads.
+
 For a passage added before conversion, keep the extension ID in the
 statement proof. The internal packet binds both the original source and
 the extension receipt. Only the extension owns that span. Recovery checks

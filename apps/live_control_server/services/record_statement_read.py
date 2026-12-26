@@ -69,10 +69,10 @@ class RecordStatements:
         require_explorer_access(self.principal, self.pin.managed_world_id)
         return native.binding(self.pin.managed_world_id) == self.bound
 
-    def _remember(self, access, evidence_id):
+    def _remember(self, access, evidence_id, *, reader=None):
         # Keep only the verified passage. The scoped source view expires
         # when the statement transaction closes.
-        passage = service._open_statement_passage(access, evidence_id)
+        passage = (reader or service._open_statement_passage)(access, evidence_id)
         if self.passages.setdefault(evidence_id, passage) != passage:
             raise PermissionError("Selected passage changed")
         return passage
@@ -84,14 +84,17 @@ class RecordStatements:
         with self.open_object(key, revision=revision) as selected:
             if selected is None:
                 raise PermissionError("Statement storage changed")
-            checked = service._checked_bundle(
-                self.repo, self.pin.native_world_id, selected.support.revision_id, self.pin.campaign_id,
-                key, selected.complete, selected.support, open_passage, converted_access=self.allowed,
-            )
-            roles = service._statement_roles(selected.complete, key)
-            if self.roles.setdefault(key, roles) != roles:
-                service._refuse("statement_receipt_invalid", "Selected roles differ from original statement")
-            return checked
+            return self._checked(key, selected, open_passage)
+
+    def _checked(self, key, selected, open_passage):
+        checked = service._checked_bundle(
+            self.repo, self.pin.native_world_id, selected.support.revision_id, self.pin.campaign_id,
+            key, selected.complete, selected.support, open_passage, converted_access=self.allowed,
+        )
+        roles = service._statement_roles(selected.complete, key)
+        if self.roles.setdefault(key, roles) != roles:
+            service._refuse("statement_receipt_invalid", "Selected roles differ from original statement")
+        return checked
 
     def check_release(self):
         # Current host policy can change even when Core's epoch stays fixed.
@@ -130,3 +133,39 @@ def open_subject(repo, bound, principal, managed_world_id, revision, campaign, e
     except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
         raise service.StatementError("statement_read_unavailable", "Subject access unavailable") from exc
     yield None
+
+
+def plan_selection(context, match, principal, open_passage):
+    """Read an authorized statement and retain its exact verified passage."""
+    from functools import partial
+    from .native_statement_answer_context import authority as descriptor
+
+    repo = context.repository
+    if type(repo) not in (native._GraphRepository, native.GraphReadRepository):
+        return None
+    authority = context.query.authority
+    world, space = authority.managed_world_id, authority.native_world_id
+    if authority.scope_mode == "campaign" and authority.campaign_id != match.campaign_id:
+        raise ValueError("Statement campaign differs from selected query")
+    pin = InspectionPin(
+        managed_world_id=world, native_world_id=space, binding_version=authority.binding_version,
+        revision_id=authority.revision_id, scope_mode="campaign", campaign_id=match.campaign_id,
+    )
+    bound = native.binding(world)
+    if (bound["managed_world_id"], bound["native_world_id"], bound["binding_version"]) != (
+        world, space, pin.binding_version,
+    ):
+        raise ValueError("Statement binding differs from selected query")
+    records = RecordStatements(repo, bound, principal, pin)
+    with records.open_object(match.statement_id) as selected:
+        if selected is None:
+            return None
+        access = context.pinned[1]
+        if (descriptor(records.identity.domain_contract_ref, "domain") != authority.domain_ref.model_dump()
+                or descriptor(records.identity.semantic_profile_ref, "profile") != authority.profile_ref.model_dump()):
+            raise ValueError("Statement descriptors differ from selected query")
+        if ((access.space_id, access.revision_id, access.source_view.epoch)
+                != (space, pin.revision_id, records.epoch) or records.epoch < authority.acquisition_epoch):
+            raise ValueError("Statement source authority differs from selected query")
+        bundle = records._checked(match.statement_id, selected, partial(records._remember, reader=open_passage))
+    return records, bundle

@@ -826,7 +826,7 @@ def read_selected(
         else:
             identities = authorization.statement_ids
             discovered = {m.statement_id for m in query.matches}
-            reader = partial(_read_statements, reserve_transfer=reserve_transfer)
+            reader = partial(_read_statements, principal=principal, reserve_transfer=reserve_transfer)
             family = "statement"
         if len(identities) != len(set(identities)) or not set(identities) <= discovered:
             raise ValueError('Selected record was not discovered by this query')
@@ -875,7 +875,7 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
     if context.resolve_binding(query.authority.managed_world_id) != context.binding:
         raise ValueError('Native query binding changed before authored read')
     statement_reads, unavailable_statements = _read_statements(context,
-        tuple(match.statement_id for match in target.matches), matches=target.matches,
+        tuple(match.statement_id for match in target.matches), matches=target.matches, principal=principal,
         reserve_transfer=reserve_transfer)
     assertion_reads, unavailable_assertions = _read_assertions(context,
         tuple(match.assertion_id for match in target.assertion_matches),
@@ -890,8 +890,21 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
         status='partial' if target.status != 'complete' or unavailable_statements or unavailable_assertions else 'complete')
 
 
-def _read_statements(context, identities, *, matches=None, measure_detail=nullcontext, reserve_transfer=None):
+def _read_statements(context, identities, *, principal, matches=None, measure_detail=nullcontext, reserve_transfer=None):
+    from dungeonmind.domain.errors import DungeonMindError
+    from application_state.errors import ApplicationStateError
+
+    try:
+        return _selected_statements(context, identities, principal, matches, measure_detail, reserve_transfer)
+    except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
+        raise ValueError("Selected statement access unavailable") from exc
+
+
+def _selected_statements(context, identities, principal, matches, measure_detail, reserve_transfer):
+    from .record_statement_read import plan_selection
+
     query, repo = context.query, context.repository
+    releases = []
     authority = query.authority
     matches = {m.statement_id: m for m in (query.matches if matches is None else matches)}
     reads, unavailable = [], []
@@ -901,19 +914,27 @@ def _read_statements(context, identities, *, matches=None, measure_detail=nullco
         match = matches[identity]
         try:
             with measure_detail("native_graph_statement_bundle"):
-                bundle = statements._bundle(repo, authority.native_world_id, authority.revision_id,
-                    match.campaign_id, identity, 'gm', pinned=context.pinned, open_passage=open_passage)
+                selected = plan_selection(context, match, principal, open_passage)
+                records = None
+                if selected is None:
+                    bundle = statements._bundle(repo, authority.native_world_id, authority.revision_id,
+                        match.campaign_id, identity, 'gm', pinned=context.pinned, open_passage=open_passage)
+                else:
+                    records, bundle = selected
+                    releases.append(records)
                 if not set(match.discovery_assertion_ids) <= set(bundle['assertion_ids']):
                     raise ValueError('Selected bundle differs from discovery witness')
             support, body_size = build_support(repo, authority.native_world_id,
                 authority.revision_id, bundle, context.pinned, with_body_size=True,
-                measure_detail=measure_detail, open_passage=open_passage)
+                measure_detail=measure_detail, open_passage=open_passage, records=records)
             with measure_detail("native_graph_read_validation"):
                 read = NativePlanStatementReadV1(support=support, source_body_bytes=body_size)
                 validate_support_authority(authority, read)
             reads.append(read)
         except statements.StatementUnavailableError:
             unavailable.append(identity)
+    for records in releases:
+        records.check_release()
     return tuple(reads), tuple(unavailable)
 
 

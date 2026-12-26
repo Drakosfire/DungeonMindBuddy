@@ -298,3 +298,115 @@ def test_answer_cannot_replace_missing_or_changed_original_proof(converted, monk
     with pytest.raises(ValueError) as caught:
         build_frame(selection, GM)
     assert "private" not in str(caught.value)
+
+
+def _prepared_plan_statement(converted, monkeypatch, *, scope="campaign"):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+    from tests.test_native_plan_statements import bound, query
+
+    lane, _, api, advance = converted
+    result = _save(lane, api)
+    revision = advance("after-plan-save")
+    # Discovery still builds a catalog. Guard the entire selection separately,
+    # including verification at the original publication and the final release.
+    lane.allow_catalog_reads()
+    owner = bound(lane)
+    owner.provisioning_id = "test:provisioned"
+    source = prepare_native_source_context(
+        managed_world_id=lane.world.world_id, principal=GM, revision_id=revision,
+        repository=lane.repo, resolve_identity=lambda _: owner,
+    )
+    ctx, plan = query(lane, source_context=source, scope_mode=scope,
+                      campaign_id="c1" if scope == "campaign" else None)
+    assert {m.statement_id for m in plan.matches} == {result["bundle"]["statement_id"]}
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("selected statement reopened the whole graph")
+
+    monkeypatch.setattr(lane.repo, "_read_record_graph", forbidden)
+    monkeypatch.setattr(lane.repo, "get_revision", forbidden)
+    monkeypatch.setattr(reader.service, "_context", forbidden)
+    return result, ctx
+
+
+@pytest.mark.parametrize("converted", ["saved", "extension-saved", "native", "record-v1", "record-v2"], indirect=True)
+def test_plan_reads_only_selected_statement_and_original(converted, monkeypatch):
+    from tests.test_native_plan_statements import selected
+
+    result, ctx = _prepared_plan_statement(converted, monkeypatch)
+    seen = []
+    original = reader.open_record_object_if_active
+
+    def traced(db, **options):
+        assert options["expand_related"] is False
+        seen.append((options["entity_id"], options["revision_id"]))
+        return original(db, **options)
+
+    monkeypatch.setattr(reader, "open_record_object_if_active", traced)
+    (read,), unavailable = selected(converted[0], ctx)
+    assert not unavailable
+    assert read.support.payload == result["bundle"]["payload"]
+    assert read.support.publication_receipt == result["receipt"]
+    statement = result["bundle"]["statement_id"]
+    assert seen == [(statement, ctx.query.authority.revision_id),
+                    (statement, result["receipt"]["published_revision_id"])]
+
+
+@pytest.mark.parametrize("converted", ["record-v2"], indirect=True)
+def test_plan_statement_charges_both_revisions_in_world_scope(converted, monkeypatch):
+    from tests.test_native_plan_statements import selected
+
+    result, ctx = _prepared_plan_statement(converted, monkeypatch, scope="world")
+    reservations = []
+
+    def reserve(artifact, revision, proof, body_size):
+        reservations.append((artifact.source_artifact_id, revision.source_revision_id, proof.span_id, body_size))
+        return True
+
+    (read,), unavailable = selected(converted[0], ctx, reserve_transfer=reserve)
+    assert not unavailable and read.support.payload == result["bundle"]["payload"]
+    assert len(reservations) == 2 and reservations[0] == reservations[1]
+    assert reservations[0][-1] == read.source_body_bytes
+
+    from apps.live_control_server.services import native_graph_reads
+    from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1
+    from uuid import uuid4
+
+    # A different caller must never borrow the principal retained on ctx.
+    grant = NativePlanStatementReadAuthorizedV1(
+        event_id=uuid4(), sequence=0, provider_attempt_id=uuid4(), query_sha256=ctx.query.sha256,
+        statement_ids=(read.support.statement_id,),
+    )
+    with pytest.raises(ValueError, match="GM authority"):
+        native_graph_reads.read_selected(ctx, grant, replace(GM, role="player"))
+
+
+@pytest.mark.parametrize("converted", ["record-v2"], indirect=True)
+@pytest.mark.parametrize("change", ["binding", "epoch", "allocation", "release", "descriptor"])
+def test_plan_refuses_changed_selected_statement_authority(converted, monkeypatch, change):
+    from tests.test_native_plan_statements import selected
+
+    lane, _, _, advance = converted
+    _, ctx = _prepared_plan_statement(converted, monkeypatch)
+    if change == "binding":
+        original = reader.native.binding
+        monkeypatch.setattr(reader.native, "binding", lambda w: original(w) | {"binding_version": 2})
+    elif change == "epoch":
+        advance("after-selection")
+    elif change == "allocation":
+        monkeypatch.setattr(reader.native, "statement_publication", lambda *_: None)
+    elif change == "descriptor":
+        authority = ctx.query.authority
+        changed = authority.profile_ref.model_copy(update={"descriptor_sha256": "a" * 64})
+        authority = authority.model_copy(update={"profile_ref": changed})
+        ctx = replace(ctx, query=ctx.query.model_copy(update={"authority": authority}))
+    else:
+        release = reader.RecordStatements.check_release
+
+        def revoked(records):
+            advance("before-release")
+            release(records)
+
+        monkeypatch.setattr(reader.RecordStatements, "check_release", revoked)
+    with pytest.raises(ValueError):
+        selected(lane, ctx)
