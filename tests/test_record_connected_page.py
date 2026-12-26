@@ -13,7 +13,7 @@ from tests.test_record_statement_write import convert_lane
 
 
 @pytest.fixture
-def lane(case, native_core_dsn, monkeypatch):  # noqa: F811
+def snapshot(case, native_core_dsn):  # noqa: F811
     c = case
     space = c.bound["native_world_id"]
     from application_state.world_catalog.service import get_world
@@ -34,7 +34,13 @@ def lane(case, native_core_dsn, monkeypatch):  # noqa: F811
         semantic_profile_ref=original.revision.semantic_profile_ref, created_at=original.revision.created_at,
     ))
     c.head = lambda: c.repo.get_head(space).head_revision_id
-    convert_lane(c.repo.record_database, space, c.head())
+    return c
+
+
+@pytest.fixture
+def lane(snapshot, monkeypatch):
+    c = snapshot
+    convert_lane(c.repo.record_database, c.bound["native_world_id"], c.head())
 
     def forbidden(*args, **kwargs):
         pytest.fail("opened an entire graph on connected page record storage")
@@ -115,3 +121,36 @@ def test_stale_review_needs_new_confirmation(lane):
     assert confirm(lane, first).status_code == 409
     response = confirm(lane, retry)
     assert response.status_code == 200, response.text
+
+
+def test_campaign_identity_survives_conversion(snapshot):
+    from datetime import UTC, datetime
+    from apps.live_control_server.services import connected_page_authoring as owner
+    from tests.test_native_recap_preparation import META
+
+    c = snapshot
+    space = c.bound["native_world_id"]
+    parent = c.repo.get_revision(space, c.head())
+    payload = parent.graph_payload
+    payload["entities"].append({"entity_id": "place"})
+    for key, value in (
+        ("name", {"kind": "literal", "value": c.request["place"]["label"]}),
+        ("classification", {"kind": "term_ref", "term": "dnd5e:location"}),
+    ):
+        payload["assertions"].append({
+            "assertion_id": "place:" + key, "subject_entity_id": "place", "predicate": "dnd5e:" + key,
+            "value": value, "metadata": META | {"scope": [{"axis": "dungeonbuddy.scope:campaign", "value": "one"}]},
+        })
+    c.repo.publish_revision(PublishKnowledgeRevisionCommand(
+        space_id=space, operation_ids=["campaign"], graph_schema=parent.revision.graph_schema,
+        graph_payload=payload, domain_contract_ref=parent.revision.domain_contract_ref,
+        semantic_profile_ref=parent.revision.semantic_profile_ref, created_at=datetime.now(UTC),
+        expected_parent_revision_id=c.head(), parent_revision_id=c.head(),
+    ))
+    c.request["place"]["node_id"] = "place"
+    intent = owner.parse_connected_page_intent(c.request)
+    assert owner.native_graph.validate_identities(intent, c.principal) == c.bound
+    convert_lane(c.repo.record_database, space, c.head())
+    assert owner.native_graph.validate_identities(intent, c.principal) == c.bound
+    operation = prepare(c)
+    assert confirm(c, operation).json()["connections"]["place_node_id"] == "place"

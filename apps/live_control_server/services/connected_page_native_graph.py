@@ -97,7 +97,7 @@ def validate_identities(intent, principal, *, repository=None):
         reader = identity.select(repo, bound, None)
         if reader is not None:
             for obj in selected:
-                _, facts, _ = reader._subject(obj.node_id)
+                _, facts, _ = reader._subject(obj.node_id, include_campaigns=True)
                 _check_identity(obj, facts)
             reader.check()
             return bound
