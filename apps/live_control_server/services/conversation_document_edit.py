@@ -315,6 +315,8 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         with checked_unit_of_work() as conn:
             kind, page, history = resolve_edit(conn, turn, actor, observed,
                 selector="named" if literal else None, literal=literal)
+            if kind == "previous" and decision is None and scene.cards.named_plans(conn, turn):
+                raise ApplicationStateConflictError("An Adventure is named in the current instruction")
             # A quoted title may be part of the patch rather than the destination.
             # Establish any previous-result alternative before sending the writer input.
             if decision is not None:

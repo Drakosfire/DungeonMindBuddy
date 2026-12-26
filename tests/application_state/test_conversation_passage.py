@@ -2476,3 +2476,38 @@ def test_adventure_card_writer(chat, title):
     assert service.snapshot_plan(key).markdown == inserted
     chat.undo(saved)
     assert service.snapshot_plan(key).markdown == start and chat.read().markdown == OLD
+
+
+
+def test_named_adventure_after_build_save(chat):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Harbor", world_id=WORLD)
+    key = str(plan.work_object_id)
+    service.commit_plan(key, "<!-- dmb-playable-element:v2 kind=beat id=beat:bay beat_kind=spine -->\n## Bay",
+                        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    first = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    assert first["saved_document"]["document_id"] == str(chat.doc)
+    before = chat.read()
+    chat.edit = dict(destination="adventure", position="card1", card_title="Fog", target="named",
+                     title="Harbor", operation="insert_card", first_id=None, last_id=None, replacement="Mist rolls in.")
+    saved = chat.post("workspace", "Add a Fog card at the end of Bay in the Harbor adventure.", previous=first)
+    assert saved["saved_document"]["document_id"] == key and chat.read() == before
+    assert "document" not in chat.input
+
+
+def test_build_edit_with_composed_adventure(chat):
+    from application_state.content import service
+    from tests.application_state.test_authored_pages_postgres import _presentation, PLAN_PRESENTATION_MARKDOWN
+    plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+    key = str(plan.work_object_id)
+    service.commit_plan(key, PLAN_PRESENTATION_MARKDOWN, page_presentation=_presentation(PLAN_PRESENTATION_MARKDOWN),
+                        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    before = service.snapshot_plan(key)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="build", position="", card_title="", target="named", title="Mirathorn",
+                     operation="replace", original="dusk", replacement="dawn")
+    saved = chat.post("workspace", "Replace dusk with dawn on the Mirathorn Build page.")
+    assert saved["saved_document"]["document_id"] == str(chat.doc)
+    assert service.snapshot_plan(key) == before and chat.input["adventure"]["cards"] == {}
