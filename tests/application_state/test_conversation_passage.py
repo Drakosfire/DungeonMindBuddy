@@ -2908,3 +2908,29 @@ def test_adventure_card_writer_existing_fields(chat, mode):
     assert service.snapshot_plan(key).markdown == first
     chat.undo(saved)
     assert service.snapshot_plan(key).markdown == start
+
+
+@pytest.mark.parametrize("mode", ["duplicate_path", "title", "body"])
+def test_adventure_card_writer_ambiguous(chat, mode):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Harbor Prep", world_id=WORLD)
+    key = str(plan.work_object_id)
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+    if mode == "duplicate_path":
+        start += "\n\n" + start.replace("beat:coast", "beat:bay").replace("scene:gate", "scene:arch")
+    service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+    before = service.snapshot_plan(key)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card2", target="named", title="Harbor Prep",
+                     operation="rename_card", first_id=None, last_id=None, replacement="", card_title="Arch")
+    question = "Rename Gate under Coast in the Harbor Prep adventure to Arch."
+    if mode == "title":
+        chat.edit.update(card_title="Return to Harbor Prep")
+        question = "Rename Gate to ‘Return to Harbor Prep’."
+    if mode == "body":
+        chat.edit.update(card_title="", operation="replace_card_body", replacement="Return to Harbor Prep")
+        question = "Replace Gate’s body with ‘Return to Harbor Prep’."
+    reply = chat.post("workspace", question)
+    assert not reply.get("saved_document")
+    assert service.snapshot_plan(key) == before and chat.read().markdown == OLD

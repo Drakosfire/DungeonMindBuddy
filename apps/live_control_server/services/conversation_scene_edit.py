@@ -77,9 +77,11 @@ class Offer:
             if (not card.parent or (self.previous and position != self.previous)
                     or (args.replacement if rename else title)):
                 raise ValueError("Expected a single field on the selected scene")
-            if not self.previous and sum(c.parent == card.parent and c.title.casefold() == card.title.casefold()
-                                         for c in self.positions.values()) != 1:
-                return None
+            if not self.previous:
+                names = {c.identity: " ".join(c.title.casefold().split()) for c in self.positions.values()}
+                paths = [(names[c.parent], names[c.identity]) for c in self.positions.values() if c.parent]
+                if paths.count((names[card.parent], names[card.identity])) != 1:
+                    return None
             value = title if rename else args.replacement
             if not value.strip() or create._unsupported(value) or create.markdown_lossy_diagnostics(value):
                 raise ValueError("Expected a supported card field")

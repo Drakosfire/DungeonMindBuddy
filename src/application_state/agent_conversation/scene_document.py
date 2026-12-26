@@ -76,6 +76,14 @@ def resolve(conn, turn, actor, observed, selector, target, edit):
                 raise Conflict("Previous card changed")
         elif selector != "named" or named_plans(conn, turn) != {target.document_id}:
             raise Conflict("Adventure title changed")
+        if selector == "named":
+            # A title contained only in proposed content cannot name its destination.
+            titles = {target.document_id: target.title}
+            content = edit.value.strip().casefold()
+            instruction = turn.user_text.casefold()
+            if mentioned_pages(content, titles) and (
+                    content not in instruction or not mentioned_pages(instruction.replace(content, " "), titles)):
+                raise Conflict("Missing independent Adventure destination")
         if PlanVersion.locked(conn, turn.world_id, target.document_id) != target:
             raise Conflict("Adventure changed")
         source, layout = target.history(conn)
