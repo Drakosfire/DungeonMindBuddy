@@ -10,7 +10,11 @@ DESCRIPTIONS = {
 }
 
 
-def describe_change(action, *, placement=False, direct_caret=False):
+DRAFT_DESCRIPTION = (" Also use for changing an existing numbered chat draft in place, including moving "
+                     "the previous edit in that draft. Keep the change in the requested destination.")
+
+
+def describe_change(action, *, placement=False, direct_caret=False, drafts=False):
     work, *rest = action.questions
     if "edit_document" not in work.options:
         return action
@@ -39,6 +43,8 @@ def describe_change(action, *, placement=False, direct_caret=False):
             "Use this for a proposed cursor insertion, a request to see it first, or replacement "
             "of selected text. A direct instruction to insert at the cursor uses edit_document."
         )
+    if drafts:
+        descriptions["edit_document"] += DRAFT_DESCRIPTION
     revised = work.model_copy(update={
         "question": INSTRUCTIONS,
         "option_descriptions": {
