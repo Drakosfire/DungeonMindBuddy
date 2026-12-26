@@ -142,6 +142,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     # Stored separately from the menu version so registrations never determine how history is read.
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_menu: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     authoring_intent: Literal["destination_v1", "request_v1", "request_v2", "initial_destination_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -157,6 +158,9 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @model_validator(mode="after")
     def world_opening(self):
+        if self.inventory_menu and (self.world_opening_version != "v4" or not self.source_scope
+                                    or self.revision_objective or self.reference_kinds):
+            raise ValueError("Inventory requires an ordinary authorized World opening")
         if self.focus_scope and (
                 self.world_opening_version != "v4" or not self.saved_origin
                 or self.revision_objective or self.reference_kinds):
@@ -781,6 +785,10 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         if request.result_format and choices["requested_result"] not in WORLD_RESULTS:
             raise ValueError("Unknown World proposal result")
         work = choices["requested_work"]
+        if work in ("find", "list"):
+            if not request.inventory_menu or not request.domain_menu:
+                raise ValueError("Inventory was not offered")
+            return RetrievalSelection(operation="finish_retrieval", selected_handles=())
         if work not in opening_action_menu("world", capabilities=request.opening_menu,
                                            draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                            suggestion_origin=request.suggestion_origin,
@@ -849,6 +857,8 @@ def selected_world_action(request, result):
         answer = result.answers["requested_work"]
         choice = conversation_work(answer.selected, answer.probabilities)
         recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
+        if choice in ("find", "list"):
+            return choice if request.inventory_menu and request.domain_menu else None
         if choice in ACCENT_PREVIEWS:
             if request.world_opening_version != "v4":
                 return None
