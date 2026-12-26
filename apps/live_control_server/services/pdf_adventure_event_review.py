@@ -112,11 +112,9 @@ def _check_reserved_parent(world_id, repo, revision_id, check):
     if initial.native_graph_binding.status != "provisioning":
         return
     try:
-        receipt = _record_initialization(repo, initial, revision_id, check)
+        _record_initialization(repo, initial, revision_id, check)
     except WorldGraphBindingError as exc:
         raise ApplicationStateConflictError("Verify the reserved World before saving another Event.") from exc
-    if receipt is None:
-        raise ApplicationStateConflictError("Storage changed during Event review.")
 
 
 def _finish_binding(world_id, identity, repo, revision_id, check):
