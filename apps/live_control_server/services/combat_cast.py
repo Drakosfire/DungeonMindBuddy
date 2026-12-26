@@ -78,6 +78,9 @@ class Offers(BaseModel):
 
 
 class Attempt(BaseModel):
+    label_review: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda v: v is None
+    )
     origin_ability: str | None = Field(
         default=None, min_length=1, max_length=32, exclude_if=lambda v: v is None
     )
@@ -123,7 +126,44 @@ def _attack_catalog():
     return json.loads(raw)
 
 
-def available(pair, sheet, query):
+def applicability(saved, attempt, spec, grant, pools):
+    actor = next((e for e in saved.draft.entities if e.id == attempt.actor), None)
+    if not actor or actor.defeated or actor.waiting_to_enter:
+        return {"status": "hold", "reason": "the caster’s participation"}
+    if saved.draft.effects and saved.draft.effects.pending:
+        return {"status": "hold", "reason": "outstanding checks"}
+    if pools and not paid_slots.turn(saved.draft, attempt.actor):
+        return {"status": "hold", "reason": "the caster’s turn"}
+    if spec.get("recovery") and not spec.get("removal"):
+        try:
+            recovery_cast.caster_check(saved, attempt, actor)
+        except Conflict as exc:
+            return {"status": "hold", "reason": str(exc)}
+        token = recovery_cast.review_key(saved, attempt, actor)
+        if token and not attempt.label_review:
+            if grant.get("turn_spends"):
+                quote = attack_worker.ask(
+                    {
+                        "save_quote": recovery_cast.quote_payload(
+                            saved, attempt, spec, grant
+                        )
+                    }
+                )
+                if quote.get("status") == "hold":
+                    return quote
+            return {"status": "review", "labels": actor.conditions, "token": token}
+        if token != attempt.label_review:
+            raise Conflict("Recheck caster conditions.")
+    elif actor.conditions:
+        return {"status": "hold", "reason": "the caster’s unresolved conditions"}
+    if grant.get("status") == "choice":
+        return grant
+    if pools and all(r["remaining"] == 0 for r in pools):
+        return {"status": "empty", "reason": "No slots left"}
+    return None
+
+
+def available(pair, sheet, query, context=None):
     """Read-only, occurrence-keyed. Rebind against the saved pin on every cast."""
     if (
         not pair
@@ -132,6 +172,7 @@ def available(pair, sheet, query):
     ):
         raise Conflict("Reopen the accepted character sheet.")
     rows = []
+    holds = []
     fields = _Fields(*pair)
     for span in fields.spans:
         if not re.fullmatch(r"spellName[0-9]+", span.locator.field or ""):
@@ -144,17 +185,54 @@ def available(pair, sheet, query):
             cast=UUID(int=0),
         )
         try:
-            spec, _, _ = bind(pair, sheet, probe)
+            spec, source, grant = bind(pair, sheet, probe)
         except Conflict as exc:
             if not isinstance(
                 exc.__cause__, (KeyError, TypeError, ValueError, StopIteration)
             ):
                 raise
+            if context and any(
+                r["name"] == span.text.strip()
+                for r in _attack_catalog()["rows"] + save_cast.catalog()
+            ):
+                holds.append(
+                    {
+                        "occurrence": span.id,
+                        "name": span.text.strip(),
+                        "paid": False,
+                        "state": "facts",
+                        "reason": "Check the grant, printed stats and slots in Players.",
+                    }
+                )
             continue
-        rows.append(
-            {"occurrence": span.id, "name": spec["name"], "paid": "slots" in spec}
-        )
-    return {"status": "offers", "rows": rows}
+        row = {"occurrence": span.id, "name": spec["name"], "paid": "slots" in spec}
+        if context:
+            saved, conn, pin = context
+            pools = (
+                paid_slots.balances(conn, pin, spec["caps"]) if "caps" in spec else []
+            )
+            if pools:
+                paid_slots.apply(saved, pin, probe, pools, grant)
+            decision = applicability(saved, probe, spec, grant, pools)
+            if not decision and grant.get("turn_spends"):
+                try:
+                    quote = evaluate(
+                        saved,
+                        probe.model_copy(update={"sequential_srd": True}),
+                        (spec, source, grant),
+                    )
+                except Conflict:
+                    decision = {
+                        "status": "hold",
+                        "reason": "active effects and casting requirements",
+                    }
+                else:
+                    if quote.get("status") == "hold":
+                        decision = quote
+            if decision:
+                row.update(state=decision["status"], reason=decision.get("reason"))
+        rows.append(row)
+    return {"status": "offers", "rows": rows, "holds": holds}
 
 
 def bind(pair, sheet, attempt):
@@ -918,29 +996,23 @@ def handle(scope, owner, encounter_id, attempt, authorize):
             raise Conflict("Pinned sheet changed.")
         pair = storage._history(conn, pin)
         if isinstance(attempt, Offers):
-            reply = available(pair, found[0], attempt)
+            reply = available(pair, found[0], attempt, (saved, conn, pin))
             authorize()
             return reply
         binding = bind(pair, found[0], attempt)
         spec, _, grant = binding
-        if grant.get("status") == "choice":
-            authorize()
-            return grant
         rows = []
         if "caps" in spec:
             rows = paid_slots.balances(conn, pin, spec["caps"])
             updated = paid_slots.apply(saved, pin, attempt, rows, grant)
             if updated:
                 return cast_commit.save(conn, saved, updated, authorize)
-            if not paid_slots.turn(saved.draft, attempt.actor) or (
-                saved.draft.effects and saved.draft.effects.pending
-            ):
-                authorize()
-                return {
-                    "status": "hold",
-                    "reason": "the caster's turn and outstanding checks",
-                    "pools": rows,
-                }
+        decision = applicability(saved, attempt, spec, grant, rows)
+        if decision and decision["status"] != "empty":
+            authorize()
+            if decision["status"] == "hold" and rows:
+                decision["pools"] = rows
+            return decision
         try:
             result = evaluate(saved, attempt, binding)
             if attempt.commit and result.get("status") == "proposal":

@@ -80,3 +80,9 @@ after verifying the installed validator, reader compatibility, historical
 receipt replay and original-operation retry. Keep a compatible reader
 after new Index World writes and recover forward. Never resubmit a saved
 command as a new user request.
+
+## Editor placement history
+
+After Action selects a Build or Adventure suggestion, the placement request uses every complete, admitted user and assistant pair in order. Preserve exact content, including corrections late in an exchange. An incomplete message cannot supply a missing speaker. The current instruction and original editor identity remain separate. History supplies references and grants no permission to save.
+
+New placement reservations retain history_format=complete_v2. The writer verifies the same admitted exchanges before using the target. Unmarked reservations reconstruct the original three-pair, 1,200-character projection for replay only. After writing a new reservation, recover forward with a reader that recognizes this format.

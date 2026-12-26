@@ -288,6 +288,58 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 #### Actor applicability · delivery goal
 
+**Delivery evidence** · Seven additional actor/action pairs verified on
+disposable equivalents of three party profiles. Still 339 roots, 40
+constructions and 39 live definitions. Grants measure eligibility, not
+spell coverage. A real pinned reading still needs explicit acceptance.
+
+| Source | Signed-in Combat evidence | Release |
+| --- | --- | --- |
+| Sorcerer 6 | Ray of Frost and Shocking Grasp each dealt 6 with their distinct riders. Thunderwave dealt 6. Lightning Bolt dealt 12 after a save at DC 14. | [Class](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51899667949) |
+| Ranger 6 | Fiendish Legacy Fire Bolt hit at +5 for 6 from two d10s. Class Cure Wounds restored 8 with +2. | [Origin](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51901840786) |
+| Bard 5 / Fighter 1 | Healing Word restored 10 with +4 and spent one first-level slot. Capacities were 4/3/2. | [Rank](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51902646197) |
+
+The last two profiles were exercised together on the rank release.
+Reload preserved outcomes and Undo restored HP and paid slots.
+The original encounter remained at revision 289. No private sheets in Git.
+
+**Trace the implementation** · DungeonOverMind #416–418 → RulesIngestion
+#204–206 → RulesEngine #48–50 → Buddy #9234, #9238, #9242 and #9245.
+The class export added 25 Sorcerer, 10 Bard and 4 Ranger permissions.
+The origin export covers three legacy cantrips. Other sources still need
+evidence. Verify actual printed attack dice before prompting for a tied
+ability. Compare class ranks to accepted evidence even when the summary
+claims a single class. Total level governs proficiency. Granting rank
+governs this pool. Limit the mixed case to a supported caster with one
+or two Fighter levels. Do not infer combined caster progression.
+
+**Transfer** · Reverse the order to Fighter 2 / Bard 4 at the same
+total level. Live capacities fall to 4/3, with no third tier. The same
+action restored 10 HP, persisted after reload and refunded on Undo.
+This eighth control changes only sheet facts. No extra spell admission.
+
+**Where to look next** · In Buddy, combat_cast.bind checks the accepted
+occurrence and installed permissions. The server uses applicability for
+both offers and attempts. An offer reserves nothing. Recompute with the
+locked pin, current turn and latest balances. A nonempty pool can still
+be unavailable after a spend. Quote the worker before asking the GM to
+interpret manual labels. Keep a typed prevention separate from manual
+text. A recovery ruling binds only the caster’s labels to this revision,
+occurrence and cast. Keep unknown target labels and unsupported effects
+manual. Existing staged and summon actions retain their dedicated paths.
+
+**[Live gate](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51904302090)**
+· Buddy #9245 / #9247. Signed-in recovery with a manual label required
+an explicit ruling. After payment and reload the statblock showed the
+turn limit first. Undo preserved the label and restored 4/4 slots.
+A new attempt asked again. Off turn, a paid action explained the hold
+alongside a castable cantrip. Removed the test label and restored test HP
+and turn. The focused run passed 211 backend checks and 60 UI checks
+plus typecheck. Private PDF replay excluded. The real party still needs
+review in Players. Unknown mechanics remain manual.
+
+**Acceptance contract**
+
 Make already compiled actions available from the exact statblock loaded
 in standard Combat. Measure usable actor and action pairs separately from
 the 339 roots, 40 constructions and 39 live definitions. A new grant must
