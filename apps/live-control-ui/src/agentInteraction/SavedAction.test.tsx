@@ -78,7 +78,12 @@ it("opens a single current editor at either receipt and undoes using the instruc
   const link={kind:"chat_draft" as const,turn_id:"turn",producer_turn_id:"producer",draft_number:2,revision:5,change};
   const edits=new Map();
   const open=vi.spyOn(drafts,"openConversationDraft").mockResolvedValue({revision:5,markdown:"Saved"});
-  const undo=vi.spyOn(api,"undoSavedAction").mockResolvedValue({operation_id:"key",receipt:"inverse"});
+  let finish!:()=>void;
+  const pending=new Promise<void>(resolve=>{finish=resolve;});
+  const undo=vi.spyOn(api,"undoSavedAction").mockImplementation(async()=>{
+    await pending;
+    return {operation_id:"key",receipt:"inverse"};
+  });
   render(<DraftEditors>
     <ConversationDraftEditor scope={scope} edits={edits}/>
     <SavedAction world="world" conversation="chat" turn="turn" summary={null} documentLink={link} edits={edits}/>
@@ -92,7 +97,19 @@ it("opens a single current editor at either receipt and undoes using the instruc
   expect(screen.getAllByRole("textbox")).toHaveLength(1);
   expect(open).toHaveBeenLastCalledWith(scope);
   fireEvent.click(screen.getByRole("button",{name:"Undo"}));
+  const producer=await screen.findByText("Open draft 2 (unsaved edits)");
+  fireEvent.click(producer);
+  expect(await screen.findByRole("alert")).toHaveTextContent("busy");
+  expect(open).toHaveBeenCalledTimes(2);
+  open.mockResolvedValue({revision:6,markdown:"Restored"});
+  finish();
   await screen.findByText("Undone");
   expect(undo).toHaveBeenCalledWith("world","chat","turn");
   expect(edits.size).toBe(1);
+  fireEvent.click(producer);
+  expect(await screen.findByDisplayValue("Local")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("changed elsewhere");
+  fireEvent.click(screen.getByText("Discard local edits and reopen"));
+  expect(await screen.findByDisplayValue("Restored")).toBeVisible();
+  expect(screen.getByText(/Revision 6/)).toBeVisible();
 });

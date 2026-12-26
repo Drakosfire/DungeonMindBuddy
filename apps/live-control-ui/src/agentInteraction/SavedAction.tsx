@@ -1,4 +1,4 @@
-import {draftKey, useDraftEditors} from "./DraftEditors";
+import {draftKey, useDraftUndo} from "./DraftEditors";
 import type {DraftEdits} from "./ConversationDraftEditor";
 import {observeDocumentReceipt} from "./documentReceipt";
 import { observeGraphReceipt } from "../graphReceipt";
@@ -27,7 +27,7 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const documentLink = link && "document_id" in link ? link : undefined;
   const scope = conversation && draft && draft.turn_id===turn ? {worldId:world,conversationId:conversation,
     turnId:draft.producer_turn_id,draftNumber:draft.draft_number} : undefined;
-  const closeDraft = useDraftEditors();
+  const reserveDraft = useDraftUndo();
   const [localEdits] = useState<DraftEdits>(()=>new Map());
   const change = graph?.change ?? passage?.change ?? link?.change;
   const [state, setState] = useState<"ready" | "checking" | "unknown" | "denied" | "conflict" | "done">("ready");
@@ -45,7 +45,8 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const unavailable = state === "denied" || state === "conflict";
   async function undo() {
     if (!conversation || !change || busy.current || undone || unavailable) return;
-    if (scope && !closeDraft(draftKey(scope))) {
+    const release = scope ? reserveDraft(draftKey(scope)) : undefined;
+    if (release === null) {
       setDraftBusy(true);
       return;
     }
@@ -92,6 +93,7 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
       setState(status === 403 || status === 401 ? "denied"
         : status === 409 || status === 404 ? "conflict" : "unknown");
     } finally {
+      release?.();
       busy.current = false;
     }
   }

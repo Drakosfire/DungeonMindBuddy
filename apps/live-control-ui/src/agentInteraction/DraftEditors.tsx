@@ -14,7 +14,7 @@ export function draftKey(scope:ConversationDraftScope) {
 }
 
 // A producer and several receipts can expose the same editor. Keep one buffer.
-export function useDraftEditors() {
+function useDraftEditors() {
   const editors = useContext(Editors);
   return (key:string, self?:Editor) => {
     const peers = [...(editors ?? [])].filter(item=>item.key===key && item!==self);
@@ -33,4 +33,15 @@ export function useNumberedEditor(key:string, busy:boolean, close:()=>void) {
     return ()=>{editors?.delete(self);};
   },[editors,self]);
   return ()=>claim(key,self);
+}
+
+export function useDraftUndo() {
+  const editors=useContext(Editors);
+  const claim=useDraftEditors();
+  return (key:string)=>{
+    if (!claim(key)) return null;
+    const hold={key,busy:true,close:()=>{}};
+    editors?.add(hold);
+    return ()=>{editors?.delete(hold);};
+  };
 }
