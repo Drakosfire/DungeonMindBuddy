@@ -965,6 +965,11 @@ def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
     assert first.status_code == 200 and first.json()["status"] == "unknown"
     assert fired is True
     monkeypatch.setattr(service.transport, "runtime", real_runtime)
+
+    def no_write(*args, **kwargs):
+        pytest.fail("Saved Graph recovery must not call a publication writer")
+
+    monkeypatch.setattr(x.lane.repo, "publish_prospective_publication", no_write)
     recovered = x.client.post(
         "/api/live/native-graph-explorer/operations/read", json=body
     )
