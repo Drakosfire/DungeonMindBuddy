@@ -656,3 +656,15 @@ it('exports the Play field location and revision change',()=>{
   expect(text).toContain('run-a · scene:gate')
   expect(text).toContain('Notes 1 → Notes 2')
 })
+
+it('exports Combat note location and revisions',()=>{
+  const t=trace([])
+  const saved_document={kind:'combat_note' as const,turn_id:t.turn_id,encounter_id:'gate',field:'notes' as const,
+    participant_id:'east',revision:2,change:{before:'Notes 1',after:'Notes 2'}}
+  const text=buddyTraceText(t,{schema:'buddy_trace_export_v1',trace:{...t,
+    exchange:{user_text:'Add',assistant_text:'Updated',saved_document}},
+    calls:[],prompts:{},historical_passages:[],gaps:[]})
+  expect(text).toContain('## Saved Combat note')
+  expect(text).toContain('gate · east')
+  expect(text).toContain('Notes 1 → Notes 2')
+})

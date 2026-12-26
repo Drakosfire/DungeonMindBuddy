@@ -105,9 +105,10 @@ export function buddyTraceText(trace: BuddyTurnContextTrace, bundle?: TraceExpor
     utterance(trace.terminal_status === 'completed' ? exchange?.assistant_text : null,
       trace.terminal_status === 'completed' ? 'Saved reply unavailable.' : 'No completed reply for this attempt.'),
     ...(saved && saved.turn_id === trace.turn_id && bundle?.trace.terminal_status === 'completed' ? [
-      'run_id' in saved ? '## Saved Play field' : 'kind' in saved ? '## Saved chat draft' : '## Saved document',
+      'encounter_id' in saved ? '## Saved Combat note' : 'run_id' in saved ? '## Saved Play field' : 'kind' in saved ? '## Saved chat draft' : '## Saved document',
       utterance([saved.change.before ?? 'Created', saved.change.after].join(' → '), ''),
-      utterance('run_id' in saved ? [saved.run_id, saved.scene_id ?? 'Closing reflections'].join(' · ')
+      utterance('encounter_id' in saved ? [saved.encounter_id,saved.participant_id].join(' · ')
+        : 'run_id' in saved ? [saved.run_id, saved.scene_id ?? 'Closing reflections'].join(' · ')
         : 'kind' in saved ? saved.producer_turn_id : saved.work_revision_id, ''),
       ...(saved.change.undo ? ['Undone before this export.'] : []),
     ] : []),

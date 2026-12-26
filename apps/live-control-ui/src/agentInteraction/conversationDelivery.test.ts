@@ -693,3 +693,13 @@ it("binds saved Play fields to the original completed turn without private resto
     {field:"closing_reflections"},{...review,review_revision:1},{scene_id:"beat:gate"}])
     expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
 });
+
+it("accepts only the Combat note coordinates from the completed turn",()=>{
+  const s=fixture().saved_turn;
+  const link={kind:"combat_note",turn_id:turn,encounter_id:key,participant_id:"east",field:"notes",
+    revision:2,change:{before:"Notes 1",after:"Notes 2"}};
+  const saved={...s,provenance:{...s.provenance,capability_reply:true},saved_document:link};
+  expect(decodeDiscussion(delivery,saved).saved_document).toEqual(link);
+  for(const patch of [{turn_id:key},{participant_id:""},{revision:1},{field:"hp"},{original:"Private"},{encounter_id:"x"}])
+    expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
+});
