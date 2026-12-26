@@ -29,12 +29,18 @@ def available(adapter):
         and callable(getattr(adapter, "authorize_saved_context", None)))
 
 
-def _basis(adapter, turn):
-    intent = turn.graph_context_execution.policy.action.intent
+def _basis(adapter, turn, *, intent=None):
+    if intent is None:
+        intent = turn.graph_context_execution.policy.action.intent
     if (intent.origin_work != adapter.request.origin_work or intent.surface_instance_id != adapter.request.surface.instance_id
             or adapter.authorize_saved_context(turn.world_id) is not None):
         raise ValueError("Suggestion origin unavailable")
-    work = adapter.resolve_saved_context(adapter.request, {"kind":"world", "id":turn.world_id})
+    # Placement reads the same pinned page as discussion. A plain page
+    # need not be enrolled for processing to receive an editor suggestion.
+    resolve = adapter.resolve_saved_context
+    if intent.surface_id == "build":
+        resolve = getattr(adapter, "resolve_discussion_page", resolve)
+    work = resolve(adapter.request, {"kind":"world", "id":turn.world_id})
     if intent.surface_id == "build":
         page = work.build_source
         pin = intent.origin_work.work
@@ -79,6 +85,27 @@ async def _capture(adapter, turn, basis):
     if type(editor) is not AdventureCapture or not target.matches(editor.capture, turn.world_id, adapter.request.turn_id):
         return None
     return editor
+
+
+async def build_selection(adapter, turn):
+    """Private reference for an edit, never a destination or write capability."""
+    if not available(adapter) or turn.provenance.surface_id != "build":
+        return None
+    from application_state.agent_conversation.types import (
+        WorldQuestionIntentV1, submitted_turn_intent_fingerprint_v2,
+    )
+    intent = adapter.submitted_intent
+    if (not isinstance(intent, WorldQuestionIntentV1) or intent.surface_id != "build"
+            or intent.world_id != turn.world_id or not intent.origin_work or not intent.origin_work.text_selection
+            or submitted_turn_intent_fingerprint_v2(intent) != turn.submitted_intent_fingerprint_v2):
+        return None
+    page = _basis(adapter, turn, intent=intent)
+    editor = await _capture(adapter, turn, page)
+    if editor is None or not editor.basis.selection:
+        return None
+    if _basis(adapter, turn, intent=intent) != page:
+        return None
+    return editor.basis.selection.text
 
 
 async def prepare(adapter, driver, rules, proof, *, transport, api_key):

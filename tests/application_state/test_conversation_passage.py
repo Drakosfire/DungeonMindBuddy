@@ -34,6 +34,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "sessions")
     monkeypatch.setattr(agent, "get_world_container", lambda key: SimpleNamespace(world_id=key, name="Test World"))
     monkeypatch.setenv("DUNGEONMIND_HERMES_GRAPH_MODEL", "gpt-6-luna")
+    real_resolver = agent._work_resolver
     for name in ("_work_resolver", "_historical_work_resolver", "_graph_resolver"):
         monkeypatch.setattr(agent, name, lambda *a, **kw: pytest.fail("Unexpected workspace read"))
 
@@ -75,6 +76,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                     vote = "make" if getattr(scenario, "vote", None) == "write_document" else "change"
                 elif name == "requested_work":
                     vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
+                elif name == "requested_result":
+                    vote = "use_action"
                 elif name == "source_scope":
                     vote = "exclude"
                 elif name == "operation":
@@ -201,6 +204,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                 app.state.agent_turn_runtime = original
 
         scenario.post, scenario.read, scenario.undo, scenario.discuss = post, read, undo, discuss
+        scenario.stream = app, headers, real_resolver
         yield scenario
         assert read(unrelated).markdown == "Keep the lantern lit."
 
@@ -2216,3 +2220,85 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
     assert page_text(tmp_path, chat.doc) == inserted
     chat.undo(saved)
     assert page_text(tmp_path, chat.doc) == source
+
+
+@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify"])
+def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
+    from hashlib import sha256
+    from tests.test_plan_jev_harness import _build_placement_reply
+    from tests.page_fixtures import page_text
+
+    app, headers, resolver = chat.stream
+    monkeypatch.setattr(agent, "_work_resolver", resolver)
+    source = "Alpha. Private other paragraph."
+    page = create_page_fixture(tmp_path, world_id=WORLD, campaign_id=WORLD, title="Source",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    saved = save_page(tmp_path, page.document_id, source)
+    if mode == "stale":
+        save_page(tmp_path, page.document_id, "Changed.")
+    target = "## Encounters\n\nFog.\n\n## Notes\n\nKeep."
+    chat.save(target)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement="Alpha appears.")
+    key = str(uuid4())
+    payload = dict(schema="dmb_agent_turn_request_v1", client_thread_id=key, turn_id=key,
+        message="Use this as inspiration and add an encounter at the end of Encounters in Mirathorn.",
+        surface=dict(surface_id="build", instance_id="example"), owner_scope=dict(kind="world", world_id=WORLD),
+        origin_work=dict(text_selection=True, work=dict(kind="build", object_id=page.document_id,
+            expected_revision=saved.revision, expected_content_sha256=sha256(source.encode()).hexdigest())),
+        primary_work=None, working_text=None, client_work_state="none",
+        conversation_baseline=dict(expected_active_conversation_id=None, expected_pointer_revision=0, observed_reply_id=None),
+        graph_selection=None, graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
+                                                focus=dict(kind="none", campaign_id=None, session_id=None)))
+    if mode == "unknown_title":
+        payload["message"] = "Use this selection to add another encounter to my prep."
+    if mode == "clarify":
+        chat.edit.update(operation="clarify", section_id=None, replacement="")
+    events = []
+    outcomes = []
+
+    async def channel(scope, receive, send):
+        async def forward(message):
+            await send(message)
+            data = message.get("body", b"")
+            if not data.startswith(b"data: "):
+                return
+            row = json.loads(data[6:])
+            if row["kind"] == "result":
+                outcomes.append(row["response"]["saved_turn"])
+            events.append(row if row["kind"] == "error" else row["kind"])
+            if row.pop("kind") != "draft_requested":
+                return
+            assert row.pop("world_id") == WORLD
+            row.pop("schema")
+            row.update(draft=None, build=_build_placement_reply(row, mode))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["Origin"],
+                                         headers=headers) as client:
+                result = await client.post(f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply", json=row)
+                assert result.status_code == 204, result.text
+        await app(scope, receive, forward)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=channel), base_url=headers["Origin"],
+                                     headers=headers) as client:
+            response = await client.post("/api/live/agent/turn", json=payload, headers={"Prefer":"return=saved-turn",
+                "Accept":"text/event-stream", "X-Buddy-Draft-Stream":"1", "X-Buddy-Reply-Stream":"1",
+                "X-Buddy-Retrieval-Stream":"1"})
+            assert response.status_code == 200, response.text[:300]
+    asyncio.run(run())
+    assert events[-1] == "result", (events, chat.calls)
+    assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
+    assert page_text(tmp_path, page.document_id) == ("Changed." if mode == "stale" else source)
+    if mode in ("clarify", "unknown_title"):
+        assert outcomes[0]["assistant_text"].startswith("Select the passage again")
+        assert not outcomes[0].get("user_question")
+        assert not outcomes[0].get("saved_document")
+    if mode == "selection":
+        assert chat.input["selected_source"] == "Alpha."
+        assert "Private other paragraph" not in str(chat.input)
+        assert chat.read().markdown == target.replace("Fog.", "Fog.\n\nAlpha appears.")
+    else:
+        assert (("writer",) in chat.calls) == (mode == "clarify")
+        assert chat.read().markdown == target
