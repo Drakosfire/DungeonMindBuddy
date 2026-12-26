@@ -125,3 +125,15 @@ def test_move_previous_before_requires_unique_complete_delta():
                       (inserted, "section1"), (inserted, "section9")]:
         with pytest.raises(ValueError):
             change.move_before(text, key)
+
+
+def test_move_previous_before_preserves_parent_identity():
+    from uuid import uuid4
+    from application_state.agent_conversation.document_move import InsertedBlocks
+    from application_state.content.document_outline import DocumentOutline
+
+    prior = "## Encounters\n\n### Fog\n\n## Encounters\n\n## Notes\n"
+    text = prior.replace("## Notes", "### Storm\n\n## Notes")
+    change = InsertedBlocks.identify(DocumentOutline.capture(uuid4(), 2, text), prior, text)
+    with pytest.raises(ValueError, match="hierarchy"):
+        change.move_before(text, "section2")

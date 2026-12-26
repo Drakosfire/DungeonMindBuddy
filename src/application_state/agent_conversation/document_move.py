@@ -18,6 +18,7 @@ class InsertedBlocks:
     outline: DocumentOutline
     start: int
     end: int
+    remove_from: int
 
     @classmethod
     def identify(cls, outline, prior, current):
@@ -32,18 +33,24 @@ class InsertedBlocks:
         # A single insertion must preserve both sides byte for byte. Reject
         # indistinguishable copies and edits inside existing blocks.
         possible = []
-        for start in sorted(roots & (_roots(prior) | {len(old)})):
+        for start in sorted(roots & _roots(prior)):
             end = start + count
             if end not in roots or new[:start] != old[:start]:
                 continue
             if new[end:] == old[start:]:
-                possible.append((start, end))
+                possible.append((start, end, start))
                 if len(possible) > 1:
                     return None
+        # At EOF the prior paragraph may have acquired its separator.
+        # Remove that gap at the old location; move only the new blocks.
+        if new.startswith(old):
+            first = len(old) + count - len(new[len(old):].lstrip(b"\n"))
+            if first in roots and first < len(new):
+                possible.append((first, len(new), len(old)))
         if len(possible) != 1:
             return None
-        start, end = possible[0]
-        return cls(outline, start, end) if new[start:end].strip() else None
+        start, end, remove_from = possible[0]
+        return cls(outline, start, end, remove_from) if new[start:end].strip() else None
 
     def move_before(self, markdown, key):
         target = self.outline.resolve(document_id=self.outline.document_id, revision=self.outline.revision,
@@ -52,8 +59,11 @@ class InsertedBlocks:
         if self.start <= target <= self.end or target not in _roots(markdown):
             raise ValueError("Expected a distinct section outside the inserted blocks")
         added = raw[self.start:self.end]
-        rest = raw[:self.start] + raw[self.end:]
-        offset = target if target < self.start else target - len(added)
+        rest = raw[:self.remove_from] + raw[self.end:]
+        removed = self.end - self.remove_from
+        if self.end == len(raw):
+            added += b"\n" * max(0, 2 - (len(added) - len(added.rstrip(b"\n"))))
+        offset = target if target < self.start else target - removed
         updated = (rest[:offset] + added + rest[offset:]).decode()
         def blocks(text):
             body = text[len(leading_yaml(text)):]
@@ -69,7 +79,14 @@ class InsertedBlocks:
                 expected.extend(payload)
             if not self.start <= pos < self.end:
                 expected.append(block)
-        if updated == markdown or blocks(updated) != expected:
+        if self.end == len(raw):
+            # Only the two join separators can change. All other bytes
+            # come directly from their respective saved versions.
+            expected = [block.rstrip(b"\n") for block in expected]
+            actual = [block.rstrip(b"\n") for block in blocks(updated)]
+        else:
+            actual = blocks(updated)
+        if updated == markdown or actual != expected:
             raise ValueError("Move changed a block boundary")
         after = DocumentOutline.capture(self.outline.document_id, self.outline.revision, updated)
         # Bind every existing heading to its relocated byte position. Neither
@@ -77,9 +94,18 @@ class InsertedBlocks:
         def relocated(pos):
             if self.start <= pos < self.end:
                 return offset + pos - self.start
-            pos = pos if pos < self.start else pos - len(added)
+            pos = pos if pos < self.start else pos - removed
             return pos if pos < offset else pos + len(added)
-        if ({relocated(s.heading): s.path for s in self.outline.sections}
-                != {s.heading: s.path for s in after.sections}):
+        def hierarchy(outline, position):
+            stack, result = [], {}
+            for section in outline.sections:
+                while stack and stack[-1].depth >= section.depth:
+                    stack.pop()
+                parent = position(stack[-1].heading) if stack else None
+                result[position(section.heading)] = (section.path, parent)
+                stack.append(section)
+            return result
+
+        if hierarchy(self.outline, relocated) != hierarchy(after, lambda pos: pos):
             raise ValueError("Move changed the section hierarchy")
         return updated
