@@ -184,7 +184,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
         if self.source_scope and (self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds):
             raise ValueError("Optional research requires a fresh World discussion")
         if self.domain_menu == "placement_v5" and (
-                self.suggestion_origin != "build" or "write_document" not in self.capabilities):
+                self.suggestion_origin != "build" or not {"write_document", "edit_document"}.issubset(self.capabilities)):
             raise ValueError("Placement wording requires a Build suggestion and document menu")
         if self.result_format and not self.suggestion_origin:
             raise ValueError("A proposal check requires an offered suggestion")
