@@ -811,8 +811,8 @@ def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaim
     assert not offered_revisions(turns, **scope)[turns[3].turn_id].evidence
 
 
-@pytest.mark.parametrize("window,related", [(6, False), (50, False), (6, True), (50, True)])
-def test_offer_keeps_competing_sources_when_first_claim_leaves_window(application_state_dsn, window, related):
+@pytest.mark.parametrize("window,related", [(n, related) for n in (6, 50, 51, 102) for related in (False, True)])
+def test_offer_keeps_competing_sources_when_first_claim_leaves_window(application_state_dsn, window, related, monkeypatch):
     import psycopg
     from psycopg.types.json import Jsonb
     from application_state.agent_conversation import repository
@@ -873,11 +873,28 @@ def test_offer_keeps_competing_sources_when_first_claim_leaves_window(applicatio
                 return self.cur.fetchall()
         rows = repository._include_offer_accounts(NS(cursor=Cursor), current.world_id, current.conversation_id, page)
     assert [row["sequence"] for row in reversed(rows)] == list(range(1, window + 2))
-    opened = project_opening(turns, **scope, limit=window, project=repository._build_dialogue_item)
+    reopened = [turns[row["sequence"] - 1] for row in reversed(rows)]
+    opened = project_opening(reopened, **scope, limit=window, project=repository._build_dialogue_item)
     assert len(opened) == window
     assert opened[0]["turn_id"] == str(turns[1].turn_id)
     assert semantic_pairs(opened)[-1]["proposed_work"]["account_support"] == "multiple cited source revisions"
     assert repository._include_offer_accounts(None, current.world_id, current.conversation_id, page[1:]) == page[1:]
+
+    if window > 50 and not related:
+        from application_state.agent_conversation.dialogue_projection import opening_dialogue
+        from application_state.agent_conversation.revision_objective import verify_focus_locked
+
+        # Only the oldest answer supports this offer. A changed revision at
+        # lock time must still invalidate the objective admitted at opening.
+        turns[1].completion = None
+        _, focus = opening_dialogue(turns, **scope, complete_history=True)
+        assert [ref.turn_id for ref in focus.citations] == [turns[0].turn_id]
+        locked = [reopened[0], reopened[-1]]
+        monkeypatch.setattr(repository, "list_turn_page", lambda conn, **kw: (locked, False))
+        verify_focus_locked(None, current, focus)
+        locked[0].completion.native_body_citations[0].native_source_revision_id = "different"
+        with pytest.raises(ValueError, match="supporting claims"):
+            verify_focus_locked(None, current, focus)
 
 
 @pytest.mark.parametrize("relation,remains_open", [
