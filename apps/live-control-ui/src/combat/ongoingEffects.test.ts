@@ -665,3 +665,15 @@ it('keeps a concentrating roll grant through reload and expires on the source cy
   expect(atAnchor.effects!.active[0].roll_grant).toMatchObject({awaiting_source:true});
   expect(step(atAnchor).effects!.active).toHaveLength(0);
 });
+
+it('separates the concentrating caster from their own roll grant membership',()=>{
+  const grant:OngoingEffect={...focus,id:'bonus',summon_ids:[],target_ids:['caster','wolf','target'],
+    roll_grant:{action:'bonus',program:'b'.repeat(64),remaining_cycles:10,awaiting_source:false}};
+  const cast=beginEffect(encounter(),grant);
+  const left=releaseRecipient(cast,grant.id,'caster');
+  expect(left.effects!.active[0].target_ids).toEqual(['wolf','target']);
+  const one=endFromRow(left,grant.id,'wolf');
+  expect(one.effects!.active[0].target_ids).toEqual(['target']);
+  expect(endFromRow(one,grant.id,'caster').effects!.active).toHaveLength(0);
+  expect(endFromRow(cast,grant.id,'caster').effects!.active).toHaveLength(0);
+});

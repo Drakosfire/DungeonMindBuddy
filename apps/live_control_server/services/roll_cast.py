@@ -78,7 +78,7 @@ def resolve(saved, a, spec, grant, rows):
     replaced = [e.id for e in active if e.concentration and e.source_id == a.actor]
     rules, ranks = bindings(state)
     facts = {}
-    if any(e.condition and a.actor in e.target_ids for e in active):
+    if any((e.condition or e.stages) and a.actor in e.target_ids for e in active):
         raise Conflict("Resolve caster conditions manually.")
     for target, r in a.rulings.items():
         if (
