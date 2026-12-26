@@ -490,7 +490,9 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     from application_state.agent_conversation.native_writer import model_frame
     from application_state.agent_conversation.native_completion import normalize_output
     from tests.test_surface_native_completion import producing_case, answer
-    from apps.live_control_server.services.native_statement_clause_reads import open_clause, open_assertion_source
+    from apps.live_control_server.services.native_statement_clause_reads import (
+        graph_workspace_claim, open_assertion_source, open_clause,
+    )
     core, _service, turn = read_human(lane, statement=statement)
     context, record = turn.graph_context_receipt, turn.graph_context_execution
     work = dict(world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
@@ -533,8 +535,10 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
         from tests.test_record_statement_write import convert_lane
 
         space = lane.world.world_id
-        convert_lane(lane.repo.record_database, space, lane.repo.get_head(space).head_revision_id)
         monkeypatch.setattr(native, "resolve_managed_world_binding", lambda _: bound(lane))
+        expected = graph_workspace_claim(completed, citations, GM)
+        assert not isinstance(expected, str), expected
+        convert_lane(lane.repo.record_database, space, lane.repo.get_head(space).head_revision_id)
         monkeypatch.setattr(lane.repo, "_read_record_graph", lambda *_: pytest.fail("whole graph"))
         monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("whole revision"))
     else:
@@ -547,7 +551,6 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     opened = (open_clause if statement else open_assertion_source)(world_id=turn.world_id,
         turn_id=turn.turn_id, citation_index=index, principal=GM, service=service)
     assert opened.citation == citations[index]
-    from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
     with monkeypatch.context() as probe:
         calls = []
         reader = native.read_authored_reference
@@ -561,6 +564,7 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
             assert not isinstance(destination, str), destination
             assert len(calls) == 1
             if after_conversion:
+                assert destination == expected
                 lane.repo.withdraw_native_source(
                     space_id=lane.world.world_id, source_artifact_id=opened.citation.source_artifact_id,
                     source_revision_id=opened.citation.source_revision_id,
