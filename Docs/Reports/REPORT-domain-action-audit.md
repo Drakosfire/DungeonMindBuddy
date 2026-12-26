@@ -415,6 +415,38 @@ single observation per position cannot isolate the effect of one sentence
 or establish a latency trend. Keep attribution and editor placement as
 separate acceptance checks. No release or routing credit.
 
+### Insertion position and follow-up identity
+
+[Build #9205](https://github.com/Drakosfire/DungeonMindBuddy/pull/9205)
+at `6f3a44cfd86` shows the split word before Save. Move clears the warning
+at a boundary. The position and Save authority stay unchanged. Browsers
+without Intl.Segmenter omit the warning. The 46 component checks include
+a formatting boundary after an emoji and a hard break. Type checking
+passed. Local Chromium component checks at 390 and 1100 px used controlled
+review transport. All three CI checks passed after a rerun of the job
+that failed in a separate World selection test.
+
+[Edit and Undo #9206](https://github.com/Drakosfire/DungeonMindBuddy/pull/9206)
+at `0783723b07f` addresses rows 05 and 06. The first divergence was in
+`document_destination._resolve`. Testing each title separately made
+discussion of Mirathorn Prep count as discussion of Mirathorn too.
+Use the existing catalog-wide matcher for each utterance. Distinct
+mentions and duplicate titles still block ambiguous continuation.
+
+In the same controlled HTTP case on disposable PostgreSQL, parent
+`08c20777b42` returned no saved document on the Build follow-up.
+The candidate edited the longer title's page, preserved its neighbor,
+then reversed only that edit from Play after another discussion.
+Same-ID replay returned the same inverse. Reloaded history annotated
+the edit and preserved the creation. The new journey passed separately
+after 65 focused checks. Controlled model responses isolate execution.
+They give no fresh Elderwyld routing, provider cost or latency measurement.
+
+Independent integration simulations on serving branch tip `9a4e4be5520`
+produced trees `155b2fdb6acc` for #9205 and `a6131b61fee5` for #9206.
+Neither requires the held #9198. Before release recheck the actual serving
+parent and verify signed-in movement, save, follow-up and reversal.
+
 ### Row 17 · Fresh World and legacy Index
 
 At `7ed99ff35fc`, validate fresh World requests with null primary work,
