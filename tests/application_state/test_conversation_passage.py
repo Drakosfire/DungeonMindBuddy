@@ -204,6 +204,11 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                 app.state.agent_turn_runtime = original
 
         scenario.post, scenario.read, scenario.undo, scenario.discuss = post, read, undo, discuss
+        def location(turn, status=200):
+            path = f"/api/live/agent/worlds/{WORLD}/conversation/turns/{turn['turn_id']}/saved-passage"
+            return asyncio.run(send("GET", path, status=status))
+
+        scenario.location = location
         scenario.stream = app, headers, real_resolver
         yield scenario
         assert read(unrelated).markdown == "Keep the lantern lit."
@@ -2169,6 +2174,9 @@ def test_section_boundary_edit(chat, message, operation, tmp_path):
     storm = chat.edit["replacement"] + "\n\n"
     assert page_text(tmp_path, chat.doc) == prefix + (first + storm if operation == "section_end" else storm + first) + suffix
     assert chat.post(repeat=True)["turn_id"] == saved["turn_id"]
+    location = chat.location(saved)
+    start = 5 if operation == "section_start" else 9
+    assert (location["start_line"], location["end_line"]) == (start, start + 2)
     chat.undo(saved)
     assert page_text(tmp_path, chat.doc) == source
 
@@ -2210,13 +2218,21 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
     added = storm + "\n\n"
     inserted = source + "\n\n" + storm if final else prefix + first + added + suffix
     assert page_text(tmp_path, chat.doc) == inserted
+    original = chat.location(saved)
+    assert (original["start_line"], original["end_line"]) == (7, 9)
     chat.edit.update(operation="move_previous_before", target="previous", section_id="section2", replacement="")
     moved = chat.post("plan", instruction, previous=saved)
     assert chat.input["document"]["previous_insertion"] == (storm if final else added)
     assert moved.get("saved_document"), moved["assistant_text"]
     assert chat.post(repeat=True)["turn_id"] == moved["turn_id"]
     assert page_text(tmp_path, chat.doc) == prefix + added + first + suffix
+    location = chat.location(moved)
+    assert (location["start_line"], location["end_line"]) == (3, 5)
+    assert location["document_id"] == str(chat.doc)
+    chat.location(saved, 409)
     chat.undo(moved)
+    chat.location(moved, 409)
+    assert chat.location(saved) == original
     assert page_text(tmp_path, chat.doc) == inserted
     chat.undo(saved)
     assert page_text(tmp_path, chat.doc) == source
@@ -2302,3 +2318,16 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     else:
         assert (("writer",) in chat.calls) == (mode == "clarify")
         assert chat.read().markdown == target
+
+
+def test_edit_location_repeated_paragraph_and_stale_page(chat):
+    chat.save("First dusk.\n\nFirst dusk.")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace",
+                     first_id=5, last_id=5, replacement="dawn")
+    saved = chat.post("build", "Replace the second dusk with dawn in Mirathorn.")
+    location = chat.location(saved)
+    assert (location["start_line"], location["end_line"]) == (3, 3)
+    assert location["content_sha256"] == chat.read().content_sha256
+    chat.save("Author note.\n\nFirst dusk.\n\nFirst dawn.")
+    chat.location(saved, 409)
