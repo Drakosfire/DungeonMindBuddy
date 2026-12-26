@@ -2141,3 +2141,46 @@ def test_chat_undo_after_nested_title_edit_and_discussion(chat):
     saved = next(row["saved_document"] for row in history if row["turn_id"] == changed["turn_id"])
     assert saved["change"]["undo"] == undone["document_reversal"]["inverse"]
     assert not history[0]["saved_document"]["change"].get("undo")
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+@pytest.mark.parametrize("message,operation", [
+    ("Add an encounter at the end of Encounters in Mirathorn.", "section_end"),
+    ("In Mirathorn, put another scene last under Encounters.", "section_end"),
+    ("Insert a scene at the start of Encounters in Mirathorn.", "section_start"),
+])
+def test_section_boundary_edit(chat, message, operation, tmp_path):
+    from tests.page_fixtures import page_text
+    first = "### First\n\nFog.\n\n"
+    prefix = "# Night\n\n## Encounters\n\n"
+    suffix = "## Notes\n\nKeep."
+    source = prefix + first + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation=operation, section_id="section2",
+                     first_id=None, last_id=None, replacement="### Storm\n\nThunder.")
+    saved = chat.post("workspace", message)
+    assert chat.input["document"]["sections"]["section2"] == ["Night", "Encounters"]
+    assert saved.get("saved_document"), saved["assistant_text"]
+    storm = chat.edit["replacement"] + "\n\n"
+    assert page_text(tmp_path, chat.doc) == prefix + (first + storm if operation == "section_end" else storm + first) + suffix
+    assert chat.post(repeat=True)["turn_id"] == saved["turn_id"]
+    chat.undo(saved)
+    assert page_text(tmp_path, chat.doc) == source
+
+
+def test_section_boundary_followup(chat):
+    source = "## Encounters\n\nFog.\n\n## Notes\n\nKeep."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="Fog", replacement="Rain",
+                     section_id=None)
+    prior = chat.post("workspace", "Replace Fog with Rain in Mirathorn.")
+    assert prior["saved_document"]
+    chat.edit = dict(target="previous", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement="Storm.")
+    result = chat.post("plan", "On that same page, add a storm at the end of Encounters.", previous=prior)
+    assert result.get("saved_document"), result["assistant_text"]
+    assert chat.read().markdown == source.replace("Fog.", "Rain.\n\nStorm.")
+    chat.undo(result)
+    assert chat.read().markdown == source.replace("Fog.", "Rain.")

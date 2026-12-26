@@ -68,3 +68,21 @@ def test_adjacent_punctuation(operation, expected):
 def test_combining_marks_stay_with_the_word(word):
     source = f"At {word}."
     assert select(source).apply(source, None)[0] == "At dawn."
+
+
+@pytest.mark.parametrize("changes", [
+    dict(section_id="section9"), dict(section_id=None), dict(first_id=1),
+    dict(operation="append"), dict(replacement="## Outside"), dict(replacement="```"),
+])
+def test_section_boundary_no_fallback(changes):
+    from uuid import uuid4
+    from apps.live_control_server.services.conversation_document_edit import SectionArguments, DocumentOutline
+
+    text = "## One\n\nText.\n\n## Two\n"
+    outline = DocumentOutline.capture(uuid4(), 2, text)
+    fields = dict(target="named", operation="section_end", title="Page", section_id="section1",
+                  replacement="New.", first_id=None, last_id=None, requires_recap=False, campaign=None,
+                  session=None, session_literal=None, background_campaigns=[])
+    with pytest.raises(ValueError):
+        _, patch = _resolve_edit(fields | changes, text, _anchors(text), contract=SectionArguments, outline=outline)
+        patch.apply(text, None)
