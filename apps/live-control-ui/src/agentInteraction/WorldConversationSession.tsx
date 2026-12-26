@@ -14,6 +14,7 @@ import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
 import {deferredComponent} from "../ui/deferredComponent";
+import {DraftEditors} from "./DraftEditors";
 import {PreparedRosterResult,refreshPreparedRoster} from "../combat/PreparedRosterResult";
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
@@ -358,7 +359,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       const prior=saved.get(undo.original);
       const link=prior?.result.saved_document;
       if (!prior || prior.conversation!==reply.conversation || prior.sequence>=reply.sequence ||
-          !link || link.document_id!==undo.document_id || link.change.undo) continue;
+          !link || !("document_id" in link) || link.document_id!==undo.document_id || link.change.undo) continue;
       prior.result={...prior.result,saved_document:{...link,change:{...link.change,undo:undo.inverse}}};
     }
     // A live retry can postdate the page. Join its exact receipt to the
@@ -510,7 +511,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     {earlier.more && <button type="button" onClick={earlier.load} disabled={earlier.loading}>
       {earlier.loading ? "Loading earlier messages…" : "Load earlier messages"}
     </button>}
-    <ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
+    <DraftEditors><ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}
         data-conversation-state={item.status} data-conversation-sequence={item.sequence}>
         <p data-conversation-request="">{item.text}</p>
@@ -552,7 +553,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
           <PreparedRosterResult receipt={item.result.prepared_roster}/>}
         {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage || item.result.saved_document) &&
           <SavedAction world={world} conversation={item.conversation} turn={id} summary={null}
-            graph={item.result.graph_write_receipt} passage={item.result.saved_passage} documentLink={item.result.saved_document}/>}
+            graph={item.result.graph_write_receipt} passage={item.result.saved_passage} documentLink={item.result.saved_document} edits={edits} onDraft={onDraft}/>}
         {item.status === "completed" && observedReply && pointer?.expected_active_conversation_id === item.conversation
           && item.result.user_question?.surfaces.includes(origin.surface) && questionState(rows,id) !== "retired" &&
           <ConversationQuestion disabled={questionState(rows,id) === "pending"}
@@ -580,7 +581,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
         <div data-conversation-reply=""><WorldPlanAgentAnswer answer={row.preview ?? ""}/></div>
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
-    </ol>
+    </ol></DraftEditors>
     </div>
     {earlier.paused && <button type="button" onClick={earlier.check}>Check earlier replies</button>}
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}

@@ -1,3 +1,6 @@
+import * as drafts from "../api/conversationDraftApi";
+import {ConversationDraftEditor} from "./ConversationDraftEditor";
+import {DraftEditors} from "./DraftEditors";
 import {cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
 import * as api from "../api/conversationLibraryApi";
@@ -67,4 +70,29 @@ it("opens the saved Adventure card and keeps Undo in the conversation", async ()
     "/adventure?world=world&documentId="+documentLink.document_id+"&card=scene%3Aharbor&view=cards");
   fireEvent.click(screen.getByRole("button",{name:"Undo"}));
   expect(await screen.findByRole("button",{name:"Check Undo"})).toBeEnabled();
+});
+
+
+it("opens a single current editor at either receipt and undoes using the instruction",async()=>{
+  const scope={worldId:"world",conversationId:"chat",turnId:"producer",draftNumber:2};
+  const link={kind:"chat_draft" as const,turn_id:"turn",producer_turn_id:"producer",draft_number:2,revision:5,change};
+  const edits=new Map();
+  const open=vi.spyOn(drafts,"openConversationDraft").mockResolvedValue({revision:5,markdown:"Saved"});
+  const undo=vi.spyOn(api,"undoSavedAction").mockResolvedValue({operation_id:"key",receipt:"inverse"});
+  render(<DraftEditors>
+    <ConversationDraftEditor scope={scope} edits={edits}/>
+    <SavedAction world="world" conversation="chat" turn="turn" summary={null} documentLink={link} edits={edits}/>
+  </DraftEditors>);
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click((await screen.findAllByText("Open draft 2")).at(0)!);
+  fireEvent.change(await screen.findByDisplayValue("Saved"),{target:{value:"Local"}});
+  fireEvent.click(await screen.findByText("Open draft 2"));
+  expect(await screen.findByDisplayValue("Local")).toHaveFocus();
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(open).toHaveBeenLastCalledWith(scope);
+  fireEvent.click(screen.getByRole("button",{name:"Undo"}));
+  await screen.findByText("Undone");
+  expect(undo).toHaveBeenCalledWith("world","chat","turn");
+  expect(edits.size).toBe(1);
 });

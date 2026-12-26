@@ -523,6 +523,17 @@ function showEditReceipt(box){
  if(Object.hasOwn(trace,'terminal_status')&&trace.terminal_status!=='completed')return
  const doc=bundle.benchmark_saved_document
  const saved=trace.exchange?.saved_document
+ if(saved?.kind==='chat_draft'){
+  if(trace.terminal_status!=='completed'||!trace.turn_id||saved.turn_id!==trace.turn_id||
+     !saved.producer_turn_id||saved.producer_turn_id===trace.turn_id||!Number.isSafeInteger(saved.draft_number)||
+     saved.draft_number<1||!Number.isSafeInteger(saved.revision)||saved.revision<=saved.draft_number||
+     typeof saved.change?.before!=='string'||typeof saved.change.after!=='string')return
+  element(box,'h3','Chat draft '+saved.draft_number)
+  element(box,'p',saved.change.before+' → '+saved.change.after)
+  if(saved.change.undo)element(box,'strong','Undone before this export.')
+  detail(box,'Draft record',saved)
+  return
+ }
  if(saved!=null){
   if(trace.terminal_status!=='completed'||!trace.turn_id||trace.turn_id!==saved.turn_id||
      !saved.document_id||!saved.work_revision_id||typeof saved.title!=='string'||typeof saved.change?.after!=='string')return

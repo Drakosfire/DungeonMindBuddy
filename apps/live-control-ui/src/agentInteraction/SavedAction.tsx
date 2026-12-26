@@ -1,9 +1,13 @@
+import {draftKey, useDraftEditors} from "./DraftEditors";
+import type {DraftEdits} from "./ConversationDraftEditor";
 import {observeDocumentReceipt} from "./documentReceipt";
 import { observeGraphReceipt } from "../graphReceipt";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ConversationGraphWriteReceipt, SavedDocumentLink, SavedPassageLink } from "../api/types";
 import { readActiveConversationMessages, undoSavedAction } from "../api/conversationLibraryApi";
 import "./SavedAction.css";
+
+const DraftEditor = lazy(async()=>({default:(await import("./ConversationDraftEditor")).ConversationDraftEditor}));
 
 interface Props {
   world: string;
@@ -14,12 +18,21 @@ interface Props {
   documentLink?: SavedDocumentLink;
   passage?: SavedPassageLink | null;
   refresh?: () => void;
+  edits?: DraftEdits;
+  onDraft?:(id:string,active:boolean)=>void;
 }
 
-export function SavedAction({world, conversation, turn, summary, graph, passage, documentLink, refresh}: Props) {
-  const change = graph?.change ?? passage?.change ?? documentLink?.change;
+export function SavedAction({world, conversation, turn, summary, graph, passage, documentLink:link, refresh, edits, onDraft}: Props) {
+  const draft = link && "kind" in link ? link : undefined;
+  const documentLink = link && "document_id" in link ? link : undefined;
+  const scope = conversation && draft && draft.turn_id===turn ? {worldId:world,conversationId:conversation,
+    turnId:draft.producer_turn_id,draftNumber:draft.draft_number} : undefined;
+  const closeDraft = useDraftEditors();
+  const [localEdits] = useState<DraftEdits>(()=>new Map());
+  const change = graph?.change ?? passage?.change ?? link?.change;
   const [state, setState] = useState<"ready" | "checking" | "unknown" | "denied" | "conflict" | "done">("ready");
   const busy = useRef(false);
+  const [draftBusy,setDraftBusy] = useState(false);
   const undone = Boolean(change?.undo) || state === "done";
   const hasGraph = Boolean(graph);
   const documentId = documentLink?.document_id ?? passage?.document_id;
@@ -32,6 +45,11 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const unavailable = state === "denied" || state === "conflict";
   async function undo() {
     if (!conversation || !change || busy.current || undone || unavailable) return;
+    if (scope && !closeDraft(draftKey(scope))) {
+      setDraftBusy(true);
+      return;
+    }
+    setDraftBusy(false);
     busy.current = true;
     setState("checking");
     try {
@@ -54,7 +72,10 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
             row.graph_write_receipt.assertion_id === graph.assertion_id &&
             row.graph_write_receipt.additional_assertion_id === graph.additional_assertion_id
           : passage ? row.saved_passage?.document_id === documentId
-          : row.saved_document?.document_id === documentId &&
+          : draft ? !!row.saved_document && "kind" in row.saved_document &&
+            row.saved_document.producer_turn_id === draft.producer_turn_id &&
+            row.saved_document.draft_number === draft.draft_number && row.saved_document.revision === draft.revision
+          : !!row.saved_document && "document_id" in row.saved_document && row.saved_document.document_id === documentId &&
             row.saved_document?.plan_scene_id === documentLink?.plan_scene_id &&
             row.saved_document?.work_revision_id === documentLink?.work_revision_id;
         if (!sameTarget || !receipt?.change?.undo || receipt.change.before !== change.before ||
@@ -76,7 +97,7 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   }
   return <div className="buddy-saved-action">
     {summary && <p>{summary}</p>}
-    {!undone && state !== "denied" && <div className="world-plan-agent-conversation__source-actions">
+    {!draft && !undone && state !== "denied" && <div className="world-plan-agent-conversation__source-actions">
       {graph && <>
         <a href={"/graph?" + new URLSearchParams({world, node: graph.node_id})}>Open saved node</a>
         {[graph.assertion_id, graph.additional_assertion_id].map((edge, i) => edge &&
@@ -99,9 +120,12 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
         world, documentId: passage.document_id, savedPassage: passage.turn_id,
       })}>Open saved passage in {passage.title || "untitled page"} ↗</a>}
     </div>}
+    {scope && state !== "denied" && state !== "checking" && <Suspense fallback={null}>
+      <div className="world-chat-drafts"><DraftEditor key={draftKey(scope)} scope={scope} edits={edits ?? localEdits} onDraft={onDraft}/></div>
+    </Suspense>}
     {change && <div className="buddy-saved-action__controls">
       {state !== "denied" && <details>
-        <summary>{documentLink ? "View revisions" : "View changes"}</summary>
+        <summary>{link ? "View revisions" : "View changes"}</summary>
         <dl>
           {change.before !== null && <><dt>Before</dt><dd>{change.before}</dd></>}
           <dt>{change.before === null ? "Added" : "After"}</dt>
@@ -113,6 +137,7 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
         <span aria-hidden="true">↶ </span>
         {state === "checking" ? "Checking Undo…" : state === "unknown" ? "Check Undo" : "Undo"}
       </button>}
+      {draftBusy && <span role="status">Draft is busy. Try Undo after it finishes.</span>}
       {undone && <strong role="status">Undone</strong>}
       {!undone && state === "unknown" && <span role="status">The reply was interrupted. Check Undo to verify this change.</span>}
       {!undone && state === "denied" && <span role="alert">Undo needs World owner access. Check your account.</span>}

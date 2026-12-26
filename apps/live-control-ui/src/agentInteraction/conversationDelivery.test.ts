@@ -669,3 +669,14 @@ it("rejects a mismatched chat Undo before editor notification",()=>{
     expect(()=>decodeDiscussion(delivery,{...saved,document_reversal:{...reversal,...patch}})).toThrow();
   expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{}})).toThrow();
 });
+
+it("accepts draft edits only with separate producer and edit identities",()=>{
+  const s=fixture().saved_turn;
+  const link={kind:"chat_draft",turn_id:turn,producer_turn_id:key,draft_number:2,revision:5,
+    change:{before:"Draft 2 · revision 3",after:"Draft 2 · revision 5"}};
+  const saved={...s,provenance:{...s.provenance,capability_reply:true},saved_document:link};
+  expect(decodeDiscussion(delivery,saved).saved_document).toEqual(link);
+  for(const patch of [{turn_id:key},{producer_turn_id:turn},{draft_number:0},{revision:2},{kind:"page"},
+    {document_id:conversation},{change:{before:null,after:"New"}}])
+    expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
+});
