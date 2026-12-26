@@ -1049,6 +1049,7 @@
       "tests/application_state/test_session_plan_spans.py",
       "tests/application_state/test_world_session_records.py",
       "tests/application_state/test_loose_ends_http.py",
+      "tests/application_state/test_loose_end_scene_pins_http.py",
       "tests/contracts/test_entity_tags.py",
       "tests/contracts/test_entity_taxonomy.py",
       "tests/contracts/test_schema_validation_batch.py",

@@ -1,0 +1,118 @@
+"""Private cues keyed by World, playable source, and stable card identity."""
+
+from typing import Literal
+from uuid import UUID
+
+from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
+from psycopg.rows import dict_row
+from pydantic import BaseModel, StrictBool
+
+from application_state.content import repository as content
+from application_state.content.playable_admission import resolve_pinned_playable_revision
+from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
+from application_state.play import repository as runs
+from application_state.play.service import _resolve_world_run_pin, _verified_aggregate
+from application_state.unit_of_work import checked_unit_of_work
+from apps.live_control_server.services.play_run_edition_structure import EditionStructureError, parse_playable_structure
+from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
+
+from .service import _require_world, _thread
+from .types import LedgerInput, ShortText
+
+Surface = Literal["prep", "run"]
+SCENE_PATTERN = r"^scene:[a-z0-9][a-z0-9._-]{0,127}$"
+
+
+class PinCommand(LedgerInput):
+    thread_id: UUID
+    pinned: StrictBool
+    cue: ShortText = ""
+
+
+class ScenePin(BaseModel):
+    thread_id: UUID
+    title: str
+    cue: str
+
+
+def _prep_scenes(conn, world_id: str, work_id: UUID):
+    obj = content.lock_work_object(conn, work_id)
+    if obj is None or obj.world_id != world_id or obj.kind != "plan" or obj.status != "active":
+        raise ApplicationStateNotFoundError("Saved Adventure not found in this World.")
+    revision = content.get_work_revision(conn, obj.current_revision_id) if obj.current_revision_id else None
+    if revision is None:
+        raise ApplicationStateNotFoundError("Save this Adventure before pinning a cue.")
+    source = resolve_pinned_playable_revision(
+        conn, work_id, revision.revision_n, revision.work_revision_id, revision.content_sha256,
+        expected_world_id=world_id,
+    )
+    try:
+        return parse_playable_structure(source.revision.markdown).membership.scenes
+    except EditionStructureError as exc:
+        raise ApplicationStateConflictError("Saved Adventure card structure is unavailable.") from exc
+
+
+def _run_scenes(conn, world_id: str, work_id: UUID):
+    run = runs.lock_run(conn, work_id)
+    if run is None or run.world_id != world_id or run.campaign_id is not None:
+        raise ApplicationStateNotFoundError("Session not found in this World.")
+    _resolve_world_run_pin(conn, run, world_id=world_id)
+    _, manifest, _ = _verified_aggregate(run, runs.get_manifest(conn, work_id))
+    if not isinstance(manifest, PlayRunReferenceManifestV2):
+        raise ApplicationStateConflictError("This session has no saved Adventure cards.")
+    return run.playable_work_object_id, manifest.scenes
+
+
+def _scene_source(conn, world_id: str, surface: Surface, work_id: UUID, scene_id: str) -> UUID:
+    if surface == "prep":
+        playable_id, scenes = work_id, _prep_scenes(conn, world_id, work_id)
+    else:
+        playable_id, scenes = _run_scenes(conn, world_id, work_id)
+    if all(item.scene_id != scene_id for item in scenes):
+        raise ApplicationStateNotFoundError("Card not found in the selected Adventure.")
+    return playable_id
+
+
+def _pins(cur, key) -> list[ScenePin]:
+    cur.execute("""
+        SELECT pin.thread_id, thread.title, pin.cue
+        FROM loose_ends.scene_pin pin
+        JOIN loose_ends.thread thread USING (world_id, thread_id)
+        WHERE pin.world_id = %s AND pin.playable_id = %s AND pin.scene_id = %s
+        ORDER BY lower(thread.title), pin.thread_id
+        """, key)
+    return [ScenePin.model_validate(row) for row in cur.fetchall()]
+
+
+def list_pins(world_id: str, surface: Surface, work_id: UUID, scene_id: str, *, owner_subject: str | None):
+    with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+        _require_world(cur, world_id, owner_subject)
+        playable_id = _scene_source(conn, world_id, surface, work_id, scene_id)
+        return _pins(cur, (world_id, playable_id, scene_id))
+
+
+def change_pin(
+    world_id: str, surface: Surface, work_id: UUID, scene_id: str, command: PinCommand, *,
+    owner_subject: str | None,
+):
+    try:
+        with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+            _require_world(cur, world_id, owner_subject, lock=True)
+            playable_id = _scene_source(conn, world_id, surface, work_id, scene_id)
+            _thread(cur, world_id, command.thread_id)
+            key = (world_id, playable_id, scene_id)
+            if command.pinned:
+                cur.execute("""
+                    INSERT INTO loose_ends.scene_pin AS pin (world_id, playable_id, scene_id, thread_id, cue)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (world_id, playable_id, scene_id, thread_id) DO UPDATE SET cue = excluded.cue
+                    WHERE pin.cue IS DISTINCT FROM excluded.cue
+                    """, (*key, command.thread_id, command.cue))
+            else:
+                cur.execute("""
+                    DELETE FROM loose_ends.scene_pin
+                    WHERE world_id = %s AND playable_id = %s AND scene_id = %s AND thread_id = %s
+                    """, (*key, command.thread_id))
+            return _pins(cur, key)
+    except (LockNotAvailable, ObjectNotInPrerequisiteState) as exc:
+        raise ApplicationStateConflictError("This World is being changed. Reopen it before pinning.") from exc

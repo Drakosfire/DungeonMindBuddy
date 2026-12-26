@@ -1,0 +1,29 @@
+.loose-end-scene-pins {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.loose-end-scene-pins h3 { margin: 0 0 8px; }
+.loose-end-scene-pins ul { padding: 0; margin: 0 0 8px; list-style: none; }
+.loose-end-scene-pins li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  border-block-end: 1px solid var(--ui-border-subtle);
+  padding-block: 6px;
+}
+.loose-end-scene-pins p { margin: 4px 0; }
+.loose-end-scene-pins label { display: grid; margin-block: 6px; gap: 3px; }
+.loose-end-scene-pins button + button { margin-inline-start: 5px; }
+.loose-end-scene-pins :is(button, select, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  color: var(--ui-text-primary);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-background-chrome);
+  font: inherit;
+  padding: 4px 6px;
+}
+.loose-end-scene-pins :is(select, textarea) { inline-size: 100%; }
+.loose-end-scene-pins :focus-visible { outline: 2px solid var(--ui-accent-action); outline-offset: 2px; }
