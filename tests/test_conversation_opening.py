@@ -718,6 +718,7 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
     dispatch = PlanJevDispatch(adapter, (), dialogue=history if followup else (),
                                allowed_operations=("discover_more", "finish_retrieval"))
     assert dispatch.parent.authoring_intent == expected
+    assert dispatch.parent.combat_note_wording == ("v1" if "edit_document" in menu else None)
     assert dispatch.parent.play_field_wording == ("v1" if followup and "edit_document" in menu else None)
     both = {"edit_document", "revise_passage"}.issubset(menu)
     assert dispatch.parent.document_read == ("named_v2" if both else None)

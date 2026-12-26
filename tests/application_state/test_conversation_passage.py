@@ -3188,6 +3188,7 @@ def test_combat_field_edit(chat, manual, mode):
         previous = chat.discuss(None, "What could Guard 2 at O’Brien’s gate notice?")
         chat.vote = "edit_document"
     first = chat.post("workspace", message, previous=previous)
+    assert "named prepared encounter" in chat.menu["edit_document"]
     if mode in ("duplicate", "missing", "duplicate_title", "row_prefix", "title_prefix"):
         assert not first.get("saved_document") and current() == before
         assert "document" not in chat.input
@@ -3203,6 +3204,7 @@ def test_combat_field_edit(chat, manual, mode):
                     replacement=FIX, first_id=start, last_id=len(anchors))
     chat.edit = correct
     second = chat.post("workspace", correction, previous=first)
+    assert "named prepared encounter" in chat.menu["edit_document"]
     assert chat.combat_options["previous_edit"] and current()[1] == "west\n" + FIX
     assert chat.post(repeat=True)["saved_document"] == second["saved_document"]
     chat.undo(second)
