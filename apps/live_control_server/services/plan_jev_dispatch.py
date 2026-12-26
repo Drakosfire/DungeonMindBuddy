@@ -307,6 +307,8 @@ class PlanJevDispatch:
                 if (fields["world_opening_version"] == "v4" and not fields.get("revision_objective")
                         and not fields["reference_kinds"]):
                     fields["source_scope"] = "optional_v1"
+                    if "edit_document" in fields["capabilities"]:
+                        fields["combat_note_wording"] = "v1"
                     origin = getattr(adapter.request, "origin_work", None)
                     if "edit_document" in fields["capabilities"] and (
                             getattr(origin, "play_field", None) or
