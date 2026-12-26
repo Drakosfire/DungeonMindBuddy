@@ -1169,7 +1169,7 @@ def _verify_existing_publication(
     aggregate: Any,
 ) -> Any:
     """Run WK's exact idempotent verifier only for an already durable receipt."""
-    repo = native.repository()
+    repo = native.read_repository()
     receipt = repo.get_publication_receipt(
         bound["native_world_id"], prepared.dungeonmind_publication_id
     )
@@ -1222,20 +1222,10 @@ def _verify_existing_publication(
         raise ValueError("native publication changed during exact recovery")
     _assert_binding(bound, principal)
 
-    # The durable Core receipt is a necessary precondition. The existing WK
-    # commit path recompiles this exact prepared value and verifies the full
-    # prospective request, result bindings, immutable receipt and child graph;
-    # replay of that same publication ID is idempotent and cannot create a new
-    # child revision.
-    recovery_runtime = transport.runtime(
-        repo,
-        domain,
-        profile,
-        now=prepared.prepared_at,
-        operation_id=prepared.dungeonmind_publication_id,
+    verified = transport.verify_saved_publication(
+        repo, aggregate, prepared, domain, profile,
+        check=lambda: _assert_binding(bound, principal), confirmed_by=principal.subject,
     )
-    _assert_binding(bound, principal)
-    verified = recovery_runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
     _verify_wk_result_matches(verified, prepared, aggregate)
     _assert_binding(bound, principal)
     return verified

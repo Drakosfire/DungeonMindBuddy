@@ -46,6 +46,11 @@ from graph_memory.vnext.domain_runtime import (
 )
 from tests.test_native_recap_preparation import lane as recap_lane, TOKEN  # noqa: F401
 
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
+
+_NATIVE_GRAPH_READER = service.native.read_repository
+_NATIVE_GRAPH_WRITER = service.native.repository
+
 
 class InMemoryExplorerStore:
     """Test journal with the same operation scope and integrity checks as APP-STATE."""
@@ -965,6 +970,11 @@ def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
     assert first.status_code == 200 and first.json()["status"] == "unknown"
     assert fired is True
     monkeypatch.setattr(service.transport, "runtime", real_runtime)
+
+    def no_write(*args, **kwargs):
+        pytest.fail("Saved Graph recovery must not call a publication writer")
+
+    monkeypatch.setattr(x.lane.repo, "publish_prospective_publication", no_write)
     recovered = x.client.post(
         "/api/live/native-graph-explorer/operations/read", json=body
     )
@@ -984,6 +994,54 @@ def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
         x.lane.repo.get_head(x.bound["native_world_id"]).head_revision_id
         == recovered.json()["graph"]["graph"]["revision_id"]
     )
+
+
+def test_converted_graph_recovery_uses_read_only_postgres(explorer, native_core_dsn, monkeypatch):
+    from dungeonmind.application.vnext import initialize_empty_knowledge_space
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from tests.test_record_statement_write import convert_lane
+
+    x = explorer
+    space = x.bound["native_world_id"]
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", native_core_dsn)
+    repo = _NATIVE_GRAPH_WRITER()
+    monkeypatch.setattr(service.native, "repository", lambda **_: repo)
+    monkeypatch.setattr(service.native, "read_repository", _NATIVE_GRAPH_READER)
+    root = initialize_empty_knowledge_space(
+        repository=repo, space_id=space, initialization_id="historical-graph-fixture",
+        created_at=datetime(2026, 10, 31, tzinfo=UTC),
+        domain_contract=x.lane.domain, semantic_profile=x.lane.profile,
+        graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    )
+    operation_id = str(uuid4())
+    request = {
+        **x.bound, "expected_revision_id": root.published_revision_id,
+        "operation_id": operation_id, "kind": "create_object",
+        "name": "Synthetic Person", "object_kind": "person",
+    }
+    prefix = "/api/live/native-graph-explorer"
+    prepared = x.client.post(prefix + "/prepare", json=request)
+    assert prepared.status_code == 200 and prepared.json()["status"] == "prepared", prepared.text
+    body = {"managed_world_id": "managed", "operation_id": operation_id}
+    committed = x.client.post(prefix + "/confirm", json=body)
+    assert committed.status_code == 200 and committed.json()["status"] == "committed", committed.text
+
+    head = repo.get_head(space)
+    convert_lane(repo.record_database, space, head.head_revision_id)
+    reader = _NATIVE_GRAPH_READER()
+    with reader.record_database.transaction() as conn:
+        assert conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"] == "on"
+
+    def no_writer(*args, **kwargs):
+        pytest.fail("Converted Graph recovery reopened the writable repository")
+
+    monkeypatch.setattr(service.native, "repository", no_writer)
+    row = InMemoryExplorerStore.rows[(x.principal.subject, "managed", operation_id)]
+    row.update(status="unknown", committed_json=None, committed_sha256=None)
+    recovered = x.client.post(prefix + "/operations/read", json=body)
+    assert recovered.status_code == 200 and recovered.json()["status"] == "committed", recovered.text
+    assert recovered.json()["created_node_id"] == committed.json()["created_node_id"]
+    assert repo.get_head(space) == head
 
 
 @pytest.mark.parametrize("headers", [{}, {"X-Buddy-Graph-Response": "change-v1"}])

@@ -56,7 +56,9 @@ In the isolated application, open an empty
 World as its owner, save a page, reopen and verify the citation. Retry
 the original request after a simulated interruption. Verify one genesis
 event, the same initialization ID, and a single new record publication.
-Confirm the application refuses an unauthorized open.
+Confirm the application refuses an unauthorized open. Reserved Worlds open
+through Core’s record genesis verifier. Convert a restored snapshot registration
+before opening it in this release.
 
 Also create a World by uploading a PDF, then review and confirm an event.
 For a separate World, confirm the original signed first-World import with

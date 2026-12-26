@@ -10,6 +10,7 @@ import math
 import types
 from typing import get_args, get_origin, get_type_hints, Literal, Union
 
+from dungeonmind.domain.errors import PersistenceIntegrityError
 from worldkeeper.application import contracts as wk
 from worldkeeper.integrations.dungeonmind import DungeonMindWorldKeeperRuntime
 
@@ -182,6 +183,39 @@ def runtime(repository, domain, profile, *, now, operation_id):
     )
 
 
+class _SavedPublication:
+    """Supply the immutable result to Core's exact verifier without a writer."""
+
+    def __init__(self, reader, publication, check):
+        self.reader = reader
+        self.publication = publication
+        self.check = check
+
+    def get_revision(self, space_id, revision_id):
+        self.check()
+        receipt = self.publication.publication_receipt
+        if space_id != receipt.space_id or revision_id not in (
+            receipt.expected_parent_revision_id, receipt.published_revision_id,
+        ):
+            raise PersistenceIntegrityError("Publication replay selected an unrelated revision.")
+        return self.reader.get_revision(space_id, revision_id)
+
+    def publish_prospective_publication(self, command, publication_id, _request_sha, _results):
+        # Core compares the returned receipt and bindings with the compiled command.
+        self.check()
+        receipt = self.publication.publication_receipt
+        if (command.space_id, publication_id) != (receipt.space_id, receipt.publication_id):
+            raise PersistenceIntegrityError("Publication replay selected an unrelated publication.")
+        return self.publication
+
+
+def verify_saved_publication(reader, publication, prepared, domain, profile, *, check, confirmed_by):
+    """Verify the original command and child using an already saved result and a reader."""
+    checked = runtime(
+        _SavedPublication(reader, publication, check), domain, profile,
+        now=prepared.prepared_at, operation_id=prepared.dungeonmind_publication_id,
+    )
+    return checked.commit_prepared_change(prepared, confirmed_by=confirmed_by)
 
 
 def verify_prepared_parent(prepared, context):
