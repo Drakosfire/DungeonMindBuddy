@@ -361,3 +361,21 @@ raw records privately. Capture every mutation in order including any
 transient changes. Any extra write, end or reopen fails. Record first
 divergence, Domain and Action, receipts, visible and durable latency, calls,
 tokens and cost using the existing Right Action admission and trace rules.
+
+### COMBAT · Participant notes
+
+Run the [notes contrast](buddy_benchmark/combat_targeting.py) separately for standard
+and manual prepared encounters on isolated populated Elderwyld copies against
+the serving baseline. Use two similarly named rows with distinct notes and another
+encounter with a different title reusing the target row ID. Bind the actual
+title and name at fixture setup. Append from Combat, correct from Home in the
+same conversation, cold reload, then undo each edit separately.
+
+At all five checkpoints capture full validated target and competing encounter
+records (omit only target updated_at), pages, running copy and sheets. Record
+every mutation by World, encounter, participant, field and revision, plus the
+opened row identity, revision and visible text. Mark incomplete observations
+as null. Require all 15 checks per format. Compare first attempts, timings,
+tokens and costs separately. Preserve order, active actor, mechanics, conditions,
+statuses and effects. Separately check an identical-name tie and a peer change
+before commit. Require clarification or a visible conflict with zero agent writes.
