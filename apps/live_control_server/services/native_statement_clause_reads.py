@@ -94,11 +94,11 @@ def _reopen_record(context, grant, identity, principal, *, assertion, authored_c
     return reopened[0]
 
 
-def _citation_context(turn, principal, *, support_only=True):
+def _citation_context(turn, principal):
     from application_state.agent_conversation.native_execution import effective_native_query
     from .native_graph_reads import reopen_context
     return reopen_context(effective_native_query(turn.graph_context_receipt, turn.graph_context_execution),
-                          principal, support_only=support_only)
+                          principal, support_only=True)
 
 
 def _retained_record(turn, citation):
@@ -155,7 +155,7 @@ def revision_readers(principal):
 
 def graph_workspace_claim(turn, citations, principal):
     """Follow only the validated Graph citations of one account, without a new search."""
-    from dungeonmind.application.vnext import list_admitted_native_text_sources
+    from .record_plan_history import cited_source
     from application_state.agent_conversation.native_plan_assertions import NativeAssertionPdfCitationV1
     from application_state.agent_conversation.native_statement_answer import NativeStatementClauseCitationV1
     from ..integrations.dungeonmind.native_corpus_source import workspace_page_basis
@@ -165,7 +165,7 @@ def graph_workspace_claim(turn, citations, principal):
     if any(isinstance(c, NativeAssertionPdfCitationV1) for c in citations):
         return "unsupported"
     try:
-        context = _citation_context(turn, principal, support_only=False)
+        context = _citation_context(turn, principal)
         authority = context.query.authority
         evidence = set()
         spans = []
@@ -193,26 +193,23 @@ def graph_workspace_claim(turn, citations, principal):
                             c.start_byte, c.end_byte, c.clause_sha256 if clause else c.span_sha256):
                 return "unavailable"
             spans.append((c.start_byte, c.end_byte))
-        catalog = list_admitted_native_text_sources(context.pinned[1], evidence_ref_ids=tuple(sorted(evidence)))
-        if not catalog.complete or len(catalog.sources) != 1:
-            return "unavailable"
-        entry, = catalog.sources
-        if set(entry.evidence_ref_ids) != evidence or any(
-            (c.source_artifact_id, c.source_revision_id, c.body_sha256) != (
-                entry.source_artifact.source_artifact_id, entry.source_revision.source_revision_id,
-                entry.source_revision.content_sha256) for c in citations
-        ):
-            return "unavailable"
-        basis = workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
-        if basis == "recap":
-            return basis
-        if basis is None:
-            return "unsupported"
-        # Only editable workspace evidence warrants opening the retained grant.
-        authored = {}
-        for original in records.values():
-            _verified_record(context, original, authored)
-        return basis, spans
+        with cited_source(context, tuple(sorted(evidence))) as entry:
+            if set(entry.evidence_ref_ids) != evidence or any(
+                (c.source_artifact_id, c.source_revision_id, c.body_sha256) != (
+                    entry.source_artifact.source_artifact_id, entry.source_revision.source_revision_id,
+                    entry.source_revision.content_sha256) for c in citations
+            ):
+                return "unavailable"
+            basis = workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
+            if basis == "recap":
+                return basis
+            if basis is None:
+                return "unsupported"
+            # Only editable workspace evidence warrants opening the retained grant.
+            authored = {}
+            for original in records.values():
+                _verified_record(context, original, authored)
+            return basis, spans
     except (ValueError, TypeError, KeyError, AttributeError, StopIteration):
         return "unavailable"
 

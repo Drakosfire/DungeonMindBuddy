@@ -252,8 +252,10 @@ use the original grant and retained revision. Verify the query descriptors
 against that revision and recheck current access. Read the assertions
 and their admitted evidence in one transaction. Open each distinct span
 once across the grant and compare the result with the saved read before display.
-This support-only context has no catalog. Workspace destination checks
-and resumed discovery still request a catalog.
+For a workspace destination, check only the cited evidence IDs. They must
+all resolve to the same authorized artifact, revision and origin. Verify the
+saved grant before offering the page and recheck access before release.
+Resumed discovery still requests a catalog.
 [History tests](../../tests/test_record_plan_history.py) forbid whole graph
 reads after discovery and cover withdrawal and changes during a read.
 

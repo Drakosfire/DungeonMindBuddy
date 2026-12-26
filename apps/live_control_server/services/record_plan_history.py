@@ -2,9 +2,11 @@
 
 from contextlib import contextmanager
 
+from dungeonmind.application.vnext import list_admitted_native_text_sources
 from dungeonmind.domain.errors import DungeonMindError
 from dungeonmind.infrastructure.postgres.record_assertion import open_record_assertions_if_active
-from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
+from dungeonmind.infrastructure.postgres.record_head import RecordHead, read_retained_record_metadata_if_active
+from dungeonmind.infrastructure.postgres.record_passage import open_record_passage_if_active
 
 from application_state.errors import ApplicationStateError
 
@@ -72,3 +74,48 @@ def assertion_grant(context, identities, principal):
         records.check_release()
     except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
         raise ValueError("Selected assertion access unavailable") from exc
+
+
+def _one_source(access, keys):
+    catalog = list_admitted_native_text_sources(access, evidence_ref_ids=keys)
+    if not catalog.complete or len(catalog.sources) != 1 or catalog.sources[0].evidence_ref_ids != keys:
+        raise ValueError("Citations do not identify one available source")
+    return catalog.sources[0]
+
+
+@contextmanager
+def cited_source(context, keys):
+    """Resolve only the cited metadata. Verify editable grants before releasing the page."""
+    from dataclasses import replace
+
+    head = context.pinned
+    if not isinstance(head, RecordHead):
+        yield _one_source(head[1], keys)
+        return
+    try:
+        records = plan_records(context.repository, context.query.authority, context.principal)
+        records.epoch = head.source_epoch
+        source = None
+        for key in keys:
+            options = _options(records.bound, records.pin, context.principal, key,
+                               require_access=records.require_access)
+            options["source_projection"] = records._sources
+            with open_record_passage_if_active(
+                records.repo.record_database, evidence_ref_id=key, **options
+            ) as selected:
+                if selected is None or selected.head != head:
+                    raise ValueError("Citation authority changed")
+                entry = _one_source(selected.access, (key,))
+                if source is None:
+                    source = entry
+                elif (source.source_artifact, source.source_revision, source.origin) != (
+                    entry.source_artifact, entry.source_revision, entry.origin,
+                ):
+                    raise ValueError("Citations identify different sources")
+        if source is None:
+            raise ValueError("Missing citation evidence")
+        records.check_release()
+        yield replace(source, evidence_ref_ids=keys)
+        records.check_release()
+    except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
+        raise ValueError("Citation source unavailable") from exc

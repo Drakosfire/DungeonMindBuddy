@@ -484,7 +484,8 @@ def test_graph_destination_reuses_one_author_grant(application_state_dsn, tmp_pa
     _check_exact_reopenable_citation(lane, monkeypatch, workspace=True)
 
 
-def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_region=None, workspace=False):
+def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_region=None, workspace=False,
+                                    after_conversion=False):
     """APP-read prefix plus actual SDK writer/citation owner, not ordinary Build delivery."""
     from application_state.agent_conversation.native_writer import model_frame
     from application_state.agent_conversation.native_completion import normalize_output
@@ -528,8 +529,17 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     # ordinary Build factory/completion persistence is still a separate gate.
     completed = turn.model_copy(update={'status': 'completed', 'completion': result,
         'graph_context_execution': stored})
-    monkeypatch.setattr(native, 'reopen_context', lambda query, principal, *, support_only: core
-        if query == core.query and principal == GM else pytest.fail('Original pinned query changed'))
+    if after_conversion:
+        from tests.test_record_statement_write import convert_lane
+
+        space = lane.world.world_id
+        convert_lane(lane.repo.record_database, space, lane.repo.get_head(space).head_revision_id)
+        monkeypatch.setattr(native, "resolve_managed_world_binding", lambda _: bound(lane))
+        monkeypatch.setattr(lane.repo, "_read_record_graph", lambda *_: pytest.fail("whole graph"))
+        monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("whole revision"))
+    else:
+        monkeypatch.setattr(native, 'reopen_context', lambda query, principal, *, support_only: core
+            if query == core.query and principal == GM else pytest.fail('Original pinned query changed'))
     service = SimpleNamespace(inspect_turn=lambda **_: completed)
     index = 0 if pdf_region is None else next(
         i for i, citation in enumerate(citations) if getattr(citation, 'region', None) == pdf_region
@@ -550,6 +560,13 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
             assert len({c.assertion_id for c in citations}) > 1
             assert not isinstance(destination, str), destination
             assert len(calls) == 1
+            if after_conversion:
+                lane.repo.withdraw_native_source(
+                    space_id=lane.world.world_id, source_artifact_id=opened.citation.source_artifact_id,
+                    source_revision_id=opened.citation.source_revision_id,
+                )
+                assert graph_workspace_claim(completed, citations, GM) == "unavailable"
+                assert len(calls) == 1
         else:
             assert destination == "unsupported"
             assert not calls

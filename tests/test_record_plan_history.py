@@ -169,3 +169,44 @@ def test_grant_keeps_one_source_budget_and_partial_siblings(
     monkeypatch.setattr(repo, "_read_record_graph", lambda *_: pytest.fail("whole graph"))
     reopened = graph.reopen_context(ctx.query, GM, support_only=True)
     assert graph.read_selected(reopened, allowed, GM, reserve_transfer=reserve) == expected
+
+
+def test_saved_answer_keeps_editable_destination_after_conversion(
+    native_core_dsn, application_state_dsn, tmp_path, monkeypatch,
+):
+    from tests.test_source_statements import make_lane
+    from tests.test_surface_native_authored_references import _check_exact_reopenable_citation
+
+    monkeypatch.setattr(history.native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    # Seed the raw admission before Buddy intersects its GM-only source with
+    # the current internal page policy. Reads use the host's projection.
+    repo = history.native._GraphRepository(history.native.repository().record_database)
+    lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True, workspace_origin=True)
+    _check_exact_reopenable_citation(lane, monkeypatch, workspace=True, after_conversion=True)
+
+
+def test_destination_requires_one_exact_current_source(converted, monkeypatch):
+    lane, source, _, advance = converted
+    ctx = prepared(converted, monkeypatch)
+    reopened = graph.reopen_context(ctx.query, GM, support_only=True)
+    keys = tuple(sorted(row.evidence_ref_id for row in source.bindings))
+    assert len(keys) == 2
+    seen = []
+    original = history.open_record_passage_if_active
+
+    def traced(db, **options):
+        seen.append(options["evidence_ref_id"])
+        return original(db, **options)
+
+    monkeypatch.setattr(history, "open_record_passage_if_active", traced)
+    with history.cited_source(reopened, keys) as entry:
+        assert entry.evidence_ref_ids == keys
+        assert entry.source_artifact.source_artifact_id == source.source_artifact_id
+        assert entry.source_revision.source_revision_id == source.source_revision_id
+    assert tuple(seen) == keys
+    with pytest.raises(ValueError, match="different sources"), history.cited_source(
+        reopened, (keys[0], lane.meta.evidence_ref_ids[0]),
+    ):
+        pytest.fail("mixed destination")
+    with pytest.raises(ValueError, match="unavailable"), history.cited_source(reopened, keys):
+        advance("during-destination-check")
