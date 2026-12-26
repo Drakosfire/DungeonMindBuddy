@@ -752,3 +752,20 @@ it('reconciles a lost image claim acknowledgment without applying or issuing a n
   expect(imageMoveReview).toHaveBeenCalledTimes(3);
   expect(vi.mocked(imageMoveReview).mock.calls.filter(call=>call[2]?.operation==='claim')).toHaveLength(1);
 });
+
+it('shows a mid-word cursor across marks and clears the note after Move without changing the draft',async()=>{
+ editor.commands.setContent('<p>🌊<br>Ba<strong>ck</strong> at the warehouse</p>');
+ editor.commands.setTextSelection(6);
+ const captured=await bridge.capture();record.reservation.basis=captured.basis;saved.placement_caret=6;
+ const before=editor.getJSON();
+ render(<Review/>);
+ const note=await screen.findByRole('note');
+ expect(note.textContent).toContain('Ba│ck');
+ expect(screen.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
+ fireEvent.click(screen.getByRole('button',{name:'Move',exact:true}));
+ vi.spyOn(editor.view,'posAtCoords').mockReturnValue({pos:1,inside:0});
+ fireEvent.click(editor.view.dom,{clientX:10,clientY:10});
+ await waitFor(()=>expect(saved.placement_caret).toBe(1));
+ await waitFor(()=>expect(screen.queryByText(/Saving here will split/)).toBeNull());
+ expect(editor.getJSON()).toEqual(before);
+});

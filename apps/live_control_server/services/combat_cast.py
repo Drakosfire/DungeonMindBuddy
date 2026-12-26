@@ -70,7 +70,20 @@ class Undo(BaseModel):
     undo: UUID
 
 
+class Offers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(gt=0)
+    actor: str = Field(min_length=1, max_length=128)
+    offers: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class Attempt(BaseModel):
+    label_review: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda v: v is None
+    )
+    origin_ability: str | None = Field(
+        default=None, min_length=1, max_length=32, exclude_if=lambda v: v is None
+    )
     slot: int | None = Field(
         default=None, strict=True, ge=1, le=9, exclude_if=lambda v: v is None
     )
@@ -113,6 +126,115 @@ def _attack_catalog():
     return json.loads(raw)
 
 
+def applicability(saved, attempt, spec, grant, pools):
+    actor = next((e for e in saved.draft.entities if e.id == attempt.actor), None)
+    if not actor or actor.defeated or actor.waiting_to_enter:
+        return {"status": "hold", "reason": "the caster’s participation"}
+    if saved.draft.effects and saved.draft.effects.pending:
+        return {"status": "hold", "reason": "outstanding checks"}
+    if pools and not paid_slots.turn(saved.draft, attempt.actor):
+        return {"status": "hold", "reason": "the caster’s turn"}
+    if spec.get("recovery") and not spec.get("removal"):
+        try:
+            recovery_cast.caster_check(saved, attempt, actor)
+        except Conflict as exc:
+            return {"status": "hold", "reason": str(exc)}
+        token = recovery_cast.review_key(saved, attempt, actor)
+        if token and not attempt.label_review:
+            if grant.get("turn_spends"):
+                quote = attack_worker.ask(
+                    {
+                        "save_quote": recovery_cast.quote_payload(
+                            saved, attempt, spec, grant
+                        )
+                    }
+                )
+                if quote.get("status") == "hold":
+                    return quote
+            return {"status": "review", "labels": actor.conditions, "token": token}
+        if token != attempt.label_review:
+            raise Conflict("Recheck caster conditions.")
+    elif actor.conditions:
+        return {"status": "hold", "reason": "the caster’s unresolved conditions"}
+    if grant.get("status") == "choice":
+        return grant
+    if pools and all(r["remaining"] == 0 for r in pools):
+        return {"status": "empty", "reason": "No slots left"}
+    return None
+
+
+def available(pair, sheet, query, context=None):
+    """Read-only, occurrence-keyed. Rebind against the saved pin on every cast."""
+    if (
+        not pair
+        or pair[1].interpretation.review != "accepted"
+        or pair[1].interpretation.version != query.offers
+    ):
+        raise Conflict("Reopen the accepted character sheet.")
+    rows = []
+    holds = []
+    fields = _Fields(*pair)
+    for span in fields.spans:
+        if not re.fullmatch(r"spellName[0-9]+", span.locator.field or ""):
+            continue
+        probe = Attempt(
+            actor=query.actor,
+            revision=query.revision,
+            version=query.offers,
+            occurrence=span.id,
+            cast=UUID(int=0),
+        )
+        try:
+            spec, source, grant = bind(pair, sheet, probe)
+        except Conflict as exc:
+            if not isinstance(
+                exc.__cause__, (KeyError, TypeError, ValueError, StopIteration)
+            ):
+                raise
+            if context and any(
+                r["name"] == span.text.strip()
+                for r in _attack_catalog()["rows"] + save_cast.catalog()
+            ):
+                holds.append(
+                    {
+                        "occurrence": span.id,
+                        "name": span.text.strip(),
+                        "paid": False,
+                        "state": "facts",
+                        "reason": "Check the grant, printed stats and slots in Players.",
+                    }
+                )
+            continue
+        row = {"occurrence": span.id, "name": spec["name"], "paid": "slots" in spec}
+        if context:
+            saved, conn, pin = context
+            pools = (
+                paid_slots.balances(conn, pin, spec["caps"]) if "caps" in spec else []
+            )
+            if pools:
+                paid_slots.apply(saved, pin, probe, pools, grant)
+            decision = applicability(saved, probe, spec, grant, pools)
+            if not decision and grant.get("turn_spends"):
+                try:
+                    quote = evaluate(
+                        saved,
+                        probe.model_copy(update={"sequential_srd": True}),
+                        (spec, source, grant),
+                    )
+                except Conflict:
+                    decision = {
+                        "status": "hold",
+                        "reason": "active effects and casting requirements",
+                    }
+                else:
+                    if quote.get("status") == "hold":
+                        decision = quote
+            if decision:
+                row.update(state=decision["status"], reason=decision.get("reason"))
+        rows.append(row)
+    return {"status": "offers", "rows": rows, "holds": holds}
+
+
 def bind(pair, sheet, attempt):
     if (
         not pair
@@ -140,19 +262,91 @@ def bind(pair, sheet, attempt):
             if r["name"] == name and reference in r["references"]
         )
         cls = read("CastingClass0")
-        (profile,) = (
+        prior = [
             item
             for item in spec["grants"]
             if item["caster"] == cls.lower() and item["source"] == source
-        )
-        spec = {**spec, **profile}
+        ]
         classes = sheet["classes"].strip()
-        match = re.fullmatch(re.escape(cls) + r"\s+(\d+)", classes, re.IGNORECASE)
-        if not match:
+        ranks = {}
+        for token in re.split(r"[,/+]", classes):
+            part = re.fullmatch(r"([^0-9]+?)\s+([1-9][0-9]?)", token.strip())
+            if not part:
+                raise Gap("Class levels")
+            class_name, count = part.groups()
+            class_name = class_name.lower()
+            if not class_name or class_name in ranks:
+                raise Gap("Class levels")
+            ranks[class_name] = int(count)
+        rank = ranks[cls.lower()]
+        level = sum(ranks.values())
+        if sheet.get("level") not in (None, level) or not 1 <= level <= 20:
             raise Gap
-        level = int(match[1])
-        if sheet.get("level") not in (None, level):
-            raise Gap
+        mixed = len(ranks) > 1
+        if mixed or any(s.locator.field == "CLASS  LEVEL" for s in fields.spans):
+            if fields.field("CLASS  LEVEL").text.strip() != classes:
+                raise Gap("Check class ranks")
+        ability = read("CastingAbility0").lower()
+        origin = source.lower() != cls.lower() and not prior
+        if attempt.origin_ability is not None and not origin:
+            raise Gap("Unexpected choice")
+        if prior and not mixed:
+            (profile,) = prior
+        else:
+            extra = {}
+            if mixed:
+                extra["progression"] = {
+                    "proficiency": int(fields.field("ProfBonus").text),
+                    "slots": paid_slots.capacities(
+                        fields, span.page, {"slots": range(1, 10)}
+                    ),
+                }
+
+            if origin:
+                from .origin_occurrence import evidence
+
+                extra["origin"] = evidence(
+                    fields,
+                    sheet,
+                    span,
+                    source,
+                    int(read("SaveHit" + index[1])),
+                    attempt.origin_ability,
+                    catalog["rows"] + save_cast.catalog(),
+                )
+            decision = attack_worker.ask(
+                {
+                    "permission": {
+                        **extra,
+                        "action": spec["action"],
+                        "source": source,
+                        "caster": cls.lower(),
+                        "ability": ability,
+                        "level": level,
+                        "classes": ranks,
+                    }
+                }
+            )
+            if decision.get("status") == "choice" and origin:
+                if attempt.origin_ability is not None or not decision.get("abilities"):
+                    raise Gap("Unexpected ability prompt")
+                # Do not offer an unresolved choice if the printed attack,
+                # scaling or another shared prerequisite would reject it.
+                for option in decision["abilities"]:
+                    bind(
+                        pair,
+                        sheet,
+                        attempt.model_copy(update={"origin_ability": option}),
+                    )
+                return spec, source, decision
+            if decision.get("status") == "hold":
+                raise Gap("Unqualified grant")
+            if decision.get("status") != "qualified":
+                raise Conflict("Check the installed class permissions.")
+            profile = decision["grant"]
+            if origin:
+                ability = profile["ability"][:3].lower()
+        spec = {**spec, **profile}
         if "slots" in spec:
             if attempt.selected:
                 raise Gap("Review this grant")
@@ -164,7 +358,6 @@ def bind(pair, sheet, attempt):
             v is not None for v in (attempt.slot, attempt.adjust, attempt.sequences)
         ):
             raise Gap("Cantrip")
-        ability = read("CastingAbility0").lower()
         if spec.get("temporary") or spec.get("removal") or spec.get("timed"):
             if ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
                 raise Gap
@@ -219,7 +412,7 @@ def bind(pair, sheet, attempt):
                 },
             )
         prof = int(fields.field("ProfBonus").text)
-        bonus = int(read("AtkBonus0"))
+        bonus = int(read("SaveHit" + index[1]) if origin else read("AtkBonus0"))
         if (
             ability != spec["ability"][:3].lower()
             or int(read("SaveHit" + index[1])) != bonus
@@ -263,7 +456,7 @@ def bind(pair, sheet, attempt):
             raise Gap
         fixed = int(attack[4] or 0)
         if fixed and (
-            "feature" not in spec or fixed != bonus - prof or level < step["minimum"]
+            "feature" not in spec or fixed != bonus - prof or rank < step["minimum"]
         ):
             raise Gap("Unexpected attack modifier")
     except (KeyError, TypeError, ValueError, StopIteration) as exc:
@@ -282,7 +475,7 @@ def bind(pair, sheet, attempt):
             if source.lower() == profile["caster"]
             else source,
             "level": level,
-            "class_level": level,
+            "class_level": rank,
             "ability": spec["ability"],
             "modifier": bonus - prof,
             "proficiency": prof,
@@ -756,7 +949,7 @@ def handle(scope, owner, encounter_id, attempt, authorize):
                         "status": "saved",
                         "record": saved.model_dump(mode="json", by_alias=True),
                     }
-            elif last.cast == attempt.cast:
+            elif isinstance(attempt, Attempt) and last.cast == attempt.cast:
                 if not last.undone and last.request == digest(
                     attempt.model_dump(mode="json")
                 ):
@@ -801,7 +994,12 @@ def handle(scope, owner, encounter_id, attempt, authorize):
         ).fetchone()
         if not found:
             raise Conflict("Pinned sheet changed.")
-        binding = bind(storage._history(conn, pin), found[0], attempt)
+        pair = storage._history(conn, pin)
+        if isinstance(attempt, Offers):
+            reply = available(pair, found[0], attempt, (saved, conn, pin))
+            authorize()
+            return reply
+        binding = bind(pair, found[0], attempt)
         spec, _, grant = binding
         rows = []
         if "caps" in spec:
@@ -809,15 +1007,12 @@ def handle(scope, owner, encounter_id, attempt, authorize):
             updated = paid_slots.apply(saved, pin, attempt, rows, grant)
             if updated:
                 return cast_commit.save(conn, saved, updated, authorize)
-            if not paid_slots.turn(saved.draft, attempt.actor) or (
-                saved.draft.effects and saved.draft.effects.pending
-            ):
-                authorize()
-                return {
-                    "status": "hold",
-                    "reason": "the caster's turn and outstanding checks",
-                    "pools": rows,
-                }
+        decision = applicability(saved, attempt, spec, grant, rows)
+        if decision and decision["status"] != "empty":
+            authorize()
+            if decision["status"] == "hold" and rows:
+                decision["pools"] = rows
+            return decision
         try:
             result = evaluate(saved, attempt, binding)
             if attempt.commit and result.get("status") == "proposal":
