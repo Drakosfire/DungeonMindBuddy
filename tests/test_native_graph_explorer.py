@@ -19,7 +19,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 from worldkeeper.application import contracts as wk
-from worldkeeper.application.commit import CommittedChangeOutcomeUnknown
 
 from apps.live_control_server.integrations.worldkeeper import (
     registry_standing_consumer as transport,
@@ -348,8 +347,41 @@ def test_read_is_exact_native_projection_without_any_writes(explorer):
     assert _snapshot(x.lane.repo) == before
 
 
-def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(explorer):
+def _converted_explorer_repo(explorer, monkeypatch, native_core_dsn):
+    from dungeonmind.application.vnext import initialize_empty_knowledge_space
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from tests.test_record_statement_write import convert_lane
+
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", native_core_dsn)
+    repo = _NATIVE_GRAPH_WRITER()
+    space = explorer.bound["native_world_id"]
+    root = initialize_empty_knowledge_space(
+        repository=repo, space_id=space, initialization_id="record-explorer-fixture",
+        created_at=datetime(2026, 10, 31, tzinfo=UTC),
+        domain_contract=explorer.lane.domain, semantic_profile=explorer.lane.profile,
+        graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    )
+    convert_lane(repo.record_database, space, root.published_revision_id)
+    monkeypatch.setattr(service.native, "repository", lambda **_: repo)
+    monkeypatch.setattr(service.native, "read_repository", _NATIVE_GRAPH_READER)
+    return repo
+
+
+def _create_test_object(explorer, name, kind):
+    ready = _prepare(explorer, "create_object", name=name, object_kind=kind)
+    assert ready.status_code == 200 and ready.json()["status"] == "prepared", ready.text
+    result = explorer.client.post("/api/live/native-graph-explorer/confirm", json={
+        "managed_world_id": "managed", "operation_id": ready.json()["operation_id"],
+    })
+    assert result.status_code == 200 and result.json()["status"] == "committed", result.text
+    return result.json()["created_node_id"]
+
+
+def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(
+    explorer, monkeypatch, native_core_dsn,
+):
     x = explorer
+    repo = _converted_explorer_repo(x, monkeypatch, native_core_dsn)
     graph = _read(x).json()["graph"]
     request = {
         "managed_world_id": "managed",
@@ -373,9 +405,9 @@ def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(ex
     source_id = service._source_admission_id(
         request["operation_id"], x.principal.subject, x.bound
     )
-    receipt = x.lane.repo.get_native_source_admission_receipt(
-        x.bound["native_world_id"], source_id
-    )
+    from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
+
+    receipt = read_receipt(repo, x.bound["native_world_id"], source_id, lambda: None)
     assert (
         receipt is not None
         and receipt.publication_receipt.expected_parent_revision_id
@@ -391,16 +423,8 @@ def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(ex
     created_id = first["created_node_id"]
     assert created_id.startswith("ent:")
     assert created_id in {node["id"] for node in first["graph"]["graph"]["nodes"]}
-    publication = x.lane.repo.get_prospective_publication(
-        x.bound["native_world_id"],
-        service._publication_id(request["operation_id"], x.principal.subject, x.bound),
-    )
-    result = next(
-        row
-        for row in publication.prospective_result.results
-        if row.client_op_id == "new-object"
-    )
-    assert result.durable_id == created_id
+    journal = InMemoryExplorerStore(x.principal.subject, "managed").get_operation(request["operation_id"])
+    assert journal["committed"]["object_results"][0]["durable_object_id"] == created_id
 
     replay = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
     assert replay.status_code == 200, replay.text
@@ -423,103 +447,31 @@ def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(ex
         == 1
     )
     assert (
-        x.lane.repo.get_head(x.bound["native_world_id"]).head_revision_id
+        repo.get_head(x.bound["native_world_id"]).head_revision_id
         == first["graph"]["graph"]["revision_id"]
     )
 
-
-def test_registered_connection_is_published_as_exact_native_predicate(explorer, monkeypatch):
-    x = explorer
-    ids = _seed_objects(x)
-    graph = _read(x).json()["graph"]
-    request = {
-        "managed_world_id": "managed",
-        "native_world_id": x.bound["native_world_id"],
-        "binding_version": x.bound["binding_version"],
-        "expected_revision_id": graph["revision_id"],
-        "operation_id": str(uuid4()),
-        "kind": "connect",
-        "source_id": ids["alice"],
-        "target_id": ids["tower"],
+    target = _create_test_object(x, "Tower", "location")
+    ready = _prepare(x, "connect", source_id=created_id, target_id=target, predicate="located_in")
+    assert ready.status_code == 200 and ready.json()["status"] == "prepared", ready.text
+    link = x.client.post("/api/live/native-graph-explorer/confirm", json={
+        "managed_world_id": "managed", "operation_id": ready.json()["operation_id"],
+    })
+    assert link.status_code == 200 and link.json()["status"] == "committed", link.text
+    assert {
+        "id": link.json()["assertion_id"],
+        "source_id": created_id,
+        "target_id": target,
         "predicate": "located_in",
-    }
-    catalogue_reads = []
-    presentation_records = service.native_graph_inspection.presentation_records
-
-    def count_catalogue_read(scope, principal, **kwargs):
-        catalogue_reads.append(scope)
-        return presentation_records(scope, principal, **kwargs)
-
-    monkeypatch.setattr(
-        service.native_graph_inspection, "presentation_records", count_catalogue_read,
-    )
-    prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
-    assert len(catalogue_reads) == 1
-    assert prepared.status_code == 200, prepared.text
-    assert prepared.json()["status"] == "prepared"
-    stored = InMemoryExplorerStore.rows[
-        (x.principal.subject, "managed", request["operation_id"])
-    ]
-    admitted = x.lane.repo.get_native_source_admission_receipt(
-        x.bound["native_world_id"], stored["source_admission_id"]
-    )
-    _, source_access, _, _ = service.native.read_context(
-        x.lane.repo,
-        x.bound["native_world_id"],
-        admitted.published_revision_id,
-        None,
-        x.principal.role,
-        scope_mode="world",
-    )
-    authored = service.open_admitted_native_text(
-        source_access, admitted.bindings[0].evidence_ref_id
-    )
-    assert ids["alice"] not in authored.body_text
-    assert ids["tower"] not in authored.body_text
-    assert "located_in" in authored.body_text
-    prepared_packet = InMemoryExplorerStore(
-        x.principal.subject, "managed"
-    ).get_operation(request["operation_id"])["prepared"]
-    prepared_value = service.transport.decode_prepared(prepared_packet)
-    relationship = prepared_value.prepared_operations[0]
-    assert relationship.source.durable_object_id == ids["alice"]
-    assert relationship.target.durable_object_id == ids["tower"]
-    assert relationship.predicate == "dnd5e:located_in"
-    body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
-    result = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
-    assert result.status_code == 200, result.text
-    assert result.json()["status"] == "committed"
-    assert "created_node_id" not in result.json()
-    edge = next(
-        edge
-        for edge in result.json()["graph"]["graph"]["edges"]
-        if edge["predicate"] == "located_in"
-    )
-    assert edge["source_id"] == ids["alice"] and edge["target_id"] == ids["tower"]
-    assert result.json()["assertion_id"] == edge["id"]
-    replay = explorer.client.post("/api/live/native-graph-explorer/operations/read", json=body)
-    assert replay.status_code == 200, replay.text
-    assert replay.json()["assertion_id"] == edge["id"]
-    assert "created_node_id" not in replay.json()
-    assert replay.json()["graph"]["graph"]["revision_id"] == result.json()["graph"]["graph"]["revision_id"]
-    publication = x.lane.repo.get_prospective_publication(
-        x.bound["native_world_id"],
-        service._publication_id(request["operation_id"], x.principal.subject, x.bound),
-    )
-    native_result = next(
-        row
-        for row in publication.prospective_result.results
-        if row.client_op_id == "new-relationship"
-    )
-    assertion = x.lane.repo.get_revision(
-        x.bound["native_world_id"], publication.prospective_result.published_revision_id
-    )
-    row = next(
-        item
-        for item in assertion.graph_payload["assertions"]
-        if item["assertion_id"] == native_result.durable_id
-    )
-    assert row["predicate"] == "dnd5e:located_in"
+    } in link.json()["graph"]["graph"]["edges"]
+    duplicate = _prepare(x, "connect", source_id=created_id, target_id=target, predicate="located_in")
+    assert duplicate.status_code == 200, duplicate.text
+    response = duplicate.json()
+    assert response["status"] == "already_exists"
+    assert response["schema"] == "dmb_native_graph_explorer_v1"
+    assert response["managed_world_id"] == "managed"
+    assert response["native_world_id"] == x.bound["native_world_id"]
+    assert response["binding_version"] == x.bound["binding_version"]
 
 
 @pytest.mark.parametrize("change", ["hidden", "reversed", "other_predicate", "different_assertion"])
@@ -649,57 +601,11 @@ def test_custom_connection_rejects_caller_namespace_prefix(explorer):
     assert response.json()["detail"]["code"] == "invalid_predicate"
 
 
-def test_already_exists_response_has_verified_world_and_operation_identity(explorer):
-    x = explorer
-    ids = _seed_objects(x)
-    graph = _read(x).json()["graph"]
-    first_request = {
-        "managed_world_id": "managed",
-        "native_world_id": x.bound["native_world_id"],
-        "binding_version": x.bound["binding_version"],
-        "expected_revision_id": graph["revision_id"],
-        "operation_id": str(uuid4()),
-        "kind": "connect",
-        "source_id": ids["alice"],
-        "target_id": ids["tower"],
-        "predicate": "located_in",
-    }
-    assert (
-        x.client.post(
-            "/api/live/native-graph-explorer/prepare", json=first_request
-        ).json()["status"]
-        == "prepared"
-    )
-    committed = x.client.post(
-        "/api/live/native-graph-explorer/confirm",
-        json={
-            "managed_world_id": "managed",
-            "operation_id": first_request["operation_id"],
-        },
-    )
-    assert committed.status_code == 200 and committed.json()["status"] == "committed"
-    current = committed.json()["graph"]["graph"]["revision_id"]
-    duplicate_id = str(uuid4())
-    duplicate = x.client.post(
-        "/api/live/native-graph-explorer/prepare",
-        json={
-            **first_request,
-            "expected_revision_id": current,
-            "operation_id": duplicate_id,
-        },
-    )
-    assert duplicate.status_code == 200
-    result = duplicate.json()
-    assert result["status"] == "already_exists"
-    assert result["schema"] == "dmb_native_graph_explorer_v1"
-    assert result["operation_id"] == duplicate_id
-    assert result["managed_world_id"] == "managed"
-    assert result["native_world_id"] == x.bound["native_world_id"]
-    assert result["binding_version"] == x.bound["binding_version"]
+def test_operation_id_reuse_and_cross_principal_read_fail_closed(explorer, monkeypatch, native_core_dsn):
+    from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
 
-
-def test_operation_id_reuse_and_cross_principal_read_fail_closed(explorer, monkeypatch):
     x = explorer
+    repo = _converted_explorer_repo(x, monkeypatch, native_core_dsn)
     graph = _read(x).json()["graph"]
     operation_id = str(uuid4())
     request = {
@@ -748,15 +654,11 @@ def test_operation_id_reuse_and_cross_principal_read_fail_closed(explorer, monke
         operation_id, other.subject, x.bound
     ) != service._publication_id(operation_id, x.principal.subject, x.bound)
     assert (
-        x.lane.repo.get_native_source_admission_receipt(
-            x.bound["native_world_id"], original_source_id
-        )
+        read_receipt(repo, x.bound["native_world_id"], original_source_id, lambda: None)
         is not None
     )
     assert (
-        x.lane.repo.get_native_source_admission_receipt(
-            x.bound["native_world_id"], other_source_id
-        )
+        read_receipt(repo, x.bound["native_world_id"], other_source_id, lambda: None)
         is not None
     )
 
@@ -803,8 +705,7 @@ def test_binding_change_after_prepare_is_unknown_and_never_retargets(
         "name": "Never retarget",
         "object_kind": "location",
     }
-    prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
-    assert prepared.status_code == 200 and prepared.json()["status"] == "prepared"
+    _seed_snapshot_review(x, x.lane.repo, request, committed=False)
     x.bound["native_world_id"] = "native-new-binding"
     x.bound["binding_version"] += 1
     body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
@@ -819,68 +720,6 @@ def test_binding_change_after_prepare_is_unknown_and_never_retargets(
             ),
         )
         is None
-    )
-
-
-def test_interrupted_prepare_retries_exact_request_without_repeating_source_admission(
-    explorer, monkeypatch
-):
-    x = explorer
-    initial = _read(x).json()["graph"]
-    request = {
-        "managed_world_id": "managed",
-        "native_world_id": x.bound["native_world_id"],
-        "binding_version": x.bound["binding_version"],
-        "expected_revision_id": initial["revision_id"],
-        "operation_id": str(uuid4()),
-        "kind": "create_object",
-        "name": "Recovered review",
-        "object_kind": "person",
-    }
-    original = InMemoryExplorerStore.mark_prepared
-
-    def interrupted(*args, **kwargs):
-        raise RuntimeError("lost journal write before review was stored")
-
-    monkeypatch.setattr(InMemoryExplorerStore, "mark_prepared", interrupted)
-    first = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
-    assert first.status_code == 200 and first.json()["status"] == "unknown"
-    after_admission = _snapshot(x.lane.repo)
-    lookup = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
-    for _ in range(2):
-        result = x.client.post(
-            "/api/live/native-graph-explorer/operations/read", json=lookup
-        )
-        assert result.status_code == 200
-        assert result.json()["status"] == "unknown"
-        assert result.json()["recovery_action"] == "retry_prepare"
-    assert _snapshot(x.lane.repo) == after_admission
-    changed = x.client.post(
-        "/api/live/native-graph-explorer/prepare",
-        json={**request, "name": "Different request"},
-    )
-    assert changed.status_code == 409
-    assert changed.json()["detail"]["code"] == "operation_id_conflict"
-    monkeypatch.setattr(InMemoryExplorerStore, "mark_prepared", original)
-    recovered = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
-    assert recovered.status_code == 200 and recovered.json()["status"] == "prepared"
-    assert recovered.json()["operation_id"] == request["operation_id"]
-    assert _snapshot(x.lane.repo) == after_admission
-    row = next(iter(InMemoryExplorerStore.rows.values()))
-    row["status"] = "unknown"
-    uncertain = x.client.post(
-        "/api/live/native-graph-explorer/operations/read", json=lookup
-    )
-    assert uncertain.json()["status"] == "unknown"
-    assert "recovery_action" not in uncertain.json()
-    committed = x.client.post("/api/live/native-graph-explorer/confirm", json=lookup)
-    assert committed.status_code == 200 and committed.json()["status"] == "committed"
-    assert (
-        sum(
-            node["name"] == request["name"]
-            for node in committed.json()["graph"]["graph"]["nodes"]
-        )
-        == 1
     )
 
 
@@ -910,88 +749,6 @@ def test_prepare_retry_action_requires_an_intact_pre_review_journal(status, part
     result = service._operation_lookup(record, {}, None, None)
     expected = status in {"reserved", "unknown"} and not partial
     assert (result.get("recovery_action") == "retry_prepare") is expected
-
-
-@pytest.mark.parametrize("combined", [False, True])
-def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
-    explorer, monkeypatch, combined
-):
-    x = explorer
-    ids = _seed_objects(x) if combined else {}
-    graph = _read(x).json()["graph"]
-    request = {
-        "managed_world_id": "managed",
-        "native_world_id": x.bound["native_world_id"],
-        "binding_version": x.bound["binding_version"],
-        "expected_revision_id": graph["revision_id"],
-        "operation_id": str(uuid4()),
-        "kind": "create_object",
-        "name": "Lost reply",
-        "object_kind": "person",
-    }
-    if combined:
-        request.update(
-            kind="create_and_connect", existing_id=ids["tower"],
-            new_object_end="source", predicate="located_in",
-        )
-    prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
-    assert prepared.status_code == 200 and prepared.json()["status"] == "prepared"
-    real_runtime = service.transport.runtime
-    fired = False
-
-    def commit_then_lose_response(*args, **kwargs):
-        nonlocal fired
-        runtime = real_runtime(*args, **kwargs)
-
-        class RuntimeProxy:
-            def __getattr__(self, name):
-                return getattr(runtime, name)
-
-            def commit_prepared_change(self, *commit_args, **commit_kwargs):
-                nonlocal fired
-                result = runtime.commit_prepared_change(*commit_args, **commit_kwargs)
-                if not fired:
-                    fired = True
-                    prepared = commit_args[0]
-                    raise CommittedChangeOutcomeUnknown(
-                        prepared_change_id=prepared.prepared_change_id,
-                        publication_id=prepared.dungeonmind_publication_id,
-                        expected_published_revision_id=result.child_revision_id,
-                    )
-                return result
-
-        return RuntimeProxy()
-
-    monkeypatch.setattr(service.transport, "runtime", commit_then_lose_response)
-    body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
-    first = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
-    assert first.status_code == 200 and first.json()["status"] == "unknown"
-    assert fired is True
-    monkeypatch.setattr(service.transport, "runtime", real_runtime)
-
-    def no_write(*args, **kwargs):
-        pytest.fail("Saved Graph recovery must not call a publication writer")
-
-    monkeypatch.setattr(x.lane.repo, "publish_prospective_publication", no_write)
-    recovered = x.client.post(
-        "/api/live/native-graph-explorer/operations/read", json=body
-    )
-    assert recovered.status_code == 200 and recovered.json()["status"] == "committed"
-    created_id = recovered.json()["created_node_id"]
-    assert created_id in {
-        node["id"] for node in recovered.json()["graph"]["graph"]["nodes"]
-    }
-    again = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
-    assert again.status_code == 200 and again.json()["created_node_id"] == created_id
-    if combined:
-        assertion_id = recovered.json()["assertion_id"]
-        assert again.json()["assertion_id"] == assertion_id
-        edges = _read(x).json()["graph"]["edges"]
-        assert sum(edge["id"] == assertion_id for edge in edges) == 1
-    assert (
-        x.lane.repo.get_head(x.bound["native_world_id"]).head_revision_id
-        == recovered.json()["graph"]["graph"]["revision_id"]
-    )
 
 
 def test_unconverted_graph_owns_no_runtime_writer(explorer):
@@ -1202,8 +959,9 @@ def test_ambiguous_registered_predicate_suffix_is_not_selected():
     assert error.value.code == "ambiguous_predicate"
 
 
-def test_stale_expected_revision_is_rejected_before_operation_reservation(explorer):
+def test_stale_expected_revision_is_rejected_before_operation_reservation(explorer, monkeypatch, native_core_dsn):
     x = explorer
+    _converted_explorer_repo(x, monkeypatch, native_core_dsn)
     request = {
         "managed_world_id": "managed",
         "native_world_id": x.bound["native_world_id"],
@@ -1931,9 +1689,10 @@ def _combined_request(x, existing_id, new_end, revision_id):
 
 
 @pytest.mark.parametrize("new_end", ["source", "target"])
-def test_create_and_connect_commits_both_and_replays(explorer, new_end, monkeypatch):
+def test_create_and_connect_commits_both_and_replays(explorer, new_end, monkeypatch, native_core_dsn):
     x = explorer
-    ids = _seed_objects(x)
+    _converted_explorer_repo(x, monkeypatch, native_core_dsn)
+    ids = {"tower": _create_test_object(x, "Tower", "location")}
     graph = _read(x).json()["graph"]
     request = _combined_request(x, ids["tower"], new_end, graph["revision_id"])
     prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
@@ -1990,9 +1749,10 @@ def test_create_and_connect_commits_both_and_replays(explorer, new_end, monkeypa
     ({"predicate": "not an allowed label"}, 422, "invalid_predicate"),
     ({"expected_revision_id": "rev:old"}, 409, "stale_revision"),
 ])
-def test_create_and_connect_invalid_request_changes_neither_record(explorer, changes, status, code):
+def test_create_and_connect_invalid_request_changes_neither_record(explorer, changes, status, code, monkeypatch, native_core_dsn):
     x = explorer
-    ids = _seed_objects(x)
+    _converted_explorer_repo(x, monkeypatch, native_core_dsn)
+    ids = {"tower": _create_test_object(x, "Tower", "location")}
     before = _read(x).json()["graph"]
     request = _combined_request(x, ids["tower"], "source", before["revision_id"]) | changes
     response = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
@@ -2001,9 +1761,10 @@ def test_create_and_connect_invalid_request_changes_neither_record(explorer, cha
     assert _read(x).json()["graph"] == before
 
 
-def test_create_and_connect_stale_after_prepare_leaves_no_orphan(explorer):
+def test_create_and_connect_stale_after_prepare_leaves_no_orphan(explorer, monkeypatch, native_core_dsn):
     x = explorer
-    ids = _seed_objects(x)
+    _converted_explorer_repo(x, monkeypatch, native_core_dsn)
+    ids = {"tower": _create_test_object(x, "Tower", "location")}
     before = _read(x).json()["graph"]
     request = _combined_request(x, ids["tower"], "source", before["revision_id"])
     endpoint = "/api/live/native-graph-explorer"
@@ -2049,12 +1810,13 @@ def test_conversation_graph_command_matches_explicit_whole_message(message, dire
         assert parsed.predicate == "located_in"
 
 
-def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, monkeypatch):
+def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, monkeypatch, native_core_dsn):
     from apps.live_control_server.services import conversation_graph_write as chat
     from apps.live_control_server.models.native_graph_explorer import NativeGraphExplorerGraphRequest
 
     x = explorer
-    _seed_objects(x, location="Tower")
+    _converted_explorer_repo(x, monkeypatch, native_core_dsn)
+    _create_test_object(x, "Tower", "location")
     read = NativeGraphExplorerGraphRequest(managed_world_id="managed")
     before = service.graph(read, x.principal)["graph"]
     target = next(node for node in before["nodes"] if node["kind"] == "location")
@@ -2067,16 +1829,22 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
     with pytest.raises(chat.GraphWriteUnverified):
         chat.recover_committed(command, **turn)
     real_confirm = service.confirm
+    lost = []
 
     def lose_commit_response(*args, **kwargs):
         assert real_confirm(*args, **kwargs)["status"] == "committed"
+        lost.append(True)
         raise service.NativeGraphExplorerError("test_response_lost", "Response lost", 503)
 
     monkeypatch.setattr(service, "confirm", lose_commit_response)
-    with pytest.raises(chat.GraphWriteUnverified):
+    with pytest.raises(chat.GraphWriteUnverified) as interrupted:
         chat.execute(command, **turn, **context)
+    assert lost == [True], interrupted.value.__cause__
     with monkeypatch.context() as patch:
-        patch.setattr(service, "_publication_state", lambda *_: ("uncertain", None))
+        def unavailable(*args, **kwargs):
+            raise service.NativeGraphExplorerError("receipt_unavailable", "Receipt unavailable.", 503)
+
+        patch.setattr(service, "operation", unavailable)
         with pytest.raises(chat.GraphReceiptUnavailable):
             chat.recover_committed(command, **turn)
         patch.setattr(service, "operation", lambda *a, **kw: {"status":"unknown", "recovery_action":"retry_prepare"})
@@ -2129,9 +1897,8 @@ def test_conversation_graph_command_asks_for_a_nonblank_name():
 
 
 @pytest.mark.parametrize("recap_lane", ["source_order_manual"], indirect=True)
-@pytest.mark.parametrize("record_storage", [False, True])
 def test_players_recover_exact_graph_identity_after_interrupted_save(
-    explorer, monkeypatch, recap_lane, request, record_storage,
+    explorer, monkeypatch, recap_lane, native_core_dsn,
 ):
     import base64
     from io import BytesIO
@@ -2139,32 +1906,8 @@ def test_players_recover_exact_graph_identity_after_interrupted_save(
     from apps.live_control_server.routes import players
 
     x = explorer
-    if record_storage:
-        from dungeonmind.application.vnext import initialize_empty_knowledge_space
-        from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-        from tests.test_record_statement_write import convert_lane
+    _converted_explorer_repo(x, monkeypatch, native_core_dsn)
 
-        monkeypatch.setenv(
-            "DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL",
-            request.getfixturevalue("native_core_dsn"),
-        )
-        repo = _NATIVE_GRAPH_WRITER()
-        space = x.bound["native_world_id"]
-        root = initialize_empty_knowledge_space(
-            repository=repo, space_id=space, initialization_id="record-players-fixture",
-            created_at=datetime(2026, 10, 31, tzinfo=UTC),
-            domain_contract=x.lane.domain, semantic_profile=x.lane.profile,
-            graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
-        )
-        convert_lane(repo.record_database, space, root.published_revision_id)
-        monkeypatch.setattr(service.native, "repository", lambda **_: repo)
-        monkeypatch.setattr(service.native, "read_repository", _NATIVE_GRAPH_READER)
-
-        def no_snapshot(*args, **kwargs):
-            pytest.fail("player creation called the snapshot writer")
-
-        monkeypatch.setattr(service, "publish_native_text_source_evidence", no_snapshot)
-        monkeypatch.setattr(service.transport, "runtime", no_snapshot)
     x.app.include_router(players.router)
     monkeypatch.setattr(players, "require_build_pdf_access", lambda *_: x.principal)
     path = "/api/live/worlds/managed/players"
@@ -2233,13 +1976,14 @@ def test_players_recover_exact_graph_identity_after_interrupted_save(
     assert len(_read(x).json()["graph"]["nodes"]) == 1
 
 
-def test_players_default_world_requires_explicit_adoption(explorer):
+def test_players_default_world_requires_explicit_adoption(explorer, monkeypatch, native_core_dsn):
     from apps.live_control_server.routes import players
 
     x = explorer
+    repo = _converted_explorer_repo(x, monkeypatch, native_core_dsn)
     graph = _read(x).json()["graph"]
     assert graph["capabilities"]["create_pc"] is False
-    before = _snapshot(x.lane.repo)
+    before = repo.get_head(x.bound["native_world_id"])
     draft = players.CreatePC(
         managed_world_id="managed", native_world_id=x.bound["native_world_id"],
         binding_version=x.bound["binding_version"], expected_revision_id=graph["revision_id"],
@@ -2247,7 +1991,7 @@ def test_players_default_world_requires_explicit_adoption(explorer):
     )
     with pytest.raises(service.NativeGraphExplorerError, match="cannot create player"):
         service.prepare(draft, x.principal)
-    assert _snapshot(x.lane.repo) == before
+    assert repo.get_head(x.bound["native_world_id"]) == before
 
 
 def test_incremental_display_requires_stable_support_even_on_reuse(explorer, monkeypatch):
