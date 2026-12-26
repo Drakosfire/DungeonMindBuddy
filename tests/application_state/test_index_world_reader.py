@@ -1,5 +1,6 @@
 """The Index reader accepts World records without expanding draft authority."""
 from importlib import import_module
+from uuid import uuid4
 
 import psycopg
 from pydantic import TypeAdapter, ValidationError
@@ -36,3 +37,24 @@ def test_index_world_reader_installed_guards(application_state_dsn):
        AND graph_context_execution#>>'{policy,action,intent,client_work_state}'='none'
        AND graph_context_execution#>'{policy,action,intent,working_text}' IS NULL""" in definition
     assert "surface_id IN ('workspace','index') AND graph_context_receipt#>>'{work_context,surface_id}'='world'" in definition
+
+
+def test_index_world_reader_reference_history():
+    from apps.live_control_server.models.agent_turn import AgentConversationHistoryTurn
+    from tests.application_state.test_world_reference_identity import choices
+
+    history = AgentConversationHistoryTurn(
+        turn_id=uuid4(), sequence=1, lifecycle_status="completed",
+        user_text="Who waits?", assistant_text="At the pier.",
+        provenance=t.TurnProvenance(
+            world_id="quarry", surface_resolution="resolved", surface_id="index",
+            primary_work=t.HistoricalReference(resolution="absent"),
+            selected_object=t.HistoricalReference(resolution="absent"),
+        ),
+        authored_references=choices(),
+    )
+    assert AgentConversationHistoryTurn.model_validate_json(history.model_dump_json(by_alias=True)) == history
+    changed = history.model_dump(by_alias=True)
+    changed["provenance"]["world_id"] = "elsewhere"
+    with pytest.raises(ValidationError, match="different managed World"):
+        AgentConversationHistoryTurn.model_validate(changed)
