@@ -1,3 +1,4 @@
+import { watchDocumentReceipts } from "../agentInteraction/documentReceipt";
 import {CardCombatLink} from '../combat/CardCombatLink';
 import { useToolboxImages } from "../media/useToolboxImages";
 import { useDraftAccount, watchEditorExcerpt, useWorkingTarget } from "../agentInteraction/workingTarget";
@@ -1514,6 +1515,38 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     titleRef.current !== serverTitleRef.current || markdownRef.current !== serverMarkdownRef.current
     || presentationFingerprint(presentationRef.current) !== presentationFingerprint(serverPresentationRef.current)
   ));
+
+  useEffect(() => {
+    if (!documentId || status !== "ready") return;
+    let current = true;
+    let latest = 0;
+    const unsubscribe = watchDocumentReceipts(worldId, documentId, () => {
+      const request = ++latest;
+      const epoch = selectionEpochRef.current;
+      const generation = editGenerationRef.current;
+      const revision = revisionRef.current;
+      const active = () => current && request === latest && selectedViewIsCurrent(epoch, documentId)
+        && statusRef.current === "ready" && !switchingDocumentRef.current;
+      void getWorldOwnedPlanSnapshot(documentId).then(snapshot => {
+        if (!active() || !matchesActivePlan(snapshot, worldId, documentId)
+            || snapshot.loaded_revision <= (revisionRef.current ?? 0)) return;
+        const draft = readDocumentDraft(worldId, draftScope, documentId);
+        if (revision !== revisionRef.current || generation !== editGenerationRef.current
+            || structureProtectionRef.current || savingRef.current || pendingWriteRef.current
+            || visualRef.current || authoringHoldRef.current || readPlanApplicationHold(worldId, documentId)
+            || hasUnsavedPlan() || (draft && (!draft.clean || draft.pending_write))
+            || snapshot.record.content_status !== "committed") {
+          setMessage("A newer Adventure is available. Your draft is still here.");
+          return;
+        }
+        adoptPlan(snapshot, draft);
+        retainInventoryRecord(snapshot.record);
+      }).catch(() => {
+        if (active()) setMessage("Could not refresh the Adventure. Reopen it to check the saved changes.");
+      });
+    });
+    return () => { current = false; unsubscribe(); };
+  }, [worldId, documentId, draftScope, status]);
 
   const protectPlanRecovery = () => {
     if (protectLayoutRecovery()) return true;
