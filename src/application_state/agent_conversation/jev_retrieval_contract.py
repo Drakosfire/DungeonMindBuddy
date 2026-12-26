@@ -760,6 +760,13 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             selected_handles=(),
         )
     world_opening = type(request) is NativeRetrievalDecisionInputV2 and _world_opening(request)
+    from .hybrid_action import FlashResult
+    if type(result) is FlashResult:
+        if not world_opening or not request.inventory_menu or request.revision_objective is not None:
+            raise ValueError("Flash outside Remember")
+        from .surface_action_catalog import GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE
+        read = result.choice.action in ("read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE)
+        return RetrievalSelection(operation="discover_more" if read else "finish_retrieval", selected_handles=())
     expected = {"requested_work" if world_opening else "operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
     if world_opening and request.source_scope:
         expected.add("source_scope")
@@ -812,6 +819,9 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
 def optional_research(request, result):
     """An eligible discussion can ask for evidence. This never selects a read."""
     if type(request) is not NativeRetrievalDecisionInputV2 or not request.source_scope:
+        return None
+    from .hybrid_action import FlashResult
+    if type(result) is FlashResult:
         return None
     scope = result.answers["source_scope"]
     votes = scope.probabilities or {}

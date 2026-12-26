@@ -5311,7 +5311,8 @@ def validate_controller_writer_execution(execution, *, reviewed_action=None) -> 
             writer_selection = event
         elif isinstance(event, ProviderAttemptAuthorizedEventV1):
             identity = (event.provider, event.model, event.api_mode)
-            if identity == roles.controller.identity():
+            from .hybrid_action import is_flash
+            if identity == roles.controller.identity() or is_flash(event):
                 if writer_selection is not None:
                     raise ValueError("controller cannot resume after writer evidence selection")
                 if writer_attempt is not None:

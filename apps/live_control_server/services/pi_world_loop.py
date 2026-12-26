@@ -361,7 +361,18 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 await rounds.close()
                 if event.inventory != "local_v1":
                     raise PiUnavailable("Missing local inventory selection")
-                result = await lookup(adapter, opening.parent, action, rounds.calls)
+                from application_state.agent_conversation.hybrid_action import is_flash
+                if is_flash(opening.authorization):
+                    from .world_inventory import execute, snapshot, _authorize, InventoryQuery, InventoryResult
+                    query = event.inventory_query
+                    if query is None:
+                        result = InventoryResult(world_id=_authorize(adapter), results={},
+                            query=InventoryQuery(records="both",terms=(),output="names"))
+                    else:
+                        _authorize(adapter)
+                        result = execute("search_inventory",query,snapshot(adapter,query.records))
+                else:
+                    result = await lookup(adapter, opening.parent, action, rounds.calls)
                 completed = complete(adapter, result)
                 _acknowledge(worker, {"written": completed.assistant_text}, measure)
                 return completed

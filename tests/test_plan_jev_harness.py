@@ -2600,8 +2600,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from application_state.errors import ApplicationStateNotFoundError
         if domain == "remember":
             trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+            provider = "openrouter" if __import__("os").getenv("DMB_REMEMBER_FLASH")=="1" else "openai"
             received = {o.provider_attempt_id for o in trace.observations
-                        if getattr(o, "outcome", None) == "response_received" and getattr(o, "provider", None) == "openai"}
+                        if getattr(o, "outcome", None) == "response_received" and getattr(o, "provider", None) == provider}
             assert len(received) == 1 and not wire.calls
             assert saved == replay["saved_turn"] and not queries and not draft_requests
             row, = read_active_messages(world, retry_lineage=True)["messages"]
@@ -4706,7 +4707,8 @@ def _draft_transactions(monkeypatch, service, producer, address):
 
 @pytest.mark.parametrize("choice", ["find", "list"])
 @pytest.mark.parametrize("hosted", [True, False])
-def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted):
+@pytest.mark.parametrize("flash",[False,True])
+def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted,flash):
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
     from apps.live_control_server.services import build_related_pages, statblock_saved_revision
@@ -4716,6 +4718,13 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
 
     async def arguments(self, req):
         body = json.loads(req.content)
+        if flash:
+            assert not sent and req.url.host=="openrouter.ai"
+            assert "Example" not in req.content.decode()
+            sent.append(body)
+            content=json.dumps(dict(selection=dict(action="search_inventory",records="both",terms=["Example"] if choice=="find" else [])))
+            chunk=dict(provider="DeepInfra",model=body["model"],choices=[dict(index=0,delta=dict(content=content),finish_reason="stop")],usage=dict(prompt_tokens=200,completion_tokens=12))
+            return httpx.Response(200,request=req,text="data: "+json.dumps(chunk)+"\n\ndata: [DONE]\n")
         assert not sent and body["text"]["format"]["name"] == "inventory_query"
         sent.append(body)
         state = json.loads(body["input"][0]["content"])
@@ -4729,6 +4738,8 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
             usage=dict(input_tokens=120, output_tokens=12, total_tokens=132)))
 
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    monkeypatch.setenv("DMB_REMEMBER_FLASH",str(int(flash)))
+    monkeypatch.setenv("OPENROUTER_API_KEY","test")
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", arguments)
     monkeypatch.setattr(build_related_pages, "discover", lambda request: [
         dict(world_id=request.owner_scope.world_id, title="Example")])

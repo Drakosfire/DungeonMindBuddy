@@ -50,6 +50,11 @@ def check_segment(parent, link, result):
         raise ValueError("Missing Domain vote")
     offered = prepare_action_v1(parent, link)
     work, = (q for q in offered.questions if q.name == "requested_work")
+    from .hybrid_action import FlashResult, eligible
+    if type(result) is FlashResult:
+        if not eligible(parent, link):
+            raise ValueError("Flash requires a fresh Remember opening")
+        return result.validate_menu(offered)
     vote = result.answers["requested_work"]
     if vote.selected not in work.options or set(vote.probabilities) != set(work.options):
         raise ValueError("Action result outside the selected domain")
