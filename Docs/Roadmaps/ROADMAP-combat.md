@@ -286,9 +286,23 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### H4 · Generic mechanical composition · qualification in progress
+#### H4 · Generic mechanical composition · offline qualification complete
 
-**Goal** · Derive eligibility, participant bindings, sequence, branches,
+[Control evidence](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition)
+· [Audit and findings](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/spell_coverage/COMPOSITION.md)
+
+Five development controls passed with 42 replay checks and 34 invalid
+variants rejected. All 46 prior constructions reproduced. Frozen graph
+transfer on 55 owners yielded **0/36**. None reached the evaluator.
+The new offline total is 51 constructed, one partial and 287 held.
+The leading stops were field contracts (11), timing (7) and range
+checks (10). A first compiler stop cannot diagnose missing Rust behavior.
+
+Keep H5 gated. Proposed next H4 proof separates a condition grant from
+recipient growth, release events and concentration. Compare the two
+Invisibility variants, then reserve another family for transfer.
+
+**Original goal** · Derive eligibility, participant bindings, sequence, branches,
 lifetimes and event timing from reviewed Gold. Exercise Spare the Dying,
 Ice Knife, Greater Invisibility, Death Ward and Hellish Rebuke. Freeze
 compiler, schema, evaluator and scoring before attempting all 36 other
