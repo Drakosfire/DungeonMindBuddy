@@ -237,6 +237,38 @@ def test_confirm_native_world_preserves_other_owner_and_identical_pdf(owned, sta
     _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, owned[1])
 
 
+def _populate_converted_world(repo, space):
+    from hashlib import sha256
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+    from tests.test_record_statement_write import convert_lane
+
+    db = repo._database
+    parent = repo.get_head(space).head_revision_id
+    convert_lane(db, space, parent)
+    text = "A lighthouse stands on the island."
+    digest = sha256(text.encode()).hexdigest()
+    request = NativeTextSourceAdmissionV1(
+        space_id=space, admission_id="island", expected_parent_revision_id=parent,
+        created_at=datetime.now(UTC), body_text=text, expected_body_sha256=digest,
+        source_classification="dungeonbuddy.source:worldbuilding", authority="primary",
+        visibility={"kind": "public"},
+        spans=[dict(client_ref="island", evidence_role="support", start_byte=0,
+                    end_byte=len(text.encode()), expected_slice_sha256=digest)],
+    )
+    writer = RecordSourceCommand(
+        request, dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_custom_predicate_profile(),
+        lambda _, selected: selected == request,
+    )
+    intent = writer.prepare(db)
+    writer.dispatch(db, intent)
+    assert writer.read(db, intent) is not None
+    with db.transaction() as conn:
+        assert conn.execute(
+            "SELECT 1 FROM dungeonmind.knowledge_record_versions WHERE space_id=%s", (space,)
+        ).fetchone()
+
+
 def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database, *, record_backed=False):
     import asyncio
     from application_state.errors import ApplicationStateConflictError
@@ -254,9 +286,7 @@ def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database, *, record_
     for key in (space, other):
         initialize(repo, key)
         if record_backed and key == space:
-            from tests.test_record_statement_write import convert_lane
-
-            convert_lane(repo._database, key, repo.get_head(key).head_revision_id)
+            _populate_converted_world(repo, key)
         retain_pdf(repo, key)
     survivor = repo.get_head(other)
     from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
@@ -308,6 +338,14 @@ def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database, *, record_
         dispatch_native_world(database, actor_subject=actor, operation_id=operation)
     assert repo.get_head(space) is None
     assert repo.get_head(other) == survivor
+    if record_backed:
+        with database.transaction() as conn:
+            assert not conn.execute(
+                "SELECT 1 FROM dungeonmind.knowledge_record_versions WHERE space_id=%s", (space,)
+            ).fetchone()
+            assert not conn.execute(
+                "SELECT 1 FROM dungeonmind.knowledge_graph_storage WHERE space_id=%s", (space,)
+            ).fetchone()
     assert pdfs() == {other:before[other]}
     with psycopg.connect(stamp_dsn) as conn:
         assert conn.execute("SELECT world_id FROM workspace.managed_world").fetchall() == [("preserved",)]
