@@ -71,6 +71,7 @@
       "apps/live-control-ui/src/agentInteraction/ConversationLibrary.test.tsx",
       "apps/live-control-ui/src/agentInteraction/ConversationLibrary.trace.integration.test.tsx",
       "apps/live-control-ui/src/agentInteraction/ConversationRecovery.test.tsx",
+      "apps/live-control-ui/src/agentInteraction/SavedAction.test.tsx",
       "apps/live-control-ui/src/agentInteraction/turnDelivery.test.ts",
       "apps/live-control-ui/src/agentInteraction/ConversationRetryAttempts.test.tsx",
       "apps/live-control-ui/src/agentInteraction/WorldAgentConversation.loading.test.tsx",
