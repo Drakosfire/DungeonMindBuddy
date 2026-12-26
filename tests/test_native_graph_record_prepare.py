@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+from worldkeeper.application.commit import PreparedChangeStale
 
 from apps.live_control_server.services import (
     native_graph_explorer as graph,
@@ -215,14 +216,6 @@ def test_binding_changed_inside_source_transaction(flow, monkeypatch):
 def _public_record_route(flow, monkeypatch):
     from contextlib import nullcontext
 
-    from apps.live_control_server.services import native_graph_record_commit as commit
-
-    def select(db, *, space_id, expected_revision_id, authorize):
-        assert authorize(None, flow.head.space_id, None) and not authorize(
-            None, "foreign", None
-        )
-        return flow.head
-
     monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
     monkeypatch.setattr(
         graph.native,
@@ -230,7 +223,6 @@ def _public_record_route(flow, monkeypatch):
         lambda: graph.native.GraphReadRepository("database"),
     )
     monkeypatch.setattr(graph.native, "record_database", lambda: "database")
-    monkeypatch.setattr(commit, "read_record_head_if_active", select)
 
 
 def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
@@ -562,7 +554,7 @@ def test_missing_receipt_does_not_dispatch_on_read(reviewed):
 
 def test_stale_confirmation_is_terminal(reviewed, monkeypatch):
     def stale(*args):
-        raise graph.PreparedChangeStale("moved")
+        raise PreparedChangeStale("moved")
 
     monkeypatch.setattr(reviewed.authority, "commit_and_verify", stale)
     result = reviewed.confirm()
@@ -605,21 +597,15 @@ def test_managed_http_routes_keep_canvas_and_operation_contract(reviewed):
         assert client.post(prefix + "operations/read", json=key).json() == result
 
 
-def test_failed_selector_does_not_fall_back_to_snapshot(flow, monkeypatch):
+def test_failed_record_head_does_not_reserve_an_operation(flow, monkeypatch):
     from contextlib import nullcontext
-
-    from apps.live_control_server.services import native_graph_record_commit as commit
 
     def fail(*args, **kwargs):
         raise TimeoutError
 
     monkeypatch.setattr(graph, "_open_store", lambda *args: nullcontext(flow.store))
-    monkeypatch.setattr(
-        graph.native,
-        "read_repository",
-        lambda: graph.native.GraphReadRepository("database"),
-    )
-    monkeypatch.setattr(commit, "read_record_head_if_active", fail)
+    monkeypatch.setattr(graph.native, "record_database", lambda: "database")
+    monkeypatch.setattr(service.admission, "_read_head", fail)
     with pytest.raises(graph.NativeGraphExplorerError) as error:
         graph.prepare(
             flow.request, graph.NativeGraphPrincipal("editor", "gm", "local_operator")

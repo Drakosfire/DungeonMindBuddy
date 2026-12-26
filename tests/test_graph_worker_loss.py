@@ -11,7 +11,9 @@ from apps.live_control_server.routes import agent
 from apps.live_control_server.services import conversation_graph_write as commands
 from apps.live_control_server.services import native_graph_explorer as graph
 from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
-from tests.test_native_graph_explorer import explorer, recap_lane, _seed_objects  # noqa: F401
+from tests.test_native_graph_explorer import (  # noqa: F401
+    _converted_explorer_repo, _create_test_object, explorer, native_core_dsn, recap_lane,
+)
 from tests.test_saved_turn_recovery import world_chat, TURN_URL, _outcome, _status  # noqa: F401
 from tests.turn_worker_loss import kill_worker_at
 
@@ -19,7 +21,9 @@ from tests.turn_worker_loss import kill_worker_at
 @pytest.mark.parametrize("operation,draft", [
     ("atomic", False), ("connect", False), ("connect", True), ("add", False),
 ])
-def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, monkeypatch, operation, draft):
+def test_kill_after_graph_commit(
+    explorer, world_chat, application_state_dsn, monkeypatch, native_core_dsn, operation, draft,
+):
     chat = world_chat
     step = f"{operation}:1" if operation != "atomic" else None
     from tests.test_pi_graph_connect import SAVE, ADD, Wire
@@ -29,7 +33,9 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         opening="graph_add" if operation == "add" else None)
     from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=chat.app.state.native_statement_writer_transport)
-    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    _create_test_object(explorer, "Elira Vale", "person")
+    _create_test_object(explorer, "Northern Watch", "location")
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
 
@@ -193,17 +199,18 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     assert graph.graph(read, principal)["graph"] == after
     epochs = []
 
-    def withdraw(source, *, expected_head, authorize):
-        authorize()
-        epoch = explorer.lane.repo.withdraw_native_source(
-            space_id=source.space_id, source_artifact_id=source.source_artifact_id,
-            source_revision_id=source.source_revision_id)
+    from apps.live_control_server.services import native_graph_record_undo
+
+    withdraw_link = native_graph_record_undo.withdraw_link
+
+    def withdraw(*args, **kwargs):
+        epoch = withdraw_link(*args, **kwargs)
         epochs.append(epoch)
         if len(epochs) == 1 and draft:
             raise graph.NativeGraphExplorerError("unconfirmed", "Lost receipt", 503)
         return epoch
 
-    monkeypatch.setattr(graph.native, "withdraw_support", withdraw)
+    monkeypatch.setattr(native_graph_record_undo, "withdraw_link", withdraw)
     if draft:
         assert chat.client.post(path).status_code == 503
     from concurrent.futures import ThreadPoolExecutor
