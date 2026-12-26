@@ -89,3 +89,7 @@ def test_card_field_corrections_preserve_other_fields_and_each_undo():
     writes[0] = ["plan"]
     shown[1] = ("plan", "scene:another")
     assert grade_fields() == "fail"
+
+    from evals.buddy_benchmark.plan_card_targeting import field_states
+    with pytest.raises(ValueError, match="under Encounters"):
+        field_states(plan.replace("beat:encounters", "beat:another"))

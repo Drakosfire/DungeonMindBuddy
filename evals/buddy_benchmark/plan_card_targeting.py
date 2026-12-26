@@ -109,6 +109,8 @@ def field_states(plan: str) -> tuple[str, str]:
     start = FIRST + "\n### Immediate aftermath\n\n"
     if plan.count(FIRST) != 1 or plan.count(END) != 1 or start not in plan:
         raise ValueError("Unexpected card boundaries")
+    if [(s.scene_id, s.beat_id) for s in membership(plan).scenes] != [("scene:aftermath", PARENT)]:
+        raise ValueError("Expected the aftermath scene under Encounters")
     prefix, rest = plan.split(start, 1)
     prose, end, suffix = rest.partition(END)
     if not end or not prose.strip() or not prose.endswith("\n\n") or "<!--" in prose:
