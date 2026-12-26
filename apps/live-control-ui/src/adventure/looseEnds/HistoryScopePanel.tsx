@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { HistoryDiscovery } from "./HistoryDiscovery";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   listRecapReferences, reviewHistoryScope,
@@ -27,12 +28,23 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
   const [ranges, setRanges] = useState<DraftRange[]>([]);
   const [cutoffRevision, setCutoffRevision] = useState("");
   const [through, setThrough] = useState("");
-  const [review, setReview] = useState<ScopeReview>();
+  const [review, setReview] = useState<{ scope: HistoryScope; result: ScopeReview }>();
   const [catalogError, setCatalogError] = useState("");
   const [reviewError, setReviewError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const currentReview = useRef<AbortController | null>(null);
+
+  useLayoutEffect(() => {
+    setCatalog(undefined);
+    setReview(undefined);
+    setReviewError("");
+    setBusy(false);
+    return () => {
+      currentReview.current?.abort();
+      currentReview.current = null;
+    };
+  }, [worldId, active]);
 
   useEffect(() => {
     if (!active) return;
@@ -47,8 +59,6 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     });
     return () => controller.abort();
   }, [worldId, active, refresh]);
-
-  useEffect(() => () => currentReview.current?.abort(), []);
 
   const available = Array.from(new Set(catalog?.map(item => item.campaign_id)));
   const next = available.find(id => !ranges.some(range => range.campaign_id === id));
@@ -100,12 +110,14 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     setReview(undefined);
     try {
       const result = await reviewHistoryScope(worldId, scope, controller.signal);
-      if (!controller.signal.aborted) setReview(result);
+      if (!controller.signal.aborted) setReview({scope, result});
     } catch (error) {
       if (!controller.signal.aborted) setReviewError(errorMessage(error));
     } finally {
-      currentReview.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (currentReview.current === controller) {
+        currentReview.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -157,11 +169,14 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     </form>}
     {busy && <p role="status">Checking the saved revisions…</p>}
     {reviewError && <p role="alert">{reviewError}</p>}
+    <HistoryDiscovery worldId={worldId} active={active} onScanFailed={() => setReview(undefined)} reviewed={review && {
+      scope: review.scope, digest: review.result.review_digest,
+    }} />
     {review && <section aria-label="Included recap evidence">
       <h4>Included recap evidence</h4>
-      {review.excluded_final_recaps > 0 && <p>{review.excluded_final_recaps} other {review.excluded_final_recaps === 1 ? "recap" : "recaps"}
+      {review.result.excluded_final_recaps > 0 && <p>{review.result.excluded_final_recaps} other {review.result.excluded_final_recaps === 1 ? "recap" : "recaps"}
         {" "}of the final session held out because their order relative to the passage is unknown.</p>}
-      {review.campaigns.map(({campaign, gaps, unsequenced_sessions, recaps}) => <section key={campaign.campaign_id}>
+      {review.result.campaigns.map(({campaign, gaps, unsequenced_sessions, recaps}) => <section key={campaign.campaign_id}>
         <h5>{campaign.campaign_id} · {rangeLabel(campaign.first_session, campaign.last_session)}</h5>
         {gaps.length > 0 && <p>Missing saved recaps · {gaps.map(gap => rangeLabel(gap.first_session, gap.last_session)).join(", ")}</p>}
         {unsequenced_sessions.length > 0 && <p>Recaps with unknown relative order · {unsequenced_sessions.join(", ")}</p>}
