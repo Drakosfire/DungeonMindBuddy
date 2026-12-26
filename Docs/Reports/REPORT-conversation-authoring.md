@@ -591,3 +591,13 @@ The final check verifies the scene itself on both layouts.
 Percentages are selected probabilities. Both Action responses selected include for source scope. Build also selected use_action. These choices alone establish neither a read nor a write. The four calls consumed 4,054 input and 510 output tokens at a gateway-reported $0.000170268. No retries or live writer calls. Transport excludes execution and rendering.
 
 Chromium replayed the exact four responses against matching requests on isolated Elderwyld copies at 1366 and 390 pixels with controlled writer outputs. Each layout retained both saved results, reversed both changes, restored the exact Session 31 text and metadata, and reopened the same active session without changing progress. All six exported requests and responses per layout matched the replay. Signed-in Elderwyld and live writer performance remain unmeasured here.
+
+## Active writer replay on serving 9177
+
+The [isolated edit](https://github.com/Drakosfire/DungeonOverMind/pull/410#issuecomment-8080275508) passed five writer checks. Luna chose append with destination_source=document and no campaign or session override. The session number was part of the title. Conflicting independent qualifiers remain untested here.
+
+The edit took 3.269 s and used 19,002 input and 308 output tokens. The request contained the full 11,711-character Markdown and 2,358 anchors. This one call accounts for 80% of the six calls’ input. The operation was unknown when the request was assembled.
+
+Chromium on da060151f11 replayed the four recorded Jev decisions, prior Session 32 creation and fresh Session 31 edit against matching requests on separate 51-page Elderwyld restores at 1366 and 390 pixels. Both exports matched all six request and response pairs. Each journey saved both changes, reversed both and reopened the same active session with progress intact. Session 31 advanced through revisions 2 → 3 → 4, restoring exact text and preserving campaign and session metadata.
+
+The composite used 23,720 input and 951 output tokens across the original captures. Total cost and live end-to-end latency are unknown. Signed-in writes remain open. Private walkthrough and exports stay local.
