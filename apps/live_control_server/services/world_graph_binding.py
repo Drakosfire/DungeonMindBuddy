@@ -620,6 +620,7 @@ def _open_reserved_graph(initial, revision, binding, authorize_world):
     repository = source._repository()
     source._ensure_native_source_space(
         repository, managed_world_id, binding.native_world_id, authorize_world=authorize_reservation,
+        opening_empty_world=True,
     )
     head = repository.get_head(binding.native_world_id)
     if head is None:
