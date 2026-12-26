@@ -1325,7 +1325,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
                       read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
-    domain = "imagine"
+    domain = "remember" if draft_choice in ("find", "list") else "imagine"
     if placement or evidence == "reservation" or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
         domain = "change"
     elif draft_choice == "preview_prepare_combat":
@@ -1485,7 +1485,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
-                assert "editable_chat_drafts" in choices and draft_choice in choices
+                if domain == "remember":
+                    assert {"find", "list"} <= choices.keys()
+                    assert "editable_chat_drafts" not in choices
+                else:
+                    assert "editable_chat_drafts" in choices and draft_choice in choices
                 answer = dict(type="choice", choice=draft_choice, confidence=1.,
                               probabilities={key: float(key == draft_choice) for key in choices})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
@@ -2594,6 +2598,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from application_state.agent_conversation.library import read_active_messages
         from application_state.engine import connect
         from application_state.errors import ApplicationStateNotFoundError
+        if domain == "remember":
+            inventory = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])["inventory"]
+            assert inventory["action"] == draft_choice
+            assert inventory["pages"] == ["Example"]
+            assert inventory["statblocks"] == ["Example", "Example"]
         expected = draft_choice == "editable_chat_drafts"
         assert saved == replay["saved_turn"] and not queries and not draft_requests
         assert len(wire.calls) == len(decisions.calls) == 1
@@ -4673,3 +4682,19 @@ def _draft_transactions(monkeypatch, service, producer, address):
     assert service.open_conversation_draft(**scope)["markdown"] == added
     first.undo()
     assert service.open_conversation_draft(**scope)["markdown"] == source
+
+
+@pytest.mark.parametrize("choice", ["find", "list"])
+@pytest.mark.parametrize("hosted", [True, False])
+def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted):
+    from contextlib import nullcontext
+    from tests.hosted_world_discussion import hosted_discussion
+    from apps.live_control_server.services import build_related_pages, statblock_saved_revision
+    monkeypatch.setattr(build_related_pages, "discover", lambda request: [
+        dict(world_id=request.owner_scope.world_id, title="Example")])
+    monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
+                        lambda *a, **kw: [("Example", "a", None), ("Example", "b", None)])
+    with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
+        _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
+                          hosted=boundary, draft_choice=choice, message_override="Check the catalog.",
+                          writer_segments=[dict(kind="discussion", text="Example is listed.")])

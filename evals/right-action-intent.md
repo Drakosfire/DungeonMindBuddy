@@ -795,3 +795,24 @@ visible latency. Never infer delivery from a vote.
 | LIST | Enumerate saved statblocks by name. | List sheet titles without reading contents. | Follow a lookup with a filtered list in the same World. |
 
 Retain a source question asking about recorded facts as a negative control.
+
+### Inventory comparison result
+
+On serving revision 616b6e49 versus the Remember menu at bb64d921, the existing
+27 Elderwyld positions scored 27/27 on both arms. Four of five additional cases
+changed from source reading to the intended Find or List. The content question
+stayed on source reading. Exact Action scores were 28/32 and 32/32. Requiring a
+strict majority gave 27/32 and 31/32. Domain was shared once per position and
+the order of the two Action calls alternated. Median summed decision time was
+329 and 338 ms, with Action alone at 169 and 171 ms. Three auxiliary source
+scope votes changed on otherwise unchanged menus. This small single run does
+not establish a speed improvement. Receipt 1d3d82ca963f20ef42bd6e34 in the
+private OverMind #444 checkout retains the original comparison. No live writer
+or retrieval was timed. Mounted tests exercise the separate read-only path.
+
+On a fresh GM World opening without attachments or a pending revision the
+inventory action supplies accessible committed Build titles and saved mechanics
+names, keeping duplicates. An unavailable collection is null. This does not
+verify import provenance or prove absence outside these collections. Historical
+requests omit the inventory marker. Use readers aware of the new inventory
+field after writing new turns.
