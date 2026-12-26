@@ -403,7 +403,23 @@ def activate_native_first_world(managed_world_id, *, plan, repository,
     head = readonly.get_head(target.native_world_id)
     if head is None:
         raise WorldGraphBindingError("Native publication has no current head.", status_code=502)
-    native._history(readonly, target.native_world_id, head.head_revision_id, receipt.published_revision_id)
+    # The original signed stages and receipt above must still match. Later
+    # record edits have no snapshot payload and only need an ancestry proof.
+    from apps.live_control_server.integrations.dungeonmind.record_document_source import _database
+    from dungeonmind.infrastructure.postgres.record_lineage import read_retained_record_lineage_if_active
+
+    def allowed(_, space, tip, ancestor):
+        native._authorize(authorize_world, managed_world_id)
+        return (space, tip, ancestor) == (
+            target.native_world_id, head.head_revision_id, receipt.published_revision_id,
+        )
+
+    database = _database(repository)
+    if database is None or read_retained_record_lineage_if_active(
+        database, space_id=target.native_world_id, revision_id=head.head_revision_id,
+        ancestor_revision_id=receipt.published_revision_id, authorize=allowed,
+    ) is None:
+        native._history(readonly, target.native_world_id, head.head_revision_id, receipt.published_revision_id)
     genesis = native._verify_genesis(readonly, plan.source_stage, target.native_world_id, parent.revision_id)
     native._authorize(authorize_world, managed_world_id)
     current, current_revision = _load_binding_snapshot(managed_world_id)
