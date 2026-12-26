@@ -630,3 +630,17 @@ it('opens the inspector with technical details folded', () => {
   expect(screen.getByText(/Provider and runtime events/).closest('details')).not.toHaveAttribute('open')
   expect(screen.queryByText(/could not finalize the writer/)).toBeNull()
 })
+
+it('copies a historical save and its subsequent Undo from the resolved export', () => {
+  const t = trace([])
+  const saved_document = {turn_id:t.turn_id,document_id:'page',title:'River',work_revision_id:'r1',
+    change:{before:null,after:'River · revision 1',undo:{operation_id:'undo',receipt:'discarded'}}}
+  const bundle: exportApi.TraceExport = {schema:'buddy_trace_export_v1',
+    trace:{...t,exchange:{user_text:'Save',assistant_text:'Created',saved_document}},
+    calls:[],prompts:{},historical_passages:[],gaps:[]}
+  const text = buddyTraceText(t,bundle)
+  expect(text).toContain('Created → River · revision 1')
+  expect(text).toContain('Undone before this export.')
+  expect(text).toContain('"work_revision_id": "r1"')
+  expect(buddyTraceText(t)).not.toContain('## Saved document')
+})
