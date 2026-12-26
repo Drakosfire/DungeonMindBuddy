@@ -42,7 +42,7 @@ function InsertionPoint({placement}:{placement:CapturedBuildInsertion}) {
     return {split,left,right,prefix:left.length<parentOffset,suffix:right.length+parentOffset<line.length};
   },[placement]);
   if(!point)return null;
-  return <p role="note" className="surface-insertion-context">
+  return <p role={point.split?"note":undefined} className="surface-insertion-context">
     {point.split?'Saving here will split a word.':'Insert here'}
     <bdi>{point.prefix?'…':''}{point.left}<strong aria-label="insertion point">│</strong>{point.right}{point.suffix?'…':''}</bdi>
     {point.split && 'Use Move to choose another spot.'}
