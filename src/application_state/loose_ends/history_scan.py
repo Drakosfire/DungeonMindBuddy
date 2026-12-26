@@ -274,14 +274,10 @@ def _cached_extraction(cur, key):
     return row["extraction"] if row is not None else None
 
 
-def _extract(cur, world_id, scan, row, *, infer, authorize):
-    from apps.live_control_server.services.loose_end_history_model import EXTRACTION, extraction_recipe
+def extract_recap(cur, cache_key, *, read_lines, infer, authorize):
+    """Share exact, recipe-bound recap observations across discovery and review."""
+    from apps.live_control_server.services.loose_end_history_model import EXTRACTION
 
-    recipe = scan["extraction_recipe"]
-    if recipe != extraction_recipe():
-        raise ApplicationStateConflictError("The historical analysis configuration changed. Start a fresh scan.")
-    ref = RecapReference.model_validate(row["reference"])
-    cache_key = (world_id, ref.work_revision_id, row["included_sha256"], recipe)
     cur.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0)) AS locked",
                 ("loose-end-recap:" + ":".join(map(str, cache_key)),))
     if not cur.fetchone()["locked"]:
@@ -289,7 +285,7 @@ def _extract(cur, world_id, scan, row, *, infer, authorize):
     cached = _cached_extraction(cur, cache_key)
     usage = None
     if cached is None:
-        lines = _source_lines(cur, world_id, row)
+        lines = read_lines()
         if lines:
             observations, usage = infer(RecapObservations, EXTRACTION,
                 {"lines": [{"id": number, "text": text} for number, text in lines.items()]}, authorize=authorize)
@@ -306,10 +302,24 @@ def _extract(cur, world_id, scan, row, *, infer, authorize):
             """, (*cache_key, Jsonb(extraction)))
     else:
         extraction = RecapObservations.model_validate(cached).model_dump(mode="json")
+    return extraction, usage, cached is not None
+
+
+def _extract(cur, world_id, scan, row, *, infer, authorize):
+    from apps.live_control_server.services.loose_end_history_model import extraction_recipe
+
+    recipe = scan["extraction_recipe"]
+    if recipe != extraction_recipe():
+        raise ApplicationStateConflictError("The historical analysis configuration changed. Start a fresh scan.")
+    ref = RecapReference.model_validate(row["reference"])
+    cache_key = (world_id, ref.work_revision_id, row["included_sha256"], recipe)
+    extraction, usage, reused = extract_recap(
+        cur, cache_key, read_lines=lambda: _source_lines(cur, world_id, row), infer=infer, authorize=authorize,
+    )
     cur.execute("""
         UPDATE loose_ends.history_source SET extraction = %s, extraction_usage = %s, reused = %s
         WHERE world_id = %s AND scan_id = %s AND ordinal = %s
-        """, (Jsonb(extraction), Jsonb(usage) if usage is not None else None, cached is not None,
+        """, (Jsonb(extraction), Jsonb(usage) if usage is not None else None, reused,
               world_id, scan["scan_id"], row["ordinal"]))
 
 

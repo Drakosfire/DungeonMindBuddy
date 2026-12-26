@@ -25,7 +25,8 @@ _DIRECT = {
         scene_template scene_template_cancellation""",
     "content": "connected_page_operation work_object work_revision",
     "ingest": "document_revision_work document_support_work statement_proposal_operation",
-    "loose_ends": "thread decision manual_evidence scene_pin history_scan history_source recap_observations conversation_effect",
+    "loose_ends": """thread decision manual_evidence scene_pin history_scan history_source
+        recap_observations conversation_effect recap_setting recap_review recap_decision""",
     "mechanics_revision": "cancellation operation pdf_portrait purge",
     "media": "graph_depiction map_publication",
     "plan_action": "action",

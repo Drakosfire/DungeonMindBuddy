@@ -13,7 +13,7 @@ export type DecisionAction = "track" | "set_aside" | "dismiss" | "close" | "reop
 export type ThreadDetail = {
   thread: Thread;
   history: Array<{
-    version: number; action: DecisionAction | "create" | "edit" | "attach_evidence" | "split" | "split_from" | "merge" | "merge_into";
+    version: number; action: DecisionAction | "create" | "edit" | "attach_evidence" | "split" | "split_from" | "merge" | "merge_into" | "recap_review";
     previous_status: ThreadStatus | null; status: ThreadStatus; reason: string; related_thread_id: string | null; decided_at: string;
   }>;
   manual_evidence: Array<{ evidence_id: string; source_label: string; excerpt: string }>;
