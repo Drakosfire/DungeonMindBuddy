@@ -2238,7 +2238,7 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
     assert page_text(tmp_path, chat.doc) == source
 
 
-@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify"])
+@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "adventure", "build_collision"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     from hashlib import sha256
     from tests.test_plan_jev_harness import _build_placement_reply
@@ -2268,6 +2268,20 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         conversation_baseline=dict(expected_active_conversation_id=None, expected_pointer_revision=0, observed_reply_id=None),
         graph_selection=None, graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
                                                 focus=dict(kind="none", campaign_id=None, session_id=None)))
+    if mode in ("adventure", "build_collision"):
+        from application_state.content import service
+        plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+        plan_key = str(plan.work_object_id)
+        adventure = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Encounters\n\n"
+                     "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+        service.commit_plan(plan_key, adventure, expected_world_id=WORLD, expected_revision=plan.object_revision)
+        if mode == "adventure":
+            payload["message"] = "Use this as inspiration and add an encounter card at the end of Encounters in the Mirathorn adventure."
+            chat.edit.update(destination="adventure", position="card1", card_title="Bird", section_id=None,
+                             operation="insert_card")
+        else:
+            payload["message"] = "Add this to Encounters on the Mirathorn Build page."
+            chat.edit.update(destination="build", position="", card_title="")
     if mode == "unknown_title":
         payload["message"] = "Use this selection to add another encounter to my prep."
     if mode == "clarify":
@@ -2311,7 +2325,20 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         assert outcomes[0]["assistant_text"].startswith("Select the passage again")
         assert not outcomes[0].get("user_question")
         assert not outcomes[0].get("saved_document")
-    if mode == "selection":
+    if mode in ("adventure", "build_collision"):
+        assert chat.input["selected_source"] == "Alpha."
+        assert "Private other paragraph" not in str(chat.input)
+        assert chat.calls.count(("writer",)) == 1
+        if mode == "adventure":
+            assert chat.read().markdown == target
+            assert "Alpha appears." in service.snapshot_plan(plan_key).markdown
+            assert outcomes[0]["saved_document"]["document_id"] == plan_key
+        else:
+            assert service.snapshot_plan(plan_key).markdown == adventure
+            assert "Alpha appears." in chat.read().markdown
+        chat.undo(outcomes[0])
+        assert service.snapshot_plan(plan_key).markdown == adventure and chat.read().markdown == target
+    elif mode == "selection":
         assert chat.input["selected_source"] == "Alpha."
         assert "Private other paragraph" not in str(chat.input)
         assert chat.read().markdown == target.replace("Fog.", "Fog.\n\nAlpha appears.")
@@ -2421,3 +2448,66 @@ def test_scene_document_journal(chat, monkeypatch, mode):
         assert again["document_reversal"]["original"] == saved["turn_id"]
     assert read() == start and chat.read().markdown == OLD
     assert all(row["saved_document"]["change"]["undo"] for row in library.read_active_messages(WORLD)["messages"][:2])
+
+
+@pytest.mark.parametrize("title", ["Mirathorn", "Harbor Prep"])
+def test_adventure_card_writer(chat, title):
+    from application_state.content import service
+    plan = service.create_world_plan(title=title, world_id=WORLD)
+    key = str(plan.work_object_id)
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+    service.commit_plan(key, start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="adventure", position="card1", card_title="Bird", target="named",
+                     title=title, operation="insert_card", first_id=None, last_id=None, replacement="A gull calls.")
+    saved = chat.post("build", f"Add a bird encounter card to the end of Coast in the {title} Adventure.")
+    assert saved.get("saved_document"), saved["assistant_text"]
+    assert "scene:gate" not in str(chat.input) and key not in str(chat.input)
+    inserted = service.snapshot_plan(key).markdown
+    assert inserted.startswith(start) and "A gull calls." in inserted
+    chat.edit.update(operation="move_card_before", position="card2", target="previous", card_title="", replacement="")
+    moved = chat.post("workspace", "Move that above the first encounter.", previous=saved)
+    assert moved.get("saved_document"), moved["assistant_text"]
+    assert chat.input["adventure"]["previous_card"] == "card3"
+    current = service.snapshot_plan(key).markdown
+    assert current.index("A gull calls.") < current.index("### Gate")
+    chat.undo(moved)
+    assert service.snapshot_plan(key).markdown == inserted
+    chat.undo(saved)
+    assert service.snapshot_plan(key).markdown == start and chat.read().markdown == OLD
+
+
+
+def test_named_adventure_after_build_save(chat):
+    from application_state.content import service
+    plan = service.create_world_plan(title="Harbor", world_id=WORLD)
+    key = str(plan.work_object_id)
+    service.commit_plan(key, "<!-- dmb-playable-element:v2 kind=beat id=beat:bay beat_kind=spine -->\n## Bay",
+                        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
+    first = chat.post("plan", "Replace dusk with dawn in Mirathorn.")
+    assert first["saved_document"]["document_id"] == str(chat.doc)
+    before = chat.read()
+    chat.edit = dict(destination="adventure", position="card1", card_title="Fog", target="named",
+                     title="Harbor", operation="insert_card", first_id=None, last_id=None, replacement="Mist rolls in.")
+    saved = chat.post("workspace", "Add a Fog card at the end of Bay in the Harbor adventure.", previous=first)
+    assert saved["saved_document"]["document_id"] == key and chat.read() == before
+    assert "document" not in chat.input
+
+
+def test_build_edit_with_composed_adventure(chat):
+    from application_state.content import service
+    from tests.application_state.test_authored_pages_postgres import _presentation, PLAN_PRESENTATION_MARKDOWN
+    plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+    key = str(plan.work_object_id)
+    service.commit_plan(key, PLAN_PRESENTATION_MARKDOWN, page_presentation=_presentation(PLAN_PRESENTATION_MARKDOWN),
+                        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    before = service.snapshot_plan(key)
+    chat.vote = "edit_document"
+    chat.edit = dict(destination="build", position="", card_title="", target="named", title="Mirathorn",
+                     operation="replace", original="dusk", replacement="dawn")
+    saved = chat.post("workspace", "Replace dusk with dawn on the Mirathorn Build page.")
+    assert saved["saved_document"]["document_id"] == str(chat.doc)
+    assert service.snapshot_plan(key) == before and chat.input["adventure"]["cards"] == {}
