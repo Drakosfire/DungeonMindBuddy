@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from application_state.content import page_presentation as presentation
 from application_state.content.document_outline import DocumentOutline
-from application_state.content.markdown_source_blocks import source_block_spans
+from application_state.content.markdown_source_blocks import placement_spans
 
 
 class PatchFields(BaseModel):
@@ -105,7 +105,7 @@ class SectionInsert(Patch):
         # any headings. The first following block must retain its boundary.
         prefix = presentation.leading_yaml(updated)
         base = len(prefix.encode())
-        roots = {base + start for start, _ in source_block_spans(updated[len(prefix):])}
+        roots = {base + start for start, _ in placement_spans(updated[len(prefix):])}
         if at_byte + len(gap) not in roots:
             raise ValueError("An existing block absorbed the insertion")
         if right.strip():

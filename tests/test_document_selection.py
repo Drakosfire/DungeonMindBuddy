@@ -137,3 +137,31 @@ def test_move_previous_before_preserves_parent_identity():
     change = InsertedBlocks.identify(DocumentOutline.capture(uuid4(), 2, text), prior, text)
     with pytest.raises(ValueError, match="hierarchy"):
         change.move_before(text, "section2")
+
+
+@pytest.mark.parametrize("marker", ["-", "*", "1."])
+@pytest.mark.parametrize("edge", ["section_start", "section_end"])
+def test_section_boundary_list_siblings(marker, edge):
+    from uuid import uuid4
+    from application_state.agent_conversation.document_patch import SectionInsert
+    from application_state.content.document_outline import DocumentOutline
+    from application_state.content.markdown_source_blocks import placement_spans, source_block_spans
+    first = "## Côte\n\n"
+    old = marker + " Gull\n   - Nest\n\n"
+    new = marker + " **Clue**\n\n"
+    last = "## Notes\n\nKeep."
+    body = first + old + last
+    outline = DocumentOutline.capture(uuid4(), 1, body)
+    patch = SectionInsert(target="named", title="Night", operation=edge, replacement=new.strip(),
+                          original="", section_id="section1", outline=outline)
+    updated, _ = patch.apply(body, None)
+    parts = [first, new, old, last] if edge == "section_start" else [first, old, new, last]
+    assert updated == "".join(parts)
+    assert [updated.encode()[a:b].decode() for a,b in placement_spans(updated)] == parts[:-1] + ["## Notes\n\n", "Keep."]
+    assert len(source_block_spans(updated)) == 4
+
+
+@pytest.mark.parametrize("block", ["::: note\n\n- A\n- B\n\n:::", "- A\n  - B", "```\n- A\n- B\n```"])
+def test_section_boundary_never_splits_protected_items(block):
+    from application_state.content.markdown_source_blocks import placement_spans
+    assert placement_spans(block) == ((0, len(block.encode())),)

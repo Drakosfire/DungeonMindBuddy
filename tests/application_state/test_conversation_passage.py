@@ -2765,3 +2765,25 @@ def test_location_answer_without_model_label(chat, mode):
     else:
         assert "Name the parent heading" in prompt
     assert not result.get("saved_document") and chat.read().markdown == source
+
+
+def test_section_boundary_list_receipt(chat):
+    source = "## Coast\n\n### First\n\n- Gull\n- Tide\n\n## Notes\n\nKeep."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section2",
+                     first_id=None, last_id=None, replacement="\n- **Clue**")
+    saved = chat.post("build", "Add a clue at the end of First in Mirathorn.")
+    assert saved.get("saved_document"), saved["assistant_text"]
+    inserted = source.replace("## Notes", "- **Clue**\n\n## Notes")
+    assert chat.read().markdown == inserted
+    location = chat.location(saved)
+    assert (location["start_line"], location["end_line"]) == (8, 8)
+    chat.edit.update(target="previous", operation="move_previous_before", section_id="section2", replacement="")
+    moved = chat.post("workspace", "Move that above First.", previous=saved)
+    assert moved.get("saved_document"), moved["assistant_text"]
+    assert chat.read().markdown == source.replace("### First", "- **Clue**\n\n### First")
+    chat.undo(moved)
+    assert chat.read().markdown == inserted
+    chat.undo(saved)
+    assert chat.read().markdown == source

@@ -11,6 +11,27 @@ def source_block_spans(text: str) -> tuple[tuple[int, int], ...]:
     return _partition(text)[0]
 
 
+def placement_spans(text: str) -> tuple[tuple[int, int], ...]:
+    """Root blocks and whole sibling list items, only for editing and moves.
+
+    Markdown merges adjacent lists of the same kind even across a blank
+    line. A direct child of a root list still starts an independent item.
+    Leave nested items, callouts and source citation blocks intact.
+    """
+    protected = set()
+    spans, offsets, tokens = _partition(text, protected_lines=protected)
+    if not spans:
+        return ()
+    starts = {a for a, _ in spans}
+    for token in tokens:
+        if token.type == "list_item_open" and token.level == 1 and token.map:
+            line = token.map[0]
+            if line not in protected:
+                starts.add(offsets[line])
+    boundaries = sorted(starts) + [spans[-1][1]]
+    return tuple(zip(boundaries, boundaries[1:]))
+
+
 def _partition(text, *, protected_lines=None):
     if not isinstance(text, str):
         raise ValueError("Authored body must be exact text")

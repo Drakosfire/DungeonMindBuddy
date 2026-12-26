@@ -3,14 +3,14 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from application_state.content.document_outline import DocumentOutline
-from application_state.content.markdown_source_blocks import source_block_spans
+from application_state.content.markdown_source_blocks import placement_spans
 from application_state.content.page_presentation import leading_yaml
 
 
 def _roots(markdown):
     prefix = leading_yaml(markdown)
     base = len(prefix.encode())
-    return {base + start for start, _ in source_block_spans(markdown[len(prefix):])}
+    return {base + start for start, _ in placement_spans(markdown[len(prefix):])}
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,7 @@ class InsertedBlocks:
         def blocks(text):
             body = text[len(leading_yaml(text)):]
             encoded = body.encode()
-            return [encoded[a:b] for a, b in source_block_spans(body)]
+            return [encoded[a:b] for a, b in placement_spans(body)]
 
         ends = sorted(_roots(markdown) | {len(raw)})
         ordered = [(a, raw[a:b]) for a, b in zip(ends, ends[1:])]
