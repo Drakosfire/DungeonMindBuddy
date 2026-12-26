@@ -3,8 +3,11 @@
 from uuid import uuid4
 
 import psycopg
+from psycopg.rows import dict_row
 
 from application_state.content import pages
+from application_state.loose_ends.opportunities import assemble_inputs
+from application_state.unit_of_work import checked_unit_of_work
 from application_state.loose_ends.history_scan_types import HistoricalAnalysis, HistoricalLinkReview, RecapObservations
 from apps.live_control_server.routes import loose_ends
 from tests.application_state.test_loose_end_history_scope_http import _save
@@ -276,7 +279,7 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
             ]), {}
         if schema is HistoricalAnalysis:
             return HistoricalAnalysis(findings=[
-                {"title": title, "status": "uncertain" if n == 1 else "conflict",
+                {"title": f"Possibly contradictory reports about {title}", "status": "uncertain" if n == 1 else "conflict",
                  "explanation": "Check the paired accounts.", "onset": [f"1.{n}"], "developments": [f"2.{n}"]}
                 for n, (title, _, _) in enumerate(descriptions, 1)
             ]), {}
@@ -285,14 +288,18 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
         assert {item["id"] for item in packet["observations"]} == {
             f"{source}.{line}" for source in (1, 2) for line in (1, 2, 3)
         }
-        return HistoricalLinkReview(decisions=[
-            {"finding": n, "supported": True, "comparison": {
-                "first": {"observation": f"1.{n}", "claim": earlier[n - 1]},
-                "second": {"observation": f"2.{n}" if len(checked) > 1 else f"1.{n}", "claim": later[n - 1]},
-                "relation": relation, "explanation": explanation,
-            }}
-            for n, (_, relation, explanation) in enumerate(descriptions, 1)
-        ]), {}
+        decisions = []
+        for n, (title, relation, explanation) in enumerate(descriptions, 1):
+            first = {"observation": f"1.{n}", "claim": earlier[n - 1]}
+            second = {"observation": f"2.{n}", "claim": later[n - 1]}
+            if len(checked) == 1:
+                second["observation"] = first["observation"]
+            elif n == 3:
+                first, second = second, first
+            decisions.append({"finding": n, "supported": True, "comparison": {
+                "subject": title, "first": first, "second": second, "relation": relation, "explanation": explanation,
+            }})
+        return HistoricalLinkReview(decisions=decisions), {}
 
     monkeypatch.setattr(loose_ends, "infer_history", infer)
     scope = {"campaigns": [{"campaign_id": "coast", "first_session": 1, "last_session": 2}]}
@@ -310,11 +317,18 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
     assert done.status_code == 200, done.text
     findings = done.json()["findings"]
     assert [finding["status"] for finding in findings] == ["conflict", "uncertain", "uncertain"]
-    for index, (finding, (_, relation, explanation)) in enumerate(zip(findings, descriptions)):
+    for index, (finding, (title, relation, explanation)) in enumerate(zip(findings, descriptions)):
         comparison = finding["comparison"]
+        assert finding["title"] == title
         assert comparison["relation"] == relation
         assert finding["explanation"] == explanation
-        assert [line["excerpt"] for line in comparison["first"]["evidence"]] == [earlier[index]]
-        assert [line["excerpt"] for line in comparison["second"]["evidence"]] == [later[index]]
+        exact_claims = {account["claim"]: account["evidence"][0]["excerpt"]
+                        for account in (comparison["first"], comparison["second"])}
+        assert exact_claims == {earlier[index]: earlier[index], later[index]: later[index]}
+    with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+        packet, *_ = assemble_inputs(cur, world, "Find the passage gate at dawn", None, "", ["passage gate"])
+        gate, = [item for item in packet["related_historical_findings"] if item.get("comparison", {}).get("relation") == "compatible"]
+        assert gate == {"status": "uncertain", "onset": ["1.3"], "developments": ["2.3"],
+                        "comparison": {"relation": "compatible", "accounts": ["2.3", "1.3"]}}
     assert client.get(HISTORY + "/latest", headers=OWNER).json() == done.json()
     assert client.get(WORLD, headers=OWNER).json() == []

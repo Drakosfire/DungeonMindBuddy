@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from .history_scope import CampaignRange, HistoryScope, MissingRange, RecapReference
-from .types import LedgerInput, Note
+from .types import LedgerInput, Note, Title
 
 OccurrenceKind = Literal[
     "commitment", "unsettled_event", "planned", "skipped", "progress", "fulfilled", "cancelled",
@@ -56,6 +56,7 @@ class AccountClaim(LedgerInput):
 
 
 class AccountComparison(LedgerInput):
+    subject: Title
     first: AccountClaim
     second: AccountClaim
     relation: AccountRelation

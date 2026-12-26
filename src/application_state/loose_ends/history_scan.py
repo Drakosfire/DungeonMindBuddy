@@ -394,11 +394,13 @@ def _reviewed_analysis(analysis, indexed, decisions):
         finding = ReviewedCandidate(**selection.model_dump(), comparison=comparison)
         if comparison is not None:
             finding = finding.model_copy(update={
+                "title": comparison.subject,
                 "status": "conflict" if comparison.relation == "incompatible" else "uncertain",
                 "explanation": comparison.explanation,
             })
         elif finding.status == "conflict":
             finding = finding.model_copy(update={
+                "title": indexed[finding.onset[0]][1].statement,
                 "status": "uncertain",
                 "explanation": "The cited observations do not establish two incompatible accounts of the same fact.",
             })

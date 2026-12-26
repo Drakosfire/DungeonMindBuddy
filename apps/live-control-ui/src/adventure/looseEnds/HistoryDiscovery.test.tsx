@@ -57,7 +57,11 @@ it("clears the cutoff quotation and provisional evidence after a denied step", a
   expect(onScanFailed).toHaveBeenCalledOnce();
 });
 
-it("attributes the two compared claims to their own exact passages", async () => {
+it.each([
+  ["incompatible", "conflict", "Conflicting accounts"],
+  ["unresolved", "uncertain", "Possible conflict"],
+  ["compatible", "uncertain", "Compatible accounts"],
+] as const)("attributes %s accounts to their own exact passages", async (relation, status, label) => {
   const early = {campaign_id: "coast", session: 1, document_id: "archive", work_revision_id: "older",
     revision_n: 1, title: "Guard ledger", line: 3, excerpt: "The recorded bell was silent."};
   const later = {...early, session: 2, document_id: "letters", work_revision_id: "later", title: "Wharf diary",
@@ -67,17 +71,18 @@ it("attributes the two compared claims to their own exact passages", async () =>
     scope: {campaigns: [], excluded_final_recaps: 0, boundary: null},
     progress: {read: 2, total: 2, reused: 0, next_source: null, preview: null},
     findings: [{
-      title: "The bell at noon", status: "conflict",
+      title: "The bell at noon", status,
       explanation: "The two accounts disagree about the same bell and hour.",
       evidence: [early], later_evidence: [later],
       comparison: {
-        relation: "incompatible", first: {claim: "The guard reported silence.", evidence: [early]},
+        relation, first: {claim: "The guard reported silence.", evidence: [early]},
         second: {claim: "The diarist reported ringing.", evidence: [later]},
       },
     }],
   });
   render(<HistoryDiscovery worldId="demo" active />);
   const accounts = await screen.findByRole("region", {name: "Compared accounts"});
+  expect(screen.getByText(label)).toBeInTheDocument();
   expect(accounts).toHaveTextContent("The guard reported silence.");
   expect(accounts).toHaveTextContent("The diarist reported ringing.");
   const first = screen.getByText("First account · 1").closest("details");

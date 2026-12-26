@@ -10,6 +10,10 @@ const statuses: Record<HistoricalFinding["status"], string> = {
   conflict: "Conflicting accounts", uncertain: "Uncertain",
 };
 
+const comparisonLabels = {
+  incompatible: "Conflicting accounts", unresolved: "Possible conflict", compatible: "Compatible accounts",
+};
+
 function Evidence({ label, items }: { label: string; items: HistoricalEvidence[] }) {
   if (!items.length) return null;
   return <details>
@@ -145,7 +149,7 @@ export function HistoryDiscovery({ worldId, active, reviewed, onScanFailed }: {
           items.filter(item => !compared.has(item.work_revision_id + ":" + item.line));
         return <article className="loose-ends-finding" key={index}>
           <h5>{finding.title}</h5>
-          <p className="loose-ends-secondary">{statuses[finding.status]}</p>
+          <p className="loose-ends-secondary">{comparison ? comparisonLabels[comparison.relation] : statuses[finding.status]}</p>
           <p>{finding.explanation}</p>
           {comparison && <section aria-label="Compared accounts">
             <p>{comparison.first.claim}</p>

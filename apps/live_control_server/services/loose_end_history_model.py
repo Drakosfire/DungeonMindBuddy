@@ -92,7 +92,8 @@ null. Keep a real payoff even when another proposed passage is unrelated.
 For a supported or repaired finding with proposed status conflict or uncertain,
 return a comparison when two accounts describe a specific disputed or apparently
 disputed fact. Use two distinct observation IDs from the retained finding. Give
-each account's attributed claim in a sentence. Explain exactly what differs and
+each account's attributed claim in a sentence and supply a neutral subject
+heading that does not assume a contradiction. Explain exactly what differs and
 what establishes the same subject, event and point in time, or what link is
 missing. Mark incompatible only if the referent and relevant conditions are
 established and the two claims cannot both hold. Mark unresolved when possible
