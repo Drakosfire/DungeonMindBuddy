@@ -386,6 +386,35 @@ difference between recorded events and proposed material. Treat the cursor
 boundary separately from the writer. Do not silently relocate a requested
 insertion. This result does not grade placement history or document edits.
 
+### Insertion guidance after the Action
+
+[OverMind #412](https://github.com/Drakosfire/DungeonOverMind/pull/412)
+at `d49c7060`, receipt `8f1eef6222cdf6bca99b77dc`. In #9198 the selected
+insertion still included the generic World discussion paragraph from
+`response_prompt.py:294`, including instructions to supply a visible cue
+and player choice. Both requests also carried the Build review component.
+The contrast replaced just the discussion paragraph with instructions for
+the selected insertion, local chronology and conditional risks. The full
+draft, placement and all other request bytes stayed unchanged. Only two
+new writer calls ran. Four controls came from #411.
+
+| Target | Seconds | Input / output tokens | List estimate USD | Blind order, best first |
+| --- | ---: | ---: | ---: | --- |
+| Append | 2.071 | 3,292 / 199 | 0.0004287 | Serving, revised, #9198 |
+| Cursor | 2.557 | 3,446 / 401 | 0.0005451 | Revised, serving, #9198 |
+
+Two fresh blinded reviewers saw opposite orders and agreed on both rankings.
+The revised append gave practical advice but moved possible awareness from
+one actor to another without support. The revised cursor warning respected
+the local scene and gave a conditional risk. Both were single proposals.
+Reapplying the two outputs in memory preserved the page prefix on append
+and split the word at the original cursor. No campaign mutation occurred.
+
+Keep the #9198 hold. The revised prompt lost to serving on append. This
+single observation per position cannot isolate the effect of one sentence
+or establish a latency trend. Keep attribution and editor placement as
+separate acceptance checks. No release or routing credit.
+
 ### Row 17 · Fresh World and legacy Index
 
 At `7ed99ff35fc`, validate fresh World requests with null primary work,
