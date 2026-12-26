@@ -2,7 +2,7 @@ import {observeDocumentReceipt} from "./documentReceipt";
 import { observeGraphReceipt } from "../graphReceipt";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationGraphWriteReceipt, SavedDocumentLink, SavedPassageLink } from "../api/types";
-import { undoSavedAction } from "../api/conversationLibraryApi";
+import { readActiveConversationMessages, undoSavedAction } from "../api/conversationLibraryApi";
 import "./SavedAction.css";
 
 interface Props {
@@ -35,7 +35,28 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
     busy.current = true;
     setState("checking");
     try {
-      await undoSavedAction(world, conversation, turn);
+      try {
+        await undoSavedAction(world, conversation, turn);
+      } catch (error) {
+        const status = (error as {status?: number})?.status;
+        if (status && [401, 403, 404, 409].includes(status)) throw error;
+        // An interrupted acknowledgement may follow a committed write. Only
+        // read history automatically. Another POST requires a user gesture.
+        const history = await readActiveConversationMessages(world, undefined, AbortSignal.timeout(8000));
+        const row = history.messages.find(item => item.turn_id === turn);
+        if (history.world_id !== world || history.conversation_id !== conversation ||
+            row?.status !== "completed") throw error;
+        const receipt = graph ? row.graph_write_receipt : passage ? row.saved_passage : row.saved_document;
+        const sameTarget = graph
+          ? row.graph_write_receipt?.node_id === graph.node_id &&
+            row.graph_write_receipt.assertion_id === graph.assertion_id &&
+            row.graph_write_receipt.additional_assertion_id === graph.additional_assertion_id
+          : passage ? row.saved_passage?.document_id === documentId
+          : row.saved_document?.document_id === documentId &&
+            row.saved_document?.work_revision_id === documentLink?.work_revision_id;
+        if (!sameTarget || !receipt?.change?.undo || receipt.change.before !== change.before ||
+            receipt.change.after !== change.after) throw error;
+      }
       // Navigation can unmount the receipt while Undo is being committed.
       if (graph) observeGraphReceipt(world, turn, true);
       if (documentId) observeDocumentReceipt({world, documentId, turn, undone:true});
