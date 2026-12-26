@@ -6,6 +6,7 @@ import pytest
 
 from apps.live_control_server.integrations.dungeonmind import native_document_support as documents
 from apps.live_control_server.services import record_statement_read as reader
+from tests.test_guest_build_access import guests as guests
 from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_record_statement_write import CONFIRM, _packet, converted as converted
 from tests.test_source_statements import GM, extension_client
@@ -410,3 +411,71 @@ def test_plan_refuses_changed_selected_statement_authority(converted, monkeypatc
         monkeypatch.setattr(reader.RecordStatements, "check_release", revoked)
     with pytest.raises(ValueError):
         selected(lane, ctx)
+
+
+@pytest.mark.parametrize("converted", ["saved"], indirect=True)
+@pytest.mark.parametrize("revoke", [False, True])
+def test_plan_authored_statement_rechecks_guest_after_assertions_with_session_locked(
+    converted, guests, application_state_dsn, monkeypatch, revoke,
+):
+    from types import SimpleNamespace
+    from uuid import UUID
+    from application_state.agent_conversation.native_plan_assertions import NativeAuthoredTargetV1
+    from application_state.engine import connect
+    from apps.live_control_server.services import guest_build_access, native_graph_reads
+    from apps.live_control_server.services.hosted_native_graph_access import HostedGuestGraphPrincipal
+    from tests.test_surface_native_authored_references import human_grant, references
+
+    lane, source, _, _ = converted
+    _, ctx = _prepared_plan_statement(converted, monkeypatch, scope="world")
+    (_, _, world), _ = guests[0]
+    session_id = str(UUID(world.removeprefix("guest-")))
+    request = SimpleNamespace(state=SimpleNamespace(guest_build_world=world, guest_build_session=session_id))
+    principal = HostedGuestGraphPrincipal(subject="hosted_guest", role="gm", auth_method="hosted_guest",
+        managed_world_id=world, session_id=session_id, request=request)
+    owner = dict(managed_world_id=world, native_world_id=lane.world.world_id, binding_version=1)
+    monkeypatch.setattr(reader.native, "binding", lambda _: owner.copy())
+    # Build a human target from the actual catalog. Guest World IDs are
+    # distinct from the native space. No second search is authorized here.
+    node = lane.ids["B"]
+    revision = ctx.query.authority.revision_id
+    matches, assertions, gaps, _ = native_graph_reads._entity_catalog(
+        (node,), ctx.pinned, space=lane.world.world_id, revision_id=revision, scope_mode="world", campaign_id=None,
+        read_entity=lambda rev, key, pinned: native_graph_reads.EntityReadService().get_complete_entity(pinned[0], key),
+        prefetch_entities=lambda *_: None, assertion_digest=native_graph_reads._wire_assertion_digest,
+    )
+    target = NativeAuthoredTargetV1(
+        node_id=node, selection_revision_id=revision, matches=matches, assertion_matches=assertions,
+        status="partial" if gaps else "complete", gap_codes=tuple(gaps),
+    )
+    assert target.matches and target.assertion_matches
+    authority = ctx.query.authority.model_copy(update={"managed_world_id": world})
+    query = ctx.query.model_copy(update={"authority": authority, "authored_targets": (target,)})
+    binding = SimpleNamespace(**owner)
+    ctx = replace(ctx, query=query, binding=binding, resolve_binding=lambda _: binding)
+    grant = human_grant(ctx, references(lane))
+    read = native_graph_reads._read_assertions
+    checked = []
+
+    def after_statements(*args, **options):
+        result = read(*args, **options)
+        checked.append(True)
+        if revoke:
+            lane.repo.withdraw_native_source(space_id=lane.world.world_id, source_artifact_id=source.source_artifact_id,
+                                             source_revision_id=source.source_revision_id)
+        return result
+
+    monkeypatch.setattr(native_graph_reads, "_read_assertions", after_statements)
+    monkeypatch.setattr(guest_build_access, "require_guest_build_world",
+                        lambda *_: pytest.fail("guest read would relock the session"))
+    with connect(application_state_dsn) as conn:
+        row = conn.execute("SELECT 1 FROM application_state.index_graph_sessions WHERE session_id=%s FOR UPDATE",
+                           (session_id,)).fetchone()
+        assert row
+        if revoke:
+            with pytest.raises(ValueError, match="Selected statement access unavailable"):
+                native_graph_reads.read_authored_reference(ctx, grant, principal)
+        else:
+            support = native_graph_reads.read_authored_reference(ctx, grant, principal)
+            assert support.statement_reads and support.assertion_reads
+    assert checked == [True]

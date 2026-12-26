@@ -53,9 +53,9 @@ def _project(pin, principal, revision, projection_input=None):
     )
 
 
-def _options(bound, pin, principal, record_id, projection_input=None):
+def _options(bound, pin, principal, record_id, projection_input=None, *, require_access=None):
     def authorize(connection, space, revision, selected):
-        require_explorer_access(principal, pin.managed_world_id)
+        (require_access or require_explorer_access)(principal, pin.managed_world_id)
         if native.binding(pin.managed_world_id) != bound:
             raise InspectionUnavailable("native_inspection_binding_changed")
         return (space, revision, selected) == (

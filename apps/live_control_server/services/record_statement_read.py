@@ -10,14 +10,15 @@ from application_state.errors import ApplicationStateError
 from ..integrations.dungeonmind import native_registry_source as native
 from ..models.native_graph_inspection import InspectionPin
 from . import source_statements as service
-from .hosted_native_graph_access import require_explorer_access
+from .hosted_native_graph_access import HostedGuestGraphPrincipal, require_explorer_access, require_guest_read_access
 from .native_graph_record_assertion import _options
 
 
 class RecordStatements:
     """Keep one authorization scope across independently opened evidence views."""
 
-    def __init__(self, repo, bound, principal, pin):
+    def __init__(self, repo, bound, principal, pin, *, require_access=require_explorer_access):
+        self.require_access = require_access
         self.repo = repo
         self.bound = bound
         self.principal = principal
@@ -41,7 +42,7 @@ class RecordStatements:
     @contextmanager
     def open_object(self, key, *, revision=None):
         pin = self.pin if revision is None else self.pin.model_copy(update={"revision_id": revision})
-        options = _options(self.bound, pin, self.principal, key)
+        options = _options(self.bound, pin, self.principal, key, require_access=self.require_access)
         options["source_projection"] = self._sources
         with open_record_object_if_active(
             self.repo.record_database, entity_id=key, expand_related=False, **options
@@ -66,7 +67,7 @@ class RecordStatements:
             yield selected
 
     def allowed(self):
-        require_explorer_access(self.principal, self.pin.managed_world_id)
+        self.require_access(self.principal, self.pin.managed_world_id)
         return native.binding(self.pin.managed_world_id) == self.bound
 
     def _remember(self, access, evidence_id, *, reader=None):
@@ -156,7 +157,10 @@ def plan_selection(context, match, principal, open_passage):
         world, space, pin.binding_version,
     ):
         raise ValueError("Statement binding differs from selected query")
-    records = RecordStatements(repo, bound, principal, pin)
+    # The authored read can already hold the guest session row for update.
+    # Revalidate the session without taking a second lock on that same row.
+    require_access = require_guest_read_access if isinstance(principal, HostedGuestGraphPrincipal) else require_explorer_access
+    records = RecordStatements(repo, bound, principal, pin, require_access=require_access)
     with records.open_object(match.statement_id) as selected:
         if selected is None:
             return None

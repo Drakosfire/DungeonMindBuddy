@@ -874,15 +874,18 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
         raise ValueError('Authored object was not requested by this native context')
     if context.resolve_binding(query.authority.managed_world_id) != context.binding:
         raise ValueError('Native query binding changed before authored read')
+    releases = []
     statement_reads, unavailable_statements = _read_statements(context,
         tuple(match.statement_id for match in target.matches), matches=target.matches, principal=principal,
-        reserve_transfer=reserve_transfer)
+        reserve_transfer=reserve_transfer, deferred=releases)
     assertion_reads, unavailable_assertions = _read_assertions(context,
         tuple(match.assertion_id for match in target.assertion_matches),
         matches=target.assertion_matches, historical_view=historical_view, reserve_transfer=reserve_transfer)
     if context.resolve_binding(query.authority.managed_world_id) != context.binding:
         raise ValueError('Native query binding changed during authored read')
     require_guest_read_access(principal, query.authority.managed_world_id)
+    # Assertions can change source authority after statement materialization.
+    _release_statements(releases)
     return AuthoredSupport(query_sha256=query.sha256, node_id=target.node_id,
         statement_reads=statement_reads, assertion_reads=assertion_reads,
         unavailable_statement_ids=unavailable_statements,
@@ -890,14 +893,33 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
         status='partial' if target.status != 'complete' or unavailable_statements or unavailable_assertions else 'complete')
 
 
-def _read_statements(context, identities, *, principal, matches=None, measure_detail=nullcontext, reserve_transfer=None):
+def _release_statements(releases):
     from dungeonmind.domain.errors import DungeonMindError
     from application_state.errors import ApplicationStateError
 
     try:
-        return _selected_statements(context, identities, principal, matches, measure_detail, reserve_transfer)
+        for records in releases:
+            records.check_release()
     except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
         raise ValueError("Selected statement access unavailable") from exc
+
+
+def _read_statements(context, identities, *, principal, matches=None, measure_detail=nullcontext,
+                     reserve_transfer=None, deferred=None):
+    from dungeonmind.domain.errors import DungeonMindError
+    from application_state.errors import ApplicationStateError
+
+    try:
+        reads, unavailable, releases = _selected_statements(
+            context, identities, principal, matches, measure_detail, reserve_transfer,
+        )
+    except (ApplicationStateError, PermissionError, DungeonMindError) as exc:
+        raise ValueError("Selected statement access unavailable") from exc
+    if deferred is not None:
+        deferred.extend(releases)
+    else:
+        _release_statements(releases)
+    return reads, unavailable
 
 
 def _selected_statements(context, identities, principal, matches, measure_detail, reserve_transfer):
@@ -933,9 +955,7 @@ def _selected_statements(context, identities, principal, matches, measure_detail
             reads.append(read)
         except statements.StatementUnavailableError:
             unavailable.append(identity)
-    for records in releases:
-        records.check_release()
-    return tuple(reads), tuple(unavailable)
+    return tuple(reads), tuple(unavailable), releases
 
 
 def _bounded_assertion_passages(access, support_ids, measure_detail, *, reserve_transfer=None):
