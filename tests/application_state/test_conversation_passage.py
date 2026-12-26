@@ -112,6 +112,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
         if kwargs.get("name") == "edit_document":
             if "chat_drafts" in state or "play_fields" in state:
                 scenario.offered = state.get("play_fields", state.get("chat_drafts"))
+                scenario.draft_choices = set(state.get("chat_drafts", {}))
                 return validate(dict(destination=scenario.destination))[0]
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
@@ -3122,6 +3123,7 @@ def test_play_field_edit(chat, field, mode):
     second = chat.post("play" if mode=="competing" else "workspace", REQUESTS[field][1], previous=first)
     if mode == "competing":
         assert chat.offered == {"current_play":field, "previous_play":field}
+        assert chat.draft_choices == {"answer1_draft1", "answer1_draft2"}
         assert drafts.open_conversation_draft(**scope) == untouched
         with unit_of_work() as conn:
             assert sibling.read(conn) == protected
