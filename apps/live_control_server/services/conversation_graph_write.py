@@ -283,8 +283,22 @@ def committed_reply(result, tool):
             return HiddenCommit("The object was committed. It isn't visible in the current Graph view.")
         return CommittedGraphWrite(f'Saved in Graph — {node["name"]}.',
             ConversationGraphWriteReceipt(node_id=node_id, assertion_id=None))
+    connection = result.get("connection")
+    if tool == pi_graph_connect.CONNECT.key and isinstance(connection, explorer.AdmittedGraphConnection):
+        fact = " → ".join((connection.source_name, connection.predicate, connection.target_name))
+        return CommittedGraphWrite(
+            f"Saved in Graph — {fact}.",
+            ConversationGraphWriteReceipt(node_id=connection.source_id,
+                assertion_id=connection.assertion_id, change=VerifiedChange(before=None, after=fact)))
     assertion = result.get("assertion_id")
     atomic = tool == "graph_create_and_connect"
+    connected = result.get("connected_creation")
+    if atomic and isinstance(connected, explorer.AdmittedGraphConnectedCreation):
+        fact = " → ".join((connected.source_name, connected.predicate, connected.target_name))
+        return CommittedGraphWrite(
+            f"Saved in one Graph commit — {fact}.",
+            ConversationGraphWriteReceipt(node_id=connected.node_id, assertion_id=connected.assertion_id),
+            has_dependent_connection=result.get("has_dependent_connection") is True)
     if atomic and not (assertion and result.get("created_node_id")):
         return HiddenCommit("The object and connection were committed. Both records aren't visible together in Graph.")
     if assertion:

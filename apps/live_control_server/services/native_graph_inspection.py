@@ -26,7 +26,9 @@ from apps.live_control_server.models.native_graph_inspection import InspectionPi
 from apps.live_control_server.integrations.dungeonmind.vnext_complete_object import (
     DungeonBuddyVNextReadIdentity,
     VNextCompleteObjectProjectionError,
+    complete_object_projection_input,
     project_complete_world_object_vnext,
+    render_complete_world_object,
     world_object_display_values,
 )
 from apps.live_control_server.services.agent_graph_auth import require_native_graph_gm
@@ -40,10 +42,7 @@ class InspectionUnavailable(ValueError):
 
 
 
-def _pinned(
-    scope, principal, *, parsed_cache=None, reuse_revision=False,
-    reuse_graph_proof=False, mark=None, measure=None,
-):
+def _checked_binding(scope, principal):
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
     space = bound["native_world_id"]
@@ -53,6 +52,15 @@ def _pinned(
             bound["binding_version"],
         ):
             raise InspectionUnavailable("native_inspection_binding_changed")
+    return bound
+
+
+def _pinned(
+    scope, principal, *, parsed_cache=None, reuse_revision=False,
+    reuse_graph_proof=False, mark=None, measure=None,
+):
+    bound = _checked_binding(scope, principal)
+    space = bound["native_world_id"]
     verification_cache = None
     if reuse_revision:
         parsed_cache = _shared_parsed_cache
@@ -177,11 +185,15 @@ def presentation_records(
     global _last_overview
     # Object lists need the same admitted facts as the canvas, without detail lookup indexes.
     reuse_graph_proof = reuse_graph_proof or isinstance(scope, ObjectIndexRequest)
-    bound, read, _, pin, profile = _pinned(
+    bound, read, access, pin, profile = _pinned(
         scope, principal,
         parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
         reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
     )
+    if conditional is not None and conditional.display_requested:
+        from .native_graph_display import begin
+
+        conditional.display_base = begin(principal, pin, access)
     share = reuse_graph_proof and principal.auth_method != "hosted_guest"
     if share or conditional is not None:
         basis = (
@@ -274,12 +286,13 @@ SESSION_RECAP_SOURCE = "dungeonbuddy.source:session_recap"
 
 def related_recaps(scope, principal, assertion_id):
     """Discover readable recap spans attached as support to the pinned assertion."""
-    bound, read, access, pin, _ = _pinned(scope, principal)
-    result = EvidenceReadService().get_assertion_evidence(read, assertion_id)
-    if not result.available or result.completeness.status != "complete":
-        raise InspectionUnavailable("native_inspection_assertion_unavailable")
-    support = tuple(e.evidence_ref_id for e in result.evidence if e.evidence_role == "support")
-    sources = list_admitted_native_text_sources(access, evidence_ref_ids=support)
+    from .native_graph_record_assertion import open_pinned_support
+
+    pin = scope
+    bound = _checked_binding(pin, principal)
+    with open_pinned_support(bound, pin, principal, assertion_id) as (result, access):
+        support = tuple(e.evidence_ref_id for e in result.evidence if e.evidence_role == "support")
+        sources = list_admitted_native_text_sources(access, evidence_ref_ids=support)
     if not sources.complete:
         raise InspectionUnavailable("native_inspection_source_unavailable")
     targets = [
@@ -296,8 +309,10 @@ def related_recaps(scope, principal, assertion_id):
 
 
 def read_assertion(pin: InspectionPin, principal, assertion_id: str):
-    bound, read, _, checked_pin, _ = _pinned(pin, principal)
-    result = EvidenceReadService().get_assertion_evidence(read, assertion_id)
+    from .native_graph_record_assertion import read_pinned_assertion
+
+    bound = _checked_binding(pin, principal)
+    result = read_pinned_assertion(native.read_repository(), bound, pin, principal, assertion_id)
     if (
         not result.available or result.completeness.status != "complete"
         or result.assertion is None or result.assertion.assertion_id != assertion_id
@@ -305,7 +320,7 @@ def read_assertion(pin: InspectionPin, principal, assertion_id: str):
         != (pin.native_world_id, pin.revision_id)
     ):
         raise InspectionUnavailable("native_inspection_assertion_unavailable")
-    return _response(bound, checked_pin, assertion=_wire_assertion(result.assertion))
+    return _response(bound, pin, assertion=_wire_assertion(result.assertion))
 
 
 def _current_entity_context(pin, selection, principal):
@@ -340,6 +355,18 @@ def inspect(
     _reuse_revision=False,
 ):
     selection = request.selection
+    if selection.kind == "source":
+        from .native_graph_record_assertion import open_pinned_support
+
+        pin = request.scope
+        bound = _checked_binding(pin, principal)
+        with open_pinned_support(
+            bound, pin, principal, selection.assertion_id,
+            parsed_cache=_shared_parsed_cache if _reuse_revision else None,
+        ) as (result, access):
+            return _source_response(
+                bound, pin, selection, result, access, include_source_span, source_classification,
+            )
     if selection.kind == "chronology":
         bound, pin, listing, admitted, _ = presentation_records(
             request.scope, principal, reuse_graph_proof=True,
@@ -357,44 +384,47 @@ def inspect(
             assertions=assertions,
             completeness=jsonable_encoder(listing.completeness),
         )
-    # Reuse only exact revision work. Source visibility and admission stay request-scoped.
-    bound, read, access, pin, _ = _pinned(
-        request.scope, principal,
-        reuse_revision=_reuse_revision or selection.kind == "entity",
-    )
     if selection.kind == "neighborhood":
         from graph_memory.retrieval.models import WorldGraphRetrievalBounds
-        from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
-            map_nodes, map_relationships, read_neighborhood,
-        )
+        from .native_graph_record_neighborhood import resolve_neighborhood
 
-        result, bounded = read_neighborhood(
-            read, selection.seed_node_ids, selection.max_depth,
+        pin = request.scope
+        bound = _checked_binding(pin, principal)
+        rows = resolve_neighborhood(
+            bound, pin, principal, selection.seed_node_ids, selection.max_depth,
             WorldGraphRetrievalBounds(
                 maxNodes=selection.max_nodes,
                 maxRelationships=selection.max_relationships,
             ),
+            include_attributes=False, reuse_revision=_reuse_revision,
         )
         return _response(
             bound, pin, schema="dmb_native_graph_neighborhood_v1",
-            node_ids=bounded.node_ids,
-            nodes=[node.model_dump(mode="json", by_alias=True) for node in map_nodes(read, bounded, allow_multiple=True)],
-            missing_seed_node_ids=result.missing_seed_entity_ids,
-            relationships=[edge.model_dump(mode="json", by_alias=True)
-                           for edge in map_relationships(read, result, bounded)],
-            nodes_truncated=bounded.nodes_truncated,
-            relationships_truncated=bounded.relationships_truncated,
+            node_ids=rows.bounded.node_ids,
+            nodes=[node.model_dump(mode="json", by_alias=True) for node in rows.nodes],
+            missing_seed_node_ids=rows.result.missing_seed_entity_ids,
+            relationships=[edge.model_dump(mode="json", by_alias=True) for edge in rows.edges],
+            nodes_truncated=rows.bounded.nodes_truncated,
+            relationships_truncated=rows.bounded.relationships_truncated,
         )
     if selection.kind == "entity":
-        result = EntityReadService().get_complete_entity(read, selection.entity_id)
+        from .native_graph_record_assertion import read_pinned_entity
+
+        pin = request.scope
+        bound = _checked_binding(pin, principal)
+        if not isinstance(pin, InspectionPin):
+            head = native.read_repository().get_head(bound["native_world_id"])
+            if head is None:
+                raise InspectionUnavailable("native_inspection_head_unavailable")
+            pin = InspectionPin(
+                **request.scope.model_dump(), native_world_id=bound["native_world_id"],
+                binding_version=bound["binding_version"], revision_id=head.head_revision_id,
+            )
+        result = read_pinned_entity(
+            bound, pin, principal, selection.entity_id, complete=True, parsed_cache=_shared_parsed_cache,
+        )
         # Catalog membership requires an admitted subject or incoming relationship.
-        identity = result.identity
-        if (
-            not result.assertions or not result.found or result.entity is None
-            or (identity.space_id, identity.revision_id, identity.entity_id)
-            != (pin.native_world_id, pin.revision_id, selection.entity_id)
-            or result.entity.entity_id != selection.entity_id
-        ):
+        if not result.assertions or not result.found or result.entity is None:
             raise InspectionUnavailable("native_inspection_entity_unavailable")
         related_context = {}
         if (selection.include_tagged_documents or selection.include_depictions) and principal.auth_method != "hosted_guest":
@@ -413,9 +443,10 @@ def inspect(
             entity=entity,
             **related_context,
         )
-    result = EvidenceReadService().get_assertion_evidence(read, selection.assertion_id)
-    if not result.available or result.completeness.status != "complete":
-        raise InspectionUnavailable("native_inspection_assertion_unavailable")
+    raise InspectionUnavailable("native_inspection_selection_unavailable")
+
+
+def _source_response(bound, pin, selection, result, access, include_source_span, source_classification):
     if not any(
         e.evidence_ref_id == selection.evidence_ref_id and e.evidence_role == "support"
         for e in result.evidence
@@ -539,6 +570,31 @@ def complete_object(body: NativeCompleteObjectRead, principal):
         scope_mode=request.scope_mode,
         campaign_id=request.campaign_id if request.scope_mode == "campaign" else None,
     )
+
+    from .native_graph_record_assertion import open_pinned_object
+
+    identity = DungeonBuddyVNextReadIdentity(
+        space_id=pin.native_world_id,
+        revision_id=pin.revision_id,
+        head_revision_id=head.head_revision_id,
+        is_head=pin.revision_id == head.head_revision_id,
+    )
+    request = request.model_copy(update={"world_id": pin.native_world_id})
+    projection_input = complete_object_projection_input(request, identity)
+    with open_pinned_object(
+        repo, bound, pin, principal, request.node_id, projection_input
+    ) as selected:
+        if selected is not None:
+            result = render_complete_world_object(
+                request=request,
+                read_identity=identity,
+                complete=selected.complete,
+                related_results={row.identity.entity_id: row for row in selected.related},
+                source_reader=selected.support.source_view,
+                allow_multiple_display_values=True,
+            )
+            return _complete_response(bound, pin, request, selected.support, result)
+
     def resolve_domain(domain_ref, profile_ref):
         domain, _ = native.resolve_dungeonbuddy_descriptors(
             domain_ref=domain_ref, profile_ref=profile_ref,
@@ -553,15 +609,14 @@ def complete_object(body: NativeCompleteObjectRead, principal):
     result = project_complete_world_object_vnext(
         parsed_revision=access.parsed,
         source_reader=access.source_view,
-        request=request.model_copy(update={"world_id": pin.native_world_id}),
+        request=request,
         allow_multiple_display_values=True,
-        read_identity=DungeonBuddyVNextReadIdentity(
-            space_id=pin.native_world_id,
-            revision_id=pin.revision_id,
-            head_revision_id=head.head_revision_id,
-            is_head=pin.revision_id == head.head_revision_id,
-        ),
+        read_identity=identity,
     )
+    return _complete_response(bound, pin, request, access, result)
+
+
+def _complete_response(bound, pin, request, access, result):
     from apps.live_control_server.models.world_graph_object_projection import (
         object_projection_semantic_fingerprint,
     )
@@ -742,6 +797,23 @@ def shared_exact_object(request, principal):
 
 def shared_neighborhood(request, principal, *, object_id=None):
     bound, head, pin = _shared_retrieval_pin(request, principal)
+    if object_id is None:
+        from .native_graph_record_neighborhood import resolve_neighborhood
+
+        rows = resolve_neighborhood(
+            bound, pin, principal, request.seed_node_ids, request.max_depth,
+            request.bounds, include_attributes=True, reuse_revision=True,
+        )
+        return _shared_retrieval_projection(
+            request, bound, head, pin, None, neighborhood=rows,
+        )
+    from .native_graph_record_assertion import open_compact_object
+
+    with open_compact_object(bound, pin, principal, object_id) as compact:
+        if compact is not None:
+            return _shared_retrieval_projection(
+                request, bound, head, pin, None, object_id=object_id, compact=compact,
+            )
     _, read, _, _, _ = _pinned(
         pin, principal, reuse_revision=True,
     )
@@ -770,13 +842,15 @@ def _selected_supporters(selected_entities):
     return supporters
 
 
-def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=None, search_entities=None):
+def _shared_retrieval_projection(
+    request, bound, head, pin, read, *, object_id=None, search_entities=None, compact=None, neighborhood=None,
+):
     from graph_memory.retrieval.models import (
         WorldGraphRetrievalCoverage, WorldGraphRetrievalResult,
         WorldGraphRetrievalSnapshot, WorldGraphSourceAnchor,
     )
     from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
-        map_nodes, map_relationships, read_neighborhood, native_anchor_id,
+        map_relationships_from_sources, native_anchor_id,
     )
     attributes = []
     selected_entities = {}
@@ -803,7 +877,7 @@ def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=N
         )
         from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import map_entity_result
 
-        selected_entities = _search_subjects(read, search_entities)
+        selected_entities = read.subjects
         nodes = [
             map_entity_result(entity, entity_id, attributes=attributes, allow_multiple=True)
             for entity_id, entity in selected_entities.items()
@@ -812,7 +886,10 @@ def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=N
         from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import BoundedNeighborhood, map_entity_result
         from dungeonmind.application.vnext.records import ParsedEntityRefValue
 
-        result = EntityReadService().get_complete_entity(read, object_id)
+        result = (
+            compact.complete if compact is not None
+            else EntityReadService().get_complete_entity(read, object_id)
+        )
         relationships = sorted(
             (row for row in result.assertions if isinstance(row.value, ParsedEntityRefValue)),
             key=lambda row: row.assertion_id,
@@ -827,16 +904,25 @@ def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=N
             nodes_truncated=False,
             relationships_truncated=len(relationships) > cap,
         )
-        selected = EntityReadService().get_entity(read, object_id) if visible else None
+        selected = None
+        if visible:
+            selected = (
+                compact.subject if compact is not None
+                else EntityReadService().get_entity(read, object_id)
+            )
         nodes = [map_entity_result(
             selected, object_id, attributes=attributes, allow_multiple=True,
         )] if selected else []
         if selected is not None:
             selected_entities[object_id] = selected
+    elif neighborhood is not None:
+        result, bounded = neighborhood.result, neighborhood.bounded
+        nodes, edges, attributes = neighborhood.nodes, neighborhood.edges, neighborhood.attributes
     else:
-        result, bounded = read_neighborhood(read, request.seed_node_ids, request.max_depth, request.bounds)
-        nodes = map_nodes(read, bounded, attributes=attributes, allow_multiple=True)
-    edges = map_relationships(read, result, bounded)
+        raise InspectionUnavailable("native_inspection_neighborhood_unavailable")
+    if neighborhood is None:
+        sources = compact.support.source_view if compact is not None else read.source_reader
+        edges = map_relationships_from_sources(sources, result, bounded)
     evidence = {row.evidence_ref_id: row for row in result.evidence}
     artifacts = {row.source_artifact_id: row for row in result.source_artifacts}
     from apps.live_control_server.integrations.dungeonmind.vnext_complete_object import _source_domain
@@ -953,43 +1039,58 @@ def shared_evidence(request, principal):
     from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
         BoundedNeighborhood,
         map_entity_result,
-        map_relationships,
+        map_relationships_from_sources,
         native_anchor_id,
     )
 
     bound, head, pin = _shared_retrieval_pin(request, principal)
-    _, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
     target = request.target
     nodes, relationships, attributes = [], [], []
     supporters = {}
     if target.kind == "node":
-        result = EntityReadService().get_entity(read, target.id)
+        from .native_graph_record_assertion import read_pinned_entity
+
+        result = read_pinned_entity(
+            bound, pin, principal, target.id, complete=False, parsed_cache=_shared_parsed_cache,
+        )
         object_ids = [target.id]
-        if result.found:
+        # Membership requires an admitted claim. Incoming-only endpoints remain
+        # visible, but their neighbors' evidence does not belong in this packet.
+        visible = result.found and bool(result.assertions)
+        if result.found and not visible:
+            touching = read_pinned_entity(
+                bound, pin, principal, target.id, complete=True, parsed_cache=_shared_parsed_cache,
+            )
+            visible = touching.found and bool(touching.assertions)
+        if visible:
             nodes.append(map_entity_result(result, target.id))
             for assertion in result.assertions:
                 for ref_id in assertion.metadata.evidence_ref_ids:
                     supporters.setdefault(ref_id, set()).add(assertion.assertion_id)
     else:
-        result = EvidenceReadService().get_assertion_evidence(read, target.id)
-        assertion = result.assertion
-        object_ids = []
-        if result.available and assertion is not None:
-            is_relationship = isinstance(assertion.value, ParsedEntityRefValue)
-            if is_relationship == (target.kind == "relationship"):
-                object_ids = [assertion.subject_entity_id]
-                evidence = {row.evidence_ref_id: row for row in result.evidence}
-                if is_relationship:
-                    relationships = map_relationships(
-                        read, result, BoundedNeighborhood((), (assertion,), False, False)
-                    )
-                    object_ids = sorted({relationships[0].source_node_id, relationships[0].target_node_id})
-                else:
-                    view = _map_assertion(assertion, evidence_by_id=evidence)
-                    attributes.append(WorldGraphRetrievalAttribute(
-                        **view.model_dump(include=set(WorldGraphRetrievalAttribute.model_fields))
-                    ))
-                supporters = {ref_id: {target.id} for ref_id in evidence}
+        from .native_graph_record_assertion import open_pinned_support
+
+        with open_pinned_support(
+            bound, pin, principal, target.id, parsed_cache=_shared_parsed_cache, allow_empty=True,
+        ) as (result, access):
+            assertion = result.assertion
+            object_ids = []
+            if result.available and assertion is not None:
+                is_relationship = isinstance(assertion.value, ParsedEntityRefValue)
+                if is_relationship == (target.kind == "relationship"):
+                    object_ids = [assertion.subject_entity_id]
+                    evidence = {row.evidence_ref_id: row for row in result.evidence}
+                    if is_relationship:
+                        relationships = map_relationships_from_sources(
+                            access.source_view, result, BoundedNeighborhood((), (assertion,), False, False)
+                        )
+                        object_ids = sorted({relationships[0].source_node_id, relationships[0].target_node_id})
+                    else:
+                        view = _map_assertion(assertion, evidence_by_id=evidence)
+                        attributes.append(WorldGraphRetrievalAttribute(
+                            **view.model_dump(include=set(WorldGraphRetrievalAttribute.model_fields))
+                        ))
+                    supporters = {ref_id: {target.id} for ref_id in evidence}
 
     sources = {row.source_artifact_id: row for row in result.source_artifacts}
     anchors = []
@@ -1031,7 +1132,7 @@ def shared_evidence(request, principal):
     )
 
 
-def _reviewed_search_matches(hits, result, read, space, repository):
+def _reviewed_search_matches(hits, result, evidence_by_id, space, repository, *, publication_revision=None):
     from hashlib import sha256
 
     from graph_memory.retrieval.models import WorldGraphNativeReviewedSourceObservationMatch
@@ -1061,16 +1162,6 @@ def _reviewed_search_matches(hits, result, read, space, repository):
             if not isinstance(text, str) or len(ids) != 1 or not isinstance(ids[0], str):
                 continue
             publication_id = ids[0]
-            if publication_id not in publications:
-                publications[publication_id] = get_prospective_publication(
-                    space, publication_id, repository=repository,
-                )
-            publication = publications[publication_id]
-            if publication is None or not any(
-                binding.result_kind == "assertion" and binding.durable_id == assertion.assertion_id
-                for binding in publication.prospective_result.results
-            ):
-                continue
             if first_readable is None:
                 first_readable = {}
                 for emitted in result.source_anchors:
@@ -1080,9 +1171,25 @@ def _reviewed_search_matches(hits, result, read, space, repository):
             anchor = first_readable.get(assertion.assertion_id)
             if anchor is None:
                 continue
-            evidence = read.parsed.evidence_by_id.get(anchor.evidence_ref_id)
+            evidence = evidence_by_id.get(anchor.evidence_ref_id)
             if evidence is None:
                 continue
+            if publication_revision is not None:
+                revision = publication_revision(publication_id, assertion.assertion_id)
+                if revision is None:
+                    continue
+            else:
+                if publication_id not in publications:
+                    publications[publication_id] = get_prospective_publication(
+                        space, publication_id, repository=repository,
+                    )
+                publication = publications[publication_id]
+                if publication is None or not any(
+                    binding.result_kind == "assertion" and binding.durable_id == assertion.assertion_id
+                    for binding in publication.prospective_result.results
+                ):
+                    continue
+                revision = publication.publication_receipt.published_revision_id
             excerpt = text[:768]
             matches.append(WorldGraphNativeReviewedSourceObservationMatch(
                 assertion_id=assertion.assertion_id,
@@ -1092,7 +1199,7 @@ def _reviewed_search_matches(hits, result, read, space, repository):
                 text_length=len(text), text_sha256=sha256(text.encode("utf-8")).hexdigest(),
                 entity_kind=node.kind,
                 publication_id=publication_id,
-                publication_revision_id=publication.publication_receipt.published_revision_id,
+                publication_revision_id=revision,
                 source_artifact_id=evidence.source_artifact_id,
                 source_revision_id=evidence.source_revision_id,
                 evidence_ref_ids=[anchor.evidence_ref_id],
@@ -1107,56 +1214,36 @@ def _reviewed_search_matches(hits, result, read, space, repository):
 
 def shared_search(request, principal, *, include_source_pins=False,
                   expected_native_world_id=None, expected_binding_version=None):
-    from dungeonmind.application.vnext import SearchReadService
+    from .native_graph_record_search import open_search
 
     bound, head, pin = _shared_retrieval_pin(request, principal)
     if expected_native_world_id is not None and (
         pin.native_world_id != expected_native_world_id or pin.binding_version != expected_binding_version
     ):
         raise InspectionUnavailable("native_inspection_binding_changed")
-    read_binding, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
-    if read_binding != bound:
-        raise InspectionUnavailable("native_inspection_binding_changed")
-    search = SearchReadService().search_entities(read, request.query_text, limit=20)
+    with open_search(bound, pin, principal, request) as rows:
+        result = _search_response(request, bound, head, pin, rows, include_source_pins)
+        _response(bound, pin)
+        return result
+
+
+def _search_response(request, bound, head, pin, rows, include_source_pins):
+    selection = rows.selection
+    selected = list(selection.ids)
+    reasons = selection.reasons
+    missing = selection.missing
     seeds = list(dict.fromkeys(request.seed_node_ids))
-    reader = EntityReadService()
-
-    def complete_batch(ids):
-        if not ids:
-            return {}
-        return {
-            entity.identity.entity_id: entity
-            for entity in reader.get_complete_entities(read, ids)
-        }
-
-    # Seeds and hits without an admitted match need an assertion proof before selection.
-    unproven_hits = (hit.entity.entity_id for hit in search.hits if not hit.admitted_match_assertions)
-    proof_ids = tuple(dict.fromkeys((*seeds, *unproven_hits)))
-    complete_entities = complete_batch(proof_ids)
-    present = sorted(seed for seed in seeds if complete_entities[seed].assertions)
-    missing = sorted(set(seeds) - set(present))
-    reasons = {
-        hit.entity.entity_id: list(hit.match_kinds)
-        for hit in search.hits
-        if hit.admitted_match_assertions or complete_entities[hit.entity.entity_id].assertions
-    }
-    for seed in present:
-        reasons.setdefault(seed, []).append("exact_seed")
-    others = [entity_id for entity_id in reasons if entity_id not in present]
-    remaining = max(request.bounds.max_nodes - len(present), 0)
-    selected = present + others[:remaining]
-
-    pending = [entity_id for entity_id in selected if entity_id not in complete_entities]
-    complete_entities.update(complete_batch(pending))
     result = _shared_retrieval_projection(
-        request, bound, head, pin, read,
-        search_entities={entity_id: complete_entities[entity_id] for entity_id in selected},
+        request, bound, head, pin, rows, search_entities=rows.complete,
     )
     truncated = list(result.coverage.truncated_fields)
-    if len(others) > remaining or search.completeness.status != "complete":
+    if selection.truncated:
         truncated = list(dict.fromkeys([*truncated, "nodes"]))
+    evidence_by_id = rows.evidence_by_id
     observations = _reviewed_search_matches(
-        search.hits, result, read, pin.native_world_id, native.read_repository()
+        selection.hits, result, evidence_by_id, pin.native_world_id,
+        native.read_repository() if rows.publication_revision is None else None,
+        publication_revision=rows.publication_revision,
     )
     for match in observations:
         if "reviewed_source_observation" not in reasons[match.subject_node_id]:
@@ -1184,7 +1271,7 @@ def shared_search(request, principal, *, include_source_pins=False,
     for anchor in result.source_anchors:
         if not anchor.readable:
             continue
-        evidence = read.parsed.evidence_by_id.get(anchor.evidence_ref_id)
+        evidence = evidence_by_id.get(anchor.evidence_ref_id)
         if (evidence is None or evidence.source_artifact_id != anchor.source_artifact_id
                 or not evidence.source_revision_id or anchor.revision_id != pin.revision_id):
             raise InspectionUnavailable("native_search_source_identity_mismatch")
@@ -1199,7 +1286,7 @@ def shared_search(request, principal, *, include_source_pins=False,
 
 def plan_subject_search(request, principal):
     """Return navigation labels from the broker's pinned native read."""
-    from dungeonmind.application.vnext import SearchReadService
+    from .native_graph_record_search import navigation_subjects
     from graph_memory.retrieval.models import (
         WorldGraphRetrievalCoverage,
         WorldGraphRetrievalNode,
@@ -1208,22 +1295,20 @@ def plan_subject_search(request, principal):
     )
     from .native_graph_reads import _navigation_labels
 
-    if request.revision_pin is None or request.seed_node_ids:
+    if not (request.revision_pin or "").strip() or request.seed_node_ids:
         raise ValueError("Plan subject search requires a pinned query without seeds")
     bound, head, pin = _shared_retrieval_pin(request, principal)
-    _, read, _, _, _ = _pinned(pin, principal, parsed_cache=_shared_parsed_cache)
-    search = SearchReadService().search_entities(read, request.query_text, limit=20)
-    hits = [hit for hit in search.hits if hit.admitted_match_assertions]
+    hits, completeness, subjects = navigation_subjects(bound, pin, principal, request)
     limit = request.bounds.max_nodes
     retained = {hit.entity.entity_id: hit for hit in hits[:limit]}
-    labels = _navigation_labels(_search_subjects(read, retained))
+    labels = _navigation_labels(subjects)
     nodes = [
         WorldGraphRetrievalNode(node_id=entity_id, label=labels[entity_id], kind="entity", role="match")
         for entity_id in retained
     ]
     reasons = {entity_id: list(hit.match_kinds) for entity_id, hit in retained.items()}
     _response(bound, pin)
-    truncated = len(hits) > limit or search.completeness.status != "complete"
+    truncated = len(hits) > limit or completeness.status != "complete"
     return WorldGraphRetrievalResult(
         operation="search",
         outcome="partial" if truncated else "enough" if nodes else "empty",

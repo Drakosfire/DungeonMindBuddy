@@ -59,6 +59,11 @@ def read_neighborhood(
 
 def map_relationships(context, result: NeighborhoodResult, bounded: BoundedNeighborhood):
     """Present retained edges using only their admitted evidence."""
+    return map_relationships_from_sources(context.source_reader, result, bounded)
+
+
+def map_relationships_from_sources(source_reader, result, bounded: BoundedNeighborhood):
+    """Keep relationship provenance on the source view that admitted its assertion."""
     from graph_memory.retrieval.models import WorldGraphRetrievalRelationship
 
     from .vnext_complete_object import _map_relationship, _source_presentation
@@ -73,7 +78,7 @@ def map_relationships(context, result: NeighborhoodResult, bounded: BoundedNeigh
     artifact_ids = tuple(sorted({row.source_artifact_id for row in selected_evidence.values()}))
     sources = {}
     if artifact_ids:
-        snapshot = context.source_reader.get_provenance_snapshot(
+        snapshot = source_reader.get_provenance_snapshot(
             artifact_ids=artifact_ids, revision_ids=()
         )
         sources = {

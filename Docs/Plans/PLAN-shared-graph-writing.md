@@ -45,6 +45,55 @@ Exercise create and connect separately, cancellation, double-click, denied
 access, stale selection and reload. No model call. Never show success on timeout
 until receipt recovery confirms the result.
 
+#### Managed change receipts
+
+A managed client may send `X-Buddy-Graph-Response: change-v1` to
+`/api/live/native-graph-explorer/confirm` or `/api/live/native-graph-explorer/operations/read`.
+The default response still includes the canvas on commit. Snapshot commits
+retain their original response. Preparation, rejected, unknown and missing
+operations keep their existing response schemas and recovery instructions.
+
+A verified record commit returns `dmb_native_graph_change_v1` with the
+operation ID, managed and native World IDs, binding version, committed
+status and a nullable `change`. Match those identities before using it.
+A null change confirms the save but grants no IDs or details. Do not
+repeat the write. Discard stale display data and recheck access.
+
+For visible changes, `kind` identifies the operation. Creation returns
+`created_node_id`, a link returns `assertion_id`, and combined creation
+returns both together. The original request used `expected_revision_id`.
+The operation published `committed_revision_id`. Core checked visibility
+at `verified_revision_id`, which may have advanced. These IDs permit
+targeted readback. They do not certify the contents of an older canvas.
+Recover a lost reply through the same operation ID.
+
+#### Incremental display after a verified save
+
+A GM can request a display token with `X-Buddy-Graph-Display: 1` on
+a compact graph read that uses `X-Buddy-Graph-Projection`. Keep the
+opaque response header only with the exact display returned or
+revalidated by that read. A 204 revalidates the cached projection.
+Discard the token whenever the display, actor or World changes.
+
+Send the token in `X-Buddy-Graph-Display` alongside `change-v1` on
+confirmation or same-ID recovery. The server checks the principal,
+binding, World scope, parent, verified child, descriptors, Core source
+epoch and APP 0294 document and map generations. The verified source
+receipt must account for the only epoch increase since the graph read.
+An eligible response
+adds `display` with a replacement `token` and nullable `node` and `edge`
+in the expanded canvas format. For creation, add the new node and its
+two represented assertions. For a connection, add the directed edge
+and one represented assertion. Apply both together for connected creation.
+
+Require the matching operation, revision, IDs and existing endpoints
+before applying the update. Never apply it to an incomplete listing.
+Discard the old projection validator and graph digest. Use the verified
+revision for the next edit and request a full read for canonical export.
+A missing, expired or mismatched token, a worker change or a visibility
+change can omit the display. In that case refresh the graph independently
+of the verified save. Never retry a write to refresh the display.
+
 ### G4 — Create a missing endpoint inline
 
 From object details, search permitted objects. Offer explicit creation beside

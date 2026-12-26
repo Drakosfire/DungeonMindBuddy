@@ -233,7 +233,7 @@ def _public_record_route(flow, monkeypatch):
     monkeypatch.setattr(commit, "read_record_head_if_active", select)
 
 
-def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
+def _prepare_worldkeeper(flow, monkeypatch, *, connect=False, connected=False):
     from dungeonmind.application.vnext.native_source_admission import (
         plan_source_record_revision,
     )
@@ -272,7 +272,7 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
 
     def read(db, *, space_id, expected_revision_id, authorize):
         assert authorize(None, case.space, expected_revision_id)
-        if connect and flow.receipt:
+        if (connect or connected) and flow.receipt:
             flow.head.revision_id = flow.child.revision_id
         assert expected_revision_id in (None, flow.head.revision_id)
         return flow.head
@@ -321,6 +321,12 @@ def _prepare_worldkeeper(flow, monkeypatch, *, connect=False):
             frozenset(),
             evidence_ref_ids,
         )
+        if connected:
+            assert entity_ids == {"entity:A"}
+            assert not authorize(None, replace(selected, entity_ids=frozenset()))
+            assert not authorize(
+                None, replace(selected, entity_ids=entity_ids | {"entity:B"})
+            )
         assert authorize(None, selected) and source.authorize(None, source.request)
         return RecordPreparation(
             flow.child,
@@ -394,6 +400,10 @@ def test_never_save_a_review_after_a_failed_boundary(flow, monkeypatch, issue):
 
 @pytest.fixture
 def reviewed(flow, monkeypatch):
+    return _reviewed_creation(flow, monkeypatch)
+
+
+def _reviewed_creation(flow, monkeypatch, *, connected=False):
     from dungeonmind.application.vnext.record_revision import record_revision_id
     from worldkeeper.application.authority import (
         CommitAuthorityWitness,
@@ -403,7 +413,7 @@ def reviewed(flow, monkeypatch):
 
     from apps.live_control_server.services import native_graph_record_commit as commit
 
-    _prepare_worldkeeper(flow, monkeypatch)
+    _prepare_worldkeeper(flow, monkeypatch, connected=connected)
     review = flow.review
     proof = RecordChildProof("d" * 64, "e" * 64)
     child = record_revision_id(proof.header_sha256)
@@ -417,6 +427,11 @@ def reviewed(flow, monkeypatch):
             CommitResultBinding("new-object", "entity", "ent:1"),
             CommitResultBinding("new-object-name", "assertion", "asrt:1"),
             CommitResultBinding("new-object-classification", "assertion", "asrt:2"),
+        )
+        + (
+            (CommitResultBinding("new-relationship", "assertion", "asrt:edge"),)
+            if connected
+            else ()
         ),
         proof,
     )
@@ -438,6 +453,13 @@ def reviewed(flow, monkeypatch):
     def send(writer, prepared):
         assert flow.saved()["status"] == "unknown"
         assert prepared == review
+        if connected:
+            gate = writer.link_admission
+            assert gate.request.revision_id == review.expected_parent_revision_id
+            assert gate.intent.existing_id == "entity:A"
+            assert gate.intent.new_object_end == flow.request.new_object_end
+            assert gate.authorize(None, frozenset({"entity:A"}), gate.request)
+            assert not gate.authorize(None, frozenset({"ent:1"}), gate.request)
         exact = commit.compile_prepared_change_to_dungeonmind(
             prepared
         ).prospective_contribution
@@ -483,6 +505,8 @@ def reviewed(flow, monkeypatch):
     monkeypatch.setattr(flow.authority, "commit_and_verify", send)
     monkeypatch.setattr(flow.authority, "read_prepared_change", lookup)
     monkeypatch.setattr(commit, "read_admitted_record_object", visible)
+    flow.read_object = visible
+    flow.child_id = child
     monkeypatch.setattr(graph, "_graph_envelope", canvas)
     flow.confirm = lambda: graph.confirm(flow.identity, flow.principal)
     flow.lookup = lambda: graph.operation(flow.identity, flow.principal, resume=True)
@@ -1180,7 +1204,10 @@ def reviewed_link(link, monkeypatch):
             edge.target_id,
         )
         assert selection.predicate == operation.predicate
-        assert request.revision_id == getattr(link, "canvas_revision", None)
+        assert (
+            request.revision_id == getattr(link, "canvas_revision", None)
+            or request.revision_id is None
+        )
         assert (
             source_intent.expected_published_revision_id
             == plan.expected_parent_revision_id
@@ -1194,6 +1221,31 @@ def reviewed_link(link, monkeypatch):
                 child_revision_id=child,
                 assertion=link.claim,
             )
+
+    def strings(db, *, predicate, authorize, selection, request, **kw):
+        assert predicate == "dnd5e:name" and request.revision_id is None
+        assert not authorize(None, selection, "other", request)
+        assert (
+            kw["source_projection"]
+            is service.admission.project_current_document_sources
+        )
+        edge = visible(
+            db,
+            selection=selection,
+            request=request,
+            authorize=lambda c, key, scope: authorize(c, key, predicate, scope),
+            **kw,
+        )
+        if edge is not None:
+            return SimpleNamespace(
+                relationship=edge,
+                source_values=link.source_names,
+                target_values=link.target_names,
+            )
+
+    link.source_names = ("Ada",)
+    link.target_names = ("Bay",)
+    monkeypatch.setattr(commit, "read_admitted_link_strings", strings)
 
     def resolve(confirm=False):
         with link.store.atomic():
@@ -1338,6 +1390,7 @@ def test_managed_link_recovery_uses_child_labels_and_current_canvas(linked_canva
             == result
         )
     recovered = graph.operation(case.identity, case.principal, receipt_only=True)
+    assert "graph" not in recovered
     reply = chat.committed_reply(recovered, chat.pi_graph_connect.CONNECT.key)
     assert reply.receipt.assertion_id == case.edge.assertion_id
     assert reply.receipt.node_id == case.edge.source_id
@@ -1364,3 +1417,661 @@ def test_reopened_link_review_cannot_display_a_hidden_endpoint(reviewed_link):
     assert "review" not in result and case.edge.target_id not in str(result)
     assert graph.confirm(case.identity, case.principal) == result
     assert "commit" not in case.seen
+
+
+def test_conversation_link_receipt_never_requests_canvas(reviewed_link, monkeypatch):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    case = reviewed_link
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    action = chat.pi_graph_connect
+    ready = graph.prepare(case.request, case.principal, receipt_only=True)
+    status, reply = action.finish(
+        ready, case.identity, case.principal, lambda: None, None, action.CONNECT.key
+    )
+    assert status == "committed"
+    assert reply.receipt.node_id == case.edge.source_id
+    assert reply.receipt.assertion_id == case.edge.assertion_id
+    assert reply.receipt.change.after == "Ada → visited → Bay"
+    assert action.reconcile(
+        case.identity, case.principal, "connect", action.CONNECT.key, lambda: None, None
+    ) == (status, reply)
+    repeated = graph.prepare(case.request, case.principal, receipt_only=True)
+    assert (
+        "graph" not in repeated
+        and chat.committed_reply(repeated, action.CONNECT.key) == reply
+    )
+    case.source_names = ()
+    case.target_names = ("Bay", "Harbor")
+    result = graph.operation(case.identity, case.principal, receipt_only=True)
+    assert result["connection"].source_name == graph._display_name(
+        case.edge.source_id, set()
+    )
+    assert result["connection"].target_name == graph._display_name(
+        case.edge.target_id, {"Bay", "Harbor"}
+    )
+    assert "Harbor" not in str(result)
+    case.visible = False
+    hidden = graph.confirm(case.identity, case.principal, receipt_only=True)
+    assert (
+        "connection" not in hidden
+        and "assertion_id" not in hidden
+        and "graph" not in hidden
+    )
+    assert isinstance(
+        chat.committed_reply(hidden, action.CONNECT.key), chat.HiddenCommit
+    )
+    assert case.seen.count("commit") == 1
+
+
+def test_conversation_duplicate_uses_admitted_endpoints_without_canvas(
+    link, monkeypatch
+):
+    _public_record_route(link, monkeypatch)
+    link.endpoints.links = (link.edge,)
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    principal = graph.NativeGraphPrincipal("editor", "gm", "local_operator")
+    result = graph.prepare(link.link, principal, dispatch="turn", receipt_only=True)
+    assert result["status"] == "already_exists" and "graph" not in result
+    assert "select" in link.seen and link.saved() is None
+    assert {"turn", "checkpoint", "pin", "publish"}.isdisjoint(link.seen)
+
+
+@pytest.fixture
+def connected(link, monkeypatch):
+    link.request = graph.NativeGraphExplorerCreateAndConnectRequest(
+        **(link.request.model_dump() | {"kind": "create_and_connect"}),
+        existing_id="entity:A",
+        predicate=" visited ",
+        new_object_end="source",
+    )
+    link.endpoints.entity_ids = frozenset({"entity:A"})
+
+    def select(db, *, request, entity_ids, authorize, **kwargs):
+        assert entity_ids == {"entity:A"} and authorize(None, entity_ids, request)
+        assert not authorize(None, entity_ids | {"entity:B"}, request)
+        link.seen.append(request.revision_id)
+        return link.endpoints
+
+    def review(db, source, pin, receipt, payload, *args):
+        assert payload["existing_id"] == "entity:A"
+        assert payload["predicate"] == "visited"
+        link.seen.append("review")
+        return {"review": "combined"}
+
+    monkeypatch.setattr(service.admission, "_read_endpoints", select)
+    monkeypatch.setattr(service, "_review", review)
+    return link
+
+
+@pytest.mark.parametrize("end", ["source", "target"])
+def test_connected_review_reopens_with_one_existing_endpoint(
+    connected, monkeypatch, end
+):
+    connected.request = connected.request.model_copy(update={"new_object_end": end})
+    _prepare_worldkeeper(connected, monkeypatch, connected=True)
+    assert connected.review.expected_parent_revision_id == connected.child.revision_id
+    assert connected.saved()["request"]["new_object_end"] == end
+    assert connected.seen.count(connected.child.revision_id) == 1
+
+
+def test_connected_lost_source_reply_does_not_repeat_write(connected):
+    connected.lost = True
+    assert connected.run(connected.request)["status"] == "prepared"
+    seen = connected.seen
+    assert seen.index("rev:1") < seen.index("turn") < seen.index("publish")
+    assert seen.index("publish") < seen.index("review") < seen.index("rev:source")
+    assert seen.count("publish") == 1
+    with pytest.raises(graph.NativeGraphExplorerError) as exc:
+        connected.run(connected.request.model_copy(update={"new_object_end": "target"}))
+    assert exc.value.code == "operation_id_conflict"
+
+
+def test_connected_requires_visible_endpoint_before_reservation(connected):
+    connected.endpoints.entity_ids = frozenset()
+    with pytest.raises(graph.NativeGraphExplorerError) as exc:
+        connected.run(connected.request)
+    assert exc.value.code == "unknown_endpoint"
+    assert connected.saved() is None and "publish" not in connected.seen
+
+
+def test_connected_rechecks_visibility_at_source_revision(connected, monkeypatch):
+    review = service._review
+
+    def withdrawn(*args):
+        result = review(*args)
+        connected.endpoints.entity_ids = frozenset()
+        return result
+
+    monkeypatch.setattr(service, "_review", withdrawn)
+    assert connected.run(connected.request)["code"] == "stale_revision"
+    assert connected.saved()["prepared"] is None
+    assert connected.seen.count("publish") == 1
+
+
+def test_connected_rejects_unbound_followup_before_reservation(connected):
+    chained = graph.ChainedCreation(
+        **connected.request.model_dump(),
+        next_operation_id=str(uuid4()),
+        next_target_id="entity:B",
+        next_predicate="knows",
+    )
+    with pytest.raises(ValueError, match="unexpected dependent Graph operation"):
+        connected.run(chained)
+    assert connected.saved() is None and "publish" not in connected.seen
+
+
+def _connected_canvas(case, monkeypatch, end="source"):
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    case.request = case.request.model_copy(update={"new_object_end": end})
+    _reviewed_creation(case, monkeypatch, connected=True)
+    source, target = ("ent:1", "entity:A") if end == "source" else ("entity:A", "ent:1")
+    case.claim = SimpleNamespace(
+        assertion_id="asrt:edge",
+        subject_entity_id=source,
+        predicate=case.review.prepared_operations[-1].predicate,
+        value=SimpleNamespace(entity_id=target),
+    )
+
+    def visible(db, *, selection, **kwargs):
+        assert selection.relationship_id == "asrt:edge"
+        assert (
+            selection.intent.predicate == case.review.prepared_operations[-1].predicate
+        )
+        assert (
+            kwargs["source_projection"]
+            is service.admission.project_current_document_sources
+        )
+        creation = case.read_object(db, selection=selection, **kwargs)
+        if creation:
+            return SimpleNamespace(creation=creation, relationship=case.claim)
+
+    def canvas(revision):
+        return {
+            "graph": {
+                "revision_id": revision,
+                "nodes": [{"id": source}, {"id": target}],
+                "edges": [
+                    dict(
+                        id="asrt:edge",
+                        source_id=source,
+                        target_id=target,
+                        predicate="visited",
+                    )
+                ],
+                "completeness": dict(omitted_entities=0, unexamined_entities=0),
+            }
+        }
+
+    case.canvases = {None: canvas("current"), case.child_id: canvas(case.child_id)}
+    monkeypatch.setattr(
+        graph,
+        "_graph_envelope",
+        lambda *args, revision_id=None: case.canvases[revision_id],
+    )
+    monkeypatch.setattr(commit, "read_admitted_connected_creation", visible)
+    return case
+
+
+@pytest.mark.parametrize("end", ["source", "target"])
+def test_connected_commit_recovers_both_ids_after_lost_reply(
+    connected, monkeypatch, end
+):
+    case = _connected_canvas(connected, monkeypatch, end)
+    send = case.authority.commit_and_verify
+
+    def lose(writer, prepared):
+        send(writer, prepared)
+        raise TimeoutError
+
+    monkeypatch.setattr(case.authority, "commit_and_verify", lose)
+    with pytest.raises(graph.NativeGraphOutcomeUnverified):
+        case.confirm()
+    assert case.saved()["status"] == "unknown"
+    result = case.lookup()
+    assert (
+        result["created_node_id"] == "ent:1" and result["assertion_id"] == "asrt:edge"
+    )
+    assert result == case.prepare() == case.confirm()
+    assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "current",
+        "exact",
+        "incomplete",
+        "partial",
+        "unexamined",
+        "admission",
+        "direction",
+    ],
+)
+def test_connected_commit_omits_both_ids_together(connected, monkeypatch, missing):
+    case = _connected_canvas(connected, monkeypatch)
+    if missing == "current":
+        case.canvases[None]["graph"]["nodes"].pop()
+    elif missing == "exact":
+        case.canvases[case.child_id]["graph"]["edges"].clear()
+    elif missing == "incomplete":
+        case.canvases[case.child_id]["graph"]["completeness"]["omitted_entities"] = 1
+    elif missing == "partial":
+        case.canvases[case.child_id]["graph"]["completeness"].update(
+            reasons=["core_listing_incomplete"], unexamined_assertions=2
+        )
+    elif missing == "unexamined":
+        case.canvases[case.child_id]["graph"]["completeness"][
+            "unexamined_assertions"
+        ] = 1
+    elif missing == "direction":
+        case.canvases[None]["graph"]["edges"][0].update(
+            source_id="entity:A", target_id="ent:1"
+        )
+    else:
+        case.visible = False
+    result = case.confirm()
+    assert result["status"] == "committed"
+    assert "created_node_id" not in result and "assertion_id" not in result
+
+
+def test_connected_commit_refuses_different_claim(connected, monkeypatch):
+    case = _connected_canvas(connected, monkeypatch)
+    case.claim.subject_entity_id = "other"
+    with pytest.raises(graph.NativeGraphOutcomeUnverified):
+        case.confirm()
+    assert case.saved()["status"] == "committed"
+
+
+def test_connected_writer_refusal_is_terminal(connected, monkeypatch):
+    from worldkeeper.integrations.dungeonmind.record_commit import RecordLinkRefused
+
+    case = _connected_canvas(connected, monkeypatch)
+
+    def refuse(*args):
+        raise RecordLinkRefused
+
+    monkeypatch.setattr(case.authority, "commit_and_verify", refuse)
+    assert case.confirm()["code"] == "connection_changed"
+    assert case.saved()["status"] == "rejected"
+
+
+def test_connected_creation_allows_unrelated_non_graph_omissions(
+    connected, monkeypatch
+):
+    case = _connected_canvas(connected, monkeypatch)
+    case.canvases[case.child_id]["graph"]["completeness"].update(
+        reasons=["unsupported_predicate"], omitted_assertions=3, unexamined_assertions=0
+    )
+    result = case.confirm()
+    assert (
+        result["created_node_id"] == "ent:1" and result["assertion_id"] == "asrt:edge"
+    )
+
+
+@pytest.mark.parametrize("end", ["source", "target"])
+def test_connected_conversation_uses_current_strings_without_canvas(
+    connected, monkeypatch, end
+):
+    from apps.live_control_server.services import (
+        conversation_graph_write as chat,
+        native_graph_record_commit as commit,
+        pi_graph_connect as actions,
+    )
+
+    case = _connected_canvas(connected, monkeypatch, end)
+    case.narrow = True
+    verify = commit.read_admitted_connected_creation
+
+    def strings(db, *, predicate, selection, request, authorize, **kwargs):
+        assert predicate == "dnd5e:name" and request.revision_id is None
+        assert not authorize(None, selection, "other", request)
+        result = verify(
+            db,
+            selection=selection,
+            request=request,
+            authorize=lambda c, s, p: authorize(c, s, predicate, p),
+            **kwargs,
+        )
+        if result is None:
+            return None
+        return SimpleNamespace(
+            result=result, created_values=("New name",), existing_values=case.names
+        )
+
+    monkeypatch.setattr(commit, "read_admitted_connected_strings", strings)
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    case.names = ("Current harbor",)
+    status, saved = actions.finish(
+        {"status": "prepared"},
+        case.identity,
+        case.principal,
+        lambda: None,
+        None,
+        "graph_create_and_connect",
+    )
+    assert status == "committed"
+    assert (saved.receipt.node_id, saved.receipt.assertion_id) == ("ent:1", "asrt:edge")
+    phrase = (
+        "New name → visited → Current harbor"
+        if end == "source"
+        else "Current harbor → visited → New name"
+    )
+    assert phrase in str(saved)
+    case.names = ()
+    status, hidden_name = actions.reconcile(
+        case.identity,
+        case.principal,
+        "create_and_connect",
+        "graph_create_and_connect",
+        lambda: None,
+        None,
+    )
+    assert status == "committed" and "Unnamed object" in str(hidden_name)
+    assert "Current harbor" not in str(hidden_name)
+    case.visible = False
+    raw = graph.operation(case.identity, case.principal, receipt_only=True)
+    assert "graph" not in raw and "connected_creation" not in raw
+    assert "ent:1" not in str(raw) and "asrt:edge" not in str(raw)
+    assert isinstance(
+        chat.committed_reply(raw, "graph_create_and_connect"), chat.HiddenCommit
+    )
+    assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("hidden", [True, False])
+def test_chained_checks_both_existing_endpoints_before_first_review(
+    connected, monkeypatch, hidden
+):
+    from apps.live_control_server.services.pi_graph_connect import dependent_id
+
+    identity = graph.NativeGraphExplorerOperationRequest(
+        managed_world_id=connected.request.managed_world_id,
+        operation_id=connected.request.operation_id,
+    )
+    request = graph.ChainedCreation(
+        **connected.request.model_dump(),
+        next_operation_id=dependent_id(identity),
+        next_target_id="entity:B",
+        next_predicate="knows",
+    )
+    selected = []
+
+    def inspect(db, *, request, entity_ids, authorize, **kwargs):
+        assert entity_ids == {"entity:A", "entity:B"}
+        assert authorize(None, entity_ids, request)
+        selected.append(request.revision_id)
+        if not hidden:
+            connected.endpoints.entity_ids = entity_ids
+        return connected.endpoints
+
+    monkeypatch.setattr(service.admission, "_read_endpoints", inspect)
+    if hidden:
+        with pytest.raises(graph.NativeGraphExplorerError) as exc:
+            connected.run(request)
+        assert exc.value.code == "unknown_endpoint"
+        assert connected.saved() is None and "publish" not in connected.seen
+    else:
+        assert connected.run(request)["status"] == "prepared"
+        assert selected == ["rev:1", "rev:source"]
+        assert connected.saved()["request"]["next_target_id"] == "entity:B"
+
+
+def test_dependent_request_requires_verified_pair_and_uses_its_exact_child(
+    connected, monkeypatch
+):
+    from apps.live_control_server.services import native_graph_record_commit as commit
+    from apps.live_control_server.services.pi_graph_connect import dependent_id
+
+    identity = graph.NativeGraphExplorerOperationRequest(
+        managed_world_id=connected.request.managed_world_id,
+        operation_id=connected.request.operation_id,
+    )
+    connected.request = graph.ChainedCreation(
+        **connected.request.model_dump(),
+        next_operation_id=dependent_id(identity),
+        next_target_id="entity:A",
+        next_predicate="knows",
+    )
+    case = _connected_canvas(connected, monkeypatch)
+    case.narrow = True
+    visible = commit.read_admitted_connected_creation
+
+    def strings(db, *, predicate, authorize, **kwargs):
+        result = visible(
+            db, authorize=lambda c, s, p: authorize(c, s, predicate, p), **kwargs
+        )
+        if result is not None:
+            return SimpleNamespace(
+                result=result, created_values=("Scout",), existing_values=("Harbor",)
+            )
+
+    monkeypatch.setattr(commit, "read_admitted_connected_strings", strings)
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    saved = graph.confirm(case.identity, case.principal, receipt_only=True)[
+        "connected_creation"
+    ]
+
+    def follow(created=saved.node_id, assertion=saved.assertion_id):
+        return graph.connection_from_receipt(
+            case.identity, case.principal, created=created, assertion=assertion
+        )
+
+    next_request = follow()
+    assert next_request.operation_id == dependent_id(identity)
+    assert next_request.expected_revision_id == case.child_id
+    assert next_request.source_id == saved.node_id
+    assert next_request.target_id == "entity:A" and next_request.predicate == "knows"
+    for edits in ({"created": "other"}, {"assertion": "other"}):
+        with pytest.raises(graph.NativeGraphExplorerError, match="receipt unavailable"):
+            follow(**edits)
+    case.visible = False
+    with pytest.raises(graph.NativeGraphExplorerError, match="receipt unavailable"):
+        follow()
+    assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("fixture", ["reviewed", "reviewed_link"])
+def test_managed_change_response_as_of_verification(request, fixture, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes import native_graph_explorer as routes
+
+    case = request.getfixturevalue(fixture)
+    case.narrow = True
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: (
+        case.principal
+    )
+    prefix = "/api/live/native-graph-explorer/"
+    body = case.identity.model_dump()
+    with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
+        ready = client.post(prefix + "operations/read", json=body)
+        assert ready.json()["status"] == "prepared" and "change" not in ready.json()
+        saved = client.post(prefix + "confirm", json=body)
+        assert saved.status_code == 200, saved.text
+        result = saved.json()
+        assert set(result) == {
+            "operation_id",
+            "managed_world_id",
+            "native_world_id",
+            "binding_version",
+            "schema",
+            "status",
+            "change",
+        }
+        assert result["schema"] == "dmb_native_graph_change_v1"
+        assert result["status"] == "committed"
+        assert result["operation_id"] == case.identity.operation_id
+        ids = (
+            {"created_node_id": "ent:1"}
+            if fixture == "reviewed"
+            else {"assertion_id": case.edge.assertion_id}
+        )
+        assert result["change"] == {
+            **ids,
+            "kind": case.request.kind,
+            "expected_revision_id": case.request.expected_revision_id,
+            "committed_revision_id": case.published.child_revision_id,
+            "verified_revision_id": "current" if fixture == "reviewed" else "later",
+        }
+        for path in ("operations/read", "confirm"):
+            assert client.post(prefix + path, json=body).json() == result
+        from fastapi import HTTPException
+
+        checks = []
+
+        def deny_after_read(actor, world):
+            checks.append(world)
+            if len(checks) == 2:
+                raise HTTPException(status_code=403, detail="lost access")
+
+        with monkeypatch.context() as guard:
+            guard.setattr(routes, "require_explorer_access", deny_after_read)
+            denied = client.post(prefix + "operations/read", json=body)
+            assert denied.status_code == 403 and "change" not in denied.json()
+        case.visible = False
+        assert client.post(prefix + "operations/read", json=body).json() == dict(
+            result, change=None
+        )
+        assert case.seen.count("commit") == 1
+        case.current["binding_version"] += 1
+        conflict = client.post(prefix + "operations/read", json=body).json()
+        assert conflict["status"] == "unknown" and "change" not in conflict
+
+
+def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes import native_graph_explorer as routes
+    from apps.live_control_server.services import native_graph_display as display
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    case = reviewed
+    case.narrow = True
+    epoch = case.receipt.source_authority_epoch
+    support = object()
+    head = case.head
+
+    def admitted(*args, **kwargs):
+        visible = case.read_object(*args, **kwargs)
+        if visible is not None:
+            visible.current_revision_id = visible.child_revision_id
+            visible.source_epoch = epoch
+            classification = visible.assertions[1]
+            classification.subject_entity_id = visible.entity_id
+            classification.predicate = "dnd5e:classification"
+            classification.value = SimpleNamespace(kind="term_ref", term="dnd5e:npc")
+        return visible
+
+    monkeypatch.setattr(commit, "read_admitted_record_object", admitted)
+    monkeypatch.setattr(graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas"))
+    monkeypatch.setattr(display, "_support", lambda *_: support)
+    base = display.DisplayBase(
+        case.principal, case.request.managed_world_id, head.space_id,
+        case.request.binding_version, head.revision_id, epoch - 1,
+        head.domain_contract_ref, head.semantic_profile_ref, support,
+    )
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: case.principal
+    token = display.finish(base)
+    with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
+        def call(key, path="operations/read"):
+            response = client.post(
+                "/api/live/native-graph-explorer/" + path, json=case.identity.model_dump(),
+                headers={"X-Buddy-Graph-Display": key},
+            )
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        saved = call(token, "confirm")
+        update = saved.pop("display")
+        assert set(update) == {"node", "edge", "token"} and update["edge"] is None
+        assert update["node"] == {
+            "id": "ent:1", "name": "Écho", "kind": "person",
+            "presentation": {"recorded_names": ["Écho"], "classification_terms": ["dnd5e:npc"]},
+        }
+        assert call(token)["display"]["node"] == update["node"]
+        assert call(update["token"]) == call("0" * 64) == saved
+        for changes in (
+            {"principal": replace(case.principal, subject="other")},
+            {"principal": replace(case.principal, auth_method="local_session")},
+            {"world": "other"}, {"native": "other"}, {"version": 8},
+            {"revision": "different"}, {"domain": None}, {"profile": None},
+        ):
+            assert call(display.finish(replace(base, **changes))) == saved
+        # The source can commit between opening the graph head and its
+        # source view. A subsequent withdrawal then also looks like +1.
+        overlap = display.finish(replace(base, epoch=epoch))
+        epoch += 1
+        assert call(token) == saved
+        assert call(overlap) == saved
+        epoch -= 1
+        support = object()
+        assert call(token) == saved
+        case.visible = False
+        assert call(token) == {**saved, "change": None}
+        assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("kind", ["connect", "create_and_connect"])
+def test_display_keeps_admitted_edge_direction_and_requires_exact_child(kind):
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    head = SimpleNamespace(domain_contract_ref="domain", semantic_profile_ref="profile")
+    context = SimpleNamespace(head=head)
+    source = SimpleNamespace(request=SimpleNamespace(expected_parent_revision_id="before"))
+    payload = dict(kind=kind, expected_revision_id="before", name="Lantern Inn")
+    edge = SimpleNamespace(
+        assertion_id="asrt:edge", subject_entity_id="ent:visitor",
+        predicate="dungeonbuddy.custom:visited",
+        value=SimpleNamespace(kind="entity_ref", entity_id="ent:inn"),
+    )
+    facts = (
+        SimpleNamespace(subject_entity_id="ent:inn", predicate="dnd5e:name",
+                        value=SimpleNamespace(kind="literal", value="Lantern Inn")),
+        SimpleNamespace(subject_entity_id="ent:inn", predicate="dnd5e:classification",
+                        value=SimpleNamespace(kind="term_ref", term="dnd5e:location")),
+    )
+    visible = SimpleNamespace(
+        current_revision_id="child", child_revision_id="child", source_epoch=2,
+        assertion=edge, assertions=facts, entity_id="ent:inn",
+    )
+
+    def edit():
+        return commit._display_edit(
+            context, source, payload, visible, edge if kind == "create_and_connect" else None,
+            admission_epoch=2,
+        )
+
+    assert edit().edge == dict(
+        id="asrt:edge", source_id="ent:visitor", target_id="ent:inn", predicate="visited"
+    )
+    if kind == "connect":
+        assert edit().node is None
+    else:
+        assert edit().node["id"] == "ent:inn" and edit().node["kind"] == "location"
+        visible.assertions = facts[:1]
+        assert edit() is None
+        visible.assertions = facts
+    visible.current_revision_id = "later"
+    assert edit() is None
+    visible.current_revision_id = "child"
+    source.request.expected_parent_revision_id = "other"
+    assert edit() is None
