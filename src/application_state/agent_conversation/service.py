@@ -2624,7 +2624,7 @@ class AgentConversationService:
                               unavailable=False):
         """Transfer an unopened request to the admitted owner under the same live claim."""
         from .retry import require_leaf
-        from .surface_action_catalog import CAPABILITIES, require_selection
+        from .surface_action_catalog import CAPABILITIES, require_selection, unavailable_reply
         from .conversation_objective import Transition, append_transition, claim_question
 
         with self._transaction(_ready_dsn()) as conn:
@@ -2667,7 +2667,7 @@ class AgentConversationService:
                     capability=capability.key, actor_key=actor, previous_question=seen, outcome="rejected" if unavailable else "cancelled"))
                 completed = repo.complete_claimed_turn(conn, world_id=world_id, turn_id=turn_id,
                     expected_revision=claimed.revision, expected_attempt=claimed.attempt,
-                    assistant_text=("I couldn’t complete that action. I left your World unchanged." if unavailable
+                    assistant_text=(unavailable_reply(capability, preview=preview) if unavailable
                                     else "Cancelled. Nothing changed."), completion=None)
                 if completed is None:
                     raise ApplicationStateConflictError("No-change reply lost its claim")

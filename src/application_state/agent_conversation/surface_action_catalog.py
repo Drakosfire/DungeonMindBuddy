@@ -248,6 +248,29 @@ UNDO_DOCUMENT = Capability(
 
 PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)
 CAPABILITIES = MappingProxyType({item.key: item for item in (*PRE_DOCUMENT, DOCUMENT, EDIT_DOCUMENT, UNDO_DOCUMENT)})
+
+
+def unavailable_reply(capability, *, preview):
+    """Use only the verified claim. A failed recheck does not establish why access changed."""
+    task = {
+        CONNECT.key: "Saving a Graph connection",
+        ADD.key: "Adding a Graph object",
+        CREATE_CONNECTED.key: "Creating and connecting a Graph object",
+        PREPARE.key: "Combat preparation",
+        PASSAGE.key: "Correcting the original passage",
+        DOCUMENT.key: "Document creation",
+        EDIT_DOCUMENT.key: "Document editing",
+        UNDO_DOCUMENT.key: "Undoing a document change",
+    }[capability.key]
+    if preview:
+        task = {
+            CONNECT.key: "Previewing the Graph connection",
+            PREPARE.key: "Previewing the combat roster",
+            PASSAGE.key: "Previewing the passage correction",
+        }[capability.key]
+    return f"{task} is unavailable right now. I left your World unchanged."
+
+
 SAVED_BUILD_OFFER = (CONNECT.key, ADD.key, CREATE_CONNECTED.key)
 PRIOR_BUILD_OFFER = (CONNECT.key, PREPARE.key, PASSAGE.key)
 
