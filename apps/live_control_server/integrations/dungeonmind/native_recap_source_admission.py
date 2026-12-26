@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from dataclasses import asdict
 from hashlib import sha256
 from itertools import chain, islice, pairwise
@@ -35,6 +34,7 @@ from application_state.agent_conversation.native_source_catalog import (
     iter_section_ranges,
     recap_coverage_limit,
 )
+from application_state.world_catalog.purge import world_publication_guard
 from apps.live_control_server import config
 from . import record_document_source as records
 from apps.live_control_server.services.managed_world_graph_projection import (
@@ -338,7 +338,8 @@ class NativeRecapAuthority:
         request = command.resolve(markdown)
         if self.accept_record:
             saved = records.publish_if_active(
-                self.repository, request, domain, profile, lambda: self.check_binding(record), nullcontext,
+                self.repository, request, domain, profile, lambda: self.check_binding(record),
+                lambda: world_publication_guard(record.managed_world_id, record.native_world_id),
             )
             if saved is not None:
                 return saved

@@ -37,6 +37,15 @@ def test_admit_and_recover_original_recap(lane, monkeypatch, lost):
     calls = []
 
     def publish(self, db, intent):
+        import psycopg
+
+        # Compete for the same exclusive locks as World removal while Core is writing.
+        with psycopg.connect(lane.dsn) as conn:
+            for key in ("buddy-world:" + lane.context.managed_world_id,
+                        "buddy-native:" + lane.context.native_world_id):
+                assert conn.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))", (key,),
+                ).fetchone() == (False,)
         calls.append(intent)
         dispatch(self, db, intent)
         if lost:
@@ -78,3 +87,27 @@ def test_original_receipt_stays_readable_after_conversion(lane, monkeypatch):
     assert native(post(lane)) == value
     lane.headers["Accept"] = _RECORD_ACCEPT
     assert native(post(lane)) == value
+
+
+def test_legacy_resume_after_conversion_settles_the_original_snapshot_reply(lane, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
+        NativeRecapAuthority,
+    )
+
+    dispatch = NativeRecapAuthority.dispatch
+
+    def interrupted(self, record, markdown):
+        dispatch(self, record, markdown)
+        raise ConnectionError("lost snapshot reply")
+
+    monkeypatch.setattr(NativeRecapAuthority, "dispatch", interrupted)
+    prior = native(post(lane))
+    assert prior["admission_committed"]
+    assert Record.model_validate(ingest.get_extraction_run(prior["run_id"]).lineage[KEY]).receipt is None
+    convert(lane, monkeypatch)
+    monkeypatch.setattr(NativeRecapAuthority, "dispatch", lambda *_: pytest.fail("repeated write"))
+    status = native(post(lane, native_recap_resume=resume(prior)))
+    assert status["state"] == "admitted"
+    assert status["native_receipt"] == prior["native_receipt"]
+    saved = Record.model_validate(ingest.get_extraction_run(status["run_id"]).lineage[KEY])
+    assert saved.receipt.model_dump(mode="json") == prior["native_receipt"]

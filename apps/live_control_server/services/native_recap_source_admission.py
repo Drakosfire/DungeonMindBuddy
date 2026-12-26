@@ -289,6 +289,9 @@ def _execute(root, run, record, source, actor, authority_basis, resume, authorit
     authority.check_binding(record)
     receipt = authority.receipt(record)
     if record.receipt or receipt:
+        if ((record.receipt or receipt).schema_version == "dm_native_source_admission_receipt_v2"
+                and not authority.accept_record):
+            raise NativeRecapError("native_recap_record_receipt_required", status_code=406)
         if record.command is None:
             return _status(run, record, source, authority)
         if record.receipt is not None and receipt != record.receipt:
@@ -298,6 +301,7 @@ def _execute(root, run, record, source, actor, authority_basis, resume, authorit
         return _status(run, record, source, authority)
     if resume is None and (record.commands or record.preflight_failures):
         return _status(run, record, source, authority)
+    authority.require_compatible_writer(record)
     if record.command is None or record.state == "stale":
         try:
             command = authority.prepare(record, source.markdown)
@@ -363,7 +367,6 @@ def resume_admission(
     root = config.artifact_data_root(root)
     run, record, source = _load(resume.run_id, world, campaign, session)
     authority = NativeRecapAuthority(managed_root, accept_record=accept_record)
-    authority.require_compatible_writer(record)
     try:
         with _admission_lock(root, record.admission_id):
             # Re-read under the mutex, then let the exact revision/hash gate and
