@@ -1,0 +1,82 @@
+"""Named Adventure and previous card binding within edit_document."""
+from dataclasses import dataclass
+from uuid import UUID, uuid5
+
+from pydantic import Field
+
+from application_state.content import repository
+from application_state.errors import ApplicationStateConflictError as Conflict
+from .document_receipt import PlanChange, PlanVersion
+from .revision_destination import mentioned_pages
+
+
+class SceneChange(PlanChange):
+    plan_scene_id: str = Field(pattern=r"^scene:[0-9a-f]{32}$")
+
+
+@dataclass(frozen=True)
+class Insert:
+    beat: str
+    title: str
+    prose: str
+
+
+@dataclass(frozen=True)
+class Move:
+    sibling: str
+
+
+def named_plans(conn, turn):
+    titles = {UUID(key): title for key, title, _ in
+              repository.list_world_plan_options(conn, world_id=turn.world_id)}
+    return mentioned_pages(turn.user_text, titles)
+
+
+def previous(conn, turn, actor, observed):
+    from .document_destination import _resolve
+
+    saved = _resolve(conn, turn, actor, observed, selector="previous", undo=False, prior_change=True)
+    if not isinstance(saved, SceneChange):
+        raise Conflict("No current Adventure card")
+    return saved
+
+
+def insertion(conn, saved):
+    """Recover only an exact host-created card from immutable before/after revisions."""
+    from apps.live_control_server.services.plan_scene_location import SceneInsertion, outline
+
+    original = saved.before.history(conn)[0].markdown
+    current = saved.after.history(conn)[0].markdown
+    card = next((c for c in outline(current) if c.identity == saved.plan_scene_id), None)
+    if not card or not card.parent:
+        raise Conflict("Missing previous card")
+    lines = current[card.start:card.end].split("\n")
+    result = SceneInsertion(original, card.parent, uuid5(saved.turn_id, "adventure-card"),
+                            lines[1].removeprefix("### "), "\n".join(lines[3:]))
+    if result.scene != card.identity or result.render() != current:
+        raise Conflict("Previous change is not a card insertion")
+    return result
+
+
+def resolve(conn, turn, actor, observed, selector, target, edit):
+    from apps.live_control_server.services.plan_scene_location import SceneInsertion
+
+    if selector == "named" and isinstance(edit, Insert):
+        if named_plans(conn, turn) != {target.document_id}:
+            raise Conflict("Adventure title changed")
+        current = PlanVersion.locked(conn, turn.world_id, target.document_id)
+        if current != target:
+            raise Conflict("Adventure changed")
+        source, layout = current.history(conn)
+        if layout is not None:
+            raise Conflict("Card insertion needs a retained layout")
+        op = SceneInsertion(source.markdown, edit.beat, uuid5(turn.turn_id, "adventure-card"),
+                            edit.title, edit.prose)
+        return op.scene, op.render()
+    if selector == "previous" and isinstance(edit, Move):
+        saved = previous(conn, turn, actor, observed)
+        if saved.after != target:
+            raise Conflict("Previous Adventure changed")
+        op = insertion(conn, saved)
+        return op.scene, op.render(before=edit.sibling)
+    raise Conflict("Missing Adventure operation")

@@ -3514,7 +3514,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         <h1 id="world-owned-plan-title" className="sr-only">
           {documentId ? title || "Untitled Adventure" : "New Adventure"}
         </h1>
-        {sceneNavigationNotice?.identity === navigationIdentity && currentCardProjection.status === "ready"
+        {cardHint && !handedOffSceneId && currentCardProjection.status === "ready"
+          ? <p role="status">The linked card is unavailable in this draft.{cardsViewActive && navigationSceneId
+            ? ` Showing ${navigationSceneTitle}.` : ""}</p>
+          : sceneNavigationNotice?.identity === navigationIdentity && currentCardProjection.status === "ready"
           && !navigationScenes.some(scene => scene.id === sceneNavigationNotice.sceneId)
           ? <p role="status">The previous card is no longer in this draft.{cardsViewActive && navigationSceneId
             ? ` Showing ${navigationSceneTitle}.` : ""}</p> : null}

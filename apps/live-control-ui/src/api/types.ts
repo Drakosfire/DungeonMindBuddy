@@ -1762,6 +1762,7 @@ export interface ConversationGraphWriteReceipt {
 }
 
 export interface SavedDocumentLink {
+  plan_scene_id?: string;
   turn_id: string;
   document_id: string;
   work_revision_id: string;

@@ -63,7 +63,7 @@ def edit_location(conn, turn):
     if len(rows) != 1:
         raise Conflict("No unique edit receipt")
     change, undo, reply = rows[0]
-    if (not change.before or undo or link != _link(change) or reply != answer(change.after.title)
+    if (link.plan_scene_id or not change.before or undo or link != _link(change) or reply != answer(change.after.title)
             or turn.assistant_text != reply):
         raise Conflict("Edit no longer active")
     page = pages.saved_page_in_transaction(conn, link.document_id, world_id=turn.world_id)
