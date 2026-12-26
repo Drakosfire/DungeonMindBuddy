@@ -28,6 +28,7 @@ class OrdinaryProposal(Proposal):
 
 class PartialProposal(Proposal):
     kind: Literal["partial"]
+    qualifications: list[int] = Field(default_factory=list)
 
 
 class RecapAnalysis(LedgerInput):
@@ -41,6 +42,7 @@ class PartialDecision(LedgerInput):
     title: Title
     explanation: Reason
     observations: Annotated[list[int], Field(min_length=1)]
+    qualifications: list[int] = Field(default_factory=list)
 
 
 class PartialOutcomeReview(LedgerInput):

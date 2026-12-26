@@ -3,13 +3,15 @@
 from uuid import uuid4
 
 import psycopg
+import pytest
 
 from application_state.content import pages
+from application_state.errors import ApplicationStateConflictError
 from application_state.ingest.document_work import reconcile_document_work
 from application_state.loose_ends.history_scan_types import Occurrence, RecapObservations
 from application_state.loose_ends.recap_review import pending
 from application_state.loose_ends.recap_review_types import PartialOutcomeReview, RecapAnalysis
-from apps.live_control_server.services.loose_end_recap_reader import _ground, _proofs, process_one
+from apps.live_control_server.services.loose_end_recap_reader import _checked_partial_outcomes, _ground, _proofs, process_one
 from tests.application_state.test_loose_end_history_scope_http import _save
 from tests.application_state.test_loose_ends_http import OTHER_WORLD, OWNER, WORLD, _change, _client, _seed
 
@@ -85,7 +87,7 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
             ]}), {"provider": "synthetic"}
         if schema is PartialOutcomeReview:
             outcomes = {
-                CONFECTION: ("partial", "The baker delivered four bags and still owes four."),
+                CONFECTION: ("partial", "The baker reports delivering four bags. The remaining amount is disputed."),
                 PREPARATION: ("unverified", "The sealed bags remain undelivered."),
                 CORRECTED: ("no_delivery", "All eight bags are still owed. The display was samples only."),
             }
@@ -94,11 +96,14 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
                 evidence, = candidate["observations"]
                 passage, = evidence["passages"]
                 outcome, explanation = outcomes[passage]
+                qualifications = candidate["qualifications"]
+                expected = [CONFLICT] if passage == CONFECTION else []
+                assert [line for item in qualifications for line in item["passages"]] == expected
                 decisions.append({
                     "proposal": candidate["id"], "outcome": outcome, "title": "Eight bags of sweets",
                     "explanation": explanation, "observations": [evidence["id"]],
+                    "qualifications": [item["id"] for item in qualifications],
                 })
-            assert CONFLICT not in str(packet)
             return PartialOutcomeReview(decisions=decisions), {"provider": "synthetic"}
         titles = {row["title"]: row["id"] for row in packet["ledger"]}
         statements = {row["statement"]: row["id"] for row in packet["observations"]}
@@ -156,8 +161,9 @@ def test_saved_recap_suggestions_review_partial_conflict_correction_and_replay(a
     partial, conflict, new = current["suggestions"]
     assert partial["thread_id"] == sweets
     assert [line["excerpt"] for line in partial["evidence"]] == [
-        CONFECTION, "The baker promised eight bags of sweets.",
+        CONFECTION, CONFLICT, "The baker promised eight bags of sweets.",
     ]
+    assert partial["explanation"] == "The baker reports delivering four bags. The remaining amount is disputed."
     assert [line["excerpt"] for line in conflict["evidence"]] == [CONFECTION, CONFLICT]
     assert {item["status"] for item in client.get(WORLD, headers=OWNER).json()} == {"parked", "closed", "open"}
 
@@ -429,3 +435,46 @@ def test_reordering_same_line_observations_does_not_transfer_a_review():
     ]})
     retained = _ground(later, source, [toll, rope], [], [], {}, {recorded["fingerprint"]})
     assert [item["title"] for item in retained] == ["Pay the toll"]
+
+
+
+def test_partial_check_cites_a_later_correction_in_the_same_recap():
+    lines = [
+        "The keeper initially reported receiving half the promised rope.",
+        "The keeper corrected the receipt. They inspected the rope and handed it back immediately.",
+        "A cook visited the dock.",
+    ]
+    source = {"markdown": "\n".join(lines)}
+    observations = [
+        Occurrence(kind=kind, statement=line, lines=[number])
+        for number, (kind, line) in enumerate(zip(("progress", "related_event", "related_event"), lines), 1)
+    ]
+    analysis = RecapAnalysis.model_validate({
+        "proposals": [],
+        "partial_outcomes": [{**_proposal("partial", "Promised rope", observations=[1], thread=1),
+                              "qualifications": [2]}],
+    })
+    threads = [{"title": "Promised rope", "description": ""}]
+    checks = []
+
+    def infer(schema, instructions, packet, *, authorize):
+        authorize()
+        checks.append(packet)
+        assert schema is PartialOutcomeReview
+        proposal, = packet["proposals"]
+        assert proposal["observations"] == [{"id": 1, "passages": [lines[0]]}]
+        assert proposal["qualifications"] == [{"id": 2, "passages": [lines[1]]}]
+        outcome, proof = [("no_delivery", 3), ("partial", 2), ("no_delivery", 2)][len(checks) - 1]
+        return PartialOutcomeReview(decisions=[{
+            "proposal": 1, "outcome": outcome, "title": "No rope was delivered",
+            "explanation": "The keeper corrected the receipt and returned the rope.", "observations": [proof],
+            "qualifications": [],
+        }]), {}
+
+    for _ in range(2):
+        with pytest.raises(ApplicationStateConflictError, match="invalid evidence reference"):
+            _checked_partial_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
+    result, _ = _checked_partial_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
+    corrected, = result
+    assert corrected.kind == "changed"
+    assert corrected.observations == [2]
