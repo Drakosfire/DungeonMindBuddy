@@ -133,7 +133,8 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
         build = type(editor) is BuildWriteCapability
         if build:
             client_id = UUID(adapter.request.turn_id)
-            placement = BuildPlacement(opening, editor, question=turn.user_text, dialogue=dialogue, title=basis.title[:512])
+            placement = BuildPlacement(opening, editor, question=turn.user_text, dialogue=dialogue, title=basis.title[:512],
+                                       explicit_caret=True)
         else:
             require_card_origin(turn.graph_context_execution.policy.action.intent, editor)
             placement = Placement(opening, editor, question=turn.user_text, dialogue=dialogue)
@@ -146,7 +147,8 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
                 return
             bound = BuildReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
                 client_turn_id=client_id, baseline=adapter.request.conversation_baseline.model_dump(),
-                editor=editor, title=basis.title[:512], history_format="complete_v2", dialogue=placement_history(dialogue), answers=answers,
+                editor=editor, title=basis.title[:512], placement_format="explicit_caret_v1",
+                history_format="complete_v2", dialogue=placement_history(dialogue), answers=answers,
                 arguments_sha256=argument_digest(placement, editor, answers))
             # Keep unusable placement out of writer authorization. Chat still proceeds.
             bound.writer_work(turn.graph_context_execution, turn_id=turn.turn_id, attempt=turn.attempt,
