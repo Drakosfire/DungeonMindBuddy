@@ -68,7 +68,14 @@ def commit(conn, turn, command, actor, reply):
             or (hasattr(patch, "outline") and patch.outline != current.outline(text))):
         raise Conflict("Draft destination changed")
     try:
-        body, layout = patch.apply(current.locked_text(conn), None)
+        locked = current.locked_text(conn)
+        if isinstance(patch, ParagraphInsert):
+            offers = patch.outline.paragraph_offers(locked, turn.user_text).values()
+            selected = [p for p in offers if p.text == patch.original and
+                        (p.start if patch.operation == "before" else p.end) == patch.boundary]
+            if len(selected) != 1 or sum(p.identity == selected[0].identity for p in offers) != 1:
+                raise Conflict("Paragraph differs from the admitted draft placement")
+        body, layout = patch.apply(locked, None)
     except ValueError as exc:
         raise Conflict("Draft placement changed") from exc
     if layout is not None or body != command.markdown:

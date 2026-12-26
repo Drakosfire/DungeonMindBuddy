@@ -4623,12 +4623,12 @@ def test_plain_build_placement(application_state_dsn, monkeypatch, tmp_path, req
 def _draft_transactions(monkeypatch, service, producer, address):
     from types import SimpleNamespace
     from application_state.agent_conversation.draft_command import DraftEdit, DraftTarget
-    from application_state.agent_conversation.document_patch import SectionInsert, MovePatch, InsertedBlocks
+    from application_state.agent_conversation.document_patch import SectionInsert, MovePatch, InsertedBlocks, ParagraphInsert
     from application_state.unit_of_work import unit_of_work
     from application_state.errors import ApplicationStateConflictError as Conflict
     from tests.application_state.test_document_journal import prepare
 
-    source = "## Encounters\n\n### Gate\n\nA bell."
+    source = "## Encounters\n\n### Gate\n\nA bell.\n\nAn echo."
     scope = address.model_dump()
     service.edit_conversation_draft(**scope, expected_revision=2, markdown=source)
     with unit_of_work() as conn:
@@ -4639,7 +4639,7 @@ def _draft_transactions(monkeypatch, service, producer, address):
     added, _ = patch.apply(text, None)
     previous = SimpleNamespace(conversation=producer.conversation_id, turn=producer.turn_id)
     first = prepare(monkeypatch, producer.world_id, before, added, previous=previous,
-                    reply="Updated chat draft 2.", draft_text="Add at the end of Encounters in draft 2.")
+                    reply="Updated chat draft 2.", draft_text='Add at the end of Encounters in draft 2, after "An echo." instead of "A bell."')
     admitted = (producer.turn_id,)
     edit = DraftEdit(admitted, DraftTarget(draft_number=2, answer_sequence=None), patch)
     fields = dict(selector="draft", observed=producer.turn_id, draft=edit)
@@ -4647,6 +4647,13 @@ def _draft_transactions(monkeypatch, service, producer, address):
                 dict(draft=DraftEdit((), edit.target, patch)), dict(working_copy_revision=1)]:
         with pytest.raises(Conflict):
             first.commit(**(fields | bad))
+    early, last = outline.paragraph_offers(text, 'After "An echo." instead of "A bell."').values()
+    misplaced = ParagraphInsert(target="named", title="Draft 2", operation="after", original=last.text,
+                                replacement=patch.replacement, boundary=early.end, outline=outline)
+    wrong, _ = misplaced.apply(text, None)
+    assert wrong != added
+    with pytest.raises(Conflict, match="Paragraph differs"):
+        first.commit(**(fields | dict(markdown=wrong, draft=DraftEdit(admitted, edit.target, misplaced))))
     first.commit(**fields)
     assert first.history()["revision"] == 4
     with unit_of_work() as conn:
