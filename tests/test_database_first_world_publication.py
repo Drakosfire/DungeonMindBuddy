@@ -273,6 +273,15 @@ def test_native_first_world_prepare_is_read_only_with_absent_or_admitted_source(
     assert not case.authority.initializations
 
 
+def seed_legacy_world(monkeypatch):
+    """Create the original signed import with pre-conversion Core writers."""
+    from apps.live_control_server.services import native_first_world_publication as native
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+
+    monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
+    monkeypatch.setattr(native, "_initial_writer", lambda repo, plan: repo)
+
+
 def _native_stage_case(monkeypatch, tmp_path, dsn, *, admitted=False, one_paragraph=False, prepare=True):
     """Real prepared reservation/source in fixture-owned APP and Core databases."""
     from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
@@ -523,10 +532,13 @@ def test_first_world_replay_after_conversion_and_page_save(
         def forbidden(*args, **kwargs):
             pytest.fail("first World attempted snapshot publication")
 
-        monkeypatch.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", "records")
         monkeypatch.setattr(vnext_knowledge, "_insert_revision", forbidden)
         monkeypatch.setattr(vnext_sources, "_insert_revision", forbidden)
-    case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn, admitted=admitted)
+    with monkeypatch.context() as seed:
+        if not direct:
+            # Seed a pre-cutover World without a production snapshot selector.
+            seed_legacy_world(seed)
+        case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn, admitted=admitted)
     request = NativeFirstWorldConfirmRequest.model_validate({
         "schema": "dmb_native_first_world_confirm_request_v1",
         "plan": case.plan.model_dump(mode="json", by_alias=True)})
@@ -535,7 +547,12 @@ def test_first_world_replay_after_conversion_and_page_save(
         return case.native.confirm_native_first_world(
             request, principal_subject="test-operator", repository=case.repository)
 
-    result = confirm()
+    with monkeypatch.context() as seed:
+        # An admitted source already owns a snapshot head. Use the real
+        # recovery dispatch for it, even before storage conversion.
+        if not direct and not admitted:
+            seed_legacy_world(seed)
+        result = confirm()
     assert result.activation_status == "active"
     space = case.plan.native_target.native_world_id
     if direct:
@@ -544,7 +561,6 @@ def test_first_world_replay_after_conversion_and_page_save(
                 "SELECT 1 FROM dungeonmind.knowledge_revisions WHERE space_id=%s AND graph_payload IS NOT NULL",
                 (space,),
             ).fetchone()
-        monkeypatch.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", "snapshots")
     else:
         convert_lane(case.repository._database, space, result.committed_revision_id)
     recovered = confirm()
@@ -580,6 +596,8 @@ def test_native_first_world_reuse_rejects_role_changed_after_real_introduction(
     from dungeonmind.domain.errors import PersistenceIntegrityError
     from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
 
+    # This fixture explicitly publishes a full v1 descendant.
+    seed_legacy_world(monkeypatch)
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn, admitted=True, one_paragraph=True)
     parent_id = case.plan.source_stage.head_revision_id
     stored = case.repository.get_revision(case.plan.native_target.native_world_id, parent_id)
@@ -608,7 +626,8 @@ def test_native_first_world_reuse_rejects_role_changed_after_real_introduction(
 def test_native_first_world_pending_activation_recovers_after_withdrawal_without_mutable_state(
     native_first_world_core_dsn, monkeypatch, tmp_path, outage, storage,
 ):
-    monkeypatch.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", storage)
+    if storage == "snapshots":
+        seed_legacy_world(monkeypatch)
     from apps.live_control_server.models.native_first_world_publication import NativeFirstWorldConfirmRequest
     from apps.live_control_server.services import world_graph_binding as activation
 
@@ -652,13 +671,15 @@ def test_native_first_world_lost_graph_response_recovers_one_actual_publication(
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn)
     request = NativeFirstWorldConfirmRequest.model_validate({"schema": "dmb_native_first_world_confirm_request_v1",
         "plan": case.plan.model_dump(mode="json", by_alias=True)})
-    publish = case.repository.publish_prospective_publication
+    from dungeonmind.infrastructure.postgres.record_first_publication import PostgresFirstPublicationRepository
+
+    publish = PostgresFirstPublicationRepository.publish_prospective_publication
     calls = []
     def lose_response(*args, **kwargs):
         result = publish(*args, **kwargs)
         calls.append(result.publication_receipt.published_revision_id)
         raise RuntimeError("injected response lost after durable graph commit")
-    monkeypatch.setattr(case.repository, "publish_prospective_publication", lose_response)
+    monkeypatch.setattr(PostgresFirstPublicationRepository, "publish_prospective_publication", lose_response)
     result = case.native.confirm_native_first_world(request, principal_subject="test-operator", repository=case.repository)
     assert result.outcome == "initialized" and result.activation_status == "active"
     assert calls == [result.committed_revision_id]
@@ -735,12 +756,6 @@ def test_native_first_world_mounted_local_http_uses_signed_protocol_and_recovers
             denied = await client.post(path + "/confirm", json=forged, headers=headers)
             assert denied.status_code == 409
             assert _native_core_counts(native_first_world_core_dsn) == before
-            with monkeypatch.context() as invalid:
-                invalid.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", "invalid")
-                unavailable = await client.post(path + "/confirm", json=confirm, headers=headers)
-                assert unavailable.status_code == 503
-                assert "native_first_world_storage_unavailable" in unavailable.text
-                assert _native_core_counts(native_first_world_core_dsn) == before
             published = await client.post(path + "/confirm", json=confirm, headers=headers)
             assert published.status_code == 200, published.text
             assert published.json()["activationStatus"] == "active"
@@ -827,6 +842,8 @@ def test_native_first_world_stale_unapplied_review_refuses_without_core_or_app_m
     from application_state.world_catalog import service as catalog
     from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
 
+    # This fixture explicitly publishes a full v1 descendant.
+    seed_legacy_world(monkeypatch)
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn, admitted=True)
     space = case.plan.native_target.native_world_id
     if changed == "run":
@@ -1071,6 +1088,8 @@ def test_original_signed_first_world_recovery_after_profile4_descendant(
     from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_dnd5e_manual_profile, dungeonbuddy_world_domain_contract
     from apps.live_control_server.models.native_first_world_publication import NativeFirstWorldConfirmRequest
 
+    # This fixture explicitly publishes a full v1 descendant.
+    seed_legacy_world(monkeypatch)
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn)
     assert case.plan.target_profile_ref.profile_revision == '2'
     request = NativeFirstWorldConfirmRequest.model_validate({
@@ -1151,7 +1170,8 @@ def test_native_first_world_purge_exclusion_across_publication(
     from apps.live_control_server.models.native_first_world_publication import NativeFirstWorldConfirmRequest
     from tests.application_state.test_purge_journal import _insert
 
-    monkeypatch.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", storage)
+    if storage == "snapshots":
+        seed_legacy_world(monkeypatch)
     _owned_reservation(monkeypatch)
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn)
     request = NativeFirstWorldConfirmRequest.model_validate({

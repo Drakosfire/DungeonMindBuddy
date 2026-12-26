@@ -1168,6 +1168,7 @@ def test_world_genesis_uses_audience_schema_and_preserves_retained_roots(entry, 
         expected = NATIVE_AUDIENCE_GRAPH_SCHEMA
         if entry == "source-admission":
             monkeypatch.setattr(source, "get_world_container", lambda _: SimpleNamespace(created_at=created.isoformat()))
+            monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
             source._ensure_native_source_space(repo, "test-world", space)
         else:
             monkeypatch.setattr(service, "_stage_fresh", lambda *_: None)
