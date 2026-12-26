@@ -286,7 +286,21 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### H4/H5 · Mechanical closure audit · in progress
+#### H4/H5 · Mechanical closure audit · reviewed
+
+[RulesIngestion #225](https://github.com/Drakosfire/RulesIngestion/pull/225)
+adds CLOSURE.md and results/closure.csv to spell_coverage. Saved evidence
+reproduced 46 constructed, one partial and 292 held. First investigation
+by review puts 41 in composition, 180 in capability, 67 in world and four
+unresolved. Graph flags (72) and judgment flags (74) overlap these groups.
+A field name or clean inventory cannot prove execution. Only four prior
+held roots received paired graph interventions. No new unlock claimed.
+
+**Next H4 proof proposed** · Spare the Dying has HP and life predicates
+and the engine tracks stability. Test a direct transition with no HP
+award or synthetic death save, then verify renewed risk on damage.
+Keep H5 gated on full replay. Ice Knife tests sequencing independently.
+
 
 **Goal** · Decide where graph work alone is plausible before extending
 the evaluator again. Review every one of the 292 holds at the derived AC
