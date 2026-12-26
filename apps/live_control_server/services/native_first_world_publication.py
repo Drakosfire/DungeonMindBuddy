@@ -840,6 +840,32 @@ def confirm_native_first_world(request, *, principal_subject, authorize_world=No
         return _confirm_reserved_world(plan, principal_subject, authorize_world, repository)
 
 
+def _initial_writer(repo, plan):
+    from dungeonmind.infrastructure.postgres.record_first_publication import (
+        InitialPublication, PostgresFirstPublicationRepository,
+    )
+
+    space = plan.native_target.native_world_id
+    stage = plan.source_stage
+    head = repo.get_head(space)
+    if head is None:
+        if not config.new_world_record_storage():
+            return repo
+    elif source_owner.records.metadata(repo, space, head.head_revision_id) is None:
+        return repo
+    database = source_owner.records._database(repo)
+    if database is None:
+        raise PersistenceIntegrityError("Missing record import authority")
+    return PostgresFirstPublicationRepository(
+        database,
+        InitialPublication(
+            space_id=space, initialization_id=stage.genesis_initialization_id,
+            admission=stage.admission_id, extension=stage.extension_id,
+            profile=stage.profile_transition_id, objects=plan.publication_id,
+        ),
+    )
+
+
 def _confirm_reserved_world(plan, principal_subject, authorize_world, repository):
     from dungeonmind.application.vnext.materialization import GovernedPublicationIdentity
     from dungeonmind.application.vnext.prospective import get_prospective_publication
@@ -889,7 +915,7 @@ def _confirm_reserved_world(plan, principal_subject, authorize_world, repository
                 records = _source_records(repo, plan, admission)
                 _require(records[0].status == "active" and view.epoch == epoch,
                          "native_first_world_source_changed", "The source was withdrawn before graph publication.")
-        selected = _NativeFirstWorldGuardedRepository(repo, before_write)
+        selected = _NativeFirstWorldGuardedRepository(_initial_writer(repo, plan), before_write)
     try:
         parent, bindings = resolve_native_first_world_stages(selected, plan, recovery_only=recovered)
         graph_parent = parent.revision_id

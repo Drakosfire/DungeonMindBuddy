@@ -30,14 +30,16 @@ from tests.test_source_statements import (
 )
 
 
-@pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records", "reserved-records"])
+@pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records", "reserved-records", "direct-records"])
 def test_pdf_event_preserves_review_and_reopens_citation(
     native_core_dsn, application_state_dsn, tmp_path, monkeypatch, lane,
 ):
     from dungeonmind.application.vnext.materialization import NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA
 
-    reserved = lane in {"reserved", "reserved-records"}
-    record = lane in {"records", "audience-records", "reserved-records"}
+    reserved = lane in {"reserved", "reserved-records", "direct-records"}
+    record = lane in {"records", "audience-records", "reserved-records", "direct-records"}
+    if lane == "direct-records":
+        monkeypatch.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", "records")
     token = token_urlsafe(32)
     for key, value in {
         WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: native_core_dsn,
@@ -94,7 +96,8 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         assert client.post(events + "/prepare", json=draft).status_code == 401
         if record:
             from tests.test_record_statement_write import convert_lane
-            convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
+            if lane != "direct-records":
+                convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
             monkeypatch.setattr(native, "access_context", lambda *_: pytest.fail("whole graph access"))
             monkeypatch.setattr(native._GraphRepository, "get_revision", lambda *_: pytest.fail("snapshot load"))
         before = repo.get_head(space)
