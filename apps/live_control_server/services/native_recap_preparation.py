@@ -14,6 +14,8 @@ import worldkeeper.application as wk
 from worldkeeper import AudienceAssertionMetadata
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import open_admitted_native_text
+from dungeonmind.infrastructure.postgres.record_admission import RecordAdmissionSelection
+from dungeonmind.infrastructure.postgres.record_intervals import read_record_document_intervals_if_active
 from fastapi.encoders import jsonable_encoder
 
 from application_state.source import service as sources
@@ -23,6 +25,7 @@ from apps.live_control_server.integrations.dungeonmind import native_world_sourc
 from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
 from apps.live_control_server.integrations.worldkeeper.graph_authoring_consumer import _predicate
 from apps.live_control_server.services import native_recap_source_admission as admission
+from apps.live_control_server.services import automatic_record_document as document
 from apps.live_control_server.models.native_recap_preparation import (
     NativeRecapReviewEnvelope, NativeRecapPrepareRequest, NativeWorldbuildingPrepareRequest,
     SelectedDescriptionExtent,
@@ -524,6 +527,7 @@ class _CandidateSource:
     source_artifact_id: str
     source_revision_id: str
     body_sha256: str
+    evidence_ref_id: str
 
 
 def _require_source_match(opened, admitted):
@@ -549,7 +553,7 @@ def _world_source(request, root, bound):
              and admitted.space_id == bound["native_world_id"]
              and bool(admitted.evidence_ref_id), "candidate_admission_mismatch")
     return _CandidateSource(admitted.admission_id, admitted.source_artifact_id,
-                            admitted.source_revision_id, admitted.body_sha256)
+                            admitted.source_revision_id, admitted.body_sha256, admitted.evidence_ref_id)
 
 
 def _resolve_source(request, root, bound, data):
@@ -589,7 +593,7 @@ def _resolve_source(request, root, bound, data):
             and bool(admitted.evidence_ref_id), "candidate_admission_mismatch",
         )
         return source, _CandidateSource(admitted.admission_id, admitted.source_artifact_id,
-                                        admitted.source_revision_id, admitted.app_body_sha256)
+                                        admitted.source_revision_id, admitted.app_body_sha256, admitted.evidence_ref_id)
     _require(isinstance(request, NativeWorldbuildingPrepareRequest), "candidate_scope_mismatch")
     _require(source.world_id == artifact.world_id == request.managed_world_id
              and run.session_id is None, "candidate_source_mismatch")
@@ -613,38 +617,43 @@ def _reviewable_preview(data):
     return preview
 
 
-def worldbuilding_review_context(request, principal):
-    """Resolve the current preparation coordinates for an exact saved source."""
-    require_native_graph_gm(principal)
-    root = config.artifact_data_root()
-    bound = native.binding(request.managed_world_id)
-    data = load_reviewable_extraction_data(root, request.run_id)
-    run, artifact = data.run, data.source_artifact
-    _require(run.source_domain == "worldbuilding", "candidate_scope_mismatch")
-    _require(
-        (artifact.source_artifact_id, artifact.content_sha256)
-        == (request.source_artifact_id, request.source_sha256),
-        "candidate_source_mismatch",
+def _review_head(repo, bound):
+    head = document.current(repo, bound)
+    if head is None:
+        context, access = native.access_context(repo, bound["native_world_id"])
+        return context, None, access
+    return {"revision_id": head.revision_id, "source_epoch": head.source_epoch}, head, None
+
+
+def _review_support(repo, bound, head, access, admitted, body):
+    if head is None:
+        return _snapshot_support(access, admitted)
+    pin = RecordAdmissionSelection(
+        head.space_id, head.revision_id, head.source_epoch, admitted.admission_id, admitted.evidence_ref_id,
+        admitted.source_artifact_id, admitted.source_revision_id, admitted.body_sha256,
     )
-    _require(bool(artifact.workspace_document_id) and artifact.workspace_document_revision is not None,
-             "candidate_workspace_source_required")
-    repo = native.repository()
-    context, access = native.access_context(repo, bound["native_world_id"])
-    capabilities = dungeonbuddy_publication_capabilities(
-        domain_ref=access.parsed.domain_contract_ref, profile_ref=access.parsed.semantic_profile_ref,
-    )
-    coordinates = NativeWorldbuildingPrepareRequest(
-        managed_world_id=request.managed_world_id,
-        run_id=request.run_id,
-        expected_run_revision=run.revision,
-        candidate_sha256=hashlib.sha256(data.candidate_bytes).hexdigest(),
-        expected_parent_revision_id=context["revision_id"],
-        expected_source_authority_epoch=context["source_epoch"],
-        workspace_document_id=artifact.workspace_document_id,
-        workspace_document_revision=artifact.workspace_document_revision,
-        selections=[],
-    )
-    _, admitted = _resolve_source(coordinates, root, bound, data)
+    try:
+        refs = read_record_document_intervals_if_active(
+            repo.record_database, selection=pin,
+            authorize=lambda _, selected: selected == pin and document._allowed(bound),
+            project=document.projection, source_projection=native.project_current_document_sources,
+        )
+    except (ValueError, PermissionError) as exc:
+        raise ReviewRefused("candidate_source_not_admitted") from exc
+    _require(refs is not None and hashlib.sha256(body).hexdigest() == pin.body_sha256, "candidate_source_mismatch")
+    result = []
+    for ref in refs:
+        if ref.evidence_role != "support":
+            continue
+        quote = body[ref.start_byte:ref.end_byte]
+        _require(hashlib.sha256(quote).hexdigest() == ref.slice_sha256, "candidate_support_source_mismatch")
+        result.append({"evidence_ref_id": ref.evidence_ref_id, "start_byte": ref.start_byte,
+                       "end_byte": ref.end_byte, "text": quote.decode("utf-8")})
+    _require(document.current(repo, bound) == head, "candidate_parent_stale")
+    return result
+
+
+def _snapshot_support(access, admitted):
     evidence = []
     for ref in access.parsed.evidence_by_id.values():
         if (ref.evidence_role != "support" or ref.source_artifact_id != admitted.source_artifact_id
@@ -661,8 +670,48 @@ def worldbuilding_review_context(request, principal):
                     opened.span_start_byte:opened.span_end_byte
                 ].decode("utf-8"),
             })
+    return evidence
+
+
+def worldbuilding_review_context(request, principal):
+    """Resolve the current preparation coordinates for an exact saved source."""
+    require_native_graph_gm(principal)
+    root = config.artifact_data_root()
+    bound = native.binding(request.managed_world_id)
+    data = load_reviewable_extraction_data(root, request.run_id)
+    run, artifact = data.run, data.source_artifact
+    _require(run.source_domain == "worldbuilding", "candidate_scope_mismatch")
+    _require(
+        (artifact.source_artifact_id, artifact.content_sha256)
+        == (request.source_artifact_id, request.source_sha256),
+        "candidate_source_mismatch",
+    )
+    _require(bool(artifact.workspace_document_id) and artifact.workspace_document_revision is not None,
+             "candidate_workspace_source_required")
+    repo = native.repository()
+    context, head, access = _review_head(repo, bound)
+    descriptors = head if head is not None else access.parsed
+    capabilities = dungeonbuddy_publication_capabilities(
+        domain_ref=descriptors.domain_contract_ref, profile_ref=descriptors.semantic_profile_ref,
+    )
+    coordinates = NativeWorldbuildingPrepareRequest(
+        managed_world_id=request.managed_world_id,
+        run_id=request.run_id,
+        expected_run_revision=run.revision,
+        candidate_sha256=hashlib.sha256(data.candidate_bytes).hexdigest(),
+        expected_parent_revision_id=context["revision_id"],
+        expected_source_authority_epoch=context["source_epoch"],
+        workspace_document_id=artifact.workspace_document_id,
+        workspace_document_revision=artifact.workspace_document_revision,
+        selections=[],
+    )
+    _, admitted = _resolve_source(coordinates, root, bound, data)
+    evidence = _review_support(repo, bound, head, access, admitted, data.source_bytes)
     preview = _reviewable_preview(data)
     _require(native.binding(request.managed_world_id) == bound, "candidate_binding_changed")
+    if head is not None:
+        _require(_world_source(coordinates, root, bound) == admitted, "candidate_admission_mismatch")
+        _require(document.current(repo, bound) == head, "candidate_parent_stale")
     return {
         "schema": "dmb_native_worldbuilding_review_context_v1",
         "binding": bound,
@@ -945,7 +994,7 @@ def recap_review_context(request, principal):
     _require(saved is not None and saved.state == "admitted" and saved.admission_committed
              and saved.opening.state == "verified", "candidate_source_not_admitted")
     repo = native.repository()
-    context, access = native.access_context(repo, bound["native_world_id"])
+    context, head, access = _review_head(repo, bound)
     coordinates = NativeRecapPrepareRequest(
         managed_world_id=request.managed_world_id, campaign_id=request.campaign_id,
         run_id=request.run_id, expected_run_revision=request.expected_run_revision,
@@ -954,17 +1003,7 @@ def recap_review_context(request, principal):
         expected_source_authority_epoch=context["source_epoch"], selections=[],
     )
     _, admitted = _resolve_source(coordinates, root, bound, data)
-    support = []
-    for ref in access.parsed.evidence_by_id.values():
-        if (ref.evidence_role != "support" or ref.source_artifact_id != admitted.source_artifact_id
-                or ref.source_revision_id != admitted.source_revision_id):
-            continue
-        opened = open_admitted_native_text(access, ref.evidence_ref_id)
-        if opened.status == "available" and opened.span_start_byte is not None and opened.span_end_byte is not None:
-            _require_source_match(opened, admitted)
-            support.append({"evidence_ref_id": ref.evidence_ref_id,
-                            "start_byte": opened.span_start_byte, "end_byte": opened.span_end_byte,
-                            "text": opened.body_text.encode("utf-8")[opened.span_start_byte:opened.span_end_byte].decode("utf-8")})
+    support = _review_support(repo, bound, head, access, admitted, data.source_bytes)
     preview = _reviewable_preview(data)
     records = []
     for kind, rows in (("node", preview.nodes), ("beat", preview.beats)):

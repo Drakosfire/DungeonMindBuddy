@@ -2303,7 +2303,7 @@ def recap_context_lane(lane, application_state_dsn, monkeypatch):
     monkeypatch.setattr(service.native, "read_repository", lambda: lane.repo)
     original = bridge.NativeRecapAuthority
     monkeypatch.setattr(service.admission, "NativeRecapAuthority",
-                        lambda root, repository=None: original(root, repository=repository or lane.repo))
+                        lambda root, repository=None, **options: original(root, repository=repository or lane.repo, **options))
     campaign = "recap-context"
     artifact = create_recap_source_artifact(lane.tmp_path, world_id=SPACE_ID, campaign_id=campaign,
                                           session_id="session-8", recap_text=lane.text)

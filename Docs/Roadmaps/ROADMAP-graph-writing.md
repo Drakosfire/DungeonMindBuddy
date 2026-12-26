@@ -58,6 +58,12 @@ one needs fresh confirmation. Record storage still needs PDF region
 registration before activation. For now it refuses those drafts before
 admitting the body, so the PDF evidence cannot silently disappear.
 
+Manual World page and Recap review screens look up intervals for the
+selected admission only. They compare the exact saved source and each
+quote with Core’s verified digests. Only support passages are selectable.
+Context evidence and evidence from other sources stay out of the list.
+Opening the review does not create an admission or advance the graph.
+
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.
