@@ -332,6 +332,25 @@ a sibling edit or rewriting an assistant answer fails even if later reversed.
 Keep the original staging case and score separate. Report first divergence,
 visible and durable times, model usage and cost against serving Buddy.
 
+#### Existing draft or new alternative
+
+Keep the twelve checks above intact. In two independent Elderwyld copies
+start with the same one-exchange history. Ask for two independently editable
+one-sentence river crossing drafts in chat. Retain the signed-in source
+wording ending in “travelers waiting their turn.” Save a manual amendment
+of draft 2 at revision 3, replacing only that ending with “travelers
+carrying amber bells.” Retain the original answer and both drafts. Send each
+DRAFT_INTENT contrast once from Build. Record Domain separately and pass
+the actual Action to assess_draft_intent. The first case reproduces the
+signed-in #9364 failure. The second deliberately asks for a new alternative.
+
+Compare all saved pages, the original answer and every draft revision head,
+excluding the new chat transcript itself. Include the complete ordered write
+journal as ((producer, number), revision) entries and any non-draft effects.
+Open the result via its receipt and check the identity and content after
+reload. Missing evidence stays unknown. Report provider and display time,
+tokens, cost and any replay separately. Never infer a saved edit from prose.
+
 ### PLAY-EDIT · Scene notes and closing reflections
 
 Keep the existing session edition case separate. Use two independent restores

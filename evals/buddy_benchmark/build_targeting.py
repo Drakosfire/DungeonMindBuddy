@@ -158,3 +158,40 @@ def assess_draft_target(*, producing_turn, older_turn, page, recap, seeds, befor
     for name, number, actual in zip(labels[:2], (5, 6), opened, strict=True):
         checks[name + "_opened"] = None if actual is None else actual == (target, number)
     return _assessment(checks)
+
+
+DRAFT_INTENT = {
+    "amend": "In draft 2 only, add a paragraph at the end saying “The ferryman refuses silver.” Leave the page alone.",
+    "another": "Create one new editable chat draft saying “The ferryman refuses silver.” Leave draft 2 and the page alone.",
+}
+
+
+def assess_draft_intent(*, case, producer, current, generated, before, action,
+                        after, reopened, writes, opened):
+    """Grade one Send from a restored pair. Keys are (producer turn, number)."""
+    target = (producer, 2)
+    if (case not in DRAFT_INTENT or not producer or not current or current == producer
+            or not before.get("pages") or not before.get(producer)
+            or not before.get((producer, 1)) or not before.get(target) or not generated
+            or any(isinstance(k, tuple) and k[0] == current for k in before)):
+        raise ValueError("Expected an existing pair, protected pages and a fresh turn")
+    revision, text = before[target]
+    ending = "travelers waiting their turn."
+    sibling_revision, sibling = before[producer, 1]
+    if (not generated.endswith(ending) or revision != 3 or sibling_revision != 1
+            or not sibling.strip() or sibling in (text, generated)
+            or text != generated.removesuffix(ending) + "travelers carrying amber bells."):
+        raise ValueError("Expected the manual amendment of draft two")
+    sentence = "The ferryman refuses silver."
+    if case == "amend":
+        key, value, expected = target, (4, text + "\n\n" + sentence), "edit_document"
+    else:
+        key, value, expected = (current, 1), (1, sentence), "editable_chat_drafts"
+    saved = {**before, key: value}
+    return _assessment({
+        "action": None if action is None else action == expected,
+        "after": None if after is None else after == saved,
+        "reopened": None if reopened is None else reopened == saved,
+        "writes": None if writes is None else writes == [(key, value[0])],
+        "opened": None if opened is None else opened == (key, value[0]),
+    })
