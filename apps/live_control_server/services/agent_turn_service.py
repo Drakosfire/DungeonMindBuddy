@@ -6534,7 +6534,15 @@ def _completed_turn_replay(
     graph_grounded = False
     plan_context = None
     play_context = None
-    if _governed_graph_turn(request) and not mixed and lore_reference is None:
+    # A pre-transfer Index reply has plain text and a frozen Graph reference,
+    # already checked above. It never had a governed policy or completion.
+    classic_index = (
+        not mixed and request.world_question and request.surface.surface_id == "index"
+        and turn_meta.provenance.surface_id == "index" and turn_meta.status == "completed"
+        and turn_meta.submitted_intent_fingerprint_v1 and not turn_meta.submitted_intent_fingerprint_v2
+        and stored_receipt is None and completion is None
+    )
+    if _governed_graph_turn(request) and not mixed and lore_reference is None and not classic_index:
         with reply_projection_phase("receipt_base_context_projection"):
             if request.play_target is not None:
                 play_context = project_play_turn_context(turn, delivery_replay=True)
@@ -6698,7 +6706,7 @@ def _completed_turn_replay(
         return AgentPlaySourceTurnResponseV1.model_validate({**response.model_dump(mode="python",by_alias=True),
             "schema":"dmb_agent_play_source_turn_response_v1",
             "play_source_context":project_play_source_context(turn,delivery_replay=True).model_dump(mode="python",by_alias=True)})
-    if request.plan_context_policy is None and not request.world_question:
+    if classic_index or (request.plan_context_policy is None and not request.world_question):
         return response
     with reply_projection_phase("receipt_variant_response"):
         return AgentTurnResponseV2.model_validate(

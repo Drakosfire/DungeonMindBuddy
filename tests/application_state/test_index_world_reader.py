@@ -79,11 +79,43 @@ def test_index_world_reader_reconcile_existing(application_state_dsn):
         expected_conversation_revision=service.get_conversation(world, conversation.conversation_id).revision,
         idempotency_key=key, user_text=old.message, submitted_intent_v1=old,
         provenance=t.TurnProvenance(world_id=world, surface_resolution="resolved", surface_id="index",
-            surface_instance_id="old-index", primary_work=t.HistoricalReference(resolution="absent"),
+            surface_instance_id="old-index",
+            supporting_work=[t.HistoricalReference(resolution="resolved", kind="world_graph_revision",
+                                                  object_id=world, revision="frozen-9")],
+            primary_work=t.HistoricalReference(resolution="absent"),
             selected_object=t.HistoricalReference(resolution="absent"))))
+    running = service.begin_turn(world, conversation.conversation_id, saved.turn_id,
+                                 expected_revision=saved.revision)
+    service.complete_turn(t.TurnResult(world_id=world, conversation_id=conversation.conversation_id,
+        turn_id=saved.turn_id, expected_revision=running.revision, assistant_text="Saved reply"))
     assert service.reconcile_turn(world, key, old).turn_id == saved.turn_id
     current = t.WorldQuestionIntentV1(**common)
     assert service.reconcile_turn(world, key, current).turn_id == saved.turn_id
     for changed in (dict(message="Different"), dict(surface_instance_id="new-index")):
         with pytest.raises(ApplicationStateConflictError):
             service.reconcile_turn(world, key, current.model_copy(update=changed))
+    from apps.live_control_server.services.agent_turn_service import _completed_turn_replay
+    from tests.test_agent_turn_service import _request
+
+    request = _request(surface={"surface_id": "index", "instance_id": "old-index"},
+                       owner_scope={"kind": "world", "world_id": world},
+                       message=old.message, client_thread_id=old.client_thread_id,
+                       graph_request={"mode": "world", "world_id": world, "campaign_id": None,
+                                      "revision_pin": None, "focus": {"kind": "none",
+                                      "session_id": None, "campaign_id": None}})
+    result = _completed_turn_replay(request, owner={"id": world, "kind": "world"},
+                                   turn=service.reconcile_turn(world, key, current))
+    assert result.answer.text == "Saved reply"
+    assert result.graph.revision_id == "frozen-9"
+
+
+def test_index_world_reader_rejects_unsaved_before_command_discovery():
+    from tests.test_agent_turn_service import _request
+
+    with pytest.raises(ValidationError, match="draft-free World question"):
+        _request(surface={"surface_id": "index", "instance_id": "home"},
+                 owner_scope={"kind": "world", "world_id": "quarry"},
+                 client_work_state="new_unsaved", message="Create Corvin Vale without any connections",
+                 graph_request={"mode": "world", "world_id": "quarry", "campaign_id": None,
+                                "revision_pin": None, "focus": {"kind": "none",
+                                "session_id": None, "campaign_id": None}})
