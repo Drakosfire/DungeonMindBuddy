@@ -286,12 +286,53 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### Next · Persistent roll modifiers
+#### Persistent roll modifiers · H4 proven, H5 production pending
 
-**Planned H4/H5 proof · Bless and Bane.** A cast should change later
-attacks and saving throws without asking the GM to classify it again.
-Keep the baseline at 339 roots, 40 constructed, Hideous Laughter partial,
-298 held and 39 live definitions until measured again.
+**Measured audit** · Two complete replays of 339 roots retained all 40
+previous constructions. Bless and Bane bring construction to 42 (+2),
+Hideous Laughter stays partial (1), and 296 remain held (−2). The last
+verified live count stays 39 (+0). The two additional catalog rows
+are candidates pending production and signed-in verification.
+
+[Gold](https://github.com/Drakosfire/DungeonOverMind/pull/432) owns
+recipient activation on the cast. Adding it to the modifier would change
+ten existing attack proofs. Keep the general material policy with the
+price evidence. [Replay and reproduce](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/roll_grants)
+with 41 rejection checks, opaque IDs and both header layouts.
+[Export](https://github.com/Drakosfire/RulesIngestion/pull/210) retains all
+30 prior factory routes and reaches the current limit of 32.
+
+[RulesEngine](https://github.com/Drakosfire/RulesEngine/pull/51) uses
+the same operation for both signs. Resolve each acquisition save before
+installing the grant. Exclude replaced concentration. Rank copies per
+recipient without deleting the suppressed cast. Opposing dice both roll.
+[Combat tests](https://github.com/Drakosfire/DungeonMindBuddy/pull/9351)
+exercise the accepted Cleric occurrence, paid transaction, later attacks,
+Acid Splash and concentration saves, reload, Undo and refunds.
+Staged incapacitation lives outside the ordinary conditions list. Check
+both before payment. No new inference or automatic spatial checks.
+
+**Reproduction** · Build the pinned RulesEngine attacks binary with
+controls, set BUDDY_ATTACK_WORKER to its absolute path and run
+tests/test_roll_cast.py alongside tests/test_paid_attack.py and
+tests/test_live_attack.py. Run the AttackCast, SummonAction and
+ongoingEffects Vitest suites. The focused backend suite passed 230,
+one skipped. UI passed 119 and typecheck. Additional synthetic checks
+extended the two-person fixture to eleven distinct actors with a
+level-nine slot, replayed all failures and all successes, and checked
+a single debit and refund. The engine overlap probe lives in
+RulesEngine tests/roll_cast.py.
+
+**Release hold** · #9348 moved the original serving tip during the
+World Graph publication. The owner isolated #9350 from the live parent.
+Keep [reader #9353](https://github.com/Drakosfire/DungeonMindBuddy/pull/9353)
+then [writer #9354](https://github.com/Drakosfire/DungeonMindBuddy/pull/9354)
+on hold until the coordinated App and Core migration receipts and live
+image are confirmed. Recheck serving tip and release ownership immediately
+before merging. Verify with a disposable accepted Cleric and test slots.
+Never exercise payment or replacement on the Old Bath House party.
+
+**Original selection and verification criteria**
 
 **Why now** · Of 72 held spells involving modifiers, 23 have at most
 three audit codes and no movement, zone or judgment flag. The sets
