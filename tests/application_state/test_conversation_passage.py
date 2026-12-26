@@ -3143,8 +3143,10 @@ def test_play_field_edit(chat, field, mode):
 
 
 @pytest.mark.parametrize("manual", [False, True])
-@pytest.mark.parametrize("mode", ["edit", "alternate", "duplicate", "missing", "page", "competing_page", "duplicate_title", "row_prefix", "title_prefix"])
+@pytest.mark.parametrize("mode", ["edit", "alternate", "duplicate", "missing", "page", "competing_page", "duplicate_title", "row_prefix", "title_prefix", "row_prefix_history", "title_prefix_history"])
 def test_combat_field_edit(chat, manual, mode):
+    with_history = mode.endswith("_history")
+    mode = mode.removesuffix("_history")
     from tests.test_live_combat_encounters import _prepared_note
     from application_state.unit_of_work import unit_of_work
     from evals.buddy_benchmark.combat_targeting import requests, NOTE, FIX
@@ -3180,7 +3182,12 @@ def test_combat_field_edit(chat, manual, mode):
                             participant="Guard 1" if mode == "missing" else name)
     chat.edit = dict(title="Participant notes", target="named", operation="append",
                      replacement=NOTE, first_id=None, last_id=None)
-    first = chat.post("workspace", message)
+    previous = None
+    if with_history:
+        chat.vote = "discuss"
+        previous = chat.discuss(None, "What could Guard 2 at O’Brien’s gate notice?")
+        chat.vote = "edit_document"
+    first = chat.post("workspace", message, previous=previous)
     if mode in ("duplicate", "missing", "duplicate_title", "row_prefix", "title_prefix"):
         assert not first.get("saved_document") and current() == before
         assert "document" not in chat.input

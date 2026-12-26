@@ -38,6 +38,9 @@ def verified_label(items, label, get, turn, exchanges):
         present = mentioned_pages(request, labels)
         if present:
             return items[index] if index in present else None
+        if label.strip().casefold() in request.casefold():
+            # A partial mention cannot borrow a whole match from older dialogue.
+            return None
     return None
 
 
