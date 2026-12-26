@@ -816,3 +816,67 @@ names, keeping duplicates. An unavailable collection is null. This does not
 verify import provenance or prove absence outside these collections. Historical
 requests omit the inventory marker. Use readers aware of the new inventory
 field after writing new turns.
+
+### Remember argument expansion (52 positions)
+
+Keep the 32 positions above. Append these 20 in order using the same private
+Elderwyld snapshot and seven preceding exchanges. Positions are one-based.
+The private fixture preserves exact prompts and expected literal names.
+Keep the annotated answer out of both model requests.
+
+| Position | Contrast | Expected action and outcome |
+|---|---|---|
+| 33 | Pronoun following a named subject | Find saved statblocks for that subject |
+| 34 | Correct the preceding subject | Find only the corrected name |
+| 35 | Two people | Find pages for both |
+| 36 | Count all saved statblocks | List count including duplicates |
+| 37 | Two plausible antecedents | Find and clarify |
+| 38 | Appearance | Read source |
+| 39 | New creature ideas | Discuss |
+| 40 | Full city title | Find page |
+| 41 | Name fragment | List all matching statblocks |
+| 42 | Session identifier | List count of matching titles |
+| 43 | Multiword creature | Find statblock, preserve duplicates |
+| 44 | Single character | Find page |
+| 45 | Phrase across both catalogs | List both classes |
+| 46 | Place title | Find page |
+| 47 | Repeated creature name | List exact count |
+| 48 | All pages | List all titles |
+| 49 | Pronoun following a compound name | Find statblock using complete antecedent |
+| 50 | Within-message correction | Find page for final person only |
+| 51 | Participation in play | Read source |
+| 52 | Brainstorm abilities | Discuss |
+
+Use one shared Domain decision per position. Measure both Action menus,
+including non-inventory requests. For the 20 inventory cases score the
+route, exact typed arguments and executed results separately. Require
+record class, output mode and an accepted term set or expected clarification.
+Compare matching names as a multiset and count duplicates. An extra term
+can happen to match nothing. A result pass never repairs an argument miss.
+
+Registrations DungeonOverMind #457, #458 and #461. The initial Action
+request at position 28 exceeded the provider limit. Retain that rejection.
+The continuation split prior options across questions within the same call,
+verified the earlier inputs and excluded finished positions. Results span
+both runs. No timing assigned to the rejected request in the completed pairs.
+
+Production a085ddda846 and candidate e388dccc050 both scored 32/32 plus
+18/20 on action. Candidate exact arguments scored 1/4 plus 4/16. Local
+outcomes scored 14/20 including nine with incorrect arguments. Production
+writer answers scored 16/20 by manual inspection, including one successful
+answer despite a Find versus List miss. The four misses were 34, 37, 41
+and 50. These are different diagnostics. Keep the candidate on hold.
+
+Median / nearest-rank p95 in milliseconds across 20 inventory requests
+
+| Measurement | Production | Candidate |
+|---|---:|---:|
+| Action | 195 / 224 | 254 / 327 |
+| Domain + Action | 372 / 438 | 434 / 507 |
+| Sum of provider durations through answer | 1219 / 2657 | 434 / 507 |
+
+Production uses the retained decisions plus separately timed streamed writer
+completion. Validate request construction against mounted original, List
+and follow-up examples. Candidate renders locally with zero writer calls.
+Provider durations exclude storage, local execution, network to Buddy and
+UI rendering. Single observations per case. No hosted speed claim.
