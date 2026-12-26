@@ -521,3 +521,27 @@ it('checks all saved grants for the recipient and clears the previous distance',
   rerender(sight(1));
   expect(screen.queryByText(/Outside all active/)).toBeNull();
 });
+
+it('ignores a late grant from an earlier encounter revision',async()=>{
+  const record:api.Snapshot={pc_id:'pc',revision:2,operation_id:crypto.randomUUID(),created_at:'',
+    digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Test','CLASS  LEVEL':'Sorcerer 6'}])};
+  const actor=playerActor(record,'w');
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  vi.spyOn(api,'companion').mockResolvedValue(null);
+  vi.spyOn(api,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'b'.repeat(64),review:'accepted'},
+    evidence:{spans:[{page:1,id:'occ',text:'Ray of Frost',locator:{field:'spellName1'}}]}}} as api.SavedReading);
+  const {act}=await import('@testing-library/react');
+  let finish!:()=>void;
+  const offers=vi.fn<NonNullable<Casting['offers']>>()
+    .mockImplementationOnce(()=>new Promise(resolve=>{finish=()=>resolve([{occurrence:'occ',name:'Ray of Frost',paid:false}])}))
+    .mockResolvedValue([]);
+  const view=(key:string)=><CombatPlayerSheet world="test" actor={actor} pin={actor.player_sheet!}
+    draft={{entities:[actor]} as CombatEncounterDraft} close={()=>{}} casting={{key,offers,send:vi.fn()}}/>;
+  const {rerender}=render(view('first'));
+  await waitFor(()=>expect(offers).toHaveBeenCalledOnce());
+  rerender(view('second'));
+  await waitFor(()=>expect(offers).toHaveBeenCalledTimes(2));
+  await act(async()=>finish());
+  expect(screen.getByRole('button',{name:'Ray of Frost'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Cast Ray of Frost'})).toBeNull();
+});
