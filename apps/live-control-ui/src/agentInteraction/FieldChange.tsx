@@ -58,7 +58,7 @@ function Snapshot({world,link}:{world:string;link:FieldLink}) {
         <p role="alert">This saved field is unavailable.</p>:<>
           {result.location && <p>{result.location}</p>}
           {result.revision>revision && <p>Showing the latest saved text at revision {result.revision}. Buddy edited revision {revision}.</p>}
-          <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{result.text || "Empty"}</p>
+          {result.text===""?<p role="status"><em>No saved text.</em></p>:<p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{result.text}</p>}
         </>}
     </section>}
   </div>;

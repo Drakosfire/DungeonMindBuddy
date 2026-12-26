@@ -177,8 +177,8 @@ import type {SavedCombatEdit} from "../api/types";
 const note:SavedCombatEdit={kind:"combat_note",turn_id:"turn",encounter_id:"encounter",
   participant_id:"east",field:"notes",revision:2,change};
 
-it.each(["match","missing","duplicate","stale","foreign"])("reads the exact Combat note on demand (%s)",async mode=>{
-  const row={id:"east",name:"Guard",notes:"Check the seal"};
+it.each(["match","missing","duplicate","stale","foreign","empty","literal"])("reads the exact Combat note on demand (%s)",async mode=>{
+  const row={id:"east",name:"Guard",notes:mode==="empty"?"":mode==="literal"?"Empty":"Check the seal"};
   const record={encounter_id:"encounter",world_id:mode==="foreign"?"other":"world",revision:mode==="stale"?1:3,
     draft:{title:"West gate",entities:[{id:"west",name:"Guard",notes:"Sibling"},
       ...(mode==="missing"?[]:mode==="duplicate"?[row,row]:[row])]}};
@@ -187,7 +187,12 @@ it.each(["match","missing","duplicate","stale","foreign"])("reads the exact Comb
   render(<SavedAction world="world" conversation="chat" turn="turn" documentLink={note} summary={null}/>);
   expect(read).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"Show change"}));
-  if(mode==="match"){
+  if(mode==="empty"){
+    expect(await screen.findByText("No saved text.")).toBeVisible();
+  }else if(mode==="literal"){
+    expect(await screen.findByText("Empty")).toBeVisible();
+    expect(screen.queryByText("No saved text.")).toBeNull();
+  }else if(mode==="match"){
     expect(await screen.findByText("Check the seal")).toBeVisible();
     expect(screen.getByText("West gate · Guard")).toBeVisible();
     expect(screen.getByText(/latest saved text at revision 3/)).toBeVisible();
