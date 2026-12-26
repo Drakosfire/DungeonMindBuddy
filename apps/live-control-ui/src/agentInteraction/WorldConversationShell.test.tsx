@@ -2418,7 +2418,7 @@ it.each(["ordinary","caret","selection","different document","different thread",
 });
 
 function SavedRun() {
-  usePublishWorldPlayConversation({worldId:scope.world,runId:"journey",runRevision:6,beatId:"beat:dawn",
+  usePublishWorldPlayConversation({worldId:scope.world,runId:"journey",runRevision:6,playField:{field:"scene_note",review_revision:0},beatId:"beat:dawn",
     sceneId:"scene:one",inspectedSceneId:"scene:two",surfaceInstanceId:"private-run",
     contentBasis:{edition_revision:0,edition_revision_id:null,content_sha256:"c".repeat(64)}});
   return null;
@@ -2666,6 +2666,7 @@ it("pins saved origins at Send across queued workspace and revision changes with
       playable_target:{schema:"dmb_plan_playable_target_v1",kind:"scene",id:"scene:bell"}},
     {work:{kind:"run",object_id:"journey",expected_revision:6,
       play_content_basis:{edition_revision:0,edition_revision_id:null,content_sha256:"c".repeat(64)}},
+      play_field:{field:"scene_note",review_revision:0},
       play_target:{beat_id:"beat:dawn",scene_id:"scene:one",inspected_scene_id:"scene:two",marker_grammar_version:"v2"}},
     {work:{...build,expected_revision:7}},
   ]);

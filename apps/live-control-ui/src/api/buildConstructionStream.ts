@@ -81,11 +81,12 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
     && (frame.predicate_direction == null || frame.predicate_direction === 'incoming' || frame.predicate_direction === 'outgoing');
 }
 
+export type PlayFieldOrigin = Readonly<{field:"scene_note"|"closing_reflections"; review_revision:number}>;
 export type SavedDiscussionOrigin =
   | {work:import("./types").WorldBuildAgentTurnRequestV1["primary_work"]; text_selection?:true}
   | {work:import("./types").WorldPlanAgentTurnRequestV1["primary_work"];
       playable_target?:import("./types").WorldPlanSelectedPlayableTargetV1; scene_saved?:true; text_selection?:true}
-  | {work:import("./types").WorldPlayAgentTurnRequestV1["primary_work"];play_target:import("./types").WorldPlayTarget};
+  | {work:import("./types").WorldPlayAgentTurnRequestV1["primary_work"];play_field?:PlayFieldOrigin;play_target:import("./types").WorldPlayTarget};
 
 export type PendingScene = Readonly<{document_id:string; scene_id:string; generation:number}>;
 export type SavedSceneReply = Readonly<{target:PendingScene; revision:number; revision_n:number;
