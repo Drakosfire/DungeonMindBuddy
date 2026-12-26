@@ -2290,7 +2290,7 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             if mode == "caret_other_origin":
                 intent = intent.model_copy(update={"surface_instance_id": "other"})
             insertion = InlineInsert(intent, capture, "**Bird**" if mode == "caret_structure" else "Bird")
-            updated = "AlBirdpha. Private other paragraph."
+            updated = f"Al{insertion.text}pha. Private other paragraph."
             if mode == "caret_stale":
                 save_page(tmp_path, page.document_id, "Newer.")
             if mode == "caret_changed":
