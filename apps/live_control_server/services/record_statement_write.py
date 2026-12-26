@@ -260,20 +260,10 @@ def _recover(repo, review, saved=None):
                 repo, space, revision, scope.campaign_id, key, selected.complete, selected.support
             )
 
-            # Match each client operation to its admitted assertion, including
-            # when a single entity plays both reporter and referent.
-            bindings = {item.client_op_id: item.durable_id for item in aggregate.prospective_result.results}
-            claims = {a.assertion_id: a for a in selected.complete.assertions if a.subject_entity_id == key}
-            payload = opened["payload"]
-            expected = {"qualified-payload": ("dnd5e:summary", None)}
-            for index, target in enumerate(payload["referents"]):
-                expected["about:" + str(index)] = (mapping.ABOUT, target)
-            if payload["reporter"]:
-                expected["reporter"] = (mapping.REPORTED_BY, payload["reporter"])
-            for name, pair in expected.items():
-                claim = claims.get(bindings.get(name))
-                if claim is None or (claim.predicate, getattr(claim.value, "entity_id", None)) != pair:
-                    service._refuse("statement_receipt_invalid", "Statement role binding differs")
+            service._verify_roles(
+                opened["payload"], aggregate.prospective_result.results,
+                service._statement_roles(selected.complete, key),
+            )
             return opened
 
     result = service._verified_result(space, review.payload, aggregate, None, bundle)

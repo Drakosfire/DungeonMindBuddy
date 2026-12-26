@@ -520,10 +520,12 @@ def _recover(repo, space, payload, *, open_passage=_open_statement_passage, corr
     if records is not None:
         if aggregate is None:
             _refuse("statement_receipt_invalid", "Original record allocation is unavailable")
-        return _verified_result(
+        result = _verified_result(
             space, payload, aggregate, correspondence,
             lambda revision, key: records.bundle(key, revision=revision, open_passage=open_passage),
         )
+        _verify_roles(payload, aggregate.prospective_result.results, records.roles[statement_id])
+        return result
     if aggregate is None:
         aggregate = get_prospective_publication(space, operation, repository=repo)
     if aggregate is None:
@@ -534,6 +536,26 @@ def _recover(repo, space, payload, *, open_passage=_open_statement_passage, corr
             repo, space, revision, payload["clause"]["campaign"], key, open_passage=open_passage,
         ),
     )
+
+
+def _statement_roles(statement, key):
+    return {
+        claim.assertion_id: (claim.predicate, getattr(claim.value, "entity_id", None))
+        for claim in statement.assertions if claim.subject_entity_id == key
+    }
+
+
+def _verify_roles(payload, bindings, roles):
+    # A single entity may be both reporter and referent. Matching the
+    # unordered assertion IDs alone cannot verify the role of each claim.
+    expected = {"qualified-payload": ("dnd5e:summary", None)}
+    for index, target in enumerate(payload["referents"]):
+        expected["about:" + str(index)] = (mapping.ABOUT, target)
+    if payload["reporter"]:
+        expected["reporter"] = (mapping.REPORTED_BY, payload["reporter"])
+    allocated = {item.client_op_id: item.durable_id for item in bindings if item.result_kind == "assertion"}
+    if set(allocated) != set(expected) or any(roles.get(allocated[name]) != pair for name, pair in expected.items()):
+        _refuse("statement_receipt_invalid", "Statement role binding differs")
 
 
 def _verified_result(space, payload, aggregate, correspondence, read_bundle):

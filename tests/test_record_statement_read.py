@@ -217,6 +217,30 @@ def test_answer_reopens_the_verified_original_without_expanding_the_world(conver
             assert refused.json()["detail"]["code"] == "native_statement_context_unavailable"
             assert support.clause_text not in refused.text and not wire.requests
 
+        from contextlib import contextmanager
+
+        for label, revisions in (("selected", (latest,)), ("original", (child,)), ("both", (latest, child))):
+
+            @contextmanager
+            def swapped(db, **options):
+                with original(db, **options) as selected:
+                    if options["entity_id"] == statement and options["revision_id"] in revisions:
+                        claims = selected.complete.assertions
+                        ids = {a.predicate: a.assertion_id for a in claims}
+                        first, second = ids["dnd5e:summary"], ids[reader.service.mapping.ABOUT]
+                        swap = {first: second, second: first}
+                        altered = tuple(replace(a, assertion_id=swap.get(a.assertion_id, a.assertion_id)) for a in claims)
+                        selected = replace(selected, complete=replace(selected.complete, assertions=altered))
+                    yield selected
+
+            with monkeypatch.context() as patch:
+                patch.setattr(reader, "open_record_object_if_active", swapped)
+                invalid = dict(request, turn_id="swapped-" + label,
+                               conversation_baseline=baseline())
+                blocked = transport.post("/api/live/agent/turn", json=invalid)
+                assert blocked.status_code == 409 and not wire.requests
+                assert blocked.json()["detail"]["code"] == "native_statement_context_unavailable"
+
         # The first submission can open an empty World conversation.
         # A new question captures its current pointer. A retry keeps it.
         request["conversation_baseline"] = baseline()

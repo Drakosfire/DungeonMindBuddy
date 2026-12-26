@@ -25,6 +25,7 @@ class RecordStatements:
         self.epoch = None
         self.identity = None
         self.passages = {}
+        self.roles = {}
         self.documents = {}
 
     def _sources(self, space, sources):
@@ -83,10 +84,14 @@ class RecordStatements:
         with self.open_object(key, revision=revision) as selected:
             if selected is None:
                 raise PermissionError("Statement storage changed")
-            return service._checked_bundle(
+            checked = service._checked_bundle(
                 self.repo, self.pin.native_world_id, selected.support.revision_id, self.pin.campaign_id,
                 key, selected.complete, selected.support, open_passage, converted_access=self.allowed,
             )
+            roles = service._statement_roles(selected.complete, key)
+            if self.roles.setdefault(key, roles) != roles:
+                service._refuse("statement_receipt_invalid", "Selected roles differ from original statement")
+            return checked
 
     def check_release(self):
         # Current host policy can change even when Core's epoch stays fixed.
