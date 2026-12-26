@@ -189,6 +189,26 @@ def test_pdf_event_preserves_review_and_reopens_citation(
                     change.setattr(records, "read_record_preparation", fail_read)
                     failed = client.post(events + "/prepare", json=draft, headers=auth)
                     assert failed.status_code == status, failed.text
+            if reserved:
+                # An interrupted attempt and another region on the same upload
+                # move the parent without changing the source epoch.
+                with monkeypatch.context() as offline:
+                    def unavailable(*args, **kwargs):
+                        raise PersistenceUnavailableError("offline")
+                    offline.setattr(records.WorldChangeCommitter, "commit_prepared_change", unavailable)
+                    failed = client.post(events + "/confirm", json=packet, headers=auth)
+                    assert failed.status_code == 503, failed.text
+                other_region = draft | {"operation_id": str(uuid4()), "region": region | {"right": 0.5}}
+                other = client.post(events + "/prepare", json=other_region, headers=auth)
+                assert other.status_code == 200, other.text
+                current = repo.get_head(space)
+                stale = client.post(events + "/confirm", json=packet, headers=auth)
+                assert stale.status_code == 409, stale.text
+                assert stale.json()["detail"]["code"] == "pdf_review_unpublished"
+                assert repo.get_head(space) == current
+                refreshed = client.post(events + "/prepare", json=draft, headers=auth)
+                assert refreshed.status_code == 200, refreshed.text
+                packet = refreshed.json()
             # Another upload changes the authority epoch without changing the graph.
             stale_head = repo.get_head(space)
             another = client.post(source, params={"admission_id": str(uuid4())},

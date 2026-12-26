@@ -229,12 +229,11 @@ def confirm(world_id, request, principal, *, authorize_write):
         def first_commit():
             decode_publication_intent(request.token)
             with records.guard(bound, check):
-                # Exact-operation recovery runs before this first-write guard.
-                _check_reserved_parent(world_id, repo, prepared.record_parent.parent_revision_id, check)
                 yield
 
         verified, replayed = records.commit(
             repo, prepared, (draft.region,), check, first_commit, principal.subject, client_id="event",
+            before_dispatch=lambda revision: _check_reserved_parent(world_id, repo, revision, check),
         )
         if len(verified.object_results) != 1 or verified.object_results[0].client_op_id != "event":
             raise ApplicationStateIntegrityError("Unexpected Event publication result.")
