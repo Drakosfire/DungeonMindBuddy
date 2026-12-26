@@ -111,7 +111,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
             if "chat_drafts" in state or "play_fields" in state:
-                scenario.offered = state.get("chat_drafts", state.get("play_fields"))
+                scenario.offered = state.get("play_fields", state.get("chat_drafts"))
                 return validate(dict(destination=scenario.destination))[0]
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
@@ -3034,7 +3034,7 @@ def test_draft_edit_distinct_sets(chat, choice):
 
 
 @pytest.mark.parametrize("field", ["scene_note", "closing_reflections"])
-@pytest.mark.parametrize("mode", ["edit", "stale", "page"])
+@pytest.mark.parametrize("mode", ["edit", "stale", "page", "competing"])
 def test_play_field_edit(chat, field, mode):
     from application_state.content import service
     from application_state.play.authored_field import PlayField, replace_field
@@ -3083,7 +3083,16 @@ def test_play_field_edit(chat, field, mode):
         chat.post("play", "Replace dusk with dawn in Mirathorn.")
         assert chat.read().markdown == NEW and current() == before
         return
-    first = chat.post("play", REQUESTS[field][0])
+    previous = None
+    if mode == "competing":
+        chat.vote = "editable_chat_drafts"
+        previous = chat.discuss(None, "Give me two editable drafts.")
+        chat.vote = "edit_document"
+        scope = dict(world_id=WORLD, conversation_id=UUID(previous["conversation_id"]),
+                     turn_id=UUID(previous["turn_id"]), draft_number=2)
+        drafts = AgentConversationService()
+        untouched = drafts.open_conversation_draft(**scope)
+    first = chat.post("play", REQUESTS[field][0], previous=previous)
     assert chat.offered == {"current_play":field}
     if mode == "stale":
         assert not first.get("saved_document") and current() == before and "document" not in chat.input
@@ -3099,8 +3108,25 @@ def test_play_field_edit(chat, field, mode):
         return dict(title=title, target="previous", operation="replace", replacement=CORRECTION,
                     first_id=first, last_id=len(anchors))
     chat.edit = correct
-    second = chat.post("workspace", REQUESTS[field][1], previous=first)
-    assert chat.offered == {"previous_play":field}
+    if mode == "competing":
+        other = uuid4()
+        create_world_play_run(world_id=WORLD, run_id=other, request=request)
+        if not scene:
+            commit_review(world_id=WORLD, run_id=str(other), command_id=str(uuid4()), request=ReviewCommand(
+                action="end", expected_revision=0, expected_run_revision=1,
+                expected_content_sha256=rev.content_sha256, final_thoughts="Other session"))
+        sibling = address.model_copy(update={"run_id":other})
+        with unit_of_work() as conn:
+            protected = sibling.read(conn)
+        chat.play_origin["work"].update(object_id=str(other), expected_revision=1)
+    second = chat.post("play" if mode=="competing" else "workspace", REQUESTS[field][1], previous=first)
+    if mode == "competing":
+        assert chat.offered == {"current_play":field, "previous_play":field}
+        assert drafts.open_conversation_draft(**scope) == untouched
+        with unit_of_work() as conn:
+            assert sibling.read(conn) == protected
+    else:
+        assert chat.offered == {"previous_play":field}
     assert current()[1] == original+"\n"+CORRECTION
     assert chat.post(repeat=True)["saved_document"] == second["saved_document"]
     chat.undo(second)
