@@ -31,7 +31,7 @@ class ObjectiveGap(BaseModel):
             return card["mode"] == "choose" and message == "None of these"
         if answer.action == "search":
             return card["mode"] == "search" and 0 < len(message.strip()) <= 256
-        return answer.action == "text" and card["mode"] in ("choose", "edit_title", "preview_title") and bool(message.strip())
+        return answer.action == "text" and card["mode"] in ("choose", "edit_title", "edit_location", "preview_title") and bool(message.strip())
 
     def successor(self, turn, decision, pending):
         """By default a new question changes only its answer binding."""
