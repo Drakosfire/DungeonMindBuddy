@@ -27,7 +27,7 @@ def _span(body, text):
     )
 
 
-@pytest.mark.parametrize("converted", [True, False])
+@pytest.mark.parametrize("converted", [True, False, "lost_snapshot", "unsaved_snapshot"])
 def test_automatic_document_retry(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, converted):
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
     text = "Nera walks to the harbor.\n"
@@ -35,7 +35,9 @@ def test_automatic_document_retry(application_state_dsn, native_core_dsn, tmp_pa
     space = world.world_id
     original = _admit(tmp_path, page.document_id)
     repo = worker.native.repository()
-    convert_lane(repo.record_database, space, original.published_revision_id)
+    snapshot = isinstance(converted, str)
+    if not snapshot:
+        convert_lane(repo.record_database, space, original.published_revision_id)
     if not converted:
         _, page = _committed_source(tmp_path, world=world, provisioned=True, markdown=text+"A new page.\n")
     admission = _admit(tmp_path, page.document_id)
@@ -54,8 +56,9 @@ def test_automatic_document_retry(application_state_dsn, native_core_dsn, tmp_pa
     spans = (_span(body, b"Nera"), _span(body,b"harbor"))
     def forbidden(*args, **kwargs):
         pytest.fail("document publication requested the full graph")
-    monkeypatch.setattr(type(repo), "get_revision", forbidden)
-    monkeypatch.setattr(worker.native, "access_context", forbidden)
+    if not snapshot:
+        monkeypatch.setattr(type(repo), "get_revision", forbidden)
+        monkeypatch.setattr(worker.native, "access_context", forbidden)
     counts = []
     for command in (RecordAddCommand, RecordExtensionCommand):
         def dispatch(self, db, intent, original=command.dispatch):
@@ -66,9 +69,10 @@ def test_automatic_document_retry(application_state_dsn, native_core_dsn, tmp_pa
     context, refs = worker.register_candidate_support(repo, admission, spans, source_fence=fence)
     assert len(refs) == 2
     assert (context,refs) == worker.register_candidate_support(repo, admission, spans, source_fence=fence)
-    assert len(counts) == 2
-    head = document.current(repo,binding)
-    metadata = worker._metadata(refs,None, head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
+    assert len(counts) == (0 if snapshot else 2)
+    schema = (repo.get_revision(space,context["revision_id"]).revision.graph_schema if snapshot
+              else document.current(repo,binding).graph_schema)
+    metadata = worker._metadata(refs,None, schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
     person = SimpleNamespace(node_id="nera", node_type="character", label="Nera")
     operations = worker._node_operations(person,None,metadata,identity_scope=(), supported_summary=None)
     row = PublicationCandidate(work_id, "node","nera","test","Nera","deferred",0,{},binding["binding_version"])
@@ -88,22 +92,32 @@ def test_automatic_document_retry(application_state_dsn, native_core_dsn, tmp_pa
         prepared = worker.prepare_automatic_candidate(
             repo, context, deferred, operations, refs, binding=binding, assessment={},
         )
+    if converted == "unsaved_snapshot":
+        convert_lane(repo.record_database, space, context["revision_id"])
+        with pytest.raises(worker.AutomaticPublicationPinChanged):
+            worker.commit_automatic_candidate(repo,prepared,binding=binding,source_fence=forbidden)
+        assert repo.get_head(space).head_revision_id == context["revision_id"]
+        return
     with monkeypatch.context() as patch:
         def lost(row):
             raise ConnectionError("lost journal response")
         patch.setattr(commit,"save_publication_candidate",lost)
         with pytest.raises(ConnectionError, match="lost journal"):
             worker.commit_automatic_candidate(repo,prepared,binding=binding,source_fence=fence)
-    assert len(counts) == 3
+    assert len(counts) == (0 if snapshot else 3)
     packet = read_publication_candidates(work_id)["node","nera"]
-    if converted:
+    if snapshot:
+        convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
+        from dungeonmind.infrastructure.postgres import vnext_knowledge
+        monkeypatch.setattr(vnext_knowledge, "_insert_revision", forbidden)
+    elif converted:
         repo.withdraw_native_source(space_id=space, source_artifact_id=admission.source_artifact_id,
                                     source_revision_id=admission.source_revision_id)
     saved = worker.commit_automatic_candidate(repo,packet,binding=binding,source_fence=forbidden)
     assert saved.state == "published"
     assert worker._committed_endpoint(saved,person)[0]
     assert saved.payload["result"]["child_revision_id"] == repo.get_head(space).head_revision_id
-    assert len(counts) == 3
+    assert len(counts) == (0 if snapshot else 3)
 
 
 @pytest.mark.parametrize("recap", [False, "with_timeline", "legacy"])
