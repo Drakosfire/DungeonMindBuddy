@@ -27,6 +27,7 @@ _COMMON = frozenset("after also and are been before bring but can could did does
                     "where which while will with would your".split())
 _RELATED_SOURCES = 24
 _SHORTLIST = 4
+_DEVELOPMENT_PROOFS = 2
 
 SEARCH_INSTRUCTIONS = """Suggest search terms for the GM's Adventure focus and selected scene.
 Return concrete words that could occur in earlier recaps, including related ordinary objects,
@@ -194,10 +195,17 @@ def assemble_inputs(cur, world_id: str, focus: str, scene_title: str | None, sce
          for index, item in enumerate(findings)),
         reverse=True,
     )
-    selected_findings = [findings[index] for overlaps, _, index in related_findings if overlaps][:_SHORTLIST]
-    for item in selected_findings:
-        for key in item.onset + item.developments:
+    matched_findings = [findings[index] for overlaps, _, index in related_findings if overlaps][:_SHORTLIST]
+    selected_findings = []
+    for item in matched_findings:
+        onset = min(item.onset, key=lambda key: (indexed[key][0]["ordinal"], min(indexed[key][1].lines)))
+        payoff_kind = history_scan._PROVEN_STATUS.get(item.status)
+        developments = sorted(set(item.developments), key=lambda key: (
+            indexed[key][1].kind == payoff_kind, indexed[key][0]["ordinal"], min(indexed[key][1].lines), key,
+        ), reverse=True)[:_DEVELOPMENT_PROOFS]
+        for key in [onset, *developments]:
             observations[key] = indexed[key]
+        selected_findings.append({"status": item.status, "onset": [onset], "developments": developments})
     cur.execute(_THREADS + " AND status = 'open' ORDER BY updated_at DESC, thread_id", (world_id,))
     scored = [(_rank(_words(row["title"] + " " + row["description"]), words, grams, frequency), row)
               for row in cur.fetchall()]
@@ -214,11 +222,7 @@ def assemble_inputs(cur, world_id: str, focus: str, scene_title: str | None, sce
                 item[1][0]["ordinal"], min(item[1][1].lines), item[0],
             ))
         ],
-        "related_historical_findings": [
-            {"title": item.title, "status": item.status, "explanation": item.explanation,
-             "onset": item.onset, "developments": item.developments}
-            for item in selected_findings
-        ],
+        "related_historical_findings": selected_findings,
         "tracked_work": [
             {"id": key, "title": row["title"], "description": row["description"]}
             for key, row in tracked.items()
