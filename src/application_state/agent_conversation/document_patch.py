@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from application_state.content import page_presentation as presentation
 from application_state.content.document_outline import DocumentOutline
+from application_state.content.markdown_source_blocks import source_block_spans
 
 
 class PatchFields(BaseModel):
@@ -88,7 +89,7 @@ class SectionInsert(Patch):
         edge = "start" if self.operation == "section_start" else "end"
         at_byte = before.resolve(document_id=before.document_id, revision=before.revision,
                                  markdown=markdown, selected=(self.section_id,), edge=edge)
-        depth = next(s.depth for s in before.sections if s.key == self.section_id)
+        parent = next(s for s in before.sections if s.key == self.section_id)
         raw = markdown.encode()
         if (layout is not None or self.target == "unresolved" or self.original
                 or not self.replacement.strip() or "\x00" in self.replacement or "\r" in self.replacement):
@@ -100,14 +101,26 @@ class SectionInsert(Patch):
         separator = b"\n" * max(0, 2 - (len(following) - len(following.lstrip(b"\n")))) if right else b""
         inserted = gap + payload + separator
         updated = (left + inserted + right).decode()
+        # A fence or callout may consume existing prose even without changing
+        # any headings. The first following block must retain its boundary.
+        prefix = presentation.leading_yaml(updated)
+        base = len(prefix.encode())
+        if right.strip():
+            next_block = at_byte + len(inserted) + len(right) - len(right.lstrip(b"\r\n"))
+            if not any(base + start == next_block for start, _ in source_block_spans(updated[len(prefix):])):
+                raise ValueError("Insertion absorbed an existing block")
         # Ensure new headings are children and the next sibling remains outside.
         after = DocumentOutline.capture(before.document_id, before.revision, updated)
         retained = [(s.heading + (len(inserted) if s.heading >= at_byte else 0), s.path, s.depth)
                     for s in before.sections]
         actual = []
+        first_heading = True
         for s in after.sections:
             if at_byte <= s.heading < at_byte + len(inserted):
-                if s.depth <= depth:
+                if first_heading and s.path[:-1] != parent.path:
+                    raise ValueError("Insertion would nest under another section")
+                first_heading = False
+                if s.depth <= parent.depth:
                     raise ValueError("Insertion escapes the section")
             else:
                 actual.append((s.heading, s.path, s.depth))

@@ -86,3 +86,19 @@ def test_section_boundary_no_fallback(changes):
     with pytest.raises(ValueError):
         _, patch = _resolve_edit(fields | changes, text, _anchors(text), contract=SectionArguments, outline=outline)
         patch.apply(text, None)
+
+
+@pytest.mark.parametrize("operation,body,payload", [
+    ("section_start", "## One\n\nKeep.", "```"),
+    ("section_start", "## One\n\nKeep.", "::: note"),
+    ("section_end", "## One\n\n### First\n\nFog.", "#### Storm"),
+])
+def test_section_boundary_protects_branch_and_neighbor(operation, body, payload):
+    from uuid import uuid4
+    from application_state.agent_conversation.document_patch import SectionInsert
+    from application_state.content.document_outline import DocumentOutline
+
+    patch = SectionInsert(target="named", title="Night", operation=operation, replacement=payload,
+                          original="", section_id="section1", outline=DocumentOutline.capture(uuid4(), 1, body))
+    with pytest.raises(ValueError):
+        patch.apply(body, None)

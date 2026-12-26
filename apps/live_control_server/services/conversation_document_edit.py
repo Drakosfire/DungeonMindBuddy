@@ -255,8 +255,6 @@ def _literal_schema():
     fields = schema["properties"]
     fields["operation"]["enum"] = ["append", "clarify"]
     fields["target"]["enum"] = ["named", "unresolved"]
-    if "section_id" in schema["properties"]:
-        schema["properties"]["section_id"] = {"type": ["string", "null"]}
     for key in ("first_id", "last_id"):
         fields[key]["type"] = "null"
     return schema
@@ -385,11 +383,12 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if layout is None and outline.sections:
             contract = RecapSectionArguments if token else SectionArguments
             context["document"]["sections"] = outline.offers()
+            context["document"]["heading_levels"] = {s.key: s.depth for s in outline.sections}
             instructions += (
                 " For insertion at an existing section boundary choose section_start immediately after "
                 "its heading or section_end after its descendants. Select section_id from document.sections "
                 "by heading path. Leave both word IDs null. Supply only new blocks, with any new headings "
-                "nested deeper than the target. Append means page end only. Clarify a missing or ambiguous "
+                "starting one level below the target heading. Append means page end only. Clarify a missing or ambiguous "
                 "named section. Leave section_id null for all other operations."
             )
         args, patch = await create.resolve_arguments(action, context, instructions=instructions,
