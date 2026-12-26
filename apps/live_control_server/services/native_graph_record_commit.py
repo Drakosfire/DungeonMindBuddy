@@ -640,9 +640,9 @@ def _resolve(record, bound, principal, store, *, confirm, resume, receipt_only, 
             else graph.NativeGraphExplorerCreateAndConnectRequest
         )
     else:
-        model = graph.NativeGraphExplorerCreateRequest
-    has_endpoint = model is not graph.NativeGraphExplorerCreateRequest
+        model = graph.saved_create_model(record["request"])
     request = model.model_validate(record["request"])
+    has_endpoint = request.kind != "create_object"
     if (store.principal_subject, store.managed_world_id) != (
         principal.subject,
         identity.managed_world_id,
