@@ -162,3 +162,7 @@ class Paragraph:
     path: tuple[str, ...]
     start: int
     end: int
+
+    @property
+    def identity(self):
+        return self.text, tuple(" ".join(part.casefold().split()) for part in self.path)

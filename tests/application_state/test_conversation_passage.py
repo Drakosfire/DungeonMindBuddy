@@ -2832,3 +2832,26 @@ def test_paragraph_destination(chat, mode):
     assert chat.location(saved)["start_line"] == line
     chat.undo(saved)
     assert chat.read().markdown == source
+
+
+@pytest.mark.parametrize("mode", ["title", "title_follow", "same_section", "same_path"])
+def test_paragraph_destination_requires_independent_proof(chat, mode):
+    title = mode.startswith("title")
+    text = "See Mirathorn." if title else "Fog."
+    second = {"same_section": "", "same_path": "## COAST\n\n"}.get(mode, "## Inland\n\n")
+    source = f"## Coast\n\n{text}\n\n{second}{text}"
+    chat.save(source)
+    chat.vote = "edit_document"
+    patch = dict(target="named", title="Mirathorn", operation="after", paragraph_id="paragraph2",
+                 section_id=None, first_id=None, last_id=None, replacement="Clue.")
+    instruction = f"Insert a clue after ‘{text}’ in " + ("my prep." if title else "Mirathorn.")
+    previous = None
+    if mode == "title_follow":
+        chat.edit = dict(patch, operation="clarify", paragraph_id=None, replacement="")
+        previous = chat.post("build", instruction)
+        assert previous["user_question"]["mode"] == "edit_location"
+        chat.answer = "place"
+    chat.edit = patch
+    reply = chat.post("workspace", "Under Inland" if previous else instruction, previous=previous)
+    assert "paragraph2" in chat.input["document"]["paragraphs"]
+    assert not reply.get("saved_document") and chat.read().markdown == source

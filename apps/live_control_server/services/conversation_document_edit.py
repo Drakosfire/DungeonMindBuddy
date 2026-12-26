@@ -140,8 +140,10 @@ def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None,
                 or args.section_name is not None or outline is None):
             raise ValueError("Expected one offered paragraph and no competing target")
         selected = paragraphs[paragraph_id]
+        if sum(candidate.identity == selected.identity for candidate in paragraphs.values()) != 1:
+            raise ValueError("The paragraph needs a distinct heading path")
         edge = selected.start if args.operation == "before" else selected.end
-        patch = ParagraphInsert(**fields, original="", outline=outline, boundary=edge)
+        patch = ParagraphInsert(**fields, original=selected.text, outline=outline, boundary=edge)
     elif args.operation == "create_section":
         if (outline is None or not args.section_name or args.section_id is not None
                 or first is not None or last is not None):

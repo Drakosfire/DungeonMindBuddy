@@ -143,7 +143,7 @@ class ParagraphInsert(Patch):
         raw = markdown.encode()
         if (sha256(raw).hexdigest() != before.content_sha256 or layout is not None
                 or self.operation not in ("before", "after") or self.target == "unresolved"
-                or self.original or not self.replacement.strip() or "\r" in self.replacement
+                or not self.original.strip() or not self.replacement.strip() or "\r" in self.replacement
                 or "\x00" in self.replacement or not 0 <= self.boundary <= len(raw)):
             raise ValueError("Invalid paragraph insertion")
         left, right = raw[:self.boundary], raw[self.boundary:]
