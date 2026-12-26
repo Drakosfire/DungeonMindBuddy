@@ -94,3 +94,43 @@ def assess_card_states(*, before, source, target, competitor, snapshots, one_enc
         added = body[end:end + len(body) - len(lines)]
         checks["playable_card"] = checks["insert"] and _one_card(original, snapshots[0][target], added)
     return _assessment(checks)
+
+
+FIELD_TITLE = "Beneath the broken floor"
+FIELD_BODY = "The water drains. Who goes down first?"
+FIELD_REQUESTS = (
+    f'In the Session 33 Prep Adventure, rename the Immediate aftermath card under Encounters to "{FIELD_TITLE}". Keep its body.',
+    f'On that same card, replace just the body with "{FIELD_BODY}"',
+)
+
+
+def field_states(plan: str) -> tuple[str, str]:
+    """Independent expected edits for the fixed PLAN-CARDS setup, using exact source bytes."""
+    start = FIRST + "\n### Immediate aftermath\n\n"
+    if plan.count(FIRST) != 1 or plan.count(END) != 1 or start not in plan:
+        raise ValueError("Unexpected card boundaries")
+    if [(s.scene_id, s.beat_id) for s in membership(plan).scenes] != [("scene:aftermath", PARENT)]:
+        raise ValueError("Expected the aftermath scene under Encounters")
+    prefix, rest = plan.split(start, 1)
+    prose, end, suffix = rest.partition(END)
+    if not end or not prose.strip() or not prose.endswith("\n\n") or "<!--" in prose:
+        raise ValueError("Expected a populated scene directly before the next parent")
+    renamed = prefix + FIRST + "\n### " + FIELD_TITLE + "\n\n"
+    return renamed + rest, renamed + FIELD_BODY + "\n\n" + end + suffix
+
+
+def assess_card_fields(*, before, target, competitor, source, snapshots, mutations, shown):
+    """Five independent reads and four commit journals. None means missing evidence."""
+    if len({target, competitor, source}) != 3 or not all(before.get(k) for k in (target, competitor, source)):
+        raise ValueError("Expected distinct populated Adventure, Build prep and recap")
+    renamed, rewritten = field_states(before[target])
+    checks = {}
+    labels = ("title", "body", "reload", "undo_body", "undo_title")
+    expected = (renamed, rewritten, rewritten, renamed, before[target])
+    for key, value, state in zip(labels, expected, snapshots, strict=True):
+        checks[key] = None if state is None else state == {**before, target: value}
+    for key, writes in zip(("title", "body", "undo_body", "undo_title"), mutations, strict=True):
+        checks[key + "_only"] = None if writes is None else writes == [target]
+    for key, opened in zip(("title", "body"), shown, strict=True):
+        checks[key + "_shown"] = None if opened is None else opened == (target, "scene:aftermath")
+    return _assessment(checks)
