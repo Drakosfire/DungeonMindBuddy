@@ -165,3 +165,21 @@ def test_section_boundary_list_siblings(marker, edge):
 def test_section_boundary_never_splits_protected_items(block):
     from application_state.content.markdown_source_blocks import placement_spans
     assert placement_spans(block) == ((0, len(block.encode())),)
+
+
+def test_sibling_insert_rejects_ambiguous_move_and_accidental_nesting():
+    from uuid import uuid4
+    from application_state.agent_conversation.document_move import InsertedBlocks
+    from application_state.agent_conversation.document_patch import SectionInsert
+    from application_state.content.document_outline import DocumentOutline
+
+    key = uuid4()
+    item = "- Gull\n\n"
+    prior = "## Coast\n\n" + item + "## Notes"
+    duplicate = prior.replace(item, item * 2)
+    outline = DocumentOutline.capture(key, 2, duplicate)
+    assert InsertedBlocks.identify(outline, prior, duplicate) is None
+    patch = SectionInsert(target="named", title="Night", operation="section_end", replacement="  - Nested",
+                          original="", section_id="section1", outline=DocumentOutline.capture(key, 1, prior))
+    with pytest.raises(ValueError, match="absorbed"):
+        patch.apply(prior, None)
