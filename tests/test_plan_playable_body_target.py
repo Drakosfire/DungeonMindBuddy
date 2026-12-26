@@ -187,7 +187,7 @@ def test_scene_range_stops_at_choice():
 
 
 @pytest.mark.parametrize("change", [
-    {"title": "#"}, {"prose": "<!-- invisible -->"}, {"prose": "Text\n\n~~~\nopen"},
+    {"title": "#"}, {"prose": "#### Details"}, {"prose": "<!-- invisible -->"}, {"prose": "Text\n\n~~~\nopen"},
 ])
 def test_scene_rejects_empty_or_unclosed_content_at_eof(change):
     with pytest.raises(ValueError):

@@ -106,7 +106,7 @@ class SceneInsertion:
         if (blocks[1].kind != "heading" or not codec._heading_text(tokens, blocks[1]).strip()
                 or blocks[-1].kind != "heading" or blocks[-1].start != chunk.count("\n")
                 or not any(t.type == "text" and t.content.strip()
-                           for token in tokens if token.map and 2 <= token.map[0] < blocks[-1].start
+                           for i, token in enumerate(tokens) if i and tokens[i - 1].type == "paragraph_open"
                            for t in token.children or [])):
             raise ValueError("Expected a visible title and prose with a closed body")
         result = prefix + chunk.replace("\n", newline) + suffix
