@@ -286,6 +286,16 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Generic mechanical composition · qualification in progress
+
+**Goal** · Derive eligibility, participant bindings, sequence, branches,
+lifetimes and event timing from reviewed Gold. Exercise Spare the Dying,
+Ice Knife, Greater Invisibility, Death Ward and Hellish Rebuke. Freeze
+compiler, schema, evaluator and scoring before attempting all 36 other
+composition leads with graph changes alone. Keep all 46 prior programs,
+measure complete deterministic replays only and account for all 339.
+No H5 admission, Buddy implementation, geometry or automatic ingestion.
+
 #### H4/H5 · Mechanical closure audit · reviewed
 
 [RulesIngestion #225](https://github.com/Drakosfire/RulesIngestion/pull/225)
