@@ -286,7 +286,30 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### H4/H5 · Recipient end-of-turn saves · in progress
+#### H4/H5 · Recipient end-of-turn saves · deployed
+
+**Result** · Hold Monster established the mechanic. Hold Person added
+a Humanoid constraint through Gold alone on frozen implementation code.
+The release changed generated data and trust pins. Two seeded replays
+preserved 42 prior programs and produced 44 constructed, one partial
+and 294 held across 339 spells. Ten remaining end-save roots need other
+mechanics. See RulesIngestion #218 for the catalog, evidence and replay.
+
+**Live scope** · Accepted Wizard occurrences with tracked slots.
+The GM supplies spatial and eligibility facts. A successful retry releases
+one recipient. Concentration loss clears the cast. Check graph membership
+uniqueness during export even when program hashes agree.
+
+**Production** · Buddy 4766422a6b5, release run 51992913247.
+Disposable Wizard, Rays revisions 19–39. Both level-five casts used
+DC 16. Hold Monster failed on 3, persisted after a retry of 4 and reload,
+then ended on 19. Next turn blocked and advanced after each decision.
+Hold Person required both Humanoid confirmations. Rolls 2 and 5 held
+both targets. An 18 released just the first. Ending concentration cleared
+the second with no stale prompt after advancing and reloading.
+The earlier writer activation briefly returned 502. Check the roster
+after ambiguous saves before creating another record.
+
 
 **Goal** · Construct Hold Monster from source-backed Gold. Freeze the
 generic compiler, evaluator and Buddy code before transferring Hold Person
