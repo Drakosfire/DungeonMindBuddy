@@ -211,3 +211,9 @@ def test_imported_subheadings_remain_scene_content():
         _insert(source, prose=body).render()
     with pytest.raises(ValueError):
         outline(source.replace("### Bell Tower", "## Bell Tower"))
+
+
+def test_move_preserves_previously_supported_detail_headings():
+    edit = _insert(prose="A gull cries.\n\n#### Details\n\nA feather falls.")
+    moved = edit.move_before(edit.render(), "scene:gate")
+    assert moved.count(edit.prose) == 1

@@ -107,7 +107,7 @@ class SceneInsertion:
         # Confirm a subsequent card would still parse, including at EOF.
         tokens = MarkdownIt("commonmark", {"html": True}).parse(chunk + "## Boundary\n")
         blocks = codec._line_blocks(tokens)
-        if (any(b.kind == "heading" for b in blocks[2:-1])
+        if (any(b.kind == "heading" and b.level <= 3 for b in blocks[2:-1])
                 or blocks[1].kind != "heading" or not codec._heading_text(tokens, blocks[1]).strip()
                 or blocks[-1].kind != "heading" or blocks[-1].start != chunk.count("\n")
                 or not any(t.type == "text" and t.content.strip()
