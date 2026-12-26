@@ -478,10 +478,16 @@ def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
     from application_state.agent_conversation.document_patch import Patch
 
     args = dict(reply=play_journal.answer(address), draft_text="Change this field.")
+    if scene:
+        from application_state.play.authored_field import replace_field
+        with unit_of_work() as conn:
+            replace_field(conn, address.read(conn)[0], text="Private scene", command_id=uuid4())
     original = current()
+    prefix = "Private scene" if scene else "Private reflections"
+    assert original[1] == prefix
     patch = Patch(title="Scene notes" if scene else "Closing reflections", target="named",
                   original="", operation="append", replacement="Private insertion")
-    inserted = patch.apply(original[1], None)[0]
+    inserted = prefix + "\nPrivate insertion"
     first = prepare(monkeypatch, world, original[0], inserted, **args)
     with pytest.raises(Conflict):
         first.commit(selector="play", play=patch, markdown="Different text")
@@ -496,7 +502,7 @@ def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
     assert "Private" not in str(link) and "document_id" not in link
     correction = Patch(title=patch.title, target="previous", operation="replace",
                        original="Private insertion", replacement="Private correction")
-    corrected = correction.apply(inserted, None)[0]
+    corrected = prefix + "\nPrivate correction"
     second = prepare(monkeypatch, world, current()[0], corrected, previous=first, **args)
     with pytest.raises(Conflict):
         second.commit(selector="previous_play", play=correction, observed=uuid4())

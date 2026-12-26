@@ -31,6 +31,13 @@ def render(version, text, patch, *, followup):
     if (type(patch) is not Patch or patch.title != label
             or patch.target != ("previous" if followup else "named")):
         raise Conflict("Wrong Play field")
+    if patch.operation == "append":
+        # Play stores plain notes. Preserve existing bytes and start a new line.
+        line = patch.replacement
+        if patch.original or not line.strip() or "\x00" in line or "\r" in line:
+            raise Conflict("Expected a new Play note")
+        gap = "\n" if text and not text.endswith("\n") and not line.startswith("\n") else ""
+        return text + gap + line
     try:
         body, layout = patch.apply(text, None)
     except ValueError as exc:
