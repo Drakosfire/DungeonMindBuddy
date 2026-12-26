@@ -57,6 +57,17 @@ export function isDocumentReversal(value:unknown, turn:Record<string,unknown>): 
 }
 
 export function isSavedDocument(value: unknown, turn: Record<string, unknown>): value is import('./types').SavedDocumentLink {
+  if (exactObject(value, ['kind','turn_id','encounter_id','participant_id','field','revision','change'])) {
+    const note = value as Record<string,unknown>;
+    const owner = turn.provenance as Record<string,unknown> | undefined;
+    return owner?.capability_reply === true && owner.direct_graph_write == null && owner.graph_write_root_turn_id == null
+      && !['graph_write_receipt','saved_passage','prepared_roster','user_question','document_reversal'].some(k=>k in turn)
+      && note.kind === 'combat_note' && uuid(note.turn_id) && note.turn_id === turn.turn_id && uuid(note.encounter_id)
+      && note.field === 'notes' && typeof note.participant_id === 'string' && !!note.participant_id
+      && Array.from(note.participant_id).length <= 128
+      && typeof note.revision === 'number' && Number.isSafeInteger(note.revision) && note.revision >= 2
+      && isChange(note.change) && !!note.change.before;
+  }
   if (exactObject(value, ['kind','turn_id','run_id','field','scene_id','run_revision','review_revision','change'])) {
     const play = value as Record<string,unknown>;
     const owner = turn.provenance as Record<string,unknown> | undefined;

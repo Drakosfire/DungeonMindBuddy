@@ -523,6 +523,17 @@ function showEditReceipt(box){
  if(Object.hasOwn(trace,'terminal_status')&&trace.terminal_status!=='completed')return
  const doc=bundle.benchmark_saved_document
  const saved=trace.exchange?.saved_document
+ if(saved?.kind==='combat_note'){
+  if(trace.terminal_status!=='completed'||!trace.turn_id||saved.turn_id!==trace.turn_id||
+     !saved.encounter_id||!saved.participant_id||saved.field!=='notes'||!Number.isSafeInteger(saved.revision)||
+     saved.revision<2||typeof saved.change?.before!=='string'||typeof saved.change.after!=='string')return
+  element(box,'h3','Participant notes · '+saved.participant_id)
+  element(box,'p','Encounter '+saved.encounter_id)
+  element(box,'p',saved.change.before+' → '+saved.change.after)
+  if(saved.change.undo)element(box,'strong','Undone before this export.')
+  detail(box,'Combat record',saved)
+  return
+ }
  if(saved?.kind==='play_field'){
   const scene=saved.field==='scene_note'
   if(trace.terminal_status!=='completed'||!trace.turn_id||saved.turn_id!==trace.turn_id||!saved.run_id||
