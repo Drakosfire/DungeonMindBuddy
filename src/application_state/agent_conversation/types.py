@@ -29,7 +29,7 @@ from .dialogue_projection import DialogueProposal
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
 from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
-from .action_change import DocumentReversal, SavedDocument
+from .action_change import DocumentReversal, MarkerScene, SavedDocument
 from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
@@ -890,8 +890,6 @@ def submitted_turn_intent_fingerprint_v1(intent: SubmittedTurnIntentV1) -> str:
 
 
 MarkerBeat = Annotated[str, Field(pattern=r"^beat:[a-z0-9][a-z0-9._-]{0,127}$")]
-
-MarkerScene = Annotated[str, Field(pattern=r"^scene:[a-z0-9][a-z0-9._-]{0,127}$")]
 
 OwnerId = Annotated[str, Field(min_length=1, max_length=128)]
 
