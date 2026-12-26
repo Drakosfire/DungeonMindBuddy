@@ -286,7 +286,34 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### H4/H5 · Derived Armor Class · in progress
+#### H4/H5 · Derived Armor Class · deployed
+
+**Result** · 46 constructed, one partial and 292 held across 339 roots.
+All 44 prior programs retained their hashes. Each AC root compiled in
+isolation and with opaque IDs. See DungeonOverMind #449, RulesIngestion
+#221 and #222, RulesEngine #54 and #55, Buddy #9384 and #9387.
+
+**Lessons** · Preserve the recorded value. Query the same pinned evaluator
+for a revision-bound display and for each individual attack. Drop ended
+grants between attacks. A second cast of the same spell can outlive the
+first without stacking. Admission must check the complete worker bundle
+since the route count bound is separate from the release pin.
+
+**Limits** · Cleric and Druid sheet occurrences respectively, standard
+saved combat, GM-supplied range and components. Base AC replacement,
+equipment and reaction timing remain open. A bonus action is shown but
+the slot ledger alone cannot adjudicate all bonus actions.
+
+**Live proof** · Buddy run 51999718578 attempt 4 activated 695fe921.
+The first public probe returned 502 and rolled back. Two SSH connections
+timed out before the same image activated. In disposable Rays through rev 57,
+a paid Cleric level 1 cast (undo and recast) and Druid level 2 cast
+survived reload together at AC 17 on recorded 15. Editing to 16 yielded
+18 in Combat, targeting and all three Scorching Ray prompts. Three totals
+of 17 missed, zero damage, 36 HP unchanged. Undid the rays. Ending
+concentration left 17, ending Barkskin restored 16. Reset to 15 and reloaded.
+Audit receipts 8d833ca3645f3155235662a1 and 7ca51d3bb779931905059ea8.
+
 
 **Goal** · Project the same effective AC into Combat rows, targeting
 and attack resolution while leaving recorded AC editable. Compile
