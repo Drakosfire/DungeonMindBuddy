@@ -93,9 +93,11 @@ def test_numbered_draft_keeps_sibling_page_and_producing_turn():
     writes = [[(key, 5)], [(key, 6)], [], [(key, 7)], [(key, 8)]]
     links = [(key, 5), (key, 6)]
 
-    def check(snapshots=states, mutations=writes, opened=links):
+    seeds = {key: (2, "Second initial"), ("answer", 1): (1, "First initial")}
+
+    def check(snapshots=states, mutations=writes, opened=links, initial=seeds):
         return assess_draft_target(producing_turn="answer", older_turn="older",
-                                   page="page", recap="recap", before=before,
+                                   page="page", recap="recap", seeds=initial, before=before,
                                    snapshots=snapshots, mutations=mutations, opened=opened)["status"]
 
     assert check() == "pass"
@@ -109,3 +111,19 @@ def test_numbered_draft_keeps_sibling_page_and_producing_turn():
     assert check(opened=[(("older", 2), 5), links[1]]) == "fail"
     assert check(opened=[links[0], (key, 5)]) == "fail"
     assert check(opened=[links[0], None]) == "unproven"
+
+    import pytest
+    for draft in seeds:
+        with pytest.raises(ValueError, match="manual edit"):
+            check(initial={**seeds, draft: (draft[1], before[draft][1])})
+
+
+def test_draft_boundaries_require_the_actual_root_section():
+    import pytest
+    from evals.buddy_benchmark.build_targeting import draft_states
+
+    body = "## Encounters\n\n### Immediate aftermath\n\nBody.\n\n## Prep concerns to resolve before play"
+    for invalid in ("#"+body, "> "+body, "```\n"+body+"\n```",
+                    body.replace("Body.", "## Unrelated"), body.replace("###", "> ###")):
+        with pytest.raises(ValueError):
+            draft_states(invalid)

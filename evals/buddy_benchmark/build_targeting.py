@@ -106,6 +106,8 @@ DRAFT_REQUESTS = (
 
 def draft_states(markdown):
     """Independent literal boundaries for the existing Elderwyld prep fixture."""
+    from markdown_it import MarkdownIt
+
     start = "## Encounters\n\n"
     first = "### Immediate aftermath\n\n"
     end = "## Prep concerns to resolve before play"
@@ -114,10 +116,17 @@ def draft_states(markdown):
             or not markdown.index(start) < markdown.index(first) < markdown.index(end)
             or paragraph.strip() in markdown or "\n\n" + end not in markdown):
         raise ValueError("Expected the populated Session 33 Prep outline")
+    headings = [token for token in MarkdownIt().parse(markdown)
+                if token.type == "heading_open" and token.level == 0 and token.tag in ("h1", "h2", "h3")]
+    lines = [(h.map[0], h.tag) for h in headings]
+    slots = [(markdown.count("\n", 0, markdown.index(key)), tag)
+             for key, tag in ((start, "h2"), (first, "h3"), (end, "h2"))]
+    if [pair for pair in lines if slots[0][0] <= pair[0] <= slots[-1][0]] != slots:
+        raise ValueError("Expected the original root section and encounter")
     return tuple(markdown.replace(key, paragraph + key, 1) for key in (end, first))
 
 
-def assess_draft_target(*, producing_turn, older_turn, page, recap, before, snapshots, mutations, opened):
+def assess_draft_target(*, producing_turn, older_turn, page, recap, seeds, before, snapshots, mutations, opened):
     """Compare immutable (revision, Markdown) pairs and protected records.
 
     Draft keys include the producing turn and draft number. Mutations are
@@ -128,6 +137,12 @@ def assess_draft_target(*, producing_turn, older_turn, page, recap, before, snap
     required = (producing_turn, older_turn, page, recap, sibling, target, (older_turn, 1), (older_turn, 2))
     if len(set(required)) != len(required) or any(not key or not before.get(key) for key in required):
         raise ValueError("Expected two distinct answers, their drafts, the prep page and recap")
+    if set(seeds) != {sibling, target}:
+        raise ValueError("Expected original draft revisions")
+    for key in (sibling, target):
+        initial_revision, initial_text = seeds[key]
+        if initial_revision != key[1] or not initial_text.strip() or initial_text == before[key][1]:
+            raise ValueError("Expected an independent manual edit of each alternative")
     revision, original = before[target]
     if original != before[page] or revision != 3 or before[sibling][0] != 4 or before[sibling][1] == original:
         raise ValueError("Edit draft two first, then draft one independently")
