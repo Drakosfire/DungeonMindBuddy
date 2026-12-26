@@ -1878,3 +1878,200 @@ def test_dependent_request_requires_verified_pair_and_uses_its_exact_child(
     with pytest.raises(graph.NativeGraphExplorerError, match="receipt unavailable"):
         follow()
     assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("fixture", ["reviewed", "reviewed_link"])
+def test_managed_change_response_as_of_verification(request, fixture, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes import native_graph_explorer as routes
+
+    case = request.getfixturevalue(fixture)
+    case.narrow = True
+    monkeypatch.setattr(
+        graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas")
+    )
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: (
+        case.principal
+    )
+    prefix = "/api/live/native-graph-explorer/"
+    body = case.identity.model_dump()
+    with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
+        ready = client.post(prefix + "operations/read", json=body)
+        assert ready.json()["status"] == "prepared" and "change" not in ready.json()
+        saved = client.post(prefix + "confirm", json=body)
+        assert saved.status_code == 200, saved.text
+        result = saved.json()
+        assert set(result) == {
+            "operation_id",
+            "managed_world_id",
+            "native_world_id",
+            "binding_version",
+            "schema",
+            "status",
+            "change",
+        }
+        assert result["schema"] == "dmb_native_graph_change_v1"
+        assert result["status"] == "committed"
+        assert result["operation_id"] == case.identity.operation_id
+        ids = (
+            {"created_node_id": "ent:1"}
+            if fixture == "reviewed"
+            else {"assertion_id": case.edge.assertion_id}
+        )
+        assert result["change"] == {
+            **ids,
+            "kind": case.request.kind,
+            "expected_revision_id": case.request.expected_revision_id,
+            "committed_revision_id": case.published.child_revision_id,
+            "verified_revision_id": "current" if fixture == "reviewed" else "later",
+        }
+        for path in ("operations/read", "confirm"):
+            assert client.post(prefix + path, json=body).json() == result
+        from fastapi import HTTPException
+
+        checks = []
+
+        def deny_after_read(actor, world):
+            checks.append(world)
+            if len(checks) == 2:
+                raise HTTPException(status_code=403, detail="lost access")
+
+        with monkeypatch.context() as guard:
+            guard.setattr(routes, "require_explorer_access", deny_after_read)
+            denied = client.post(prefix + "operations/read", json=body)
+            assert denied.status_code == 403 and "change" not in denied.json()
+        case.visible = False
+        assert client.post(prefix + "operations/read", json=body).json() == dict(
+            result, change=None
+        )
+        assert case.seen.count("commit") == 1
+        case.current["binding_version"] += 1
+        conflict = client.post(prefix + "operations/read", json=body).json()
+        assert conflict["status"] == "unknown" and "change" not in conflict
+
+
+def test_display_uses_current_admitted_values_and_falls_back_on_replay(reviewed, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes import native_graph_explorer as routes
+    from apps.live_control_server.services import native_graph_display as display
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    case = reviewed
+    case.narrow = True
+    epoch = case.receipt.source_authority_epoch
+    support = object()
+    head = case.head
+
+    def admitted(*args, **kwargs):
+        visible = case.read_object(*args, **kwargs)
+        if visible is not None:
+            visible.current_revision_id = visible.child_revision_id
+            visible.source_epoch = epoch
+            classification = visible.assertions[1]
+            classification.subject_entity_id = visible.entity_id
+            classification.predicate = "dnd5e:classification"
+            classification.value = SimpleNamespace(kind="term_ref", term="dnd5e:npc")
+        return visible
+
+    monkeypatch.setattr(commit, "read_admitted_record_object", admitted)
+    monkeypatch.setattr(graph, "_graph_envelope", lambda *a, **kw: pytest.fail("canvas"))
+    monkeypatch.setattr(display, "_support", lambda *_: support)
+    base = display.DisplayBase(
+        case.principal, case.request.managed_world_id, head.space_id,
+        case.request.binding_version, head.revision_id, epoch - 1,
+        head.domain_contract_ref, head.semantic_profile_ref, support,
+    )
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: case.principal
+    token = display.finish(base)
+    with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
+        def call(key, path="operations/read"):
+            response = client.post(
+                "/api/live/native-graph-explorer/" + path, json=case.identity.model_dump(),
+                headers={"X-Buddy-Graph-Display": key},
+            )
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        saved = call(token, "confirm")
+        update = saved.pop("display")
+        assert set(update) == {"node", "edge", "token"} and update["edge"] is None
+        assert update["node"] == {
+            "id": "ent:1", "name": "Écho", "kind": "person",
+            "presentation": {"recorded_names": ["Écho"], "classification_terms": ["dnd5e:npc"]},
+        }
+        assert call(token)["display"]["node"] == update["node"]
+        assert call(update["token"]) == call("0" * 64) == saved
+        for changes in (
+            {"principal": replace(case.principal, subject="other")},
+            {"principal": replace(case.principal, auth_method="local_session")},
+            {"world": "other"}, {"native": "other"}, {"version": 8},
+            {"revision": "different"}, {"domain": None}, {"profile": None},
+        ):
+            assert call(display.finish(replace(base, **changes))) == saved
+        # The source can commit between opening the graph head and its
+        # source view. A subsequent withdrawal then also looks like +1.
+        overlap = display.finish(replace(base, epoch=epoch))
+        epoch += 1
+        assert call(token) == saved
+        assert call(overlap) == saved
+        epoch -= 1
+        support = object()
+        assert call(token) == saved
+        case.visible = False
+        assert call(token) == {**saved, "change": None}
+        assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("kind", ["connect", "create_and_connect"])
+def test_display_keeps_admitted_edge_direction_and_requires_exact_child(kind):
+    from apps.live_control_server.services import native_graph_record_commit as commit
+
+    head = SimpleNamespace(domain_contract_ref="domain", semantic_profile_ref="profile")
+    context = SimpleNamespace(head=head)
+    source = SimpleNamespace(request=SimpleNamespace(expected_parent_revision_id="before"))
+    payload = dict(kind=kind, expected_revision_id="before", name="Lantern Inn")
+    edge = SimpleNamespace(
+        assertion_id="asrt:edge", subject_entity_id="ent:visitor",
+        predicate="dungeonbuddy.custom:visited",
+        value=SimpleNamespace(kind="entity_ref", entity_id="ent:inn"),
+    )
+    facts = (
+        SimpleNamespace(subject_entity_id="ent:inn", predicate="dnd5e:name",
+                        value=SimpleNamespace(kind="literal", value="Lantern Inn")),
+        SimpleNamespace(subject_entity_id="ent:inn", predicate="dnd5e:classification",
+                        value=SimpleNamespace(kind="term_ref", term="dnd5e:location")),
+    )
+    visible = SimpleNamespace(
+        current_revision_id="child", child_revision_id="child", source_epoch=2,
+        assertion=edge, assertions=facts, entity_id="ent:inn",
+    )
+
+    def edit():
+        return commit._display_edit(
+            context, source, payload, visible, edge if kind == "create_and_connect" else None,
+            admission_epoch=2,
+        )
+
+    assert edit().edge == dict(
+        id="asrt:edge", source_id="ent:visitor", target_id="ent:inn", predicate="visited"
+    )
+    if kind == "connect":
+        assert edit().node is None
+    else:
+        assert edit().node["id"] == "ent:inn" and edit().node["kind"] == "location"
+        visible.assertions = facts[:1]
+        assert edit() is None
+        visible.assertions = facts
+    visible.current_revision_id = "later"
+    assert edit() is None
+    visible.current_revision_id = "child"
+    source.request.expected_parent_revision_id = "other"
+    assert edit() is None

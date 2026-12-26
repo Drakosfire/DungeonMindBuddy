@@ -718,3 +718,249 @@ it("preserves read presentation only through the bound managed graph DTO", async
   expect((await client.api.readGraph()).nodes[0]?.presentation).toEqual(presentation);
   await expect(client.api.readGraph()).rejects.toMatchObject({ code: "invalid_response" });
 });
+
+describe("managed change receipts", () => {
+  const create = {
+    operation_id: "operation-1", expected_revision_id: "revision-1",
+    kind: "create_object", name: "Nara", object_kind: "person",
+  } as const;
+  const pins = {
+    expected_revision_id: "revision-1", committed_revision_id: "revision-3", verified_revision_id: "revision-4",
+  };
+  const change = { ...pins, kind: "create_object", created_node_id: "entity:new" };
+  const reply = {
+    schema: "dmb_native_graph_change_v1", status: "committed", operation_id: create.operation_id,
+    managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1, change,
+  };
+
+  async function setup(...replies: unknown[]) {
+    const fetcher = vi.fn().mockResolvedValueOnce(response(envelope()));
+    for (const value of replies) fetcher.mockResolvedValueOnce(response(value));
+    const client = createManagedNativeGraphApi("managed-a", { fetcher });
+    await client.api.readGraph();
+    return { client, fetcher };
+  }
+
+  const key = "a".repeat(64);
+  const node = {
+    id: change.created_node_id, name: "Nara", kind: "person",
+    presentation: { recorded_names: ["Nara"], classification_terms: ["dnd5e:npc"] },
+  };
+  const update = {
+    ...reply, change: { ...change, verified_revision_id: pins.committed_revision_id },
+    display: { token: "b".repeat(64), node, edge: null },
+  };
+  const connection = {
+    kind: "connect", operation_id: "op-2", expected_revision_id: pins.committed_revision_id,
+    source_id: node.id, target_id: "entity:lina", predicate: "knows",
+  } as const;
+  const edge = { id: "edge:1", source_id: connection.source_id, target_id: connection.target_id, predicate: "knows" };
+  const linked = {
+    ...reply, operation_id: connection.operation_id,
+    change: { kind: "connect", assertion_id: edge.id, expected_revision_id: connection.expected_revision_id,
+      committed_revision_id: "revision-5", verified_revision_id: "revision-5" },
+    display: { token: "c".repeat(64), node: null, edge },
+  };
+
+  async function displayClient(initial: unknown = update, link: unknown = linked, full: unknown = nativeGraph) {
+    const headers = { "X-Buddy-Graph-Projection": "d".repeat(64), "X-Buddy-Graph-Display": key };
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json(envelope({ graph: full }), { headers }))
+      .mockResolvedValueOnce(response(initial)).mockResolvedValueOnce(response(link));
+    const projectionReuse = {};
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    const base = await api.readGraph();
+    return { api, base, fetcher, projectionReuse };
+  }
+
+  it("advances the exact frozen display through Add and recovered Connect without another graph read", async () => {
+    const { api, base, fetcher, projectionReuse } = await displayClient();
+    const saved = await api.confirmChange!(create);
+    if (saved.status !== "verified_change" || !saved.display) throw new Error("Missing saved display");
+    const added = saved.display.next;
+    expect(saved.display.base).toBe(base);
+    expect(base.nodes).toHaveLength(1);
+    expect(added.nodes[0]).toBe(base.nodes[0]);
+    expect(added.edges).toBe(base.edges);
+    expect(added.nodes[1]).toEqual(node);
+    expect(Object.isFrozen(added.nodes[1].presentation)).toBe(true);
+    expect(added.graph_sha256).toBeNull();
+    expect(projectionReuse).toEqual({ entry: undefined });
+    const recovered = await api.readChange!(connection);
+    if (recovered.status !== "verified_change" || !recovered.display) throw new Error("Missing linked display");
+    const next = recovered.display.next;
+    expect(recovered.display.base).toBe(added);
+    expect(next.nodes).toBe(added.nodes);
+    expect(next.edges).toEqual([edge]);
+    expect(next.revision_id).toBe("revision-5");
+    expect(next.completeness).toMatchObject({ listed_entities: 2, listed_assertions: 3 });
+    expect(fetcher.mock.calls.map(([, init]) => new Headers(init.headers).get("X-Buddy-Graph-Display")))
+      .toEqual(["1", key, update.display.token]);
+  });
+
+  it.each([
+    { ...update, display: undefined }, { ...update, change }, { ...update, change: null },
+    { ...update, display: { ...update.display, token: key } },
+    { ...update, display: { ...update.display, node: { ...node, name: "Other" } } },
+    { ...update, display: { ...update.display, node: { ...node, id: "entity:other" } } },
+    { ...update, display: { ...update.display, edge } },
+  ])("preserves the receipt without trusting an unusable display %#", async value => {
+    const { api, base } = await displayClient(value);
+    expect(await api.confirmChange!(create)).toEqual({ operation_id: create.operation_id, status: "verified_change", change: value.change });
+    expect(base.nodes).toHaveLength(1);
+  });
+
+  it.each([
+    ["Straße", "STRASSE", "entity:z"], ["ẞ", "St", "entity:a"],
+    ["ı", "İ", "entity:a"], ["\uE000", "😀", "entity:a"],
+  ])("keeps Python casefold and code point order for %s", async (name, prior, id) => {
+    const full = { ...nativeGraph, nodes: [{ ...node, name: prior, id }] };
+    const addition = { ...node, name, presentation: { ...node.presentation, recorded_names: [name] } };
+    const { api } = await displayClient({ ...update, display: { ...update.display, node: addition } }, undefined, full);
+    const saved = await api.confirmChange!({ ...create, name });
+    if (saved.status !== "verified_change" || !saved.display) throw new Error("Missing node");
+    expect(saved.display.next.nodes.map(item => item.name)).toEqual(name === "ı" ? [prior, name] : [name, prior]);
+  });
+
+  it.each(["source", "target"] as const)("inserts a connected creation in server order with the new %s", async end => {
+    const operation = { ...create, name: "Ada", kind: "create_and_connect", new_object_end: end,
+      existing_id: "entity:lina", predicate: "knows" } as const;
+    const [source_id, target_id] = end === "source" ? [node.id, operation.existing_id] : [operation.existing_id, node.id];
+    const newEdge = { ...edge, source_id, target_id };
+    const newNode = { ...node, name: "Ada", presentation: { ...node.presentation, recorded_names: ["Ada"] } };
+    const both = {
+      ...update, change: { ...update.change, kind: operation.kind, assertion_id: newEdge.id },
+      display: { ...update.display, node: newNode, edge: newEdge },
+    };
+    const full = {
+      ...nativeGraph, nodes: [...nativeGraph.nodes, { ...node, id: "entity:other" }],
+      edges: [{ ...edge, id: "edge:2", source_id: "entity:other" }],
+      completeness: { ...nativeGraph.completeness, listed_entities: 2, listed_assertions: 3 },
+    };
+    const { api, base } = await displayClient(both, undefined, full);
+    const result = await api.confirmChange!(operation);
+    if (result.status !== "verified_change" || !result.display) throw new Error("Missing pair");
+    expect(result.display.next.nodes).toEqual([newNode, ...base.nodes]);
+    expect(result.display.next.edges).toEqual([newEdge, ...base.edges]);
+    expect(result.display.next.completeness).toMatchObject({ listed_entities: 3, listed_assertions: 6 });
+    const wrong = { ...newEdge, target_id: source_id, source_id: target_id };
+    const rejected = await displayClient({ ...both, display: { ...both.display, edge: wrong } }, undefined, full);
+    expect(await rejected.api.confirmChange!(operation)).not.toHaveProperty("display");
+    expect(rejected.base.nodes).toHaveLength(2);
+  });
+
+  it("withholds the display on a reversed link and never submits the operation again", async () => {
+    const reversed = { ...edge, source_id: edge.target_id, target_id: edge.source_id };
+    const { api, fetcher } = await displayClient(update, { ...linked, display: { ...linked.display, edge: reversed } });
+    await api.confirmChange!(create);
+    expect(await api.readChange!(connection)).not.toHaveProperty("display");
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it("never offers a display token for an incomplete graph", async () => {
+    const full = { ...nativeGraph, completeness: { ...nativeGraph.completeness, status: "partial", omitted_entities: 1 } };
+    const { api, fetcher } = await displayClient(update, linked, full);
+    expect(await api.confirmChange!(create)).not.toHaveProperty("display");
+    expect(new Headers(fetcher.mock.calls[1][1].headers).has("X-Buddy-Graph-Display")).toBe(false);
+  });
+
+  it("validates request, save and visibility pins and never reads a canvas for a receipt", async () => {
+    const { client, fetcher } = await setup(reply, { ...reply, change: null });
+    await expect(client.api.confirmChange!(create)).resolves.toEqual({
+      status: "verified_change", operation_id: create.operation_id, change,
+    });
+    await expect(client.api.readChange!(create)).resolves.toEqual({
+      status: "verified_change", operation_id: create.operation_id, change: null,
+    });
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      "/api/live/native-graph-explorer/graph", "/api/live/native-graph-explorer/confirm",
+      "/api/live/native-graph-explorer/operations/read",
+    ]);
+    for (const [, init] of fetcher.mock.calls.slice(1)) {
+      expect(new Headers(init.headers).get("X-Buddy-Graph-Response")).toBe("change-v1");
+      expect(JSON.parse(init.body)).toEqual({ managed_world_id: "managed-a", operation_id: create.operation_id });
+    }
+  });
+
+  it("requires both results for a connected creation and only the edge for Connect", async () => {
+    const link = { ...pins, kind: "connect", assertion_id: "assertion:1" };
+    const both = { ...link, kind: "create_and_connect", created_node_id: "entity:new" };
+    const combined = { ...create, kind: "create_and_connect", existing_id: "entity:old",
+      new_object_end: "source", predicate: "visited" } as const;
+    const { client } = await setup(...[link, both, { ...both, assertion_id: undefined },
+      { ...both, created_node_id: combined.existing_id }].map(value => ({ ...reply, change: value })));
+    await expect(client.api.confirmChange!({
+      ...create, kind: "connect", source_id: "entity:new", target_id: "entity:old", predicate: "visited",
+    })).resolves.toMatchObject({ change: link });
+    await expect(client.api.readChange!(combined)).resolves.toMatchObject({ change: both });
+    await expect(client.api.readChange!(combined)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    await expect(client.api.readChange!(combined)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+  });
+
+  it.each([
+    { operation_id: "other" }, { managed_world_id: "other" }, { native_world_id: "other" },
+    { binding_version: 2 }, { status: "unknown" }, { graph: envelope() }, { change: undefined },
+    { change: { ...change, kind: "connect" } }, { change: { ...change, expected_revision_id: "other" } },
+    { change: { ...change, committed_revision_id: "revision-1" } },
+    { change: { ...change, verified_revision_id: "" } }, { change: { ...change, assertion_id: "extra" } },
+  ])("rejects a mismatched receipt without replaying confirmation %j", async (override) => {
+    const { client, fetcher } = await setup({ ...reply, ...override });
+    await expect(client.api.confirmChange!(create)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("validates the original snapshot or uncertain reply from the same request", async () => {
+    const committed = envelope({ status: "committed", operation_id: create.operation_id,
+      graph: graphEnvelope("revision-3"), created_node_id: "entity:lina" });
+    const { client, fetcher } = await setup(committed, { ...committed, status: "unknown", graph: undefined });
+    await expect(client.api.confirmChange!(create)).resolves.toMatchObject({
+      status: "committed", graph: { revision_id: "revision-3" },
+    });
+    await expect(client.api.readChange!(create)).resolves.toMatchObject({ status: "unknown" });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["confirmChange", "readChange"] as const)("rejects contradictory legacy commits in %s", async method => {
+    const saved = envelope({ status: "committed", operation_id: create.operation_id,
+      graph: graphEnvelope("revision-3"), created_node_id: "entity:lina" });
+    const { client, fetcher } = await setup({ ...saved, graph: graphEnvelope(create.expected_revision_id) }, saved, saved);
+    const request = client.api[method]!;
+    await expect(request(create)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    await expect(request({
+      ...create, kind: "connect", source_id: "entity:lina", target_id: "entity:old", predicate: "visited",
+    })).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    await expect(request({
+      ...create, kind: "create_and_connect", existing_id: "entity:lina", new_object_end: "source", predicate: "visited",
+    })).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("maps a lost confirmation without a retry", async () => {
+    const { client, fetcher } = await setup();
+    fetcher.mockRejectedValueOnce(new TypeError("connection lost"));
+    await expect(client.api.confirmChange!(create)).rejects.toMatchObject({ code: "network_error", status: 0 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats a canceled recovery as a World change on invalidation", async () => {
+    const { client, fetcher } = await setup();
+    fetcher.mockImplementationOnce((_, init: RequestInit) => new Promise((_, reject) => {
+      init.signal!.addEventListener("abort", () => reject(new DOMException("Canceled", "AbortError")));
+    }));
+    const result = client.api.readChange!(create);
+    client.invalidate();
+    await expect(result).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects replies after the selected World is invalidated", async () => {
+    const { client, fetcher } = await setup();
+    let release!: (value: Response) => void;
+    fetcher.mockReturnValueOnce(new Promise<Response>(resolve => { release = resolve; }));
+    const result = client.api.confirmChange!(create);
+    client.invalidate();
+    release(response(reply));
+    await expect(result).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});

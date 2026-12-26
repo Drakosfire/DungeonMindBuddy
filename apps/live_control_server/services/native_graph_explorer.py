@@ -36,6 +36,7 @@ from dungeonmind.domain.errors import (
     StaleParentRevisionError,
 )
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import CODEC as RECORD_REVIEW
+from .native_graph_display import DisplayEdit
 from .graph_writer import ConnectObjects, CreateAndConnect, CreateNamedObject, GraphWriteBinding, compile_graph_write
 from worldkeeper.application.commit import (
     CommitAuthorityIntegrityFailure,
@@ -544,6 +545,8 @@ def _graph_envelope(
             "The selected native World graph is unavailable or its readback could not be verified.",
             503,
         ) from None
+    if conditional is not None and conditional.display_requested:
+        conditional.finish_display()
     if conditional is not None and conditional.matched:
         _assert_binding(bound, principal, authorize_after_read=authorize_after_binding)
         return None
@@ -1373,6 +1376,14 @@ def _record_review(record):
 
 
 @dataclass(frozen=True)
+class AdmittedGraphRevisions:
+    expected_revision_id: str
+    committed_revision_id: str
+    verified_revision_id: str
+    display: DisplayEdit | None = None
+
+
+@dataclass(frozen=True)
 class AdmittedGraphCreation:
     """Internal conversation result. Only the verified, visible creation."""
 
@@ -1850,7 +1861,7 @@ def prepare(
 def confirm(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
-    *, receipt_only: bool = False,
+    *, receipt_only: bool = False, record_receipt_only: bool = False,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1885,7 +1896,10 @@ def confirm(
             if _record_review(record):
                 from .native_graph_record_commit import resolve_change
 
-                return resolve_change(record, bound, principal, store, confirm=True, receipt_only=receipt_only)
+                return resolve_change(
+                    record, bound, principal, store, confirm=True,
+                    receipt_only=receipt_only or record_receipt_only,
+                )
             prepared = _decode_prepared(record, bound)
             repo = native.repository()
             state, aggregate = _publication_state(repo, bound, prepared)
@@ -2125,6 +2139,7 @@ def operation(
     principal: NativeGraphPrincipal,
     *, receipt_only: bool = False, resume: bool = False, expected_kind: str | None = None,
     expected_request: NativeGraphExplorerPrepareRequest | None = None,
+    record_receipt_only: bool = False,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -2155,7 +2170,10 @@ def operation(
                     "unknown",
                     message="The selected World binding changed after this operation was saved. Its record is retained and no action was sent to the new binding.",
                 )
-            result = _operation_lookup(record, bound, principal, store, receipt_only=receipt_only, resume=resume)
+            result = _operation_lookup(
+                record, bound, principal, store, resume=resume,
+                receipt_only=receipt_only or (record_receipt_only and _record_review(record)),
+            )
             if expected_kind == "create_and_connect" and "next_operation_id" in record["request"]:
                 # Internal recovery only. Arguments stay in the journal.
                 return {**result, "has_dependent_connection": True}
