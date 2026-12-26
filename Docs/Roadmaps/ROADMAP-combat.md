@@ -286,6 +286,18 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4/H5 · Mechanical closure audit · in progress
+
+**Goal** · Decide where graph work alone is plausible before extending
+the evaluator again. Review every one of the 292 holds at the derived AC
+baseline against the existing source inventory, compiler evidence and Rust
+contracts. Record at least one concrete unmet obligation or uncertainty
+per spell, distinguish graph, composition, execution and judgment, and
+keep partial evidence separate from proven unlocks. Publish reproducible
+catalog joins and findings in RulesIngestion spell_coverage. Preserve 46
+constructed programs and one partial. Saved evidence review only. No new
+benchmark, inference, runtime change or live admission.
+
 #### H4/H5 · Derived Armor Class · deployed
 
 **Result** · 46 constructed, one partial and 292 held across 339 roots.
