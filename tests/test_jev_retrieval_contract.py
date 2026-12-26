@@ -1939,3 +1939,29 @@ def test_cursor_menu_preserves_authority_history_and_replay(domain):
     for only in ("write_document", "edit_document"):
         with pytest.raises(ValueError, match="Placement wording"):
             type(new).model_validate_json(new.model_copy(update={"capabilities": (only,)}).model_dump_json())
+
+
+@pytest.mark.parametrize("origin,caps,expected", [
+    ("build", ("write_document", "edit_document"), "placement_v5"),
+    ("plan", ("write_document", "edit_document"), "document_v4"),
+    (None, ("write_document", "edit_document"), "document_v4"),
+    ("build", ("write_document",), "document_v4"),
+    ("build", ("edit_document",), "change_v3"),
+])
+def test_domain_placement_only_on_eligible_build_openings(origin, caps, expected):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    source, _, _ = _domain_pair()
+    parent = source.model_copy(update=dict(
+        saved_origin="build" if origin != "plan" else "plan",
+        draft_origin="build" if origin != "plan" else "plan",
+        capabilities=caps, suggestion_origin=origin, result_format="proposal_v1" if origin else None))
+    opening = prepare_decision(parent)
+    dispatch = SimpleNamespace(parent=parent, prepared=None, domain_step=None,
+                               _world_request=opening, session_opening=False)
+    ballot = PlanJevDispatch.domain_ballot(dispatch)
+    assert ballot.parent.domain_menu == expected
+    assert ballot._world_request.state == opening.state
+    assert ("cursor" in ballot._world_request.questions[0].option_descriptions["change"]) == (
+        expected == "placement_v5")
