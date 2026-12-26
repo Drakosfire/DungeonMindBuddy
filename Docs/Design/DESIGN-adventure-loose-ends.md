@@ -40,9 +40,11 @@ Adventure's cues and requires another review after a cue changes.
 ## Recap coverage
 
 In the ledger, open **Recap coverage**. Add the campaigns in play order and
-select each session range. Choose a recap in the final session and paste its
-last exact passage to end the review there. The passage must occur once in the
-selected saved revision. Review coverage to see the included recap excerpts,
+select each session range. Enter a campaign ID to review a range without any
+saved recaps. Choose a recap in the final session and paste its last exact
+passage to end the review there. The passage must occur once in the selected
+saved revision. If the order changes the final session, choose a passage in
+the new final session or select its full session explicitly. Review coverage to see the included recap excerpts,
 sessions without a saved recap, and sessions with more than one account whose
 relative order is unknown. When a passage sets the cutoff, other accounts of
 its session stay outside the review until their relative order is established.

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import {
   listRecapReferences, reviewHistoryScope,
   type CampaignRange, type HistoryScope, type RecapReference, type ScopeReview,
 } from "./historyScopeApi";
 
-type DraftRange = { campaign_id: string; first: string; last: string };
+type DraftRange = { id: string; campaign_id: string; first: string; last: string };
 const MAX_SESSION = 2147483647;
 
 function rangeLabel(first: number, last: number) {
@@ -14,7 +14,7 @@ function rangeLabel(first: number, last: number) {
 
 function defaultDraft(catalog: RecapReference[], campaign: string): DraftRange {
   const latest = catalog.filter(item => item.campaign_id === campaign).at(-1)?.session ?? 1;
-  return { campaign_id: campaign, first: "1", last: String(latest) };
+  return { id: crypto.randomUUID(), campaign_id: campaign, first: "1", last: String(latest) };
 }
 
 function errorMessage(error: unknown) {
@@ -22,6 +22,7 @@ function errorMessage(error: unknown) {
 }
 
 export function HistoryScopePanel({ worldId, active }: { worldId: string; active: boolean }) {
+  const campaignList = useId();
   const [catalog, setCatalog] = useState<RecapReference[]>();
   const [ranges, setRanges] = useState<DraftRange[]>([]);
   const [cutoffRevision, setCutoffRevision] = useState("");
@@ -40,7 +41,7 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     listRecapReferences(worldId, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setCatalog(result);
-      setRanges(prior => !prior.length && result.length ? [defaultDraft(result, result[0].campaign_id)] : prior);
+      setRanges(prior => !prior.length ? [defaultDraft(result, result[0]?.campaign_id ?? "")] : prior);
     }).catch(error => {
       if (!controller.signal.aborted) setCatalogError(errorMessage(error));
     });
@@ -58,11 +59,6 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
   const selectedCutoff = cutoffChoices.find(item => item.work_revision_id === cutoffRevision);
 
   function editRanges(nextRanges: DraftRange[]) {
-    const nextFinal = nextRanges.at(-1);
-    if (nextFinal?.campaign_id !== final?.campaign_id || nextFinal?.last !== final?.last) {
-      setCutoffRevision("");
-      setThrough("");
-    }
     setRanges(nextRanges);
     setReview(undefined);
     setReviewError("");
@@ -84,6 +80,10 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     const campaigns: CampaignRange[] = ranges.map(range => ({
       campaign_id: range.campaign_id, first_session: Number(range.first), last_session: Number(range.last),
     }));
+    if (new Set(campaigns.map(range => range.campaign_id)).size !== campaigns.length) {
+      setReviewError("Choose one range per campaign.");
+      return;
+    }
     if (campaigns.some(range => range.last_session < range.first_session)) {
       setReviewError("Check the first and last session in each campaign.");
       return;
@@ -113,17 +113,17 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     <h3>Review recap coverage</h3>
     {catalogError && <p role="alert">{catalogError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
     {!catalog && !catalogError && <p role="status">Loading saved recaps…</p>}
-    {catalog?.length === 0 && <p>No saved recaps in this World. Designate a saved page as a recap in Build to include it.</p>}
+    {catalog?.length === 0 && <p>No saved recaps in this World. Enter a campaign ID to review missing sessions.</p>}
     {catalog && ranges.length > 0 && <form onSubmit={submit}>
       <fieldset disabled={busy}>
         <legend>Campaigns in play order</legend>
-        {ranges.map((range, index) => <fieldset key={range.campaign_id} className="loose-ends-history-range">
-          <legend className="sr-only">{range.campaign_id}</legend>
-          <label>Campaign<select value={range.campaign_id}
-            onChange={event => editRanges(ranges.map(item => item === range ? defaultDraft(catalog, event.target.value) : item))}>
-            {[range.campaign_id, ...available.filter(id => !ranges.some(item => item.campaign_id === id))].map(id =>
-              <option key={id} value={id}>{id}</option>)}
-          </select></label>
+        <datalist id={campaignList}>{available.map(id => <option key={id} value={id} />)}</datalist>
+        {ranges.map((range, index) => <fieldset key={range.id} className="loose-ends-history-range">
+          <legend className="sr-only">{range.campaign_id || "Campaign range"}</legend>
+          <label>Campaign ID<input value={range.campaign_id} list={campaignList} required
+            pattern={/^[A-Za-z0-9][A-Za-z0-9._\-]*$/.source}
+            onChange={event => editRanges(ranges.map(item =>
+              item === range ? {...item, campaign_id: event.target.value} : item))} /></label>
           <div className="loose-ends-filters">
             <label>First session<input type="number" required min={1} max={MAX_SESSION} value={range.first}
               onChange={event => editRanges(ranges.map(item => item === range ? {...item, first: event.target.value} : item))} /></label>
@@ -137,12 +137,15 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
               editRanges(ranges.filter(item => item !== range))}>× Remove</button>
           </div>}
         </fieldset>)}
-        {next && <button type="button" onClick={() => editRanges([...ranges, defaultDraft(catalog, next)])}>＋ Add {next}</button>}
+        <div className="loose-ends-actions">
+          {next && <button type="button" onClick={() => editRanges([...ranges, defaultDraft(catalog, next)])}>＋ Add {next}</button>}
+          <button type="button" onClick={() => editRanges([...ranges, defaultDraft(catalog, "")])}>＋ Add campaign by ID</button>
+        </div>
         <label>End at<select value={cutoffRevision} onChange={event => {
           setCutoffRevision(event.target.value); setThrough(""); setReview(undefined); setReviewError("");
         }}>
           <option value="">End of the final session</option>
-          {cutoffRevision && !selectedCutoff && <option value={cutoffRevision}>Previous recap unavailable</option>}
+          {cutoffRevision && !selectedCutoff && <option value={cutoffRevision}>Selected passage is outside the final session or revision</option>}
           {cutoffChoices.map(item => <option key={item.document_id} value={item.work_revision_id}>
             {item.title}{duplicateCutoffTitles.includes(item.title) && ` · ${item.document_id.slice(0, 8)}`}
           </option>)}
