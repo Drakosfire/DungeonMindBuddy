@@ -139,6 +139,9 @@ def test_pdf_event_preserves_review_and_reopens_citation(
             uncommitted_review, _, _ = _legacy_event_review(
                 world.world_id, space, repo, draft | {"operation_id": str(uuid4())},
             )
+            changed_review, _, _ = _legacy_event_review(
+                world.world_id, space, repo, draft | {"description": "Different reviewed text."},
+            )
             parent = repo.get_head(space)
             refused = client.post(events + "/confirm", json=prepared, headers=auth)
             assert refused.status_code == 409, refused.text
@@ -155,6 +158,10 @@ def test_pdf_event_preserves_review_and_reopens_citation(
             monkeypatch.setattr(native._GraphRepository, "publish_prospective_publication", forbid_write)
             stale = client.post(events + "/confirm", json=uncommitted_review, headers=auth)
             assert stale.status_code == 409, stale.text
+            assert repo.get_head(space) == committed
+            conflict = client.post(events + "/confirm", json=changed_review, headers=auth)
+            assert conflict.status_code in (409, 503), conflict.text
+            assert catalog_owner.get_world(world.world_id).record.native_graph_binding.status == "provisioning"
             assert repo.get_head(space) == committed
             replayed = client.post(events + "/confirm", json=prepared, headers=auth)
             assert replayed.status_code == 200, replayed.text
