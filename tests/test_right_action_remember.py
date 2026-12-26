@@ -54,3 +54,45 @@ def test_inventory_checks_world_and_distinguishes_unavailable(monkeypatch):
     monkeypatch.setattr(inventory.statblock_saved_revision, "iter_saved_mechanics", unavailable)
     snapshot = inventory.snapshot(adapter)
     assert snapshot.pages == ("Available",) and snapshot.statblocks is None
+
+
+def test_inventory_local_matching_and_counts():
+    from application_state.agent_conversation.native_retrieval import WorldInventory
+    from application_state.agent_conversation.inventory_answer import InventoryQuery
+    from apps.live_control_server.services.world_inventory import execute
+
+    catalog = WorldInventory(world_id="one", pages=("TＨRINN’s map", "Unrelated", "Thrin"),
+                             statblocks=("Thrinn", "Thrinn", "Secret"))
+    query = InventoryQuery(records="both", terms=["Thrin", "Thrinn"], output="names")
+    found = execute("find", query, catalog)
+    assert found.results["pages"].names == ("Thrin", "TＨRINN’s map")
+    assert found.results["statblocks"].names == ("Thrinn", "Thrinn")
+    assert "Unrelated" not in found.model_dump_json() and "Secret" not in found.model_dump_json()
+    count = InventoryQuery(records="statblocks", terms=[], output="count")
+    assert execute("list", count, catalog).model_dump()["results"] == {
+        "statblocks": dict(searched=3, matched=3, names=None)}
+    assert execute("find", count, catalog).results == {}
+    with pytest.raises(ValueError):
+        InventoryQuery(records="both", terms=[" "], output="names")
+    missing = catalog.model_copy(update={"pages": None, "statblocks": ()})
+    result = execute("find", query, missing)
+    assert result.results["pages"] is None and result.results["statblocks"].matched == 0
+
+
+def test_inventory_reply_uses_only_scoped_counts_and_literal_names():
+    from application_state.agent_conversation.native_retrieval import WorldInventory
+    from application_state.agent_conversation.inventory_answer import InventoryQuery, render
+    from apps.live_control_server.services.world_inventory import execute
+
+    pages = ("[A](url)", "B")
+    catalog = WorldInventory(world_id="one", pages=pages, statblocks=())
+    count = InventoryQuery(records="pages", terms=[], output="count")
+    assert render(execute("list", count, catalog)) == "Saved page titles — 2 of 2."
+    listing = InventoryQuery(records="pages", terms=[], output="names")
+    assert r"- \[A\]\(url\)" in render(execute("list", listing, catalog))
+    missing = InventoryQuery(records="both", terms=["Sparrow"], output="names")
+    assert render(execute("find", missing, catalog)) == (
+        "I found no matches for “Sparrow” in 2 saved page titles or 0 statblock names.")
+    unavailable = catalog.model_copy(update={"statblocks": None})
+    assert "couldn’t check saved statblock names" in render(execute("find", missing, unavailable))
+    assert render(execute("find", listing, catalog)) == "Which name should I look for?"

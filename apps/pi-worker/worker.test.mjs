@@ -637,3 +637,13 @@ test("Pending resolution only continues the registered question owner", () => {
   assert.deepEqual(exchange([start,reply,answer(2,{work:"discuss",revision:false})],1)
     .map(f=>f.event),["domain","world"]);
 });
+
+test("Find and List return the local answer without a writer projection", () => {
+  const lookup = {...world, menu:["discuss","find","list"], reads:[], responses:["find","list"]};
+  for (const work of lookup.responses) {
+    const pick = answer(1,{work,revision:false});
+    const frames = exchange([lookup,pick,answer(2,{written:"No matches."})]);
+    assert.deepEqual(frames.map(f => f.event), ["world","inventory","complete"]);
+    exchange([lookup,pick,answer(2,{written:""})],1);
+  }
+});
