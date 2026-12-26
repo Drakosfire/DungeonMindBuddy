@@ -48,6 +48,17 @@ def _saved_turn_scope(request, world, allowed):
     return verified_world
 
 
+def _statement_authorizer(request, world):
+    def authorize(frames):
+        from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+        from apps.live_control_server.services.native_statement_delivery import visible_answers
+
+        principal = conversation_graph_principal(request, world, authorize_local=enforce_native_graph_gm)
+        return visible_answers(world, principal, frames)
+
+    return authorize
+
+
 def call(function, *args, **kwargs):
     try:
         return function(*args, **kwargs)
@@ -160,7 +171,7 @@ def turn_outcome(
                     expected_conversation_id=expected_conversation_id)
     outcome = call(
         library.read_saved_outcome, world, world_turn_key(world, client_turn_id),
-        expected_conversation_id=expected_conversation_id,
+        expected_conversation_id=expected_conversation_id, statement_authorizer=_statement_authorizer(request, world),
     )
     if outcome is None:
         return {"status": "unseen"}
@@ -208,7 +219,7 @@ def active_messages(
         if retry_lineage:
             options["retry_lineage"] = True
         with measure("active_message_app_read"):
-            page = call(library.read_active_messages, world, **options)
+            page = call(library.read_active_messages, world, statement_authorizer=_statement_authorizer(request, world), **options)
     if timing is not None:
         timing.rows = len(page["messages"])
 
@@ -254,7 +265,8 @@ def messages(
     before_sequence: int | None = Query(None, gt=0),
 ):
     world = scope(request, world_id, {"limit", "before_sequence"})
-    return call(library.read_messages, world, conversation_id, limit=limit, before_sequence=before_sequence)
+    return call(library.read_messages, world, conversation_id, limit=limit, before_sequence=before_sequence,
+                statement_authorizer=_statement_authorizer(request, world))
 
 
 @router.get("/{conversation_id}/turns")
@@ -271,7 +283,8 @@ def turns(
     if view == "saved":
         world = _saved_turn_scope(request, world_id, selectors)
         response.headers["Cache-Control"] = "no-store"
-        return call(library.read_saved_turns, world, conversation_id, limit=limit, before_sequence=before_sequence)
+        return call(library.read_saved_turns, world, conversation_id, limit=limit, before_sequence=before_sequence,
+                    statement_authorizer=_statement_authorizer(request, world))
     world = scope(request, world_id, selectors)
     page = call(
         library.read_turns,
@@ -279,6 +292,7 @@ def turns(
         conversation_id,
         limit=limit,
         before_sequence=before_sequence,
+        statement_authorizer=_statement_authorizer(request, world),
     )
 
     if view is None:
@@ -359,6 +373,7 @@ def retry_attempts(
         turn_id,
         limit=limit,
         before_sequence=before_sequence,
+        statement_authorizer=_statement_authorizer(request, world),
     )
     require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
     return result

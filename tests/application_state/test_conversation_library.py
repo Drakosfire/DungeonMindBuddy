@@ -436,9 +436,18 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
             if "graph_context_execution" in query.replace(delivery, ""):
                 assert "AS authored_reference_inputs" in query
                 assert "jsonb_path_query_array" in query
-            if "graph_context_receipt" in query:
-                assert query.count("graph_context_receipt") == 1
-                assert "graph_context_receipt->'work_context'->'source_basis'" in query
+            if "AS statement_access" in projections:
+                from application_state.agent_conversation.statement_access import MESSAGE_ACCESS
+
+                assert projections.count(MESSAGE_ACCESS) == 1
+                assert MESSAGE_ACCESS.count("graph_context_receipt") == 1
+                assert "graph_context_receipt->'frame'" in MESSAGE_ACCESS
+                assert "source_body_sha256" in MESSAGE_ACCESS
+                assert "clause_text" not in MESSAGE_ACCESS and "quote" not in MESSAGE_ACCESS
+                projections = projections.replace(MESSAGE_ACCESS, "")
+            if "graph_context_receipt" in projections:
+                assert projections.count("graph_context_receipt") == 1
+                assert "graph_context_receipt->'work_context'->'source_basis'" in projections
         return original(cursor, query, *args, **kwargs)
 
     with monkeypatch.context() as patch:

@@ -1,7 +1,7 @@
 import json
 from uuid import uuid4
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -236,7 +236,7 @@ def test_message_preview_is_scoped_and_does_not_request_execution_details(client
     cid = uuid4()
     url = f"/api/live/agent/worlds/world-one/conversations/{cid}/messages"
     assert client.client.get(url, params={"limit": 25, "before_sequence": 12}).status_code == 200
-    client.service.read_messages.assert_called_once_with("world-one", cid, limit=25, before_sequence=12)
+    client.service.read_messages.assert_called_once_with("world-one", cid, limit=25, before_sequence=12, statement_authorizer=ANY)
     client.service.read_turns.assert_not_called()
     assert client.client.get(url + "?limit=2&limit=3").status_code == 422
     assert client.client.get(url + "?unknown=1").status_code == 422
@@ -264,13 +264,13 @@ def test_active_messages_auth_scope_and_selector_use_the_light_owner(client):
         == 200
     )
     client.service.read_active_messages.assert_called_once_with(
-        "world-one", limit=25, before_sequence=12
+        "world-one", limit=25, before_sequence=12, statement_authorizer=ANY
     )
     client.service.read_turns.assert_not_called()
     client.service.read_active_messages.reset_mock()
     assert client.client.get(url, params={"retry_lineage": "true"}).status_code == 200
     client.service.read_active_messages.assert_called_once_with(
-        "world-one", limit=50, before_sequence=None, retry_lineage=True
+        "world-one", limit=50, before_sequence=None, retry_lineage=True, statement_authorizer=ANY
     )
     assert client.client.get(url + "?retry_lineage=true&retry_lineage=false").status_code == 422
     assert client.client.get(url + "?limit=2&limit=3").status_code == 422
@@ -362,7 +362,7 @@ def test_turn_page_digest_matches_full_view_and_changes_with_retry_lineage(clien
     assert len(compact["page_sha256"]) == 64
     assert compact["next_before_sequence"] == 51
     assert "turns" not in compact
-    client.service.read_turns.assert_called_with("world-one", cid, limit=50, before_sequence=101)
+    client.service.read_turns.assert_called_with("world-one", cid, limit=50, before_sequence=101, statement_authorizer=ANY)
 
     page["turns"][0]["retry_context"] = {"successor_id": str(uuid4())}
     changed = client.client.get(path, params={"view": "digest"}).json()
