@@ -276,7 +276,15 @@ def test_reclaimed_plan_restores_original_recap_span_without_graph_or_text(conve
     from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
     from tests.test_source_statements import BODY
 
-    ctx, source = _saved_query(converted, monkeypatch)
+    from apps.live_control_server.services.plan_source_turn import prepare_retained_sources
+
+    ctx, original = _saved_query(converted, monkeypatch)
+    source, authority = prepare_retained_sources(
+        original.authority.managed_world_id, GM, revision_id=original.authority.revision_id,
+        repository=original.repository, resolve_identity=original.resolve_identity,
+    )
+    assert authority == original.authority
+    assert source.access.parsed.evidence_by_id == original.access.parsed.evidence_by_id
     (read,), unavailable = selected(converted[0], ctx)
     assert not unavailable
     support = read.support
@@ -339,10 +347,13 @@ def test_settled_build_preserves_saved_query_and_refreshes_only_the_corpus(conve
     monkeypatch.setattr(pending, "observed_build_source", lambda *_: saved)
     calls = []
 
-    def prepare(world_id, principal, *, revision_id, resolve_identity):
+    def reopen(world_id, principal, *, revision_id, resolve_identity):
+        from apps.live_control_server.services.plan_source_turn import prepare_retained_sources
+
         assert resolve_identity(world_id) == source.binding
         calls.append((world_id, principal, revision_id))
-        return fresh, fresh.authority
+        return prepare_retained_sources(world_id, principal, revision_id=revision_id,
+                                        repository=source.repository, resolve_identity=resolve_identity)
 
     def commit(action, *, reopen_source, authorize_current_access):
         assert action == "reopen_pending_build_source"
@@ -352,16 +363,44 @@ def test_settled_build_preserves_saved_query_and_refreshes_only_the_corpus(conve
         return turn, False
 
     owner = pending.PendingBuildSourcePreparation(
-        world_id=world, principal=GM, app_access=lambda *_: True, prepare_source=prepare,
+        world_id=world, principal=GM, app_access=lambda *_: True, reopen_source=reopen,
+        prepare_source=lambda *_a, **_k: pytest.fail("used discovery catalog"),
         resolve_identity=source.resolve_identity, resolve_query=lambda *_: pytest.fail("repeated discovery"),
     )
     adapter = NS(fence=NS(commit=commit), _broker_receipt=lambda: turn.graph_context_receipt,
                  _broker_execution=lambda: turn.graph_context_execution)
     assert owner.prepare(adapter)
     assert calls == [(world, GM, authority.revision_id)]
-    assert adapter.native_corpus_context is fresh and adapter.native_source_authority == authority
+    reopened = adapter.native_corpus_context
+    assert reopened.authority == fresh.authority and adapter.native_source_authority == authority
+    assert reopened.access.parsed.evidence_by_id == source.access.parsed.evidence_by_id
+    assert _refresh_native_context(reopened, authority=authority, principal=GM).authority == fresh.authority
     assert adapter.native_query == ctx.query
     assert selected(converted[0], adapter.native_query_context) == expected
+
+
+def test_retained_catalog_rechecks_current_caller_before_refresh(converted, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import _refresh_native_context
+    from apps.live_control_server.services import hosted_native_graph_access, plan_source_turn
+
+    _, original = _saved_query(converted, monkeypatch)
+    world = original.authority.managed_world_id
+    revoked = False
+
+    def check_access(principal, world_id):
+        assert principal == GM and world_id == world
+        if revoked:
+            raise PermissionError("revoked")
+
+    monkeypatch.setattr(hosted_native_graph_access, "require_explorer_access", check_access)
+    current, authority = plan_source_turn.prepare_retained_sources(
+        world, GM, revision_id=original.authority.revision_id,
+        repository=original.repository, resolve_identity=original.resolve_identity,
+    )
+    assert authority == original.authority
+    revoked = True
+    with pytest.raises(PermissionError, match="revoked"):
+        _refresh_native_context(current, authority=authority, principal=GM)
 
 
 def test_graph_recovery_rejects_substituted_corpus(converted, monkeypatch):

@@ -265,8 +265,11 @@ When resuming a settled Plan or Build query, reopen the original record
 selection alongside the source owner’s independently verified catalog.
 Keep the saved query and acquisition intact. Check current access at the
 same source epoch before handing off the pair. Recap coverage and checkpoint
-restoration use that catalog. Reopening does not repeat discovery or publish
-another settlement.
+restoration use that catalog. On record storage, read only the evidence
+versions at the saved event, including sources with no assertions. Refresh
+through the same repository so Core can recheck the grant, retained revision
+and current source epoch. Only snapshots use the full revision reader on
+this path. Reopening does not repeat discovery or publish another settlement.
 [History tests](../../tests/test_record_plan_history.py) forbid whole graph
 reads after discovery and cover withdrawal and changes during a read.
 

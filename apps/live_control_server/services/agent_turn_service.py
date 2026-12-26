@@ -8659,7 +8659,7 @@ def execute_agent_turn(
             request, world_id=canonical_world_id, principal=native_principal, durable_turn=durable_turn,
             authorize_world=authorize_build_world, trace=trace)
         from .build_pending_source import PendingBuildSourcePreparation
-        from .plan_source_turn import prepare as prepare_pending_source
+        from .plan_source_turn import prepare as prepare_pending_source, prepare_retained_sources
         def resolve_pending_query(turn, source_context):
             if not callable(native_graph_query_resolver):
                 raise AgentTurnServiceError('The pending Graph query owner is unavailable.',
@@ -8668,6 +8668,7 @@ def execute_agent_turn(
         pending_build_source_preparation = PendingBuildSourcePreparation(
             world_id=canonical_world_id, principal=native_principal, app_access=pending_build_access,
             prepare_source=prepare_pending_source, resolve_query=resolve_pending_query,
+            reopen_source=prepare_retained_sources,
             allow_selective=(durable_turn is None and request.retry_of is None
                 and request.build_authored_references is None and request.graph_selection is None
                 and request.selected_knowledge is None))
@@ -8685,7 +8686,7 @@ def execute_agent_turn(
         native_query = effective_native_query(receipt, durable_turn.graph_context_execution)
         graph_result = {"status": "not_requested", "selection_found": None}
     elif native_surface_sources:
-        from .plan_source_turn import prepare, prepare_selective_query, prepare_source_and_graph
+        from .plan_source_turn import prepare, prepare_retained_sources, prepare_selective_query, prepare_source_and_graph
         if native_principal is None or native_principal.role != "gm":
             raise AgentTurnServiceError("Plan source inspection requires GM authority.",
                 code="native_source_access_denied", status_code=403, provider_dispatched=False)
@@ -8750,6 +8751,7 @@ def execute_agent_turn(
                             else getattr(request.graph_request, "revision_pin", None))
                 prepared = prepare_source_and_graph(
                     canonical_world_id, native_principal, revision_id=revision,
+                    prepare_source=prepare_retained_sources if retained_authority is not None else None,
                     resolve_query=(None if retained_authority is not None or source_only
                         else lambda source: native_graph_query_resolver(request, owner, work, frozen, source)),
                     phase=trace.phase, allow_selective=durable_turn is None and request.retry_of is None,

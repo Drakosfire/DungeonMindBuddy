@@ -167,7 +167,7 @@ def observe_build_source_pointer(*, managed_world_id, principal, revision_id=Non
 
 def prepare_native_source_context(*, managed_world_id, principal, revision_id=None,
                                   repository=None, resolve_identity=None, parsed_cache=None,
-                                  open_access=None):
+                                  open_access=None, retained_catalog=False):
     """Freeze membership in R and one coherent acquisition epoch, never latest IDs.
 
     Dependencies are trusted host/test seams. No request supplies a repository,
@@ -198,11 +198,33 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
         return domain
 
     try:
-        opener = open_access or open_native_text_source_access_context
-        access = opener(repository=repo, space_id=space,
-            revision_id=revision_id, domain_contract=resolve_domain,
-            audience_labels=(GM_LABEL, PLAYER_LABEL), parsed_cache=parsed_cache,
-            prefer_verified_source_rows=True)
+        access = None
+        if (retained_catalog and open_access is None
+                and type(repo) in (native._GraphRepository, native.GraphReadRepository)):
+            from dungeonmind.infrastructure.postgres.record_source_catalog import (
+                open_record_source_catalog_if_active,
+            )
+            from ...services.hosted_native_graph_access import (
+                HostedGuestGraphPrincipal, require_explorer_access, require_guest_read_access,
+            )
+
+            def authorize(_conn, selected, revision):
+                check = (require_guest_read_access if isinstance(principal, HostedGuestGraphPrincipal)
+                         else require_explorer_access)
+                check(principal, managed_world_id)
+                return ((selected, revision) == (space, revision_id)
+                        and resolve_identity(managed_world_id) == bound)
+
+            access = open_record_source_catalog_if_active(
+                repo, space_id=space, revision_id=revision_id, authorize=authorize,
+                domain_contract=resolve_domain, audience_labels=(GM_LABEL, PLAYER_LABEL),
+            )
+        if access is None:
+            opener = open_access or open_native_text_source_access_context
+            access = opener(repository=repo, space_id=space,
+                revision_id=revision_id, domain_contract=resolve_domain,
+                audience_labels=(GM_LABEL, PLAYER_LABEL), parsed_cache=parsed_cache,
+                prefer_verified_source_rows=True)
     except KnowledgeReadContextIntegrityError as exc:
         if str(exc) != "native source context revision is missing":
             raise

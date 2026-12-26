@@ -423,6 +423,50 @@ def test_record_entity_uses_exact_selection_without_snapshot(
     assert calls == [key]
 
 
+@pytest.mark.parametrize("scope_mode", ["campaign", "world"])
+def test_complete_object_keeps_existing_absence_contract(inspection, monkeypatch, scope_mode):
+    from contextlib import contextmanager
+
+    campaign = inspection.lane.run.campaign_id if scope_mode == "campaign" else None
+    pin = catalog(inspection, scope_mode=scope_mode, campaign_id=campaign)["scope"]
+    repo = native.read_repository()
+    read, access, _, _ = native.read_context(
+        repo, pin["native_world_id"], pin["revision_id"], campaign, scope_mode=scope_mode
+    )
+
+    def post(key):
+        return inspection.client.post(
+            "/api/live/native-graph-inspection/complete-object",
+            json=dict(scope=pin, request=dict(
+                schema="dmb_world_graph_object_projection_request_v1",
+                worldId=pin["managed_world_id"], scopeMode=scope_mode,
+                campaignId=campaign or "", revisionPin=pin["revision_id"], nodeId=key,
+            )),
+        )
+
+    isolated = inspection.objects["isolated"]
+    expected = {key: post(key) for key in (isolated, "unknown")}
+    assert expected["unknown"].status_code == 200 and not expected["unknown"].json()["found"]
+    if campaign:
+        assert expected[isolated].status_code == 409
+    else:
+        assert expected[isolated].status_code == 200 and expected[isolated].json()["found"]
+
+    @contextmanager
+    def select(database, *, space_id, revision_id, entity_id, authorize, **kwargs):
+        assert authorize(None, space_id, revision_id, entity_id)
+        result = records.EntityReadService().get_complete_entity(read, entity_id)
+        yield SimpleNamespace(complete=result, related=(), support=access)
+
+    reader = native.GraphReadRepository(object(), source_read_projection=records.project_current_document_sources)
+    monkeypatch.setattr(reader, "get_head", repo.get_head)
+    monkeypatch.setattr(native, "read_repository", lambda: reader)
+    monkeypatch.setattr(records, "open_record_object_if_active", select)
+    for key, before in expected.items():
+        after = post(key)
+        assert (after.status_code, after.json()) == (before.status_code, before.json())
+
+
 def test_node_evidence_hides_unadmitted_ids_but_retains_incoming_endpoints(inspection):
     from graph_memory.retrieval.models import WorldGraphEvidenceRequest
 

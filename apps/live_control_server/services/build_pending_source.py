@@ -13,7 +13,7 @@ from application_state.agent_conversation.native_plan_statements import NativePl
 
 class PendingBuildSourcePreparation:
     def __init__(self, *, world_id, principal, app_access, prepare_source, resolve_query,
-                 resolve_identity=None, reopen_query=None, allow_selective=False):
+                 resolve_identity=None, reopen_query=None, allow_selective=False, reopen_source=None):
         if (not world_id or principal is None or principal.role != 'gm'
                 or getattr(principal, 'managed_world_id', world_id) != world_id or not callable(app_access)
                 or not callable(prepare_source) or not callable(resolve_query)):
@@ -25,6 +25,7 @@ class PendingBuildSourcePreparation:
         self.prepare_source, self.resolve_query = prepare_source, resolve_query
         self.resolve_identity, self.reopen_query = resolve_identity, reopen_query
         self.allow_selective = allow_selective
+        self.reopen_source = reopen_source or prepare_source
 
     def _captured_identity(self, turn, world_id):
         observed, _ = build_observations(turn.graph_context_receipt)
@@ -74,7 +75,7 @@ class PendingBuildSourcePreparation:
         revision = original.revision_id
         if observed.binding is None or (revision is None and not observed.deferred_head):
             raise ValueError('Pending source has no captured scope to prepare')
-        context, authority = self.prepare_source(self.world_id, self.principal, revision_id=revision,
+        context, authority = self.reopen_source(self.world_id, self.principal, revision_id=revision,
             resolve_identity=lambda world_id: self._captured_identity(turn, world_id))
         if context is None or context.authority != authority:
             raise ValueError('Pending source preparation did not verify the captured revision')

@@ -18,7 +18,15 @@ from ..integrations.dungeonmind.native_corpus_source import (
 )
 
 
-def prepare(managed_world_id, principal, *, revision_id=None, repository=None, resolve_identity=None):
+def prepare_retained_sources(managed_world_id, principal, *, revision_id, **options):
+    """Reopen an existing source grant without preparing another graph discovery."""
+    if not revision_id:
+        raise ValueError("Reopening sources requires the settled revision")
+    return prepare(managed_world_id, principal, revision_id=revision_id, retained_catalog=True, **options)
+
+
+def prepare(managed_world_id, principal, *, revision_id=None, repository=None, resolve_identity=None,
+            retained_catalog=False):
     """Resolve source ownership before optional Graph bootstrap, without body IO.
 
     Absence of a head is an explicit unavailable capability. Authorization,
@@ -35,6 +43,7 @@ def prepare(managed_world_id, principal, *, revision_id=None, repository=None, r
             managed_world_id=managed_world_id, principal=principal,
             revision_id=revision_id, repository=repository,
             resolve_identity=resolve_identity, parsed_cache=parsed_cache,
+            retained_catalog=retained_catalog,
         )
     except NativeSourceHeadUnavailable:
         return None, t.NativeCorpusUnavailableV1(managed_world_id=managed_world_id,
