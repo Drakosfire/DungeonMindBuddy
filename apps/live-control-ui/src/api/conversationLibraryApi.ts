@@ -262,7 +262,8 @@ const path=(world:string)=>'/api/live/agent/worlds/'+encodeURIComponent(world)+'
 async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep,placement=false){
  const finishRequest=observe?.('active-message-request');
  let response: Response;
- try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json',...(placement && {Accept:'application/json,application/vnd.buddy.placement-v1+json'})}})); }
+ try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json',
+   'X-Buddy-Loose-Ends':'1',...(placement && {Accept:'application/json,application/vnd.buddy.placement-v1+json'})}})); }
  catch (error) { finishRequest?.(); throw error; }
  if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
  // An access refusal is final at headers. A delayed error body must never

@@ -4,9 +4,9 @@ import asyncio
 import logging
 from types import SimpleNamespace
 from unicodedata import normalize
-from urllib.parse import urlencode
 
 from fastapi import HTTPException
+from generationengine import GenerationEngineError
 from generationengine.utils.schema_utils import make_schema_strict
 from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
 
@@ -28,7 +28,7 @@ def _allows(request, principal):
     scope = getattr(request, "owner_scope", None)
     return (getattr(principal, "role", None) == "gm"
             and principal.auth_method in {"hosted_owner", "local_operator", "local_session"}
-            and request.world_question and scope is not None and scope.kind == "world"
+            and request.world_question and request._loose_end_choices and scope is not None and scope.kind == "world"
             and getattr(principal, "managed_world_id", scope.world_id) == scope.world_id
             and request.graph_request.world_id in {None, scope.world_id} and request.retry_of is None
             and not request.working_text and not request.reviewed_step and not request.native_statement_selection
@@ -80,16 +80,14 @@ def _inference(adapter, calls, transport):
     return infer
 
 
-def _response(result, world_id):
+def _response(result):
     if not result.suggestions:
         return "I didn’t find a relevant opportunity in the available Adventure context."
     parts = []
     for idea in result.suggestions:
         part = f"**{idea.title}**\n\nWhy now: {idea.why_now}\n\nPrep idea: {idea.idea}"
         for evidence in idea.evidence:
-            title = evidence.title.replace("[", "\\[").replace("]", "\\]")
-            source = "/build?" + urlencode({"world": world_id, "documentId": evidence.document_id})
-            passage = f"[{title}]({source}), saved revision {evidence.revision_n}, line {evidence.line}"
+            passage = f"{evidence.title}, saved revision {evidence.revision_n}, line {evidence.line}"
             part += f"\n\nRecorded evidence ({passage}):\n\n> {evidence.excerpt}"
         parts.append(part)
     return "\n\n".join(parts)
@@ -126,7 +124,7 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
                     owner_subject=conversation.owner_subject(principal.subject), authorize=authorize,
                     infer=_inference(adapter, calls, transport),
                 )
-                reply = _response(result, turn.world_id)
+                reply = _response(result)
                 choices = {}
                 for item in result.suggestions:
                     name = " ".join(normalize("NFKC", item.title).lower().split())
@@ -151,7 +149,7 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
                     reply = "Choose a pin or track action from the opportunity card."
                 else:
                     reply = "I left the ideas available in this conversation."
-        except (ApplicationStateError, ValueError) as exc:
+        except (ApplicationStateError, GenerationEngineError, ValueError) as exc:
             _LOG.warning("Loose Ends conversation operation unavailable (%s).", type(exc).__name__)
             selection = next_question = None
             reply = _UNAVAILABLE

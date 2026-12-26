@@ -1672,8 +1672,6 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
             from application_state.agent_conversation.revision_commit import saved_passage_link
             if document := getattr(turn, "saved_document", None):
                 values["saved_document"] = document
-            if loose_end := getattr(turn, "saved_loose_end", None):
-                values["saved_loose_end"] = loose_end
             link = saved_passage_link(turn)
             if link:
                 values["saved_passage"] = link
@@ -2708,6 +2706,7 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
     if timing is not None:
         timing.mark("route_entry")
     streamed = request.headers.get("accept") == "text/event-stream"
+    body._loose_end_choices = request.headers.get("x-buddy-loose-ends") == "1"
     if streamed:
         with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
             # Release before handing off to the worker, which authorizes again.

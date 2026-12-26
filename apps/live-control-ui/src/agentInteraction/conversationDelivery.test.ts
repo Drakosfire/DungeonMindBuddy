@@ -112,7 +112,7 @@ it("settles JSON without a second read", async () => {
   vi.mocked(apiFetch).mockResolvedValue(fixture());
   const reply = await discussionTransport(current,false)(delivery,new AbortController().signal,vi.fn());
   expect(reply.turn).toBe(turn);
-  expect(vi.mocked(apiFetch).mock.calls[0]![1]!.headers).toEqual({Prefer:"return=saved-turn"});
+  expect(vi.mocked(apiFetch).mock.calls[0]![1]!.headers).toEqual({Prefer:"return=saved-turn","X-Buddy-Loose-Ends":"1"});
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
 });
 

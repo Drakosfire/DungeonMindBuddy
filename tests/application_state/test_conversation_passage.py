@@ -172,8 +172,10 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                     scenario.payload["origin_work"] = scenario.plan_origin
                 if hasattr(scenario, "selection"):
                     scenario.payload["authored_references"] = scenario.selection
-            data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload, status=status,
-                                    headers={"Prefer": "return=saved-turn"}))
+            headers = {"Prefer": "return=saved-turn"}
+            if getattr(scenario, "vote", None) == "loose_end_opportunities":
+                headers["X-Buddy-Loose-Ends"] = "1"
+            data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload, status=status, headers=headers))
             return data["saved_turn"] if status == 200 else data["detail"]
 
         def undo(turn):
