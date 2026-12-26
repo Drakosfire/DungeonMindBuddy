@@ -195,3 +195,19 @@ existing request returns its receipt. An archived creation, intervening
 manual save, unverified reversal or switch to another page ends this chain.
 Subsequent edits use the restored text and the same Undo annotations as the
 conversation. A button reversal alone cannot authorize stepping past it.
+
+### Build edit placement questions
+
+An edit may have a verified destination while the location on that page remains
+unclear. Keep the original instruction and revision-bound destination under the
+existing conversation objective. Project an `edit_location` question containing
+the prompt and page title. The browser submits the answer against the question
+turn. Legacy title questions retain their original wire shape.
+
+A saved highlight is reference material. Retain its source revision, byte range
+and digest privately when the selection maps uniquely to saved Markdown. Read it
+only under current authorization and verify the original bytes. Never persist
+unsaved selection text in the location record or substitute the current editor.
+If the saved basis no longer matches, explain which page needs refreshing.
+Before emitting these records, deploy readers and enable the separate continuation
+and commit checks. A location answer cannot settle a missing-title claim.
