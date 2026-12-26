@@ -90,7 +90,14 @@ def register_candidate_support(repository, admission, spans, *, source_fence):
     """Reuse exact passages shared by multiple Graph assertions."""
     space = admission.space_id
     source_identity = (admission.source_artifact_id, admission.source_revision_id, admission.body_sha256)
+    from . import automatic_record_document as document
+
     with source_fence():
+        if type(repository) is native._GraphRepository:
+            binding = native.binding(admission.world_id)
+            head = document.current(repository, binding)
+            if head is not None:
+                return document.register(repository, admission, spans, binding, head)
         context, access = native.access_context(repository, space)
         roles = {
             evidence.evidence_ref_id: evidence.evidence_role

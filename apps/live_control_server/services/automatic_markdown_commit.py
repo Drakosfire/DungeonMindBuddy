@@ -32,21 +32,28 @@ def prepare_automatic_candidate(repository, context, candidate, operations, supp
     if binding["native_world_id"] != space or candidate.binding_version != binding["binding_version"]:
         raise AutomaticPublicationBindingChanged("Current World binding differs from the preparation pin")
     intent = compile_evidence_backed_group(space, tuple(operations), support_refs, producer=PRODUCER)
-    domain, profile = native.descriptors(repository, space, context["revision_id"])
-    operation_keys = [
-        space, candidate.binding_version, candidate.work_id, candidate.kind, candidate.candidate_id, candidate.generation,
-    ]
-    operation_id = f"automatic-markdown:{sha256(transport.canonical(operation_keys)).hexdigest()}"
-    prepared = transport.runtime(
-        repository, domain, profile, now=datetime.now(UTC), operation_id=operation_id,
-    ).prepare_change(intent)
-    transport.verify_prepared_parent(prepared, context)
-    if prepared.prepared_operations != intent.operations:
-        raise ValueError("Automatic Graph preparation changed candidate operations")
+    operation_id = _operation_id(candidate, candidate.generation, space)
+    if "document_selection" in context:
+        from . import automatic_record_document as document
+        packet = document.prepare(repository, binding, context, operation_id, intent, support_refs)
+    else:
+        domain, profile = native.descriptors(repository, space, context["revision_id"])
+        prepared = transport.runtime(
+            repository, domain, profile, now=datetime.now(UTC), operation_id=operation_id,
+        ).prepare_change(intent)
+        transport.verify_prepared_parent(prepared, context)
+        if prepared.prepared_operations != intent.operations:
+            raise ValueError("Automatic Graph preparation changed candidate operations")
+        packet = transport.encode_prepared(prepared)
     return save_publication_candidate(replace(candidate, state="prepared", payload={
-        "parent": context, "binding": binding, "prepared": transport.encode_prepared(prepared), "entity_id": entity_id,
+        "parent": context, "binding": binding, "prepared": packet, "entity_id": entity_id,
         "assessment": assessment,
     }))
+
+
+def _operation_id(candidate, generation, space):
+    keys = [space, candidate.binding_version, candidate.work_id, candidate.kind, candidate.candidate_id, generation]
+    return f"automatic-markdown:{sha256(transport.canonical(keys)).hexdigest()}"
 
 
 @span("graph_commit")
@@ -58,6 +65,22 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, b
     if (candidate.payload["binding"] != binding or parent["space_id"] != binding["native_world_id"]
             or candidate.binding_version != binding["binding_version"]):
         raise AutomaticPublicationBindingChanged("Prepared publication belongs to a previous World binding")
+    if "document_selection" in parent:
+        from . import automatic_record_document as document
+        result = document.commit(
+            repository, binding, parent, candidate.payload["prepared"], source_fence, PRODUCER,
+            _operation_id(candidate, candidate.generation - 1, parent["space_id"]),
+        )
+    else:
+        result = _commit_snapshot(repository, candidate, parent, source_fence)
+    return save_publication_candidate(replace(candidate, state="published", payload={
+        "parent": parent, "binding": binding, "result": jsonable_encoder(result),
+        "entity_id": candidate.payload.get("entity_id"), "assessment": candidate.payload.get("assessment", {}),
+    }))
+
+
+
+def _commit_snapshot(repository, candidate, parent, source_fence):
     prepared = transport.decode_prepared(candidate.payload["prepared"])
     transport.verify_prepared_parent(prepared, parent)
     if prepared.producer != PRODUCER:
@@ -74,10 +97,6 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, b
                 raise AutomaticPublicationPinChanged("Native Graph or admitted source changed before publication")
             yield
 
-    result = commit_prepared_graph_write(
+    return commit_prepared_graph_write(
         repository, prepared, confirmed_by=PRODUCER, commit_fence=fence_first_commit,
     )
-    return save_publication_candidate(replace(candidate, state="published", payload={
-        "parent": parent, "binding": binding, "result": jsonable_encoder(result),
-        "entity_id": candidate.payload.get("entity_id"), "assessment": candidate.payload.get("assessment", {}),
-    }))

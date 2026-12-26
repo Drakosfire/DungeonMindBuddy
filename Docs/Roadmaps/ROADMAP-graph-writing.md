@@ -12,6 +12,16 @@ separate citations in a fresh conversation. Test conversation cleanup is
 verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
+## PostgreSQL document publication
+
+The automatic worker can register several exact passages under the saved
+page lock. It keeps a typed document proof and the whole operation in its
+existing candidate journal. On retry, it checks the original operation ID
+before attempting a new write. A withdrawn source permits historical
+settlement only. This result is internal and grants no current source access.
+The isolated checks cover converted and new documents, a lost journal reply
+and a mismatched candidate. This work has no live activation.
+
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.
