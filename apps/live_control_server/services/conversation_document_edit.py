@@ -9,10 +9,11 @@ from application_state.agent_conversation.revision_destination import named_orig
 
 from application_state.agent_conversation import document_journal as journal
 from application_state.agent_conversation.document_destination import (
-    CompetingPages, LiteralAppend, campaign, resolve_edit,
+    CompetingPages, LiteralAppend, campaign, previous_edit_basis, resolve_edit,
 )
 from application_state.agent_conversation.document_patch import Patch, PatchFields, SelectedPatch, SectionInsert
 from application_state.content.document_outline import DocumentOutline
+from application_state.agent_conversation.document_move import InsertedBlocks
 from application_state.agent_conversation.surface_action_catalog import EDIT_DOCUMENT
 from application_state.agent_conversation.conversation_objective import actor_key
 
@@ -86,6 +87,26 @@ class RecapSectionArguments(SectionArguments, RecapEditArguments):
     pass
 
 
+class MoveArguments(SectionArguments):
+    operation: Literal["replace", "before", "after", "append", "rewrite", "clarify", "unsupported",
+                       "section_start", "section_end", "move_previous_before"]
+
+
+class RecapMoveArguments(MoveArguments, RecapEditArguments):
+    pass
+
+
+class MovePatch(Patch):
+    operation: Literal["move_previous_before"]
+    insertion: InsertedBlocks
+    section_id: str
+
+    def apply(self, markdown, layout):
+        if layout is not None or self.original or self.replacement or self.target != "previous":
+            raise ValueError("Expected an exact previous insertion")
+        return self.insertion.move_before(markdown, self.section_id), None
+
+
 def _anchors(markdown):
     """Use local positions in the body only. Keep the unmodified source for slicing."""
     spans = []
@@ -104,11 +125,16 @@ def _anchors(markdown):
     return spans
 
 
-def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None):
+def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None, insertion=None):
     args = contract.model_validate(raw)
     first, last = args.first_id, args.last_id
     fields = args.model_dump(include=set(PatchFields.model_fields))
-    if args.operation in ("section_start", "section_end"):
+    if args.operation == "move_previous_before":
+        if (insertion is None or first is not None or last is not None or args.target != "previous"
+                or not args.section_id or args.replacement):
+            raise ValueError("Move requires a previous insertion and one destination")
+        patch = MovePatch(**fields, original="", insertion=insertion, section_id=args.section_id)
+    elif args.operation in ("section_start", "section_end"):
         if (outline is None or first is not None or last is not None or args.target == "unresolved"
                 or not args.section_id):
             raise ValueError("Expected one section and no word anchors")
@@ -309,7 +335,10 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 WHERE world_id=%s AND status='active'""", (turn.world_id,)).fetchone()
             working = repository.get_working_copy_revision(conn, page.document_id)
             source, layout = page.history(conn)
-            return kind, page, history, pending, token, pending_binding, working, source, layout
+            prior = None
+            if kind == "previous" and layout is None:
+                prior = previous_edit_basis(conn, turn, actor, observed, page)
+            return kind, page, history, pending, token, pending_binding, working, source, layout, prior
 
     literal = None
     try:
@@ -334,7 +363,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         return ask_title(_EditQuestion.TARGET)
     if loaded is None:
         return _UNAVAILABLE, None
-    kind, page, history, pending, token, pending_binding, working, source, layout = loaded
+    kind, page, history, pending, token, pending_binding, working, source, layout, prior = loaded
     campaigns = create.list_recap_campaigns(turn.world_id)[1] if pending_binding else ()
     if token:
         actual, campaigns = create.list_recap_campaigns(turn.world_id)
@@ -380,6 +409,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 "Use document when neither instruction specifies a campaign or session. Leave both qualifiers null."
             )
         outline = DocumentOutline.capture(page.document_id, page.object_revision, source.markdown)
+        insertion = None
         if layout is None and outline.sections:
             contract = RecapSectionArguments if token else SectionArguments
             context["document"]["sections"] = outline.offers()
@@ -391,10 +421,20 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
                 "starting one level below the target heading. Append means page end only. Clarify a missing or ambiguous "
                 "named section. Leave section_id null for all other operations."
             )
+            if prior is not None:
+                insertion = InsertedBlocks.identify(outline, prior, source.markdown)
+            if insertion:
+                contract = RecapMoveArguments if token else MoveArguments
+                context["document"]["previous_insertion"] = source.markdown.encode()[insertion.start:insertion.end].decode()
+                instructions += (
+                    " To move the last insertion before a heading, use move_previous_before, target previous, "
+                    "section_id of the destination heading, empty replacement and null word IDs. Buddy moves "
+                    "the exact previous_insertion. Never copy or rewrite it to simulate a move."
+                )
         args, patch = await create.resolve_arguments(action, context, instructions=instructions,
             document_writer=adapter.budget["providerRoles"]["writer"],
             schema=_schema(contract), name="edit_document", effort="low",
-            validate=lambda raw: (_resolve_edit(raw, source.markdown, spans, contract=contract, outline=outline), {}))
+            validate=lambda raw: (_resolve_edit(raw, source.markdown, spans, contract=contract, outline=outline, insertion=insertion), {}))
     if patch.target == "unresolved":
         return ask_title(_EditQuestion.TARGET)
     # A previous-result claim must pass the journal's full receipt check.
