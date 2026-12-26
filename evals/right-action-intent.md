@@ -734,3 +734,20 @@ median provider time was 176.86 ms historically and 166.86 ms for the
 candidate. These single observations cannot establish a speedup.
 Offline validation reproduced all 34 pairs of Domain inputs and every
 Action branch. No document was written by this benchmark.
+
+### Placement in an open Build editor
+
+The signed-in [two-turn miss](../Docs/Reports/REPORT-domain-action-audit.md#signed-in-insertion-routing)
+motivates a dormant placement_v5 comparison with serving document_v4.
+Both requests target Change then propose_build_edit. Preserve their order,
+the original reply between them and the cursor at Send. Score each first
+divergence separately. Compare with a named saved edit, a grounded insertion,
+a new saved page and a chat-only request. Keep the 27 Elderwyld and five
+authoring positions from #407 separate from this test World. Require both
+placement routes, no lost correct decisions and no extra writes before
+activation. Record latency, tokens and cost. A model vote alone cannot
+demonstrate that the editor received the right position.
+
+Only the Change domain description and three Change action descriptions
+vary on eligible Build openings. Preserve all menus, result votes, full
+history, target checks, permissions, effects and historical replay.
