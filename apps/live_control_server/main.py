@@ -27,6 +27,7 @@ from apps.live_control_server.routes.conversation_work_plans import router as co
 from apps.live_control_server.routes.loose_ends import (
     HISTORY_ADVANCE_PATH, HISTORY_CATALOG_PATH, HISTORY_LATEST_PATH, HISTORY_REVIEW_PATH,
     HISTORY_SCANS_PATH, LOOSE_END_PATH, LOOSE_ENDS_PATH, OPPORTUNITIES_PATH,
+    RECAP_DECISION_PATH, RECAP_RETRY_PATH, RECAP_REVIEWS_PATH, RECAP_SETTING_PATH,
     SCENE_IDEA_PATH, SCENE_IDEAS_PATH, SCENE_PINS_PATH,
     router as loose_ends_router,
 )
@@ -568,6 +569,10 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", SCENE_IDEAS_PATH): resolve_hosted_loose_ends_world,
     ("DELETE", SCENE_IDEA_PATH): resolve_hosted_loose_ends_world,
     ("POST", OPPORTUNITIES_PATH): resolve_hosted_loose_ends_world,
+    ("GET", RECAP_REVIEWS_PATH): resolve_hosted_loose_ends_world,
+    ("POST", RECAP_SETTING_PATH): resolve_hosted_loose_ends_world,
+    ("POST", RECAP_RETRY_PATH): resolve_hosted_loose_ends_world,
+    ("POST", RECAP_DECISION_PATH): resolve_hosted_loose_ends_world,
     ("GET", HISTORY_CATALOG_PATH): resolve_hosted_loose_ends_world,
     ("POST", HISTORY_REVIEW_PATH): resolve_hosted_loose_ends_world,
     ("GET", HISTORY_LATEST_PATH): resolve_hosted_loose_ends_world,
@@ -642,6 +647,7 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     document_reconciliation = None
     support_reconciliation = None
     markdown_reader = None
+    recap_reader = None
     visual_reader = None
     stop_cleanup = asyncio.Event()
     if dms_http_client is not None:
@@ -654,7 +660,9 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         from application_state.ingest.document_work import reconcile_document_work_on_startup
         from apps.live_control_server.services.automatic_markdown_reader import ReaderWake, run_markdown_import_reader
         from apps.live_control_server.services.automatic_visual_reader import run_visual_reader
+        from apps.live_control_server.services.loose_end_recap_reader import run_recap_review
 
+        recap_reader = asyncio.create_task(run_recap_review(stop_cleanup))
         visual_reader = asyncio.create_task(run_visual_reader(stop_cleanup))
         document_reconciliation = asyncio.create_task(reconcile_document_work_on_startup(stop_cleanup))
         _application.state.reader_wake = ReaderWake()
@@ -701,6 +709,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             await support_reconciliation
         if markdown_reader is not None:
             await markdown_reader
+        if recap_reader is not None:
+            await recap_reader
         if visual_reader is not None:
             await visual_reader
         _application.state.build_jev_runtime_factory = None

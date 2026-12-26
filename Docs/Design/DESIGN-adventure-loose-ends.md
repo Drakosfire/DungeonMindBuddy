@@ -114,6 +114,37 @@ and split/merge history. Use the
 [disposable fixture website](../Runbooks/RUNBOOK-local-play-dogfood.md#disposable-fixture-website)
 to verify Adventure entry, reload, and keyboard and narrow layouts.
 
+## Saved recap review
+
+Open **Adventure → Loose ends → Recap review** to enable automatic review
+for the World. The switch authorizes the configured AI provider to read
+newly saved recaps, relevant saved recap observations and private ledger
+context. An enabled World queues a review when committed recap intake makes
+the revision eligible. Existing recaps are available to historical discovery.
+Pausing stops dispatch and retains the review queue and GM choices.
+
+The worker can reuse a full, exact-revision read from historical discovery.
+It compares the newly saved account with earlier available observations from
+the same campaign and private World ledger cards. The review attributes each
+change to saved lines. Historical discovery remains the ordered way to
+review multiple campaigns and apply an explicit cutoff. Plans and skipped
+activities alone cannot support an outcome. If evidence is partial or
+accounts disagree, the review preserves the distinction and asks for a GM
+decision.
+
+A GM can track an edited suggestion, link it to an existing card with a
+review note, or dismiss it with a reason. Linking records the review in the
+card's decision history and preserves its tracking status. The review
+queue also retains the GM's earlier choices after a recap revision. A
+suggestion with superseded supporting evidence asks for fresh review. Replays
+reuse the saved work identity. A new revision can surface fresh evidence and
+retains the prior decisions. The worker has no World Graph write path.
+
+Use the [mounted recap checks](../../tests/application_state/test_loose_end_recap_review_http.py)
+to verify the queue, pause, revisions, replay, exact evidence, private
+review, correction and authorization. Use the disposable fixture website
+to verify the automatic worker and the narrow Adventure workflow.
+
 ## Delivery
 
 Manual tracking and private card cues establish Buddy's GM workflow.
