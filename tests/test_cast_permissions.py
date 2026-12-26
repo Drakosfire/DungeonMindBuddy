@@ -307,3 +307,10 @@ def test_other_actor_sheet_only():
     next(s for s in spans if s.id == "ProfBonus").text = "+2"
     with pytest.raises(c.Conflict):
         c.bind(pair, sheet, a)
+
+
+def test_single_class_summary_cannot_hide_mixed_evidence():
+    _, a, pair, sheet = mixed()
+    sheet["classes"] = "Bard 6"
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
