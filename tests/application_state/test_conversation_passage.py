@@ -2331,3 +2331,14 @@ def test_edit_location_repeated_paragraph_and_stale_page(chat):
     assert location["content_sha256"] == chat.read().content_sha256
     chat.save("Author note.\n\nFirst dusk.\n\nFirst dawn.")
     chat.location(saved, 409)
+
+
+@pytest.mark.parametrize("updated", ["A", "A\n\nB\n\nB"])
+def test_edit_location_no_false_final_line(chat, updated):
+    chat.save("A\n\nB")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="rewrite",
+                     first_id=None, last_id=None, replacement=updated)
+    saved = chat.post("build", "Rewrite the saved body of Mirathorn.")
+    assert saved["saved_document"] and chat.read().markdown == updated
+    chat.location(saved, 409)

@@ -17,7 +17,28 @@ def _added(prior, version, markdown):
         return insertion.start, body[insertion.start:insertion.end].rstrip(b"\r\n")
 
 
+def _changed_lines(old, new):
+    # For general rewrites show the whole changed line interval. A deletion
+    # with no surviving line has no highlightable destination.
+    before, after = old.encode().splitlines(), new.encode().splitlines()
+    first = 0
+    while first < min(len(before), len(after)) and before[first] == after[first]:
+        first += 1
+    end, prior_end = len(after), len(before)
+    while end and prior_end and after[end - 1] == before[prior_end - 1]:
+        end -= 1
+        prior_end -= 1
+    if b"".join(before[prior_end:first] + after[end:first]).strip():
+        raise Conflict("Repeated lines have more than one possible location")
+    raw = new.encode().splitlines(True)
+    text = b"".join(raw[first:end]).rstrip(b"\r\n")
+    if not text.strip():
+        raise Conflict("No surviving edit location")
+    return sum(map(len, raw[:first])), text
+
+
 def _span(conn, change, old, new):
+    fallback = _changed_lines(old, new)
     inserted = _added(old, change.after, new)
     if inserted:
         return inserted
@@ -33,19 +54,7 @@ def _span(conn, change, old, new):
         moved = _added(base, change.after, new)
         if original and moved and original[0] != moved[0] and original[1] == moved[1]:
             return moved
-    # For general rewrites show the whole changed line interval. A deletion
-    # with no surviving line has no highlightable destination.
-    before, after = old.encode().splitlines(True), new.encode().splitlines(True)
-    first = 0
-    while first < min(len(before), len(after)) and before[first] == after[first]:
-        first += 1
-    end, prior_end = len(after), len(before)
-    while end and prior_end and after[end - 1] == before[prior_end - 1]:
-        end -= 1
-        prior_end -= 1
-    if b"".join(before[prior_end:first] + after[end:first]).strip():
-        raise Conflict("Repeated lines have more than one possible location")
-    return sum(map(len, after[:first])), b"".join(after[first:end]).rstrip(b"\r\n")
+    return fallback
 
 
 def edit_location(conn, turn):
