@@ -222,6 +222,10 @@ def project_saved_turn(
     sheets = sheet_references(execution) if completed and isinstance(intent, types.WorldQuestionIntentV1) else ()
     from .surface_action_catalog import requested_accent
     accent = requested_accent(execution) if completed else None
+    from .build_reservation import build_opening
+    chat_only = (completed and not build_link and isinstance(intent, types.WorldQuestionIntentV1)
+                 and build_opening(execution) is not None
+                 and not any(getattr(event, "build_suggestion", None) for event in execution.events))
     roster = getattr(meta, "prepared_roster", None) if completed else None
     reversal = getattr(meta, "document_reversal", None) if completed else None
     document = getattr(meta, "saved_document", None) if completed else None
@@ -244,6 +248,7 @@ def project_saved_turn(
            if getattr(meta, "graph_write_receipt", None) else {}),
         **({"client_thread_id": client_thread_id} if client_thread_id else {}),
         **({"saved_statblocks": sheets} if sheets else {}),
+        **({"build_chat_only": True} if chat_only else {}),
         **({"accent_preview": accent} if accent else {}),
         **({"document_reversal": reversal.model_dump(mode="json", exclude={"change"})} if reversal else {}),
         **({"saved_document": document.model_dump(mode="json")} if document else {}),

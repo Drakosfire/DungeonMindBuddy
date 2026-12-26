@@ -322,7 +322,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       references?:import("../api/types").AuthoredReferenceInput|null;
       review?:import("./WorldDraftReview").DraftReview;
       suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"accent_preview"|"prepared_roster"|"saved_document"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"build_chat_only"|"accent_preview"|"prepared_roster"|"saved_document"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
@@ -544,6 +544,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
             </a>
             {expanded && sheet.pdf_sources && <StatblockEvidence sources={sheet.pdf_sources}/>}
           </div>)}
+        {item.status === "completed" && item.result.build_chat_only &&
+          <p role="note">Chat only. Buddy couldn’t place the suggestion on the original Build page. The page was left unchanged.</p>}
         {item.status === "completed" && item.result.accent_preview &&
           <AppearanceControl proposedAccent={item.result.accent_preview} route={origin.surface+":"+origin.instance}/>}
         {item.status === "completed" && item.result.prepared_roster &&
