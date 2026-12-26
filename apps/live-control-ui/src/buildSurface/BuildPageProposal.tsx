@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {isBuildProseBoundaryTarget,type BuildProposalRecord} from '../api/buildDocumentProposalApi';
 import {canonical} from '../shared/sourcePassageProtocol';
 import {proposalReview,type BuildProposalReview} from '../api/buildProposalReviewApi';
@@ -24,6 +24,27 @@ export function BuildPageProposal(props:Props) {
   // Never adopt an earlier cache entry whose author is unknown.
   const cacheKey=account && "dmb:proposal-review-draft:v2:"+JSON.stringify([account,world,record.action_id]);
   return <ScopedProposal key={cacheKey} {...props} cacheKey={cacheKey}/>;
+}
+
+function InsertionPoint({placement}:{placement:CapturedBuildInsertion}) {
+  const split=useMemo(()=>{
+    const {editor,editorJson,basis}=placement;
+    if(editor.isDestroyed || JSON.stringify(editor.getJSON())!==editorJson
+      || typeof Intl.Segmenter!=='function')return null;
+    const {parent,parentOffset}=editor.state.doc.resolve(basis.caret);
+    if(!parent.isTextblock || !parentOffset || parentOffset===parent.content.size)return null;
+    // A ProseMirror inline atom occupies one UTF-16 position. Marks do not.
+    const line=parent.content.textBetween(0,parent.content.size,'','\uFFFC');
+    const word=new Intl.Segmenter(undefined,{granularity:'word'}).segment(line).containing(parentOffset);
+    if(!word?.isWordLike||word.index===parentOffset)return null;
+    const at=parentOffset-word.index;
+    return [word.segment.slice(0,at),word.segment.slice(at)];
+  },[placement]);
+  if(!split)return null;
+  return <p role="note" style={{overflowWrap:'anywhere'}}>
+    Saving here will split “<bdi>{split[0]}<strong aria-label="insertion point">│</strong>{split[1]}</bdi>”.
+    {' '}Use Move to choose another spot.
+  </p>;
 }
 
 function ScopedProposal({record,bridge,sourceKey,requestKey,onStatus,onComplete,inspector,citations,cacheKey}:Props & {cacheKey:string|null}) {
@@ -253,6 +274,8 @@ function ScopedProposal({record,bridge,sourceKey,requestKey,onStatus,onComplete,
     {review?<RetiredPlacementHistory review={review}/>:null}
   </>;
   const controls=<>
+    {placement && !fixedTarget && review?.state==='editing' && !basisFor(review).selection
+      ? <InsertionPoint placement={placement}/> : null}
     {atEnd?<p role="note">Adds after all existing page content when you Save. Existing text is preserved.</p>:null}
     {wholePage?<><p role="note">Replaces the entire page body when you Save.</p>
       <details><summary>Original page body</summary><blockquote>{placement?.draftMarkdown??'Open the unchanged original page to inspect its captured body.'}</blockquote></details></>:null}
