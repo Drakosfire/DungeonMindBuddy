@@ -49,6 +49,10 @@ Compare [both draft intents](../../evals/right-action-coverage.md#existing-draft
 and the section journey before release. Verify the amended draft, follow-up
 move, reload and independent reversals in signed-in Buddy.
 
+The draft_action_wording v1 candidate changes two descriptions under Change.
+It keeps both choices available and preserves replay when the marker is absent.
+Retain compatible readers after new writes. No live quality result yet.
+
 Elderwyld PAGE-EDIT-3 [comparison 423](https://github.com/Drakosfire/DungeonOverMind/pull/423) held activation. The candidate passed direct cursor insertion and preview with exact Undo. Production missed both. All four conflict cases preserved the peer edit but stopped before cursor capture. Both stale previews silently returned prose. Require explicit placement status at delivery and reload. Keep this result separate from subsequent verification.
 
 ### Delivered evidence and remaining scope

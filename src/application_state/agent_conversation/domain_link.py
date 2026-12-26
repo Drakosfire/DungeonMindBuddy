@@ -83,6 +83,7 @@ def prepare_action_v1(parent, link: DomainLinkV1) -> DecisionRequest:
             from .change_action import describe_change
             return describe_change(action, placement=parent.domain_menu == "placement_v5",
                                    direct_caret=parent.domain_menu == "caret_v6",
+                                   draft_action=parent.draft_action_wording == "v1",
                                    drafts=getattr(parent, "authoring_intent", None) == "request_v2",
                                    play_fields=parent.play_field_wording == "v1",
                                    combat_notes=parent.combat_note_wording == "v1")
