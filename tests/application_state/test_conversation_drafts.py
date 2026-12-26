@@ -521,3 +521,30 @@ def test_numbered_draft_outline_and_locked_identity(application_state_dsn):
         for changes in ({"address": wrong_number}, {"content_sha256": "0" * 64}, {"revision": 2}):
             with pytest.raises(ApplicationStateConflictError):
                 selected.model_copy(update=changes).historical_text(conn)
+
+
+def test_draft_target_and_variant_review_serialize(application_state_dsn):
+    from psycopg.errors import LockNotAvailable
+    from application_state.agent_conversation.conversation_variant_save import store_review
+
+    service = AgentConversationService()
+    world = "turn-world"
+    conversation = _new(service, world, expected_revision=0).conversation_id
+    scope = _finish_draft(service, world, conversation, "First", 1)
+    address = conversation_drafts.DraftAddress(**scope, draft_number=1)
+    with connect(application_state_dsn) as conn:
+        conversation_drafts.create_draft(conn, **scope, markdown="First")
+        selected, _ = address.read(conn)
+
+    review = dict(**scope, revision=1, review_id=uuid4(), definition={}, base_locator={})
+    with connect(application_state_dsn) as edit:
+        assert selected.locked_text(edit) == "First"
+        with connect(application_state_dsn) as peer:
+            peer.execute("SET LOCAL lock_timeout = '250ms'")
+            with pytest.raises(LockNotAvailable):
+                store_review(peer, **review)
+            peer.rollback()
+    with connect(application_state_dsn) as peer:
+        store_review(peer, **review)
+    with connect(application_state_dsn) as edit, pytest.raises(ApplicationStateConflictError, match="variants"):
+        selected.locked_text(edit)
