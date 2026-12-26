@@ -760,6 +760,12 @@ def test_authored_combat_note_undo(application_state_dsn, manual):
         with pytest.raises(Conflict):
             reverse(conn, edit, [])
         assert field.read(conn) == (back, "Wait.")
+        sibling = field.model_copy(update={"participant_id": "east"})
+        sibling_version, _ = sibling.read(conn)
+        replace_note(conn, sibling_version, text="At the bridge.")
+        changed, _ = field.read(conn)
+        assert changed.content_sha256 != back.content_sha256
+        assert changed.text_sha256 == back.text_sha256
     for patch in ({"original": "Altered"}, {"after": second.after},
                   {"after": first.after.model_copy(update={"content_sha256": "0" * 64})}):
         with pytest.raises(ValueError):
