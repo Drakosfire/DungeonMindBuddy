@@ -158,3 +158,24 @@ def test_note_rejects_intervening_end_and_reopen(application_state_dsn):
         with pytest.raises(ApplicationStateConflictError):
             replace_field(conn, before, text="Stale note", command_id=uuid4())
         assert target.read(conn) == (now, "")
+
+
+def test_note_rejects_new_edition_without_progress_change(application_state_dsn):
+    from application_state.play.authored_field import PlayField, replace_field
+    from application_state.unit_of_work import checked_unit_of_work
+    from tests.application_state.test_play_run_editions_postgres import request_for, save
+
+    _, _, aggregate = create_source_run()
+    run = aggregate.run.run_id
+    note = PlayField(world_id=WORLD, run_id=run, field="scene_note", scene_id="scene:gate")
+    with checked_unit_of_work() as conn:
+        before, _ = note.read(conn)
+    save(run, request_for(read(run)))
+    with checked_unit_of_work() as conn:
+        after, _ = note.read(conn)
+        assert after.run_revision == before.run_revision
+        assert after.review_revision == before.review_revision
+        assert after.edition_revision == before.edition_revision + 1
+        with pytest.raises(ApplicationStateConflictError):
+            replace_field(conn, before, text="Outdated", command_id=uuid4())
+        assert note.read(conn) == (after, "")
