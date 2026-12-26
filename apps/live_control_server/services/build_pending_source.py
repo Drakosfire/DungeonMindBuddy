@@ -21,9 +21,6 @@ class PendingBuildSourcePreparation:
         if resolve_identity is None:
             from .managed_world_graph_projection import resolve_managed_source_identity
             resolve_identity = resolve_managed_source_identity
-        if reopen_query is None:
-            from .native_graph_reads import reopen_context
-            reopen_query = reopen_context
         self.world_id, self.principal, self.app_access = world_id, principal, app_access
         self.prepare_source, self.resolve_query = prepare_source, resolve_query
         self.resolve_identity, self.reopen_query = resolve_identity, reopen_query
@@ -158,7 +155,13 @@ class PendingBuildSourcePreparation:
             def reopen(turn, source):
                 query = source[1]
                 context = self._reopen_source(turn, source)
-                query_context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
+                query_context = None
+                if type(query) is NativeGraphQueryV4:
+                    if self.reopen_query is None:
+                        from .native_graph_reads import reopen_settled_context
+                        query_context = reopen_settled_context(query, self.principal, context)
+                    else:
+                        query_context = self.reopen_query(query, self.principal)
                 if query_context is not None and query_context.query != query:
                     raise ValueError('Pending query reopening changed its original discovery')
                 if type(query) is NativeGraphQueryV4 and query_context is None:

@@ -302,6 +302,11 @@ def test_answer_cannot_replace_missing_or_changed_original_proof(converted, monk
 
 
 def _prepared_plan_statement(converted, monkeypatch, *, scope="campaign"):
+    result, ctx, _ = _prepared_plan_pair(converted, monkeypatch, scope=scope)
+    return result, ctx
+
+
+def _prepared_plan_pair(converted, monkeypatch, *, scope="world"):
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
     from tests.test_native_plan_statements import bound, query
 
@@ -327,7 +332,7 @@ def _prepared_plan_statement(converted, monkeypatch, *, scope="campaign"):
     monkeypatch.setattr(lane.repo, "_read_record_graph", forbidden)
     monkeypatch.setattr(lane.repo, "get_revision", forbidden)
     monkeypatch.setattr(reader.service, "_context", forbidden)
-    return result, ctx
+    return result, ctx, source
 
 
 @pytest.mark.parametrize("converted", ["saved", "extension-saved", "native", "record-v1", "record-v2"], indirect=True)

@@ -210,3 +210,127 @@ def test_destination_requires_one_exact_current_source(converted, monkeypatch):
         pytest.fail("mixed destination")
     with pytest.raises(ValueError, match="unavailable"), history.cited_source(reopened, keys):
         advance("during-destination-check")
+
+
+def _saved_query(converted, monkeypatch):
+    from tests.test_record_statement_read import _prepared_plan_pair
+
+    _, ctx, source = _prepared_plan_pair(converted, monkeypatch)
+    monkeypatch.setattr(graph, "resolve_managed_world_binding", lambda _: ctx.binding)
+    monkeypatch.setattr(graph, "prepare_query", lambda *_a, **_k: pytest.fail("repeated discovery"))
+    return ctx, source
+
+
+def _plan_recovery(ctx, source, *, deferred):
+    from types import SimpleNamespace as NS
+    from uuid import uuid4
+
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQuerySettledV1
+    from apps.live_control_server.services.plan_graph_need_dispatch import settle_graph_need
+
+    event = NativePlanGraphQuerySettledV1(
+        event_id=uuid4(), sequence=3, started_event_id=uuid4(), query=ctx.query,
+        source_authority=source.authority if deferred else None,
+    )
+    adapter = NS(
+        fence=NS(turn=NS(graph_context_execution=NS(events=(event,)))), native_principal=GM,
+        native_corpus_context=None if deferred else source,
+        native_source_authority=None if deferred else source.authority,
+        native_query_context=None, native_query=None,
+    )
+
+    def prepare(authority):
+        assert deferred and authority == source.authority
+        return source
+
+    def resume():
+        settle_graph_need(adapter, NS(choice="require_graph"), prepare_graph=prepare)
+
+    return adapter, resume
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+def test_settled_plan_reuses_the_corpus_without_search_or_a_second_catalog(converted, monkeypatch, deferred):
+    from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
+
+    ctx, source = _saved_query(converted, monkeypatch)
+    adapter, resume = _plan_recovery(ctx, source, deferred=deferred)
+    resume()
+    assert adapter.native_query == ctx.query
+    assert adapter.native_corpus_context is source and adapter.native_source_authority == source.authority
+    reopened = adapter.native_query_context
+    assert graph.read_selected(reopened, grant(ctx), GM) == graph.read_selected(ctx, grant(ctx), GM)
+    assert selected(converted[0], reopened) == selected(converted[0], ctx)
+    adapter.fence.turn.attempt = 1
+    budget = _PolicyExecutionAdapter.recap_transfer_budget.__get__(adapter)
+    assert budget._access_for_recaps() is source.access
+
+
+def test_settled_plan_failure_publishes_neither_context(converted, monkeypatch):
+    ctx, source = _saved_query(converted, monkeypatch)
+    adapter, resume = _plan_recovery(ctx, source, deferred=True)
+    converted[3]("new-source-after-reopening")
+    with pytest.raises(ValueError, match="Reopened sources"):
+        resume()
+    assert adapter.native_corpus_context is adapter.native_source_authority is None
+    assert adapter.native_query_context is adapter.native_query is None
+
+
+def test_settled_build_preserves_saved_query_and_refreshes_only_the_corpus(converted, monkeypatch):
+    from types import SimpleNamespace as NS
+    from apps.live_control_server.services import build_pending_source as pending
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import _refresh_native_context
+
+    ctx, source = _saved_query(converted, monkeypatch)
+    authority = source.authority
+    expected = selected(converted[0], ctx)
+    assert converted[3]("unrelated-before-build-recovery") != authority.revision_id
+    fresh = _refresh_native_context(source, authority=authority, principal=GM)
+    assert fresh.authority.acquisition_epoch > authority.acquisition_epoch
+    world = authority.managed_world_id
+    observed = NS(managed_world_id=world, binding=source.binding, requested_or_observed_revision=authority.revision_id)
+    turn = NS(world_id=world, graph_context_receipt=object(), graph_context_execution=object())
+    saved = authority, ctx.query
+    monkeypatch.setattr(pending, "uses_build_source_observation", lambda execution: execution is turn.graph_context_execution)
+    monkeypatch.setattr(pending, "build_observations", lambda receipt: (observed, None))
+    monkeypatch.setattr(pending, "observed_build_source", lambda *_: saved)
+    calls = []
+
+    def prepare(world_id, principal, *, revision_id, resolve_identity):
+        assert resolve_identity(world_id) == source.binding
+        calls.append((world_id, principal, revision_id))
+        return fresh, fresh.authority
+
+    def commit(action, *, reopen_source, authorize_current_access):
+        assert action == "reopen_pending_build_source"
+        assert authorize_current_access(None, turn, None)
+        assert reopen_source(turn, saved) == saved
+        assert authorize_current_access(None, turn, saved)
+        return turn, False
+
+    owner = pending.PendingBuildSourcePreparation(
+        world_id=world, principal=GM, app_access=lambda *_: True, prepare_source=prepare,
+        resolve_identity=source.resolve_identity, resolve_query=lambda *_: pytest.fail("repeated discovery"),
+    )
+    adapter = NS(fence=NS(commit=commit), _broker_receipt=lambda: turn.graph_context_receipt,
+                 _broker_execution=lambda: turn.graph_context_execution)
+    assert owner.prepare(adapter)
+    assert calls == [(world, GM, authority.revision_id)]
+    assert adapter.native_corpus_context is fresh and adapter.native_source_authority == authority
+    assert adapter.native_query == ctx.query
+    assert selected(converted[0], adapter.native_query_context) == expected
+
+
+def test_graph_recovery_rejects_substituted_corpus(converted, monkeypatch):
+    from dataclasses import replace
+
+    ctx, source = _saved_query(converted, monkeypatch)
+    for other in (
+        None,
+        replace(source, principal=object()),
+        replace(source, authority=source.authority.model_copy(update={"revision_id": "other"})),
+        replace(source, access=replace(source.access, revision_id="other")),
+        replace(source, resolve_identity=lambda _: None),
+    ):
+        with pytest.raises(ValueError, match="source"):
+            graph.reopen_settled_context(ctx.query, GM, other)

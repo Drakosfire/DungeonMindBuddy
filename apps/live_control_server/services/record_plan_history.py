@@ -46,6 +46,30 @@ def retained_support_head(repo, authority, principal):
         raise ValueError("Historical native query unavailable") from exc
 
 
+def require_recovery_source(context, source):
+    """Checkpoint recovery needs the full recap extent of the same source view."""
+    from ..integrations.dungeonmind.native_corpus_source import NativeCorpusContext
+
+    head = context.pinned
+    authority = context.query.authority
+    if not isinstance(source, NativeCorpusContext) or source.principal != context.principal:
+        raise ValueError("Missing current source context for Graph recovery")
+    current = source.authority
+    access = source.access
+    fields = ("managed_world_id", "native_world_id", "binding_version", "revision_id", "domain_ref", "profile_ref")
+    if (any(getattr(current, key) != getattr(authority, key) for key in fields)
+            or current.acquisition_epoch != head.source_epoch
+            or (access.space_id, access.revision_id, access.source_view.epoch)
+            != (head.space_id, head.revision_id, head.source_epoch)
+            or (access.parsed.identity.space_id, access.parsed.identity.revision_id)
+            != (head.space_id, head.revision_id)
+            or not _matches(access.parsed.identity, authority)
+            or any(getattr(source.binding, key) != getattr(current, key)
+                   for key in ("managed_world_id", "native_world_id", "binding_version", "provisioning_id"))
+            or source.resolve_identity(authority.managed_world_id) != source.binding):
+        raise ValueError("Reopened sources differ from the retained Graph query")
+
+
 @contextmanager
 def assertion_grant(context, identities, principal):
     """Read all authorized assertions within one grant-wide passage budget."""

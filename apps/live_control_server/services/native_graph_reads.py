@@ -1125,6 +1125,15 @@ def _materialize_assertions(
     return tuple(reads), tuple(unavailable)
 
 
+def reopen_settled_context(query, principal, source):
+    """Resume the saved selection alongside its independently reopened source catalog."""
+    context = reopen_context(query, principal, support_only=True)
+    if isinstance(context.pinned, RecordHead):
+        from .record_plan_history import require_recovery_source
+        require_recovery_source(context, source)
+    return context
+
+
 def reopen_context(query, principal, *, support_only=False):
     """Current access to a retained query's original R, without re-running search."""
     _require_gm(principal)

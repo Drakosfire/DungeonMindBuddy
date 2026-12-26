@@ -255,7 +255,12 @@ once across the grant and compare the result with the saved read before display.
 For a workspace destination, check only the cited evidence IDs. They must
 all resolve to the same authorized artifact, revision and origin. Verify the
 saved grant before offering the page and recheck access before release.
-Resumed discovery still requests a catalog.
+When resuming a settled Plan or Build query, reopen the original record
+selection alongside the source owner’s independently verified catalog.
+Keep the saved query and acquisition intact. Check current access at the
+same source epoch before handing off the pair. Recap coverage and checkpoint
+restoration use that catalog. Reopening does not repeat discovery or publish
+another settlement.
 [History tests](../../tests/test_record_plan_history.py) forbid whole graph
 reads after discovery and cover withdrawal and changes during a read.
 
