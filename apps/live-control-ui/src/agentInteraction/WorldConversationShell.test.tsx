@@ -2354,6 +2354,8 @@ it.each(["ordinary","caret","selection","different document","different thread",
     await waitFor(()=>expect(requests).toHaveLength(1));
     expect(capture).not.toHaveBeenCalled();
     expect(JSON.stringify(requests[0])).not.toContain("Private copper lamp");
+    if (mode==="selection") expect(requests[0].origin_work).toMatchObject({text_selection:true});
+    else expect(requests[0].origin_work).not.toHaveProperty("text_selection");
     expect(requests[0].primary_work).toBeNull();
     if(mode!=="ordinary"){
       if(mode==="detached")view.rerender(shell("plan"));
