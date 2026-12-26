@@ -332,6 +332,8 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 binding = _bind(binding, {"conversation": messages[:-1]})
             terminal_request = "revision" if revising else "place" if proposal else "session_write" if session else "context"
             request = "read" if work in reads or (placement and placement["source"]) else terminal_request
+            if not revising and not session and work in ("find", "list"):
+                request = "inventory"
             worker.reply(choice, "action" if tool else request, binding)
         if tool:
             return await _settle_action(worker, binding, messages, adapter.request.message, measure, tool,
@@ -354,6 +356,12 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 rounds.apply()
             if rounds.current is not None:
                 raise PiUnavailable("Unfinished retrieval cannot write")
+            if request == "inventory":
+                from .world_inventory import complete
+                await rounds.close()
+                completed = complete(adapter)
+                _acknowledge(worker, {"written": completed.assistant_text}, measure)
+                return completed
             if revising:
                 if revision.relation == "repeat":
                     if not objective.completed:

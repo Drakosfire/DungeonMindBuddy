@@ -5580,6 +5580,25 @@ class AgentConversationService:
             return self._append_pending_checked(conn, turn, event, expected_revision,
                 authorize_current_access=authorize_current_access)
 
+    def complete_inventory(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, authorize_current_access):
+        from .inventory_answer import bind
+
+        with self._transaction(_ready_dsn()) as conn:
+            turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt, allow_revision=True)
+            if authorize_current_access(turn.world_id) is not True:
+                raise ApplicationStateConflictError("Lost access to inventory")
+            execution, completion = bind(turn)
+            repo.finish_retrieval_checkpoint(conn, turn)
+            updated = repo.complete_claimed_turn(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+                expected_revision=turn.revision, expected_attempt=turn.attempt,
+                assistant_text=completion.answer_segments[0].text, completion=completion,
+                graph_context_execution=execution)
+            if updated is None:
+                raise ApplicationStateConflictError("Inventory claim expired before completion")
+        return updated, True
+
     def complete_revision_replay(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, authorize_current_access):
         from .revision_objective import verify_focus_locked

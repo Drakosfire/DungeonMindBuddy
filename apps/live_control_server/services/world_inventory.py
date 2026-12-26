@@ -106,3 +106,16 @@ async def lookup(adapter, parent, action, calls):
     if action == "find" and not query.terms:
         return InventoryResult(world_id=_authorize(adapter), query=query, results={})
     return execute(action, query, snapshot(adapter, query.records))
+
+
+def complete(adapter):
+    from .agent_turn_service import _require_fresh_execution_append
+    from .build_construction_stream import reply_sink
+
+    adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
+        "complete_inventory", authorize_current_access=lambda world: _authorize(adapter) == world))
+    sink = reply_sink.get()
+    if sink is not None:
+        sink(None)
+        sink(adapter.turn.assistant_text)
+    return adapter.turn

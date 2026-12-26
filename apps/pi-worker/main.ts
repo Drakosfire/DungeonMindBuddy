@@ -227,7 +227,7 @@ async function invoke(start: unknown) {
       ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : []),
       ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : []), ...(bound ? [start.session] : []), ...(document ? [start.document] : [])];
     let binding = "";
-    let stage: "opening" | "catalog" | "target" | "arguments" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
+    let stage: "opening" | "catalog" | "target" | "arguments" | "choose" | "place" | "reply" | "inventory" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
     let terminalText: string | undefined;
     const canRead = () => stage === "reply" && allowed.includes("read_source");
     const seen = new Set<string>();
@@ -612,6 +612,8 @@ async function invoke(start: unknown) {
         } else if (!revision && work && reads.includes(work)) {
           call = work;
           sourceScope = ["read_source","read_draft_and_source","read_saved_work_and_source"].includes(work);
+        } else if (!bound && !revision && (work === "find" || work === "list") && responses.includes(work)) {
+          stage = "inventory";
         } else if (work === "discuss" || responses.includes(work)) {
           // Bind the original speakers without inventing a tool call for
           // conversation that is already in Pi's admitted prefix.
@@ -686,6 +688,12 @@ async function invoke(start: unknown) {
           settledBatch = operation === "select_candidates";
           call = operation;
         }
+      } else if (stage === "inventory") {
+        const result = await ask("inventory", binding);
+        fields(result, "written");
+        if (typeof result.written !== "string" || !result.written.trim()) throw Error();
+        terminalText = result.written;
+        stage = "done";
       } else if (stage === "reply") {
         // Immutable session packets have their own frozen source and speaker layout.
         const result = bound ? await ask("session_write", binding)

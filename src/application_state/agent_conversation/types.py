@@ -4184,6 +4184,7 @@ class PlaySourceProviderInclusionV1(GraphExecutionEventBaseV1):
 
 
 class CompletionBindingEventV1(GraphExecutionEventBaseV1):
+    inventory_selection: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_no_change: NoChange | Literal["echoed_offer"] | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_replay: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_receipt: RevisionCommitted | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -5342,6 +5343,11 @@ def validate_controller_writer_execution(execution, *, reviewed_action=None) -> 
             if (writer_attempt is not None or latest_attempt != event.provider_attempt_id
                     or latest_outcome != "response_received" or event.claim_graph_event_ids):
                 raise ValueError("Build placement completion must bind its acknowledged controller without a writer")
+        elif type(event) is CompletionBindingEventV1 and event.inventory_selection:
+            from .inventory_answer import validate_binding
+            if writer_attempt or latest_attempt != event.provider_attempt_id or latest_outcome != "response_received":
+                raise ValueError("Inventory must bind the acknowledged Action without a writer")
+            validate_binding(execution, event)
         elif type(event) is CompletionBindingEventV1 and event.revision_replay:
             from .revision_replay import validate_binding
             if writer_attempt or latest_attempt != event.provider_attempt_id or latest_outcome != "response_received":

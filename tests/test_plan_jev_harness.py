@@ -2599,14 +2599,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from application_state.engine import connect
         from application_state.errors import ApplicationStateNotFoundError
         if domain == "remember":
-            inventory = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])["inventory"]
             trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
             received = {o.provider_attempt_id for o in trace.observations
                         if getattr(o, "outcome", None) == "response_received" and getattr(o, "provider", None) == "openai"}
-            assert len(received) == 2
-            assert inventory["action"] == draft_choice
-            assert inventory["results"]["pages"]["names"] == ["Example"]
-            assert inventory["results"]["statblocks"]["names"] == ["Example", "Example"]
+            assert len(received) == 1 and not wire.calls
+            assert saved == replay["saved_turn"] and not queries and not draft_requests
+            row, = read_active_messages(world, retry_lineage=True)["messages"]
+            assert row["assistant_text"] == saved["assistant_text"]
+            assert row["assistant_text"].count("- Example") == 3
+            return
         expected = draft_choice == "editable_chat_drafts"
         assert saved == replay["saved_turn"] and not queries and not draft_requests
         assert len(wire.calls) == len(decisions.calls) == 1
