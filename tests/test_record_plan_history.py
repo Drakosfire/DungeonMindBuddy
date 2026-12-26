@@ -266,6 +266,49 @@ def test_settled_plan_reuses_the_corpus_without_search_or_a_second_catalog(conve
     assert budget._access_for_recaps() is source.access
 
 
+@pytest.mark.parametrize("converted", ["saved-recap"], indirect=True)
+def test_reclaimed_plan_restores_original_recap_span_without_graph_or_text(converted, monkeypatch):
+    from types import SimpleNamespace as NS
+    from uuid import uuid4
+
+    from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadObservedV1
+    from application_state.agent_conversation.native_source_catalog import recap_coverage_limit
+    from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter
+    from tests.test_source_statements import BODY
+
+    ctx, source = _saved_query(converted, monkeypatch)
+    (read,), unavailable = selected(converted[0], ctx)
+    assert not unavailable
+    support = read.support
+    end = len(BODY.splitlines(keepends=True)[0].encode())
+    assert support.clause_end_byte < end
+    adapter, resume = _plan_recovery(ctx, source, deferred=True)
+    turn = adapter.fence.turn
+    turn.attempt = 2
+    turn.graph_context_execution.events += (NativePlanStatementReadObservedV1(
+        event_id=uuid4(), sequence=5, authorization_event_id=uuid4(), reads=(read,),
+        unavailable_statement_ids=(), status="complete",
+    ),)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("reclaim opened source text")
+
+    view = type(source.access.source_view)
+    for name in ("get_native_text_source", "get_native_text_sources", "read_native_evidence_spans"):
+        monkeypatch.setattr(view, name, forbidden)
+    resume()
+    budget = _PolicyExecutionAdapter.recap_transfer_budget.__get__(adapter)
+    pin = NS(source_classification="dungeonbuddy.source:session_recap",
+             source_artifact_id=support.source_artifact_id, source_revision_id=support.source_revision_id,
+             content_sha256=support.source_body_sha256, start_byte=0, end_byte=end)
+    assert budget.covers_pin(pin)
+    limit = recap_coverage_limit(read.source_body_bytes)
+    suffix = NS(start_byte=end, end_byte=limit + 1)
+    assert not budget.reserve(pin, pin, suffix, read.source_body_bytes)
+    suffix.end_byte = limit
+    assert budget.reserve(pin, pin, suffix, read.source_body_bytes)
+
+
 def test_settled_plan_failure_publishes_neither_context(converted, monkeypatch):
     ctx, source = _saved_query(converted, monkeypatch)
     adapter, resume = _plan_recovery(ctx, source, deferred=True)

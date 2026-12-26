@@ -46,7 +46,16 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
     repo = native.repository()
     db = repo.record_database
-    lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True)
+    if scenario == "saved-recap":
+        lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True,
+                         source_classification="dungeonbuddy.source:session_recap")
+        clause = BODY.split(";", 1)[0].encode()
+        lane.selection = lane.selection.model_copy(update={
+            "end_byte": len(clause), "clause_sha256": hashlib.sha256(clause).hexdigest(),
+        })
+        scenario = "saved"
+    else:
+        lane = make_lane(tmp_path, monkeypatch, repo=repo, narrow=True)
     if scenario == "unrelated-epoch":
         with monkeypatch.context() as other_patch:
             other = make_lane(tmp_path, other_patch, repo=repo, narrow=True)
