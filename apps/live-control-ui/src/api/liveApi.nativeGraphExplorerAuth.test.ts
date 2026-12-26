@@ -2332,3 +2332,26 @@ it.each(routes)("scopes hosted Graph display negotiation to %s", async (name, pa
   expect(await sent([[display, token], [display, token], [response, "change-v1"]]))
     .toEqual([null, saved ? "change-v1" : null]);
 });
+
+it("opens and saves a specific chat alternative over hosted HTTPS", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const { openConversationDraft, saveConversationDraft } = await import("./conversationDraftApi");
+  const id = "11111111-1111-4111-8111-111111111111";
+  const scope = {worldId: "managed", conversationId: id, turnId: id, draftNumber: 2};
+  const path = `/api/live/agent/worlds/managed/conversations/${id}/drafts/${id}`;
+  const fetch = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({revision: 2, markdown: "Original"}))
+    .mockResolvedValueOnce(Response.json({revision: 3, markdown: "Edited"}));
+  expect(await openConversationDraft(scope)).toEqual({revision: 2, markdown: "Original"});
+  expect(await saveConversationDraft(scope, 2, "Edited")).toEqual({revision: 3, markdown: "Edited"});
+  for (const [url, init] of fetch.mock.calls) {
+    expect(url).toBe(path + "?draft_number=2");
+    expect(init).toMatchObject({credentials: "same-origin", mode: "same-origin"});
+  }
+  for (const suffix of ["0","02","129","2.0","%32","2&draft_number=1","2#other","2&extra=1"]) {
+    await expect(api.authenticatedApiFetch(path + "?draft_number=" + suffix)).rejects.toThrow(/exact same-origin/);
+  }
+  await expect(api.authenticatedApiFetch(path + "?draft_number=2", {method:"POST"})).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
