@@ -415,6 +415,35 @@ single observation per position cannot isolate the effect of one sentence
 or establish a latency trend. Keep attribution and editor placement as
 separate acceptance checks. No release or routing credit.
 
+### Signed-in insertion routing
+
+Build #9208 shipped first. [Undo #9209](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51891149514)
+activated at `3fd22563cfa`, then [citation continuity #9215](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51891602139/attempts/2)
+at `c73d74d511d` after an SSH connection timeout. Each returned 200 for
+readiness and 401 for signed-out identity. The focused checks passed
+52/52 and 56/56 respectively after correcting stale test inputs.
+The citation change removes the 50-turn cutoff for tracing back to an
+original offer. Tests cover 51 and 102 turns.
+
+In the signed-in disposable Domain Action 8921 World on December 26,
+the caret was inside “herons”. Two consecutive requests missed placement.
+
+1. “[TEST] Build insertion 9208. Insert a short sentence about a sparrow
+   at my cursor as a Build suggestion.” Jev chose Make. Its 11 actions
+   omitted Build placement. Discuss won (46%), ahead of write_document
+   (33%) and editable_chat_drafts (18%). Requested result was Use action.
+   The first divergence is Domain. See
+   [domain menus](../../src/application_state/agent_conversation/domain_menu.py).
+2. “Edit this existing Build page. Insert ‘A sparrow calls.’ at the cursor.”
+   Change reached Edit document and requested an exact saved title.
+   The first divergence is Action. No title was submitted.
+
+Keep the test conversation for review. Neither turn exercised the warning,
+Move, Save or Undo. Compare the existing Right Action cases for cursor
+placement, saved page edits and chat-only drafting with these two requests.
+Check original caret availability separately. Do not redirect downstream
+or credit this session as an Elderwyld benchmark.
+
 ### Insertion position and follow-up identity
 
 [Build #9205](https://github.com/Drakosfire/DungeonMindBuddy/pull/9205)
