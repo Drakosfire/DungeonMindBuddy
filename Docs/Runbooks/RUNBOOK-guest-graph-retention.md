@@ -28,7 +28,9 @@ account, mode 0700, containing the following files.
   [cleanup_expired_guest_graphs.py](../../scripts/cleanup_expired_guest_graphs.py)
   from the same reviewed commit.
 * Put the local immutable ID of the tested Buddy image in `image.id` and retain
-  that image on the host. Rehearse replacements before advancing this pin.
+  that image on the host. On hosts with automatic image pruning, retain a
+  stopped container created from that image with its network disabled.
+  Rehearse replacements before advancing this pin.
 * Write `config.json` with mode 0600. Its two string keys are `GUEST_APP_DSN`
   and `GUEST_GRAPH_DSN`, using the private database network and the two job
   logins. Set connection and lock timeouts. Never commit this file or log either DSN.
