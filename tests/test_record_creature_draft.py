@@ -1,0 +1,172 @@
+"""Draft review, exact confirmation and recovery on isolated PostgreSQL records."""
+
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+from dungeonmind.infrastructure.postgres import PostgresDatabase
+
+from apps.live_control_server.services import native_threat_creation as service
+from tests import test_native_recap_preparation as recap
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
+from tests.test_native_threat_creation import confirm, creature, prepare, signing
+from tests.test_record_statement_write import convert_lane
+
+
+@pytest.fixture
+def snapshot(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
+    repo = service.native._GraphRepository(PostgresDatabase(native_core_dsn))
+    monkeypatch.setattr(recap, "InMemoryNativeSourceEvidenceRepository", lambda: repo)
+    source = recap.lane.__wrapped__(monkeypatch, tmp_path, SimpleNamespace(param=None))
+    case = creature.__wrapped__(SimpleNamespace(getfixturevalue=lambda name: source), monkeypatch)
+    space = case.bound["native_world_id"]
+    case.head = lambda: repo.get_head(space).head_revision_id
+    return case
+
+
+@pytest.fixture
+def lane(snapshot, monkeypatch):
+    case = snapshot
+    repo = case.lane.repo
+    convert_lane(repo.record_database, case.bound["native_world_id"], case.head())
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("draft creation opened a graph snapshot")
+
+    monkeypatch.setattr(type(repo), "get_revision", forbidden)
+    monkeypatch.setattr(service.native, "access_context", forbidden)
+    return case
+
+
+def test_review_confirm_and_recover_creature(lane, monkeypatch):
+    c = lane
+    packet = prepare(c)
+    parent = c.head()
+    assert prepare(c)["review"]["source_evidence_id"] == packet["review"]["source_evidence_id"]
+    assert c.head() == parent
+    expiry = datetime.fromisoformat(packet["review"]["expires_at"]) + timedelta(seconds=1)
+
+    class Late(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return expiry
+
+    with monkeypatch.context() as clock:
+        clock.setattr(signing, "datetime", Late)
+        assert confirm(c, packet).status_code == 409
+    assert c.head() == parent
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
+    dispatch = RecordAddCommand.dispatch
+    calls = []
+
+    def lost(self, db, intent):
+        calls.append(intent.publication_id)
+        dispatch(self, db, intent)
+        raise PersistenceUnavailableError("Lost reply after durable commit")
+
+    monkeypatch.setattr(RecordAddCommand, "dispatch", lost)
+    response = confirm(c, packet)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["state"] == "published" and result["node_id"] and not result["replayed"]
+    child = c.head()
+    assert child == result["published_revision_id"] and child != parent
+    monkeypatch.setattr(signing, "datetime", Late)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("replay reopened mutable draft")
+
+    with monkeypatch.context() as replay:
+        replay.setattr(service, "owned_draft", forbidden)
+        assert confirm(c, packet).json() == result | {"replayed": True}
+    assert c.client.get(c.url + "?world_id=managed").json() == result | {"replayed": True}
+    assert c.client.post(c.url + "/prepare", json=c.request).json() == result | {"replayed": True}
+    assert c.head() == child
+
+    assert calls == [result["publication_id"]]
+
+
+def test_changed_draft_or_signed_review_refuses_first_commit(lane):
+    from copy import deepcopy
+    from tests.test_native_threat_creation import drafts, UpdateThreatDraftRequest
+
+    c = lane
+    packet = prepare(c)
+    parent = c.head()
+    changed = deepcopy(packet)
+    changed["prepared"]["document"]["source_epoch"] += 1
+    assert confirm(c, changed).status_code == 409
+    drafts.update_threat_draft(c.lane.tmp_path, c.draft.draft_id, UpdateThreatDraftRequest(
+        expected_version=c.draft.version, name=c.draft.name, threat_kind=c.draft.threat_kind,
+        generation_intent=c.draft.generation_intent, graph_context_snapshot=c.draft.graph_context_snapshot,
+        description="Changed draft",
+    ))
+    assert confirm(c, packet).status_code == 409
+    assert c.head() == parent
+    assert service.existing(c.lane.repo, c.bound, c.draft.draft_id) is None
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_confirmation_across_conversion(snapshot, saved):
+    c = snapshot
+    packet = prepare(c)
+    if saved:
+        response = confirm(c, packet)
+        assert response.status_code == 200, response.text
+        original = response.json()
+    parent = c.head()
+    convert_lane(c.lane.repo.record_database, c.bound["native_world_id"], parent)
+    retry = confirm(c, packet)
+    assert c.head() == parent
+    if saved:
+        assert retry.status_code == 200, retry.text
+        assert retry.json() == original | {"replayed": True}
+    else:
+        assert retry.status_code == 409
+        fresh = prepare(c)
+        assert fresh["review"]["source_evidence_id"] == packet["review"]["source_evidence_id"]
+        assert c.head() == parent
+        assert confirm(c, fresh).status_code == 200
+
+
+def test_creature_pdf_support_must_not_be_dropped(lane):
+    c = lane
+    before = c.head()
+    region = {"source_revision_id": "unavailable", "content_sha256": "a" * 64,
+              "page": 1, "left": 0.1, "top": 0.1, "right": 0.9, "bottom": 0.9}
+    result = c.client.post(c.url + "/prepare", json=c.request | {"pdf_regions": [region]})
+    assert result.status_code == 409, result.text
+    assert c.head() == before
+
+
+def test_last_allocation_lookup_unavailable_preserves_confirmation(lane, monkeypatch):
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
+    c = lane
+    packet = prepare(c)
+    dispatch = RecordAddCommand.dispatch
+    lookup = service.read_record_allocation_if_active
+    calls = []
+
+    def save(self, db, intent):
+        dispatch(self, db, intent)
+        calls.append(intent.publication_id)
+
+    def unavailable(*args, **kwargs):
+        if calls:
+            raise PersistenceUnavailableError("Lost final allocation lookup")
+        return lookup(*args, **kwargs)
+
+    monkeypatch.setattr(RecordAddCommand, "dispatch", save)
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "read_record_allocation_if_active", unavailable)
+        response = confirm(c, packet)
+        assert response.status_code == 503 and "keep the same review" in response.text
+    child = c.head()
+    recovered = confirm(c, packet)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["replayed"]
+    assert c.head() == child == recovered.json()["published_revision_id"]
+    assert calls == [recovered.json()["publication_id"]]
