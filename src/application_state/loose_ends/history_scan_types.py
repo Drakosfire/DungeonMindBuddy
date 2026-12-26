@@ -9,7 +9,10 @@ from pydantic import BaseModel, Field
 from .history_scope import CampaignRange, HistoryScope, MissingRange, RecapReference
 from .types import LedgerInput, Note
 
-OccurrenceKind = Literal["commitment", "unsettled_event", "progress", "fulfilled", "cancelled", "contradiction", "related_event"]
+OccurrenceKind = Literal[
+    "commitment", "unsettled_event", "planned", "skipped", "progress", "fulfilled", "cancelled",
+    "contradiction", "related_event",
+]
 HistoricalStatus = Literal["open", "partial", "fulfilled", "cancelled", "conflict", "uncertain"]
 Text = Annotated[str, Field(min_length=1)]
 LineId = Annotated[int, Field(ge=1, strict=True)]
