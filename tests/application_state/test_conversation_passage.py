@@ -67,6 +67,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             wire = json.loads(request.content)
             if "requested_work" in wire["questions"]:
                 scenario.opening = wire["state"]
+                scenario.menu = wire["questions"]["requested_work"]["criteria"]
             fields = wire["questions"]
             calls.append(tuple(fields))
             assert doc not in str(wire) and unrelated not in str(wire)
@@ -109,6 +110,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
         if kwargs.get("name") == "undo_document":
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
+            if "chat_drafts" in state:
+                scenario.offered = state["chat_drafts"]
+                return validate(dict(destination=scenario.destination))[0]
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
             if "destination_source" in kwargs["schema"]["properties"]:
@@ -172,7 +176,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                 async def handle_async_request(self, request):
                     questions = json.loads(request.content)["questions"]
                     scenario.discussion_calls.append(tuple(questions))
-                    if hasattr(scenario, "preview_title") or getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
+                    if getattr(scenario, "vote", None) == "editable_chat_drafts" or hasattr(scenario, "preview_title") or getattr(scenario, "accent", False) or "response" in questions or "domain" in questions:
                         return await Wire().handle_async_request(request)
                     return await super().handle_async_request(request)
 
@@ -185,6 +189,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             segments = [dict(kind="discussion", text=answer)]
             if getattr(scenario, "proposal_preview", False):
                 segments = [dict(kind="proposal", text=answer, label="invented_idea")]
+            if getattr(scenario, "vote", None) == "editable_chat_drafts":
+                segments = [dict(kind="proposal", text=value, label="invented_idea")
+                            for value in (answer, "Second option.")]
             if getattr(scenario, "cite_preview", False):
                 segments[:0] = [dict(kind="related_page_claim", text=text, passage_id="p1.1")
                                 for text in (NEW, "The courier arrived at dawn.")]
@@ -2941,3 +2948,84 @@ def test_adventure_card_writer_ambiguous(chat, mode):
     reply = chat.post("workspace", question)
     assert not reply.get("saved_document")
     assert service.snapshot_plan(key) == before and chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("manual", [None, "fresh", "stale"])
+def test_draft_edit_journey(chat, manual):
+    from evals.buddy_benchmark.build_targeting import DRAFT_REQUESTS
+    service = AgentConversationService()
+    chat.vote = "editable_chat_drafts"
+    previous = chat.discuss(None, "Give me two editable drafts.")
+    scope = dict(world_id=WORLD, conversation_id=UUID(previous["conversation_id"]),
+                 turn_id=UUID(previous["turn_id"]), draft_number=2)
+    original = "## Encounters\n\n### Gate\n\nA bell."
+    service.edit_conversation_draft(**scope, expected_revision=2, markdown=original)
+    chat.vote = "edit_document"
+    chat.destination = "answer1_draft2"
+    paragraph = "The water drains. Who goes down first?"
+    def placement():
+        doc = chat.input["document"]
+        section, gate = doc["sections"]
+        moving = "previous_insertion" in doc
+        return dict(title="Draft 2", target="previous" if moving else "named",
+                    operation="move_previous_before" if moving else "section_end",
+                    first_id=None, last_id=None, section_name=None, section_id=gate if moving else section,
+                    replacement="" if moving else paragraph)
+    chat.edit = placement
+    first = chat.post("build", DRAFT_REQUESTS[0], previous=previous)
+    assert "numbered chat draft" in chat.menu["edit_document"]
+    assert first["saved_document"]["producer_turn_id"] == previous["turn_id"]
+    assert chat.input["document"]["markdown"] == original
+    inserted = original + "\n\n" + paragraph
+    assert service.open_conversation_draft(**scope)["markdown"] == inserted
+    chat.destination = "previous_edit"
+    if manual:
+        service.edit_conversation_draft(**scope, expected_revision=4, markdown=OLD)
+        if manual == "fresh":
+            chat.destination = "answer1_draft2"
+            chat.edit = dict(target="named", title="Draft 2", operation="replace", original="dusk", replacement="dawn")
+            fresh = chat.post("workspace", "Replace dusk with dawn in draft 2.", previous=first)
+            assert fresh["saved_document"]["revision"] == 6
+            assert service.open_conversation_draft(**scope)["markdown"] == NEW
+        else:
+            stale = chat.post("workspace", DRAFT_REQUESTS[1], previous=first)
+            assert not stale.get("saved_document")
+            assert service.open_conversation_draft(**scope)["markdown"] == OLD
+        assert chat.read().markdown == OLD
+        return
+    second = chat.post("workspace", DRAFT_REQUESTS[1], previous=first)
+    assert chat.offered[chat.destination]["previous_edit"]
+    assert second["saved_document"]["revision"] == 5
+    assert chat.exported_document(second) == second["saved_document"]
+    assert service.open_conversation_draft(**scope)["markdown"] == "## Encounters\n\n"+paragraph+"\n\n### Gate\n\nA bell."
+    chat.undo(second)
+    assert service.open_conversation_draft(**scope)["markdown"] == inserted
+    chat.undo(first)
+    assert service.open_conversation_draft(**scope)["markdown"] == original
+    assert chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("choice", ["unclear", "document", "answer1_draft2"])
+def test_draft_edit_distinct_sets(chat, choice):
+    service = AgentConversationService()
+    chat.vote = "editable_chat_drafts"
+    first = chat.discuss(None, "Give me two editable drafts.")
+    latest = chat.discuss(first, "Give me another two drafts.")
+    def read(turn):
+        return service.open_conversation_draft(world_id=WORLD, conversation_id=UUID(turn["conversation_id"]),
+                                               turn_id=UUID(turn["turn_id"]), draft_number=2)["markdown"]
+    service.edit_conversation_draft(world_id=WORLD, conversation_id=UUID(first["conversation_id"]),
+                                    turn_id=UUID(first["turn_id"]), draft_number=2, expected_revision=2, markdown=OLD)
+    sibling = read(latest)
+    chat.vote = "edit_document"
+    chat.destination = choice
+    title = "Draft 2" if choice == "answer1_draft2" else "Mirathorn"
+    chat.edit = dict(target="named", title=title, operation="replace", original="dusk", replacement="dawn")
+    question = {"unclear": "Change draft 3.", "document": "Replace dusk with dawn in Mirathorn.",
+                "answer1_draft2": "In the first set of drafts, replace dusk with dawn in draft 2."}
+    result = chat.post("workspace", question[choice], previous=latest)
+    assert set(chat.offered) == {f"answer{i}_draft{j}" for i in (1, 2) for j in (1, 2)}
+    assert bool(result.get("saved_document")) == (choice != "unclear"), result["assistant_text"]
+    assert read(first) == (NEW if choice == "answer1_draft2" else OLD)
+    assert read(latest) == sibling
+    assert chat.read().markdown == (NEW if choice == "document" else OLD)

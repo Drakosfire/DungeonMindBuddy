@@ -297,7 +297,7 @@ class PlanJevDispatch:
                 if fields["dialogue"]:
                     fields["history_format"] = "complete_v2"
                     if "write_document" in fields["capabilities"]:
-                        fields["authoring_intent"] = "request_v1"
+                        fields["authoring_intent"] = "request_v2" if "edit_document" in fields["capabilities"] else "request_v1"
                     elif "edit_document" in fields["capabilities"]:
                         fields["authoring_intent"] = "destination_v1"
                 fields["reference_kinds"] = getattr(adapter.submitted_intent, "reference_kinds", ())
