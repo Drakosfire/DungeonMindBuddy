@@ -1,4 +1,4 @@
-import {watchDocumentReceipts} from "./documentReceipt";
+import {combatNoteKey,watchDocumentReceipts} from "./documentReceipt";
 import {useEffect,useState} from "react";
 import {getWorldPlayRun} from "../api/liveApi";
 import type {SavedCombatEdit, SavedPlayEdit} from "../api/types";
@@ -24,7 +24,7 @@ async function read(world:string, link:FieldLink):Promise<{revision:number;text?
 }
 
 export function fieldKey(link:FieldLink) {
-  if(link.kind==="combat_note") return JSON.stringify(["combat",link.encounter_id,link.participant_id]);
+  if(link.kind==="combat_note") return combatNoteKey(link.encounter_id);
   return JSON.stringify(["play",link.run_id,link.field,link.scene_id]);
 }
 

@@ -1,9 +1,10 @@
+import {useCombatNoteRefresh} from './useCombatNoteRefresh';
 import {SavedEffectHistory} from './SavedEffectHistory';
 import {guardLinks,useEffectControls} from './useEffectControls';
 import {createPortal} from "react-dom";
 import {useCombatAutosave} from './useCombatAutosave';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import type {ManualCombatActor,ManualCombatDraft,ManualCombatRecord} from './ManualCombatTypes';
+import type {AnyCombatRecord,ManualCombatActor,ManualCombatDraft,ManualCombatRecord} from './ManualCombatTypes';
 import type {RunEncounterScope} from './runEncountersApi';
 import {CombatRecoverySession,combatDraftEqual,type CombatRecovery} from './combatRecovery';
 import {getAnyWorldCombatEncounter,saveManualCombatEncounter} from './combatApi';
@@ -19,10 +20,10 @@ import {ManualCombatRosterTable} from './ManualCombatRosterTable';
 
 const copy=<T,>(value:T):T=>JSON.parse(JSON.stringify(value)) as T;
 
-type Props={onOpenError?:(message:string)=>void;toolbar?:HTMLDivElement|null;externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEncounterScope;onSaved:(record:ManualCombatRecord)=>void;onBlocked:(blocked:boolean)=>void};
+type Props={invalidated?:AnyCombatRecord;onOpenError?:(message:string)=>void;toolbar?:HTMLDivElement|null;externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEncounterScope;onSaved:(record:ManualCombatRecord)=>void;onBlocked:(blocked:boolean)=>void};
 
 /** One recovery/Save owner; parent hosts retain committed records only. */
-export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
+export function ManualCombatEditor({invalidated,onOpenError,toolbar,record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
   const [session]=useState(()=>new CombatRecoverySession<ManualCombatRecord>());
   const [draft,setDraft]=useState(()=>copy(record.draft)),[base,setBase]=useState(record);
   const state=useRef({base,draft,pending:null as CombatRecovery<ManualCombatRecord>['pending']});
@@ -111,6 +112,13 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
     finally{if(alive.current){setBackground(false);setSaving(false);}}
   }
   useCombatAutosave(draft, dirty && !blocked && !saving && !state.current.pending && !error, () => save(true));
+
+  useCombatNoteRefresh(scope ? null : base, blocked || dirty || saving || !!state.current.pending || !!error, current=>{
+    if(!alive.current || !isManualCombatRecord(current) || state.current.pending ||
+       state.current.base!==base || state.current.draft!==draft)return;
+    state.current={base:current,draft:copy(current.draft),pending:null};
+    setBase(current);setDraft(state.current.draft);onSaved(current);
+  },setMessage,invalidated);
 
   function recover() {
     if(!recovery)return;
