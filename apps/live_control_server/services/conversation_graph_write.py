@@ -3,6 +3,8 @@
 from dataclasses import dataclass, replace
 from uuid import NAMESPACE_URL, uuid5
 
+from fastapi import HTTPException
+
 from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
 from application_state.agent_conversation.types import ConversationGraphWriteReceipt, VerifiedChange
 from apps.live_control_server.models.native_graph_explorer import (
@@ -228,10 +230,16 @@ def execute(command, *, principal, world_id: str, turn_id: str, **context) -> st
             raise ValueError("Graph authorization belongs to a different operation")
     try:
         return pi_graph_connect.execute(command, identity, principal, **context)
+    except HTTPException as exc:
+        # Hosted access is rechecked after dispatch. A denial cannot prove
+        # rejection. Release the fenced claim through the normal failure path.
+        pi_graph_connect.record_action(context.get("observe"), identity, "unknown", tool=command.tool)
+        raise GraphWriteUnverified("I couldn't verify the Graph change. Keep the original operation ID.") from exc
     except explorer.NativeGraphExplorerError as exc:
+        rejected = exc.status < 500 and not isinstance(exc, explorer.NativeGraphOutcomeUnverified)
         pi_graph_connect.record_action(context.get("observe"), identity,
-                                       "rejected" if exc.status < 500 else "unknown", tool=command.tool)
-        if exc.status < 500:
+                                       "rejected" if rejected else "unknown", tool=command.tool)
+        if rejected:
             return f"The Graph change was rejected. {exc}"
         raise GraphWriteUnverified("I couldn't verify the Graph change. The original operation is saved for verification.") from exc
 
@@ -265,14 +273,32 @@ def recover_committed(command, *, principal, world_id, turn_id):
 
 def committed_reply(result, tool):
     if tool == "graph_add":
+        creation = result.get("creation")
+        if isinstance(creation, explorer.AdmittedGraphCreation):
+            return CommittedGraphWrite(f"Saved in Graph — {creation.name}.",
+                ConversationGraphWriteReceipt(node_id=creation.node_id, assertion_id=None))
         node_id = result.get("created_node_id")
         node = next((n for n in result["graph"]["graph"]["nodes"] if n["id"] == node_id), None) if node_id else None
         if not node:
             return HiddenCommit("The object was committed. It isn't visible in the current Graph view.")
         return CommittedGraphWrite(f'Saved in Graph — {node["name"]}.',
             ConversationGraphWriteReceipt(node_id=node_id, assertion_id=None))
+    connection = result.get("connection")
+    if tool == pi_graph_connect.CONNECT.key and isinstance(connection, explorer.AdmittedGraphConnection):
+        fact = " → ".join((connection.source_name, connection.predicate, connection.target_name))
+        return CommittedGraphWrite(
+            f"Saved in Graph — {fact}.",
+            ConversationGraphWriteReceipt(node_id=connection.source_id,
+                assertion_id=connection.assertion_id, change=VerifiedChange(before=None, after=fact)))
     assertion = result.get("assertion_id")
     atomic = tool == "graph_create_and_connect"
+    connected = result.get("connected_creation")
+    if atomic and isinstance(connected, explorer.AdmittedGraphConnectedCreation):
+        fact = " → ".join((connected.source_name, connected.predicate, connected.target_name))
+        return CommittedGraphWrite(
+            f"Saved in one Graph commit — {fact}.",
+            ConversationGraphWriteReceipt(node_id=connected.node_id, assertion_id=connected.assertion_id),
+            has_dependent_connection=result.get("has_dependent_connection") is True)
     if atomic and not (assertion and result.get("created_node_id")):
         return HiddenCommit("The object and connection were committed. Both records aren't visible together in Graph.")
     if assertion:

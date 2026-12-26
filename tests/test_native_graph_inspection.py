@@ -1581,6 +1581,35 @@ def test_selected_supporters_are_indexed_once_before_anchor_cap(inspection, monk
             assert anchors == previous[:1]
 
 
+def test_exact_object_visible_only_with_admitted_claim(inspection):
+    from apps.live_control_server.routes import world_graph_retrieval as routes
+
+    inspection.app.include_router(routes.router)
+
+    def lookup(key):
+        response = inspection.client.post(
+            "/api/live/world-graph/retrieval/object",
+            json={
+                "schema": "dmb_world_graph_object_request_v1",
+                "worldId": "managed",
+                "campaignId": inspection.lane.run.campaign_id,
+                "nodeId": key,
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    for key in ("missing", inspection.objects["other-campaign"], inspection.objects["isolated"]):
+        result = lookup(key)
+        assert result["outcome"] == "empty"
+        assert result["resolvedNodeId"] is None and not result["nodes"]
+        assert not result["relationships"] and not result["sourceAnchors"]
+    target = inspection.objects["endpoint"]
+    incoming = lookup(target)
+    assert incoming["resolvedNodeId"] == target and incoming["relationships"]
+    assert not incoming["nodes"][0]["evidenceRefIds"]
+
+
 def test_shared_exact_object_selects_one_native_node(inspection, monkeypatch):
     from apps.live_control_server.routes import world_graph_retrieval as routes
     from fastapi.testclient import TestClient

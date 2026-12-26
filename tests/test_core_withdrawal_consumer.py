@@ -1,5 +1,8 @@
 import copy
 from types import SimpleNamespace
+from dungeonmind.contracts.evidence import SourceDomain
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
+from tests.test_database_recap_source_read import _persist
 from tests._cutover_direct_dungeonmind_read_helpers import (
     _payload,
     _seed_sources,
@@ -80,7 +83,7 @@ def stores(request):
     if request.param == "postgres":
         dsn = os.environ.get("DMB_CORE_A501_TEST_DATABASE_URL")
         if not dsn:
-            pytest.skip("set an isolated synthetic Core0014 test database")
+            return PostgresRepositoryBundle(PostgresDatabase(request.getfixturevalue("native_core_dsn")))
         parsed = urlparse(dsn)
         assert parsed.hostname == "127.0.0.1" and parsed.port not in (54330, 54331)
         assert parsed.path.lstrip("/").startswith("dmb_core_a501_test_")
@@ -121,9 +124,18 @@ def stores(request):
     )
 
 
-def test_v4_v2_withdrawn_child_preserves_existing_consumer_reads(stores, tmp_path):
+def test_v4_v2_withdrawn_child_preserves_existing_consumer_reads(stores, tmp_path, application_state_dsn):
     seed_sources = _seed_sources()
     payload = _payload()
+    # Keep a legacy file anchor alongside a revision-bound database span.
+    _persist(tmp_path)
+    span = f"session-9:recap:span:{ANCHOR_CONTENT_DIGEST[:12]}:1-3"
+    tavern = next(e for e in payload["evidence_refs"] if e["evidence_ref_id"] == "ev:tavern")
+    tavern.update(source_domain="session_recap", source_domain_key="buddy.recap")
+    payload["evidence_refs"].append(dict(tavern, evidence_ref_id="ev:span",
+        source_span_ref_id=span, locator=span, can_highlight_span=True))
+    obj = next(o for o in payload["objects"] if o["object_id"] == "obj:tavern")
+    obj["assertion_metadata"]["evidence_ref_ids"].append("ev:span")
     next(e for e in payload["evidence_refs"] if e["evidence_ref_id"] == "ev:cellar")[
         "source_span_ref_id"
     ] = "span:cellar"
@@ -138,6 +150,11 @@ def test_v4_v2_withdrawn_child_preserves_existing_consumer_reads(stores, tmp_pat
         ("src:world-lore", "srcrev:world-lore-v1"),
         ("src:player-sign", "srcrev:player-sign-v1"),
     ]
+    artifacts = {a: seed_sources.get_artifact(a) for a, _ in ids}
+    artifacts['src:one-recap'] = artifacts['src:one-recap'].model_copy(update={
+        "source_domain_key": "buddy.recap", "source_domain": SourceDomain.SESSION_RECAP,
+        "session_id": "session-9",
+    })
     bundle = ExistingWorldAdoptionBundleV2(
         adoption_id="adoption:consumer-fixture",
         world_id=WORLD_ID,
@@ -149,7 +166,7 @@ def test_v4_v2_withdrawn_child_preserves_existing_consumer_reads(stores, tmp_pat
         ),
         graph_schema="dm_union_graph_v6",
         graph_payload=payload,
-        source_artifacts=[seed_sources.get_artifact(a) for a, r in ids],
+        source_artifacts=list(artifacts.values()),
         source_revisions=[seed_sources.get_revision(r) for a, r in ids],
         contributions=[],
         identity_decisions=[],
@@ -290,18 +307,23 @@ def test_v4_v2_withdrawn_child_preserves_existing_consumer_reads(stores, tmp_pat
     pin = next(pin for pin in index.source_pins if pin.evidence_ref_id == "ev:tavern")
     (tmp_path / "corpus").mkdir()
     (tmp_path / "corpus/world_lore.md").write_text(ANCHOR_CONTENT)
-    source = direct.read_source_anchor_direct_v2(
-        services,
-        WorldGraphSourceAnchorReadRequest(
-            schema="dmb_world_graph_source_anchor_read_request_v1",
-            worldId=WORLD_ID,
-            campaignId="",
-            scopeMode="world",
-            revisionPin=child_id,
-            anchorId=pin.anchor_id,
-        ),
-        repo_root=tmp_path,
+    request = WorldGraphSourceAnchorReadRequest(
+        schema="dmb_world_graph_source_anchor_read_request_v1",
+        worldId=WORLD_ID,
+        campaignId="",
+        scopeMode="world",
+        revisionPin=child_id,
+        anchorId=pin.anchor_id,
     )
+    legacy = direct.read_source_anchor_direct_v2(services, request, repo_root=tmp_path)
+    assert legacy.result.content is None
+    assert legacy.result.diagnostics[0].code == "unsupported_locator"
+    (tmp_path / "corpus/world_lore.md").write_text("Stale local copy")
+    admitted = next(pin for pin in index.source_pins if pin.evidence_ref_id == "ev:span")
+    source = direct.read_source_anchor_direct_v2(
+        services, request.model_copy(update={"anchor_id": admitted.anchor_id}), repo_root=tmp_path,
+    )
+    assert source.source_span_ref_id == span
     assert source.result.content == ANCHOR_CONTENT.rstrip("\n")
     assert source.source_revision_id == "srcrev:one-recap-v1"
     assert source.graph_revision == child_id

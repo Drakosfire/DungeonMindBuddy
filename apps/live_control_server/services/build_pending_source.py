@@ -13,7 +13,7 @@ from application_state.agent_conversation.native_plan_statements import NativePl
 
 class PendingBuildSourcePreparation:
     def __init__(self, *, world_id, principal, app_access, prepare_source, resolve_query,
-                 resolve_identity=None, reopen_query=None, allow_selective=False):
+                 resolve_identity=None, reopen_query=None, allow_selective=False, reopen_source=None):
         if (not world_id or principal is None or principal.role != 'gm'
                 or getattr(principal, 'managed_world_id', world_id) != world_id or not callable(app_access)
                 or not callable(prepare_source) or not callable(resolve_query)):
@@ -21,13 +21,11 @@ class PendingBuildSourcePreparation:
         if resolve_identity is None:
             from .managed_world_graph_projection import resolve_managed_source_identity
             resolve_identity = resolve_managed_source_identity
-        if reopen_query is None:
-            from .native_graph_reads import reopen_context
-            reopen_query = reopen_context
         self.world_id, self.principal, self.app_access = world_id, principal, app_access
         self.prepare_source, self.resolve_query = prepare_source, resolve_query
         self.resolve_identity, self.reopen_query = resolve_identity, reopen_query
         self.allow_selective = allow_selective
+        self.reopen_source = reopen_source or prepare_source
 
     def _captured_identity(self, turn, world_id):
         observed, _ = build_observations(turn.graph_context_receipt)
@@ -77,7 +75,7 @@ class PendingBuildSourcePreparation:
         revision = original.revision_id
         if observed.binding is None or (revision is None and not observed.deferred_head):
             raise ValueError('Pending source has no captured scope to prepare')
-        context, authority = self.prepare_source(self.world_id, self.principal, revision_id=revision,
+        context, authority = self.reopen_source(self.world_id, self.principal, revision_id=revision,
             resolve_identity=lambda world_id: self._captured_identity(turn, world_id))
         if context is None or context.authority != authority:
             raise ValueError('Pending source preparation did not verify the captured revision')
@@ -158,7 +156,13 @@ class PendingBuildSourcePreparation:
             def reopen(turn, source):
                 query = source[1]
                 context = self._reopen_source(turn, source)
-                query_context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
+                query_context = None
+                if type(query) is NativeGraphQueryV4:
+                    if self.reopen_query is None:
+                        from .native_graph_reads import reopen_settled_context
+                        query_context = reopen_settled_context(query, self.principal, context)
+                    else:
+                        query_context = self.reopen_query(query, self.principal)
                 if query_context is not None and query_context.query != query:
                     raise ValueError('Pending query reopening changed its original discovery')
                 if type(query) is NativeGraphQueryV4 and query_context is None:

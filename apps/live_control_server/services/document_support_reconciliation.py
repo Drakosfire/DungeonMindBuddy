@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from dungeonmind.application.vnext.native_source_access import _contract_visibility_visible
-from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV1
+from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV1, NativeSourceAdmissionReceiptV2
 from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
@@ -18,6 +18,7 @@ from application_state.ingest.document_support_work import (
     pending_document_support_work,
 )
 from apps.live_control_server import config
+from ..integrations.dungeonmind.record_document_source import origin_page
 from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import ORIGIN_NAMESPACE
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
@@ -27,7 +28,7 @@ _LOG = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class DocumentSupportChange:
-    admission: NativeSourceAdmissionReceiptV1
+    admission: NativeSourceAdmissionReceiptV1 | NativeSourceAdmissionReceiptV2
     reason: Literal["edited", "discarded", "deleted", "visibility"]
 
 
@@ -44,7 +45,8 @@ def plan_document_support_changes(
         raise ValueError("Active document reconciliation requires an exact saved revision")
     source_view = repository.open_native_source_view(native_world_id)
     cursor = 0
-    while admissions := repository.list_native_origin_admissions(
+    while admissions := origin_page(
+        repository,
         space_id=native_world_id,
         namespace=ORIGIN_NAMESPACE,
         object_id=str(work.source_id),

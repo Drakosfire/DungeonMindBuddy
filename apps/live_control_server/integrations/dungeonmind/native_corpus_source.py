@@ -78,6 +78,7 @@ class NativeCorpusContext:
     repository: Any
     selective_query: Any = None
     _selected_metadata: NativeTextSourceMetadata | None = None
+    record_catalog: bool = False
 
     @cached_property
     def admitted_source_metadata(self):
@@ -167,9 +168,12 @@ def observe_build_source_pointer(*, managed_world_id, principal, revision_id=Non
 
 def prepare_native_source_context(*, managed_world_id, principal, revision_id=None,
                                   repository=None, resolve_identity=None, parsed_cache=None,
-                                  open_access=None):
+                                  open_access=None, retained_catalog=None):
     """Freeze membership in R and one coherent acquisition epoch, never latest IDs.
 
+    Native source reads use Core's retained evidence catalog by default.
+    Explicit host openers keep their own path unless they opt into the
+    catalog. Snapshot fallback and alternate repositories use the opener.
     Dependencies are trusted host/test seams. No request supplies a repository,
     binding record, provider data or body. Source ownership does not grant Graph
     authority. Missing heads and integrity failures propagate as unavailable;
@@ -198,13 +202,39 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
         return domain
 
     try:
-        opener = open_access or open_native_text_source_access_context
-        access = opener(repository=repo, space_id=space,
-            revision_id=revision_id, domain_contract=resolve_domain,
-            audience_labels=(GM_LABEL, PLAYER_LABEL), parsed_cache=parsed_cache,
-            prefer_verified_source_rows=True)
+        access = None
+        if retained_catalog is None:
+            retained_catalog = open_access is None
+        if retained_catalog and type(repo) in (native._GraphRepository, native.GraphReadRepository):
+            from dungeonmind.infrastructure.postgres.record_source_catalog import (
+                open_record_source_catalog_if_active,
+            )
+            from ...services.hosted_native_graph_access import (
+                HostedGuestGraphPrincipal, require_explorer_access, require_guest_read_access,
+            )
+
+            def authorize(_conn, selected, revision):
+                check = (require_guest_read_access if isinstance(principal, HostedGuestGraphPrincipal)
+                         else require_explorer_access)
+                check(principal, managed_world_id)
+                return ((selected, revision) == (space, revision_id)
+                        and resolve_identity(managed_world_id) == bound)
+
+            access = open_record_source_catalog_if_active(
+                repo, space_id=space, revision_id=revision_id, authorize=authorize,
+                domain_contract=resolve_domain, audience_labels=(GM_LABEL, PLAYER_LABEL),
+            )
+        record_catalog = access is not None
+        if access is None:
+            opener = open_access or open_native_text_source_access_context
+            access = opener(repository=repo, space_id=space,
+                revision_id=revision_id, domain_contract=resolve_domain,
+                audience_labels=(GM_LABEL, PLAYER_LABEL), parsed_cache=parsed_cache,
+                prefer_verified_source_rows=True)
+    except PermissionError as exc:
+        raise ValueError("Selected source authority is unavailable") from exc
     except KnowledgeReadContextIntegrityError as exc:
-        if str(exc) != "native source context revision is missing":
+        if str(exc) not in {"native source context revision is missing", "missing retained graph revision"}:
             raise
         raise ValueError("Selected native World revision is missing") from exc
     authority = NativeCorpusAuthorityV1(managed_world_id=managed_world_id,
@@ -216,7 +246,21 @@ def prepare_native_source_context(*, managed_world_id, principal, revision_id=No
     if resolve_identity(managed_world_id) != bound:
         raise ValueError("Native source ownership changed during context preparation")
     _guest_access(principal, managed_world_id)
-    return NativeCorpusContext(authority, bound, access, resolve_identity, principal, repo)
+    return NativeCorpusContext(authority, bound, access, resolve_identity, principal, repo, record_catalog=record_catalog)
+
+
+def check_record_source_release(context):
+    """Keep the selected record grant current until the result leaves Buddy."""
+    if not getattr(context, "record_catalog", False):
+        return
+    try:
+        fresh = refresh_native_text_source_access_context(
+            repository=context.repository, context=context.access,
+        )
+    except PermissionError as exc:
+        raise ValueError("Selected source authority is unavailable") from exc
+    if fresh.source_view.epoch != context.authority.acquisition_epoch:
+        raise ValueError("Selected source authority changed during the read")
 
 
 def open_native_corpus_member(prepared, evidence_ref_id):
@@ -367,6 +411,7 @@ def read_authored_source(prepared, reference, *, reserve_transfer=None):
     excerpt = (select_native_full_document(catalog, text) if reference.selection_kind == 'full_document'
                else select_native_body_excerpt(catalog, text, reference.section_id))
     _guest_access(prepared.principal, authority.managed_world_id)
+    check_record_source_release(fresh)
     return catalog, excerpt
 
 
@@ -389,6 +434,7 @@ def _read_authored_recap_passage(prepared, fresh, source, reference, reserve_tra
     if fresh.resolve_identity(fresh.authority.managed_world_id) != fresh.binding:
         raise ValueError('Native source ownership changed during passage opening')
     _guest_access(fresh.principal, fresh.authority.managed_world_id)
+    check_record_source_release(fresh)
     return _registered_recap_passage(prepared, source, passage)
 
 
@@ -587,6 +633,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         if prepared.resolve_identity(managed_world_id) != prepared.binding:
             raise ValueError("Native source ownership changed during capture")
         _guest_access(principal, managed_world_id)
+        check_record_source_release(prepared)
         return capture
 
 
@@ -611,6 +658,7 @@ def verify_native_corpus_member_access(*, authority, member, principal, prepared
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during access verification")
         _guest_access(principal, authority.managed_world_id)
+        check_record_source_release(fresh)
         return entry
 
 
@@ -643,10 +691,13 @@ def verified_page_successor(principal, catalog, page, saved):
 
     def admission(revision, digest):
         key = workspace_admission_id(authority, world, page.document_id, revision, digest)
-        receipt = repository.get_native_source_admission_receipt(authority.native_world_id, key)
+        from .record_document_source import receipt as lookup
+
+        receipt = lookup(repository, authority.native_world_id, key, lambda: _guest_access(principal, world))
         if receipt is None:
             return None
-        if (receipt.space_id != authority.native_world_id or receipt.admission_id != key
+        publication = receipt.publication_receipt
+        if (publication.space_id != authority.native_world_id or publication.publication_id != key
                 or receipt.origin is None or receipt.origin.namespace != ORIGIN_NAMESPACE
                 or receipt.origin.object_id != str(page.document_id)
                 or receipt.origin.revision_id != f"registry-revision:{revision}"
@@ -744,6 +795,7 @@ def read_native_corpus_member(*, authority, member, principal, prepared):
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during the selected read")
         _guest_access(principal, authority.managed_world_id)
+        check_record_source_release(fresh)
         return opened.body_text
 
 
@@ -1850,7 +1902,9 @@ class DirectNativeSourceBatch:
                 self.prepared, authority=self.authority, principal=self.prepared.principal,
                 scope=read_scope,
             )
-            return self._read_fresh(fresh, source_artifact_id, source_revision_id, content_sha256, user_text)
+            result = self._read_fresh(fresh, source_artifact_id, source_revision_id, content_sha256, user_text)
+            check_record_source_release(fresh)
+            return result
 
     def _eligible_source(self, fresh, key):
         original_index = self.prepared.direct_source_index
@@ -2061,6 +2115,7 @@ def reopen_published_recap_passage(prepared, *, authority, catalog, principal):
             return None
         if opened.source_body_size != catalog.body_bytes:
             raise ValueError('Published recap source size changed during reopening')
+        check_record_source_release(fresh)
         return opened.text
 
 
@@ -2092,4 +2147,5 @@ def reopen_published_recap_passages(prepared, *, authority, catalogs, principal,
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError('Native source ownership changed during passage reopening')
         _guest_access(principal, authority.managed_world_id)
+        check_record_source_release(fresh)
         return tuple(texts)

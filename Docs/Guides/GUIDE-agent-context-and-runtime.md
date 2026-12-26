@@ -25,6 +25,35 @@ code own their respective contracts. Check the serving revision for deployed beh
    [AGENTS.md](../../AGENTS.md#model-prompt-context-boundary). Audit the final
    serialized request and host-side checks at the affected boundary.
 
+## Delivering a saved statement answer
+
+The [delivery check](../../apps/live_control_server/services/native_statement_delivery.py)
+checks the GM, World binding and every source sent to the writer, including
+uncited sources. Check access before starting an interrupted attempt, at
+dispatch and before returning a new or replayed answer. Current authority
+can withhold saved content. It cannot replace a historical selection or
+authorize a second provider attempt.
+
+The Agent history route checks source metadata once per page. If access
+cannot be verified, keep the saved turn and show its position without the
+answer or nested receipt. Reopening a citation still requires the exact
+passage. [HTTP tests](../../tests/test_agent_native_statement_answers.py)
+cover withdrawal and recovery from an unavailable source check.
+
+[Library routes](../../apps/live_control_server/routes/conversation_library.py)
+check saved outcomes, retry pages and active or archived message pages
+before showing an answer. Lightweight reads select only source identifiers,
+hashes, origin and scope for this check. The [library projection](../../src/application_state/agent_conversation/statement_access.py)
+keeps the answer hidden when no source authorizer is available. Never
+grant access from a cached copy of a completed turn.
+
+World and Build follow-ups check the sources of saved statement answers
+after reading the conversation. Omit the entire exchange from model input
+when access is unavailable. Keep the original turn and receipt for recovery.
+Recheck admitted sources at the provider send gate. If access changed,
+refuse the send and record that the request was never sent. Recheck on
+the next request, including when the underlying turn was cached.
+
 ## Find the owning tests
 
 - [Runtime contract tests](../../tests/test_agent_runtime.py) cover the port and

@@ -88,7 +88,8 @@ def test_query_records_only_the_about_link_used_to_read_a_statement(lane, monkey
     context, _ = query(lane)
     monkeypatch.setattr(native_graph_reads, "prepare_query", lambda *args, **kwargs: (context, result))
     _, reopened = _plan_context_resolver(
-        SimpleNamespace(message=result.question, surface=SimpleNamespace(surface_id="plan"), authored_references=None),
+        SimpleNamespace(message=result.question, surface=SimpleNamespace(surface_id="plan"),
+            world_question=False, authored_references=None),
         {"kind": "world", "id": lane.world.world_id}, SimpleNamespace(world_id=lane.world.world_id),
         SimpleNamespace(native_query=saved), native_query_mode=True, native_principal=GM,
     )
@@ -276,8 +277,10 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     work = replace(work, world_id=world, owner_id=world, content_basis=work.content_basis.model_copy(update={
         'world_id': world, 'content_sha256': sha256(markdown.encode()).hexdigest(), 'work_revision_id': str(uuid4())}))
     request = _pinned_plan_request()
+    baseline = {'expected_active_conversation_id': None,
+                'expected_pointer_revision': 0, 'observed_reply_id': None}
     request = type(request).model_validate(request.model_dump(mode='json', by_alias=True) | {
-        'turn_id': str(uuid4()), 'message': 'What did B do?',
+        'turn_id': str(uuid4()), 'message': 'What did B do?', 'conversation_baseline': baseline,
         'owner_scope': {'kind': 'world', 'world_id': world},
         'primary_work': request.primary_work.model_dump(mode='json', by_alias=True) | {
             'expected_content_sha256': work.content_basis.content_sha256},
@@ -455,11 +458,15 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
             prior.fence.renewer.stop_and_join()
     app = FastAPI(); app.include_router(agent.router, prefix='/api/live')
     client = TestClient(app, client=('127.0.0.1', 42000), headers={'Authorization': 'Bearer ' + token})
-    altered = request.model_dump(mode='json', by_alias=True) | {'message': 'A different question'}
+    # The conversation baseline is transmitted separately from the frozen intent.
+    submitted = request.model_dump(mode='json', by_alias=True) | {
+        'conversation_baseline': baseline,
+    }
+    altered = submitted | {'message': 'A different question'}
     refused = client.post('/api/live/agent/turn', json=altered)
     assert refused.status_code == 409, refused.text
     assert not wire.calls and not examined_inputs
-    response = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+    response = client.post('/api/live/agent/turn', json=submitted)
     assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
     assert wire.adapter.turn.graph_context_receipt == frozen_receipt
     assert native_read_admission_probes
@@ -474,7 +481,7 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     if unavailable_read:
         assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
         assert not response.json()['plan_context']['completion']['native_clause_citations']
-        replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+        replay = client.post('/api/live/agent/turn', json=submitted)
         assert replay.json()['plan_context']['completion'] == response.json()['plan_context']['completion']
         assert len(wire.calls) == 1
         return
@@ -502,7 +509,7 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     assert spans == [(0, len(expected_quote.encode()))]
     altered = citations[0].model_copy(update={"start_byte": 1})
     assert graph_workspace_claim(original, [altered], GM) == "unavailable"
-    replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+    replay = client.post('/api/live/agent/turn', json=submitted)
     assert replay.status_code == 200, replay.text
     assert replay.json()['plan_context']['completion'] == completion and len(wire.calls) == 1
     history = client.get(f'/api/live/agent/worlds/{world}/conversation?include_turn_correlation=true')
@@ -723,3 +730,53 @@ def test_native_catalog_batch_preserves_query_and_reopened_support(lane, monkeyp
     batched_reads = selected(lane, batched_context)
     assert batched_reads[0]
     assert batched_reads == selected(lane, singleton_context)
+
+
+def test_query_and_reopen_use_only_the_verified_revision(lane, monkeypatch):
+    from apps.live_control_server.services import native_graph_reads as native
+
+    commit(lane)
+    _, expected = query(lane)
+    advance(lane)
+    monkeypatch.setattr(native, 'resolve_managed_world_binding', lambda _: bound(lane))
+    original = lane.repo.get_revision
+    calls = []
+
+    def observe(space, rid):
+        calls.append((space, rid))
+        return original(space, rid)
+
+    monkeypatch.setattr(lane.repo, 'get_revision', observe)
+    pin = expected.authority.revision_id
+    _, prepared = query(lane, revision_id=pin)
+    assert prepared == expected
+    assert calls == [(lane.world.world_id, pin)]
+    calls.clear()
+    reopened = native.reopen_context(expected, GM)
+    assert reopened.query == expected
+    assert reopened.pinned[1].revision_id == pin
+    assert calls == [(lane.world.world_id, pin)]
+
+
+@pytest.mark.parametrize('mismatch', ['space', 'parsed', 'profile', 'epoch'])
+def test_reopened_context_rejects_mismatched_read_authority(lane, monkeypatch, mismatch):
+    from apps.live_control_server.services import native_graph_reads as native
+
+    commit(lane)
+    ctx, saved = query(lane)
+    monkeypatch.setattr(native, 'resolve_managed_world_binding', lambda _: bound(lane))
+    access = ctx.pinned[1]
+    if mismatch == 'space':
+        access = replace(access, space_id='other')
+    elif mismatch == 'parsed':
+        identity = replace(access.parsed.identity, revision_id='other')
+        access = replace(access, parsed=replace(access.parsed, identity=identity))
+    else:
+        authority = saved.authority
+        changes = ({'acquisition_epoch': authority.acquisition_epoch + 1} if mismatch == 'epoch' else
+            {'profile_ref': authority.profile_ref.model_copy(update={'descriptor_sha256': 'a' * 64})})
+        saved = saved.model_copy(update={'authority': authority.model_copy(update=changes)})
+    monkeypatch.setattr(native.statements, '_context', lambda *a, **kw: (
+        ctx.pinned[0], access, *ctx.pinned[2:]))
+    with pytest.raises(ValueError, match='pinned revision|authority changed'):
+        native.reopen_context(saved, GM)

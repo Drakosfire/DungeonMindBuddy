@@ -1566,7 +1566,8 @@ PlanGraphResolver = Callable[
 class AgentTurnExecutionPersistencePort(Protocol):
     """Narrow SERVER-facing APP-STATE seam for guarded Graph execution."""
 
-    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False, prose_retry_id=None): ...
+    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False,
+                            prose_retry_id=None, statement_authorizer=None): ...
 
     def accept_turn(self, submission: TurnSubmission, *, build_retry_capability: BuildWriteCapability | None = None) -> Turn: ...
 
@@ -2182,7 +2183,8 @@ class _PolicyExecutionAdapter:
             if self.native_corpus_context is not None:
                 return self.native_corpus_context.access
             if self.native_query_context is not None:
-                return self.native_query_context.pinned[1]
+                discovery = getattr(self.native_query_context, "discovery_access", None)
+                return discovery if discovery is not None else self.native_query_context.pinned[1]
             return None
 
         budget = NativeRecapTransferBudget(recap_access)
@@ -2249,6 +2251,7 @@ class _PolicyExecutionAdapter:
         self.native_corpus_context = native_corpus_context
         self.native_source_authority = native_source_authority
         self.native_principal = native_principal
+        self._statement_dialogue = {}
         self.native_query_context, self.native_query = native_query_context, native_query
         self.pending_build_source_observation = pending_build_source_observation
         self.pending_build_conversation_observation = pending_build_conversation_observation
@@ -3787,7 +3790,24 @@ class _PolicyExecutionAdapter:
             "response_received": "response_received", "outcome_unknown": "outcome_unknown"}.get(event.outcome)
         return transition is not None and self.record_lifecycle({"transition": transition, "statusCode": event.http_status})
 
+    def authorize_statement_dialogue(self, frames):
+        from .native_statement_delivery import visible_answers
+
+        allowed = visible_answers(self.world_id, self.native_principal, frames)
+        # Keep only source keys for exchanges actually admitted to this turn.
+        # A later projection must not forget an earlier admitted exchange.
+        self._statement_dialogue.update({key: frames[key] for key in allowed})
+        return allowed
+
     def record_lifecycle(self, lifecycle: Mapping[str, Any], *, opening_authorization=None) -> bool:
+        frames = getattr(self, "_statement_dialogue", None)
+        if frames and lifecycle.get("transition") == "sdk_entered":
+            from .native_statement_delivery import visible_answers
+
+            if visible_answers(self.world_id, self.native_principal, frames) != frames.keys():
+                # Refuse the send. The ordinary known_not_sent acknowledgement
+                # still goes through the durable lifecycle below.
+                return False
         scope = (observe_claim_lock_waits(self.trace, "sdk_entry_claim_lock_wait")
                  if lifecycle.get("transition") == "sdk_entered" else nullcontext())
         with scope:
@@ -6338,10 +6358,11 @@ def _completed_turn_replay(
     turn: Turn | MixedCompletedTurnV1,
     trace_builder: AgentTurnTraceBuilder | None = None,
     native_model_calls=None,
+    native_principal=None,
     graph_model_calls=None,
     graph_tool=None,
 ) -> AgentTurnResponse:
-    """Project a completed durable receipt without loading runtime/current state."""
+    """Project the saved result without redispatch. Recheck access to source text."""
     mixed = isinstance(turn, MixedCompletedTurnV1)
     if mixed:
         try:
@@ -6363,6 +6384,15 @@ def _completed_turn_replay(
     stored_context = (turn.base_projection.turn if turn.base_projection.kind=='approved' else
         turn.base_projection if turn.base_projection.kind=='unclaimed' else None) if mixed else turn
     stored_receipt = getattr(stored_context,'graph_context_receipt',None)
+    from application_state.agent_conversation.native_statement_input import NativeStatementContextReceiptV1
+    if isinstance(stored_receipt, NativeStatementContextReceiptV1):
+        from .native_statement_delivery import can_deliver
+
+        if not can_deliver(stored_context, native_principal):
+            raise AgentTurnServiceError(
+                "Saved answer sources are unavailable.", code="native_statement_context_unavailable",
+                status_code=409, provider_dispatched=native_model_calls is not None,
+            )
     shared_native = type(stored_receipt) is _app_state_graph_execution_types().SurfaceNativeContextReceiptV1
     from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1
     pending_build = type(stored_receipt) is BuildPendingContextReceiptV1
@@ -6623,7 +6653,6 @@ def _completed_turn_replay(
         )
         if references:
             response.answer.saved_statblocks = references
-    from application_state.agent_conversation.native_statement_input import NativeStatementContextReceiptV1
     if not mixed and isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1):
         from apps.live_control_server.models.agent_turn import AgentNativeStatementTurnResponseV1
         return AgentNativeStatementTurnResponseV1.model_validate({
@@ -8037,7 +8066,7 @@ def execute_agent_turn(
                     durable_turn = recovered
             if durable_turn is not None and durable_turn.status == "completed":
                 return _completed_turn_replay(
-                    request, owner=owner, turn=durable_turn, trace_builder=trace
+                    request, owner=owner, turn=durable_turn, trace_builder=trace, native_principal=native_principal
                 )
             if (durable_turn is not None and durable_turn.provenance.direct_graph_write
                     and graph_command is None and recovery is None):
@@ -8628,7 +8657,7 @@ def execute_agent_turn(
             request, world_id=canonical_world_id, principal=native_principal, durable_turn=durable_turn,
             authorize_world=authorize_build_world, trace=trace)
         from .build_pending_source import PendingBuildSourcePreparation
-        from .plan_source_turn import prepare as prepare_pending_source
+        from .plan_source_turn import prepare as prepare_pending_source, prepare_retained_sources
         def resolve_pending_query(turn, source_context):
             if not callable(native_graph_query_resolver):
                 raise AgentTurnServiceError('The pending Graph query owner is unavailable.',
@@ -8637,6 +8666,7 @@ def execute_agent_turn(
         pending_build_source_preparation = PendingBuildSourcePreparation(
             world_id=canonical_world_id, principal=native_principal, app_access=pending_build_access,
             prepare_source=prepare_pending_source, resolve_query=resolve_pending_query,
+            reopen_source=prepare_retained_sources,
             allow_selective=(durable_turn is None and request.retry_of is None
                 and request.build_authored_references is None and request.graph_selection is None
                 and request.selected_knowledge is None))
@@ -8654,7 +8684,9 @@ def execute_agent_turn(
         native_query = effective_native_query(receipt, durable_turn.graph_context_execution)
         graph_result = {"status": "not_requested", "selection_found": None}
     elif native_surface_sources:
-        from .plan_source_turn import prepare, prepare_selective_query, prepare_source_and_graph
+        from .plan_source_turn import (
+            prepare_retained_sources, prepare_selective_query, prepare_source_and_graph, prepare_turn_sources,
+        )
         if native_principal is None or native_principal.role != "gm":
             raise AgentTurnServiceError("Plan source inspection requires GM authority.",
                 code="native_source_access_denied", status_code=403, provider_dispatched=False)
@@ -8719,6 +8751,7 @@ def execute_agent_turn(
                             else getattr(request.graph_request, "revision_pin", None))
                 prepared = prepare_source_and_graph(
                     canonical_world_id, native_principal, revision_id=revision,
+                    prepare_source=prepare_retained_sources if retained_authority is not None else None,
                     resolve_query=(None if retained_authority is not None or source_only
                         else lambda source: native_graph_query_resolver(request, owner, work, frozen, source)),
                     phase=trace.phase, allow_selective=durable_turn is None and request.retry_of is None,
@@ -8734,8 +8767,9 @@ def execute_agent_turn(
 
         elif selective_plan is None:
             with trace.phase("plan_native_source_authority"):
-                native_corpus_context, native_source_authority = prepare(
+                native_corpus_context, native_source_authority = prepare_turn_sources(
                     canonical_world_id, native_principal, revision_id=source_revision,
+                    resumed_plan=durable_turn.graph_context_execution if resumes_plan else None,
                 )
         else:
             native_corpus_context, native_source_authority, native_query_context, native_query = selective_plan
@@ -9323,7 +9357,9 @@ def execute_agent_turn(
                 with trace.measure_app_storage("turn_opening_conversation_history"):
                     if adapter.bootstrap is None and type(conversation_service) is AgentConversationService:
                         history, adapter.revision_objective, adapter.prior_graph_save_sha256 = (
-                            conversation_service.opening_context(canonical_world_id, conversation_id, **page)
+                            conversation_service.opening_context(
+                                canonical_world_id, conversation_id, statement_authorizer=adapter.authorize_statement_dialogue, **page,
+                            )
                         )
                     else:
                         # Retained graph navigation needs the complete validated turns.
@@ -9333,7 +9369,8 @@ def execute_agent_turn(
                         previous_turns = conversation_service.list_turns(
                             canonical_world_id, conversation_id, opening=True, **page)
                         history, adapter.revision_objective = opening_dialogue(
-                            previous_turns, world_id=canonical_world_id, conversation_id=conversation_id)
+                            previous_turns, world_id=canonical_world_id, conversation_id=conversation_id,
+                            statement_authorizer=adapter.authorize_statement_dialogue)
                         previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
                         adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
                 if discussion_retry:

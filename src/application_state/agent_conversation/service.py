@@ -2054,20 +2054,34 @@ class AgentConversationService:
         )
         return turns
 
-    def opening_context(self, world_id: str, conversation_id: UUID, *, before_sequence=None):
+    def opening_context(self, world_id: str, conversation_id: UUID, *, before_sequence=None, statement_authorizer=None):
+        from .dialogue_projection import dialogue_messages
+        from .statement_access import DialogueAccess
         from .offer_lineage import WORLD_HISTORY_LIMIT
         world_id = _world_id(world_id)
         _validate_turn_page(WORLD_HISTORY_LIMIT, before_sequence)
+        access = DialogueAccess()
         with self._transaction(check_schema=True) as conn:
-            return repo.opening_context(conn, world_id, conversation_id, before_sequence=before_sequence)
+            pairs, objective, prior = repo.opening_pairs(
+                conn, world_id, conversation_id, before_sequence=before_sequence, access=access,
+            )
+        return list(dialogue_messages(access.visible_pairs(pairs, statement_authorizer))), objective, prior
 
-    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False, prose_retry_id=None):
+    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False,
+                            prose_retry_id=None, statement_authorizer=None):
         """Six recent slots plus cited answers for visible offers."""
+        from .statement_access import DialogueAccess
+
+        access = DialogueAccess()
         world_id = _world_id(world_id)
         with self._transaction(check_schema=True) as conn:
             if repo.get_conversation(conn, world_id, conversation_id) is None:
                 raise ApplicationStateNotFoundError("conversation not found in verified World")
-            return repo.list_build_dialogue(conn, world_id, conversation_id, with_objective=with_objective, prose_retry_id=prose_retry_id)
+            result = repo.list_build_dialogue(conn, world_id, conversation_id, with_objective=with_objective,
+                                              prose_retry_id=prose_retry_id, access=access)
+        if with_objective:
+            return access.visible_pairs(result[0], statement_authorizer), result[1]
+        return access.visible_pairs(result, statement_authorizer)
 
     def list_turn_page(
         self,

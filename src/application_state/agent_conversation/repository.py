@@ -1585,10 +1585,10 @@ def list_turn_page(
     ], more
 
 
-def opening_context(conn, world_id, conversation_id, *, before_sequence):
+def opening_pairs(conn, world_id, conversation_id, *, before_sequence, access):
     """Project inside the repository. No mutable cached turn may escape."""
     from copy import deepcopy
-    from .dialogue_projection import opening_dialogue
+    from .dialogue_projection import opening_pairs as project_pairs
     from .native_plan_opening import prior_graph_save
     from .offer_lineage import WORLD_HISTORY_LIMIT
 
@@ -1611,9 +1611,9 @@ def opening_context(conn, world_id, conversation_id, *, before_sequence):
     if not batches and get_conversation(conn, world_id, conversation_id) is None:
         raise ApplicationStateNotFoundError("conversation not found in verified World")
     turns = [turn for batch in reversed(batches) for turn in batch]
-    dialogue, objective = opening_dialogue(turns, world_id=world_id, conversation_id=conversation_id,
-                                           complete_history=True)
-    # Dialogue contains fresh role/content dicts. An objective can reference
+    dialogue, objective = project_pairs(turns, world_id=world_id, conversation_id=conversation_id,
+                                        complete_history=True, access=access)
+    # Pairs contain fresh dictionaries. An objective can reference
     # retained execution evidence, so detach it before giving it to the caller.
     return dialogue, deepcopy(objective), prior_graph_save(turns)
 
@@ -1701,13 +1701,15 @@ _build_dialogue_cache: OrderedDict[bytes, bytes] = OrderedDict()
 _build_dialogue_lock = Lock()
 
 
-def _build_dialogue_item(turn):
+def _build_dialogue_item(turn, *, access=None):
     from .dialogue_projection import completed_pair
     from .native_statement_input import digest
 
     result = completed_pair(turn)
     if result is None:
         return None
+    if access is not None:
+        access.collect(turn)
     envelope = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
     result.update(turn_id=str(envelope.turn_id),
         user_sha256=sha256(result["user"].encode()).hexdigest(),
@@ -1717,14 +1719,16 @@ def _build_dialogue_item(turn):
     return result
 
 
-def _cached_build_dialogue_item(conn, row, references, proposals):
+def _cached_build_dialogue_item(conn, row, references, proposals, *, access):
     completion = row["completion"]
     execution = row["graph_context_execution"]
     cacheable = (row["answer_composition_kind"] == "base" and row["status"] == "completed"
                  and isinstance(completion, dict) and completion.get("schema") == "dmb_surface_native_completion_v1"
                  and isinstance(execution, dict) and execution.get("schema") == "dmb_surface_native_execution_v1")
     if not cacheable:
-        return _build_dialogue_item(_turn_from_row(conn, row, references=references, proposal_payloads=proposals))
+        return _build_dialogue_item(
+            _turn_from_row(conn, row, references=references, proposal_payloads=proposals), access=access,
+        )
     # The underlying codec is pure for this completion family. Include every
     # input, including Rules summary and the fresh typed provenance witnesses.
     key = sha256(to_json((row, references), inf_nan_mode="constants")).digest()
@@ -1749,7 +1753,8 @@ def _cached_build_dialogue_item(conn, row, references, proposals):
     return item
 
 
-def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None, with_objective=False, prose_retry_id=None):
+def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None,
+                        with_objective=False, prose_retry_id=None, access=None):
     from .dialogue_projection import project_opening
     from .offer_lineage import BUILD_HISTORY_LIMIT
     rows, references, proposals, _ = _turn_page_inputs(
@@ -1762,13 +1767,14 @@ def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_se
         turns = [_turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals)
                  for row in rows]
         result = project_opening(turns, world_id=world_id, conversation_id=conversation_id,
-                                 limit=BUILD_HISTORY_LIMIT, project=_build_dialogue_item, objectives=with_objective)
+                                 limit=BUILD_HISTORY_LIMIT, project=lambda turn: _build_dialogue_item(turn, access=access),
+                                 objectives=with_objective)
         if with_objective and prose_retry_id:
             from .revision_objective import retry_offer
             return result[0], retry_offer(turns, prose_retry_id, world_id=world_id, conversation_id=conversation_id)
         return result
     pairs = [item for row in rows if (item := _cached_build_dialogue_item(
-        conn, row, references[row["turn_id"]], proposals,
+        conn, row, references[row["turn_id"]], proposals, access=access,
     )) is not None]
     return (pairs, None) if with_objective else pairs
 

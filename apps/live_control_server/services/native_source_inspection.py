@@ -7,6 +7,7 @@ from dungeonmind.application.vnext import (
 )
 from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
     authored_recap_choices,
+    check_record_source_release,
     prepare_native_source_context,
     turn_parsed_revision_cache,
     turn_source_repository,
@@ -51,6 +52,7 @@ def _pinned(scope, principal):
 def _response(context, pin, **payload):
     if context.resolve_identity(pin.managed_world_id) != context.binding:
         raise SourceInspectionUnavailable("native_source_inspection_binding_changed")
+    check_record_source_release(context)
     return {"scope": pin.model_dump(mode="json"), **payload}
 
 

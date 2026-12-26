@@ -13,14 +13,26 @@ from time import perf_counter
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from fastapi.encoders import jsonable_encoder
 from pydantic_core import to_jsonable_python
+from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.provenance import validate_provenance_snapshot_integrity
 from dungeonmind.contracts.vnext.domain import Assertion
 
 from dungeonmind.application.vnext import (
+    list_admitted_native_text_sources,
     open_native_graph_overview_context,
     open_native_text_source_access_context,
 )
 from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+from dungeonmind.infrastructure.postgres.record_admission import (
+    RecordAdmissionSelection,
+    read_record_admission_if_active,
+)
+from dungeonmind.infrastructure.postgres.record_allocation import (
+    RecordAllocationSelection,
+    read_record_allocation_if_active,
+)
+from dungeonmind.infrastructure.postgres.record_lineage import read_retained_record_lineage_if_active
+from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
 from apps.live_control_server import config
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
@@ -68,8 +80,21 @@ class SourceVerificationProofPool:
 source_verification_caches = SourceVerificationProofPool()
 
 
+def record_database() -> PostgresDatabase:
+    """Database for authorized record commands. Inspections use read_repository."""
+    return PostgresDatabase(config.world_graph_authority_database_url())
+
+
+class _GraphRepository(PostgresNativeSourceEvidenceRepository):
+    """Use this repository's own connection settings for descriptor checks."""
+
+    def __init__(self, database, **kwargs):
+        super().__init__(database, **kwargs)
+        self.record_database = database
+
+
 def repository(*, verification_cache=None):
-    return PostgresNativeSourceEvidenceRepository(
+    return _GraphRepository(
         PostgresDatabase(config.world_graph_authority_database_url()),
         verification_cache=verification_cache,
         source_read_projection=project_current_document_sources,
@@ -108,12 +133,181 @@ def withdraw_support(source, *, expected_head, authorize):
 
 
 def descriptors(repo, space_id, revision_id):
-    snapshot = repo.get_revision(space_id, revision_id)
-    if snapshot is None:
-        raise ValueError("Selected native World revision is missing")
+    # Hosts authorize the selection. Never bypass a wrapper's get_revision
+    # policy or substitute the current head for an older prepared change.
+    revision = None
+    if type(repo) in (_GraphRepository, GraphReadRepository):
+        try:
+            revision = read_retained_record_metadata_if_active(
+                repo.record_database,
+                space_id=space_id,
+                revision_id=revision_id,
+                authorize=lambda _conn, space, pin: space == space_id and pin == revision_id,
+            )
+        except KnowledgeReadContextIntegrityError as exc:
+            raise ValueError("Selected native World revision is missing") from exc
+        if revision is not None and (
+            revision.space_id != space_id or revision.revision_id != revision_id
+        ):
+            raise ValueError("Selected native World revision does not match")
+    if revision is None:
+        snapshot = repo.get_revision(space_id, revision_id)
+        if snapshot is None:
+            raise ValueError("Selected native World revision is missing")
+        revision = snapshot.revision
     return resolve_dungeonbuddy_descriptors(
-        domain_ref=snapshot.revision.domain_contract_ref,
-        profile_ref=snapshot.revision.semantic_profile_ref,
+        domain_ref=revision.domain_contract_ref,
+        profile_ref=revision.semantic_profile_ref,
+    )
+
+
+def proposal_admission(repo, access, admission_id, opened):
+    """Verify provenance of admitted text without granting access to sibling spans."""
+    if opened.status != "available":
+        raise ValueError("Proposal source unavailable")
+    space = access.space_id
+    receipt = None
+    if type(repo) in (_GraphRepository, GraphReadRepository):
+        pin = RecordAdmissionSelection(
+            space_id=space,
+            revision_id=access.revision_id,
+            source_epoch=access.source_view.epoch,
+            admission_id=admission_id,
+            evidence_ref_id=opened.evidence_ref_id,
+            source_artifact_id=opened.source_artifact_id,
+            source_revision_id=opened.source_revision_id,
+            body_sha256=opened.body_sha256,
+        )
+        receipt = read_record_admission_if_active(
+            repo.record_database,
+            selection=pin,
+            authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
+        )
+    if receipt is None:
+        receipt = repo.get_native_source_admission_receipt(space, admission_id)
+        if receipt is None or (
+            receipt.space_id != space or receipt.admission_id != admission_id
+            or repo.get_publication_receipt(space, admission_id) != receipt.publication_receipt
+        ):
+            raise ValueError("Proposal source admission unavailable")
+    if (
+        receipt.publication_receipt.space_id != space
+        or receipt.publication_receipt.publication_id != admission_id
+        or receipt.source_authority_epoch > access.source_view.epoch
+        or receipt.source_artifact_id != opened.source_artifact_id
+        or receipt.source_revision_id != opened.source_revision_id
+        or receipt.origin is None
+        or not any(b.evidence_ref_id == opened.evidence_ref_id for b in receipt.bindings)
+    ):
+        raise ValueError("Proposal admission differs from admitted text")
+    return receipt
+
+
+def statement_admission(repo, space, access, proof, digest, *, converted_access=None):
+    """Verify a stored statement's source before opening its exact clause."""
+    if type(repo) not in (_GraphRepository, GraphReadRepository):
+        return None
+    extended = set(proof) == {"source_evidence_extension_id", "evidence_ref_id"}
+    if extended:
+        if converted_access is None and read_retained_record_metadata_if_active(
+            repo.record_database, space_id=space, revision_id=access.revision_id,
+            authorize=lambda _, world, revision: world == access.space_id and revision == access.revision_id,
+        ) is None:
+            return None
+    elif set(proof) != {"source_admission_id", "evidence_ref_id"}:
+        return None
+    key = proof["evidence_ref_id"]
+    catalog = list_admitted_native_text_sources(access, evidence_ref_ids=(key,))
+    if (
+        not catalog.complete or len(catalog.sources) != 1
+        or catalog.space_id != space or access.space_id != space
+        or catalog.revision_id != access.revision_id
+        or catalog.source_authority_epoch != access.source_view.epoch
+    ):
+        raise ValueError("Statement evidence unavailable")
+    source, = catalog.sources
+    if source.evidence_ref_ids != (key,) or source.source_revision.content_sha256 != digest:
+        raise ValueError("Statement source identity changed")
+    identity = dict(
+        space_id=space, revision_id=access.revision_id, source_epoch=access.source_view.epoch,
+        evidence_ref_id=key, source_artifact_id=source.source_artifact.source_artifact_id,
+        source_revision_id=source.source_revision.source_revision_id, body_sha256=digest,
+    )
+    if extended:
+        from dungeonmind.infrastructure.postgres.record_extension_passage import (
+            RecordExtensionLookup, read_record_extension_passage,
+        )
+
+        pin = RecordExtensionLookup(**identity, extension_id=proof["source_evidence_extension_id"])
+        passage = read_record_extension_passage(
+            repo.record_database, selection=pin,
+            authorize=lambda _, selected: selected == pin and (converted_access is None or converted_access()),
+        )
+        if (
+            passage.extension is None or passage.extension.extension_id != pin.extension_id
+            or passage.receipt.origin is None or passage.receipt.origin != source.origin
+            or passage.receipt.publication_receipt.space_id != space
+            or passage.receipt.publication_receipt.publication_id != passage.extension.original_admission_id
+            or passage.receipt.source_artifact_id != pin.source_artifact_id
+            or passage.receipt.source_revision_id != pin.source_revision_id
+        ):
+            raise ValueError("Statement extension differs from admitted source")
+        return passage
+    pin = RecordAdmissionSelection(**identity, admission_id=proof["source_admission_id"])
+    receipt = read_record_admission_if_active(
+        repo.record_database, selection=pin,
+        authorize=lambda _conn, selected: type(selected.source_epoch) is int and selected == pin,
+    )
+    converted = None
+    if receipt is None:
+        if converted_access is None:
+            return None
+        from dungeonmind.infrastructure.postgres.record_converted_passage import read_converted_passage
+
+        converted = read_converted_passage(
+            repo.record_database, selection=pin,
+            authorize=lambda _, selected: converted_access() and selected == pin,
+        )
+        receipt = converted.receipt
+    if (
+        receipt.publication_receipt.space_id != space
+        or receipt.publication_receipt.publication_id != pin.admission_id
+        or receipt.source_authority_epoch > pin.source_epoch
+        or receipt.source_artifact_id != pin.source_artifact_id
+        or receipt.source_revision_id != pin.source_revision_id
+        or receipt.origin is None or receipt.origin != source.origin
+    ):
+        raise ValueError("Statement record source differs from selected evidence")
+    return converted or receipt
+
+
+def statement_publication(repo, space_id, revision_id, publication_id, entity_id):
+    """Restrict the original allocation to the admitted statement and selected revision."""
+    if type(repo) not in (_GraphRepository, GraphReadRepository):
+        return None
+    pin = RecordAllocationSelection(space_id, revision_id, publication_id, "statement", entity_id)
+    found = read_record_allocation_if_active(
+        repo.record_database, selection=pin, authorize=lambda _conn, selected: selected == pin,
+    )
+    if found is None:
+        return None
+    if found.publication is None:
+        raise ValueError("Missing original statement publication")
+    return found.publication
+
+
+def retained_lineage(repo, space_id, revision_id, ancestor_id):
+    """Read only links between the host's authorized selection and original publication."""
+    if type(repo) not in (_GraphRepository, GraphReadRepository):
+        return None
+    return read_retained_record_lineage_if_active(
+        repo.record_database,
+        space_id=space_id,
+        revision_id=revision_id,
+        ancestor_revision_id=ancestor_id,
+        authorize=lambda _conn, space, tip, root: (
+            (space, tip, root) == (space_id, revision_id, ancestor_id)
+        ),
     )
 
 
@@ -173,13 +367,17 @@ class _TimedReadDatabase(PostgresDatabase):
             self._measure("core_db_connect", perf_counter() - start)
 
 
+class GraphReadRepository(_GraphRepository):
+    """Keep bounded Graph lookups on the same read-only connection configuration."""
+
+
 def read_repository(*, verification_cache=None, measure=None):
     """Every inspection connection is read-only, including Core source reads."""
     dsn = config.world_graph_authority_database_url()
     options = conninfo_to_dict(dsn).get("options", "")
     read_dsn = make_conninfo(dsn, options=(options + " -c default_transaction_read_only=on").strip())
     database = PostgresDatabase(read_dsn) if measure is None else _TimedReadDatabase(read_dsn, measure)
-    return PostgresNativeSourceEvidenceRepository(
+    return GraphReadRepository(
         database,
         verification_cache=verification_cache,
         source_read_projection=project_current_document_sources,

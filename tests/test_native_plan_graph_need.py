@@ -1435,10 +1435,11 @@ def test_sdk_selected_graph_settles_once_or_retains_uncertainty(source_adapter, 
         assert a.fence.turn.graph_context_execution.events[-1].kind == 'native_plan_graph_query_settled_v1'
         from apps.live_control_server.services import native_graph_reads
         reopen_calls = []
-        def reopen(saved, _principal):
+        def reopen(saved, _principal, source):
+            assert source is getattr(a, "native_corpus_context", None)
             reopen_calls.append(saved)
             return SimpleNamespace(query=saved)
-        monkeypatch.setattr(native_graph_reads, 'reopen_context', reopen)
+        monkeypatch.setattr(native_graph_reads, 'reopen_settled_context', reopen)
         settle_graph_need(a, observed, prepare_graph=acquire)
         assert reopen_calls == [query]
     assert calls == ([] if graph_fails == 'started' else ['entered'])

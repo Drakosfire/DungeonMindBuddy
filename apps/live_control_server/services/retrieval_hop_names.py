@@ -44,8 +44,15 @@ def read_retrieval_hop_names(context, node_ids):
     require_guest_read_access(context.principal, world)
     if context.resolve_binding(world) != context.binding:
         return {}
-    read = context.pinned[0]
-    if isinstance(read, KnowledgeReadContext):
+    from dungeonmind.infrastructure.postgres.record_head import RecordHead
+
+    record = isinstance(context.pinned, RecordHead)
+    read = None if record else context.pinned[0]
+    if record:
+        from .record_graph_discovery import hop_rows
+
+        rows = hop_rows(context, node_ids)
+    elif isinstance(read, KnowledgeReadContext):
         # Keep provenance memo state independent of the answer worker.
         pinned = KnowledgeReadContext(
             parsed=read.parsed, request=read.request, domain_contract=read.domain_contract,

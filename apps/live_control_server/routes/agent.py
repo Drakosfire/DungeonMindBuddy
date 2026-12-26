@@ -1513,7 +1513,14 @@ def get_world_conversation_history(
         ) from exc
     pointer, conversation, turns, delivery = snapshot
     with measure("history_projection"):
-        response = _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation, delivery)
+        from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+
+        response = _project_conversation_history(
+            service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation, delivery,
+            statement_principal=lambda: conversation_graph_principal(
+                request, verified_world_id, authorize_local=enforce_native_graph_gm,
+            ),
+        )
     if timing is not None:
         timing.rows = len(response.turns)
         timing.mark("handler_return")
@@ -1536,7 +1543,8 @@ def _read_conversation_history_snapshot(service, verified_world_id, limit, befor
     )
 
 
-def _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation, delivery):
+def _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit,
+                                  include_turn_correlation, delivery, *, statement_principal=None):
     if conversation is None:
         absent_model = (
             AgentConversationHistoryResponseV3
@@ -1570,8 +1578,11 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
         for turn in turns
     )
     from apps.live_control_server.models.agent_turn import AgentConversationHistoryNativeStatementTurnV1
-    contains_native_statement = any(not isinstance(turn, MixedCompletedTurnV1)
-        and isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1) for turn in turns)
+    statement_receipts = [
+        turn.graph_context_receipt for turn in turns if not isinstance(turn, MixedCompletedTurnV1)
+        and isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1)
+    ]
+    contains_native_statement = bool(statement_receipts)
     contains_plan_context = any(
         not isinstance(turn, MixedCompletedTurnV1)
         and turn.graph_context_receipt is not None
@@ -1613,6 +1624,12 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
     from application_state.agent_conversation.conversation_variant_save import requested_approval
 
     from application_state.agent_conversation.types import LoreSaveReviewReference
+
+    visible = set()
+    if statement_receipts and statement_principal is not None:
+        from apps.live_control_server.services.native_statement_delivery import visible_receipts
+
+        visible = visible_receipts(verified_world_id, statement_principal(), statement_receipts)
 
     history_turns = []
     for turn in turns:
@@ -1664,6 +1681,15 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
                 )
             values["idempotency_key"] = persisted_key
         if isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1):
+            if turn.graph_context_receipt.context_receipt_sha256 not in visible:
+                # Preserve identity and pagination without exposing the saved
+                # answer or its nested source text. Leave the durable turn intact.
+                values["assistant_text"] = (
+                    "This answer is unavailable because its sources could not be verified."
+                    if values["lifecycle_status"] == "completed" else None
+                )
+                history_turns.append(AgentConversationHistoryTurnV3(**values))
+                continue
             history_turns.append(AgentConversationHistoryNativeStatementTurnV1(**values,
                 native_statement_context={"receipt": turn.graph_context_receipt,
                     "completion": turn.completion, "delivery_replay": True}))
@@ -2810,12 +2836,28 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
 
             world = body.owner_scope.world_id
             require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
+            from apps.live_control_server.services.native_statement_delivery import visible_answers
+
+            verified = set()
+
+            def authorize(frames):
+                verified.update(visible_answers(world, principal, frames))
+                return verified
+
             saved = library.read_saved_outcome(
                 world, world_turn_key(world, body.turn_id),
                 expected_conversation_id=result.conversation.conversation_id,
+                statement_authorizer=authorize,
             )
             if saved is None:
                 raise HTTPException(503, detail="Saved outcome unavailable; check the original turn")
+            # A withdrawal during the second read also invalidates the first
+            # projection, including its native receipt and answer text.
+            if "native_statement_context" in payload and saved["turn_id"] not in verified:
+                raise HTTPException(409, detail={
+                    "code": "native_statement_context_unavailable",
+                    "message": "Saved answer sources are unavailable.",
+                })
             payload["saved_turn"] = saved
         returned = True
         return payload

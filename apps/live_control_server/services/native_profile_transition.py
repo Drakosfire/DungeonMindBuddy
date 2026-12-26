@@ -11,6 +11,7 @@ from dungeonmind.application.vnext.errors import (
     KnowledgePublicationIdempotencyConflictError,
 )
 from dungeonmind.application.vnext.profile_transition import (
+    read_profile_parent,
     transition_knowledge_semantic_profile,
 )
 from dungeonmind.application.vnext.publication import get_publication_receipt
@@ -116,11 +117,9 @@ def _descriptors(request):
     return domain, current, target
 
 
-def _parent(repo, request):
-    parent = repo.get_revision(request.space_id, request.expected_parent_revision_id)
+def _parent(parent, request):
     if parent is None:
         raise PersistenceIntegrityError("profile transition original parent missing")
-    verify_stored_revision(parent)
     revision = parent.revision
     if (
         revision.space_id != request.space_id
@@ -137,7 +136,7 @@ def _parent(repo, request):
 
 def _expected(repo, plan):
     request = plan.request
-    parent = _parent(repo, request)
+    parent = _parent(read_profile_parent(repo, request.space_id, request.expected_parent_revision_id), request)
     if (
         parent.graph_payload_sha256 != plan.parent_payload_sha256
         or parent.revision.migration_origin_ref != plan.migration_origin_ref
@@ -145,6 +144,10 @@ def _expected(repo, plan):
         raise PersistenceIntegrityError(
             "profile transition original payload or origin mismatch"
         )
+    return _command(request, parent)
+
+
+def _command(request, parent):
     return PublishKnowledgeRevisionCommand(
         space_id=request.space_id,
         parent_revision_id=request.expected_parent_revision_id,
@@ -201,12 +204,11 @@ def prepare(body, principal):
         head.head_revision_id == body.expected_parent_revision_id,
         "profile_transition_parent_stale",
     )
-    stored = repo.get_revision(
-        body.expected_native_world_id, body.expected_parent_revision_id
+    stored = read_profile_parent(
+        repo, body.expected_native_world_id, body.expected_parent_revision_id
     )
     if stored is None:
         raise PersistenceIntegrityError("profile transition selected revision missing")
-    verify_stored_revision(stored)
     domain, target, domain_ref, target_ref = _refs()
     now = datetime.now(UTC)
     request = KnowledgeProfileTransitionV1(
@@ -219,9 +221,9 @@ def prepare(body, principal):
         created_at=now,
     )
     _descriptors(request)
-    _parent(repo, request)
+    _parent(stored, request)
     parsed = build_parsed_knowledge_revision(
-        stored.revision,
+        revision_from_command(_command(request, stored)),
         decoded_content=decode_native_graph_payload(stored.graph_payload, graph_schema=stored.revision.graph_schema),
     )
     _require(
@@ -299,7 +301,7 @@ def confirm(body, principal):
         head is not None
         and head.head_revision_id != plan.request.expected_parent_revision_id
     ):
-        stored = repo.get_revision(plan.native_world_id, head.head_revision_id)
+        stored = read_profile_parent(repo, plan.native_world_id, head.head_revision_id)
         if (
             stored is not None
             and stored.revision.semantic_profile_ref == plan.request.to_profile_ref
@@ -308,6 +310,14 @@ def confirm(body, principal):
                 "profile_transition_already_adopted_without_receipt"
             )
         raise TransitionRefused("profile_transition_parent_stale")
+
+    from apps.live_control_server.integrations.dungeonmind import record_document_source as records
+
+    writer = repo
+    if records.metadata(repo, plan.native_world_id, plan.request.expected_parent_revision_id) is not None:
+        from dungeonmind.infrastructure.postgres.record_profile import PostgresRecordProfileRepository
+
+        writer = PostgresRecordProfileRepository(records._database(repo))
 
     class GuardedRepository:
         denied = None
@@ -328,7 +338,7 @@ def confirm(body, principal):
             except Exception as exc:
                 self.denied = exc
                 raise
-            return repo.publish_publication(request, publication_id)
+            return writer.publish_publication(request, publication_id)
 
     guarded = GuardedRepository()
     try:

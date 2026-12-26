@@ -67,7 +67,7 @@ def resolve_reviewed_passage(root: Path, request: DocumentRelationshipRequest):
     }
 
 
-def _validate_relationship_review(root: Path, request: DocumentRelationshipRequest, principal: NativeGraphPrincipal):
+def _validate_relationship_review(root: Path, request: DocumentRelationshipRequest, principal: NativeGraphPrincipal, *, selection=None):
     """Resolve one exact occurrence and deliberate identities, without publishing."""
     root = artifact_data_root(root)
 
@@ -82,11 +82,14 @@ def _validate_relationship_review(root: Path, request: DocumentRelationshipReque
             or not request.source.node_id and not request.target.node_id
             and request.source.label.casefold() == request.target.label.casefold()):
         refuse("Choose two different identities.")
-    graph = authoring_identities(
-        InspectionScope(managed_world_id=request.world_id, scope_mode="world"),
-        principal,
-    )
-    nodes = graph["identities"]
+    if selection is None:
+        nodes = authoring_identities(
+            InspectionScope(managed_world_id=request.world_id, scope_mode="world"),
+            principal,
+        )["identities"]
+    else:
+        from .record_document_relationship import identities
+        nodes = identities(*selection, request)
     for endpoint in (request.source, request.target):
         if endpoint.node_id:
             matches = [n for n in nodes if n["node_id"] == endpoint.node_id]
@@ -307,8 +310,10 @@ def seal_native_relationship_review(request, prepared, *, binding, principal, ex
     from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer
     from .graph_object_authoring_prepare import sign_publication_intent
 
-    encoded = {"change": registry_standing_consumer.encode_prepared(prepared),
-               "extension": extension.model_dump(mode="json")}
+    from ..integrations.worldkeeper.record_graph_review import encode_record_review
+    change = (encode_record_review(prepared, document=True) if prepared.record_parent is not None
+              else registry_standing_consumer.encode_prepared(prepared))
+    encoded = {"change": change, "extension": extension.model_dump(mode="json")}
     return {
         "prepared": encoded,
         "confirm_token": sign_publication_intent({
@@ -326,11 +331,11 @@ def _governed_extension(encoded, plan):
     from dungeonmind.contracts.vnext.native_source import (
         GovernedNativeSourceEvidenceExtensionV1, GovernedNativeSourceEvidenceExtensionV2,
     )
-    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
+    from dungeonmind.contracts.vnext.prospective import ProspectiveKnowledgeContributionV2
 
     model = GovernedNativeSourceEvidenceExtensionV1
     extension_payload = dict(encoded["extension"])
-    if encoded["change"]["schema"] == transport.AUDIENCE_CODEC:
+    if isinstance(plan.prospective_contribution, ProspectiveKnowledgeContributionV2):
         model = GovernedNativeSourceEvidenceExtensionV2
         extension_payload.pop("schema_version", None)
     return model.model_validate({
@@ -363,15 +368,26 @@ def confirm_native_relationship(root, request, encoded, token, principal, *, aut
             "The relationship confirmation differs from the saved review.",
             code="confirmation_invalid", status_code=409,
         )
-    prepared = transport.decode_prepared(encoded["change"])
+    from ..integrations.worldkeeper.record_graph_review import restore_document_review
+    from . import automatic_record_document as document
+    from . import record_document_relationship as records
+
+    packet = encoded["change"]
+    record = packet["schema"] not in (transport.CODEC, transport.AUDIENCE_CODEC)
+    prepared = restore_document_review(packet) if record else transport.decode_prepared(packet)
     space = bound["native_world_id"]
     operation_id = prepared.dungeonmind_publication_id
     repository = native.repository()
-    if repository.get_publication_receipt(space, operation_id) is None:
+    if prepared.space_id != space:
+        raise ValueError("Relationship review belongs to another World")
+
+    def first_save():
         decode_publication_intent(token)
-        resolve_reviewed_passage(root, request)
-        context, access = native.access_context(repository, space)
-        transport.verify_prepared_parent(prepared, context)
+        resolve_reviewed_passage(artifact_data_root(root), request)
+        if not record:
+            context, _ = native.access_context(repository, space)
+            transport.verify_prepared_parent(prepared, context)
+
     plan = compile_prepared_change_to_dungeonmind(prepared)
     extension = _governed_extension(encoded, plan)
     if authorize_world is not None:
@@ -381,11 +397,24 @@ def confirm_native_relationship(root, request, encoded, token, principal, *, aut
                 code="confirmation_invalid", status_code=409,
             )
         authorize_world()
-    receipt = publish_native_source_evidence_extension(
-        repository=repository, request=extension, domain_contract=plan.domain_contract,
-        semantic_profile=plan.semantic_profile,
-        audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
-    )
+    head = document.current(repository, bound)
+    if head is not None:
+        receipt = records.publish(
+            repository, bound, artifact_data_root(root), request, extension,
+            first_save=first_save if record else None, authorize_world=authorize_world,
+        )
+    else:
+        if record:
+            raise ValueError("Relationship storage changed")
+        if repository.get_publication_receipt(space, operation_id) is None:
+            first_save()
+            if authorize_world is not None:
+                authorize_world()
+        receipt = publish_native_source_evidence_extension(
+            repository=repository, request=extension, domain_contract=plan.domain_contract,
+            semantic_profile=plan.semantic_profile,
+            audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
+        )
     return {
         "child_revision_id": receipt.publication_receipt.published_revision_id,
         "dungeonmind_publication_id": receipt.extension_id,
@@ -409,7 +438,15 @@ def prepare_reviewed_native_relationship(
 
     require_native_graph_gm(principal)
     root = artifact_data_root(root)
-    body, start = _validate_relationship_review(root, request, principal)
+    from . import automatic_record_document as document
+    from . import record_document_relationship as records
+
+    bound = native.binding(request.world_id)
+    repo = native.repository()
+    pin = document.current(repo, bound)
+    body, start = _validate_relationship_review(
+        root, request, principal, selection=(repo, bound, pin) if pin is not None else None,
+    )
     from .graph_document_source import build_source_span_index_for_text, source_span_index_to_dict
 
     digest = request.document_source.content_sha256
@@ -423,11 +460,9 @@ def prepare_reviewed_native_relationship(
             "Select a passage within one saved source block.",
             code="relationship_review_invalid", status_code=409,
         )
-    bound = native.binding(request.world_id)
     space = bound["native_world_id"]
-    repo = native.repository()
     head = repo.get_head(space)
-    if head is None:
+    if head is None or (pin is not None and head.head_revision_id != pin.revision_id):
         raise GraphObjectAuthoringError(
             "The native World has no graph head.",
             code="relationship_review_invalid", status_code=409,
@@ -447,22 +482,28 @@ def prepare_reviewed_native_relationship(
         ) from exc
     from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 
-    context, access = native.access_context(repo, space)
+    if pin is None:
+        context, access = native.access_context(repo, space)
+    else:
+        context = dict(space_id=space, revision_id=pin.revision_id, source_epoch=pin.source_epoch)
     now = datetime.now(UTC)
     extension = native_relationship_evidence_request(
         root, request, admission=admission, context=context,
         operation_id=operation_id, created_at=now,
     )
-    domain, profile = native.descriptors(repo, space, context["revision_id"])
-    evidence, = preview_native_source_evidence_extension(
-        repository=repo, request=extension, domain_contract=domain, semantic_profile=profile,
-        audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
-    )
-    prepared = prepare_native_relationship(
-        request, repository=repo, context=context, operation_id=operation_id,
-        predicate=predicate, evidence_ref_id=evidence.evidence_ref_id, prepared_at=now, preview_evidence=evidence,
-        audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
-    )
+    if pin is not None:
+        prepared = records.prepare(repo, bound, pin, request, predicate, extension)
+    else:
+        domain, profile = native.descriptors(repo, space, context["revision_id"])
+        evidence, = preview_native_source_evidence_extension(
+            repository=repo, request=extension, domain_contract=domain, semantic_profile=profile,
+            audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
+        )
+        prepared = prepare_native_relationship(
+            request, repository=repo, context=context, operation_id=operation_id,
+            predicate=predicate, evidence_ref_id=evidence.evidence_ref_id, prepared_at=now, preview_evidence=evidence,
+            audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        )
     if native.binding(request.world_id) != bound:
         raise GraphObjectAuthoringError(
             "The World binding changed during relationship preparation.",

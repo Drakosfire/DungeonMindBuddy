@@ -52,6 +52,14 @@ def test_author_picked_entity_uses_core_at_current_pin_without_becoming_a_search
     selected = references(lane)
     origin = selected.references[0].graph_revision
     admit_unrelated(lane, 'after-author-selection')
+    reads = []
+    original = lane.repo.get_revision
+
+    def observe(space, revision):
+        reads.append((space, revision))
+        return original(space, revision)
+
+    monkeypatch.setattr(lane.repo, 'get_revision', observe)
     def forbidden(*_args):
         pytest.fail('Source body opened during target metadata discovery')
     monkeypatch.setattr(native, 'open_admitted_native_text', forbidden)
@@ -61,6 +69,7 @@ def test_author_picked_entity_uses_core_at_current_pin_without_becoming_a_search
     assert query.schema_ == 'dmb_native_graph_query_v4'
     assert not query.discovered_entity_ids and not query.matches and not query.assertion_matches
     assert query.authority.revision_id != origin
+    assert reads == [(lane.world.world_id, query.authority.revision_id), (lane.world.world_id, origin)]
     assert query.authority.revision_id == lane.repo.get_head(lane.world.world_id).head_revision_id
     assert context.query == query and len(query.authored_targets) == 1
     target = query.authored_targets[0]
@@ -70,6 +79,41 @@ def test_author_picked_entity_uses_core_at_current_pin_without_becoming_a_search
     assert all(m.discovered_entity_ids == (lane.ids['B'],) for m in target.assertion_matches)
     assert 'Untrusted display label' not in query.model_dump_json()
     assert type(query).model_validate_json(query.model_dump_json(by_alias=True)) == query
+
+
+def test_supplied_context_does_not_keep_a_retired_selection_alive(lane, monkeypatch):
+    from tests.test_native_plan_assertions import _prepared_query_source
+
+    publish(lane)
+    selected = references(lane)
+    source, binding = _prepared_query_source(lane)
+    assert selected.references[0].graph_revision == source.authority.revision_id
+    monkeypatch.setattr(lane.repo, 'get_revision', lambda *_: None)
+    with pytest.raises(ValueError, match='Authored selection snapshot is unavailable'):
+        native.prepare_query(lane.world.world_id, 'B', GM, repository=lane.repo,
+            resolve_binding=lambda _: binding, authored_references=selected,
+            source_context=source, authored_only=True)
+
+
+def test_historical_attachment_integrity_failure_is_not_an_absent_target(lane, monkeypatch):
+    from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
+
+    publish(lane)
+    selected = references(lane)
+    origin = selected.references[0].graph_revision
+    admit_unrelated(lane, 'after-selection')
+    original = native.statements._context
+
+    def check(repo, space, revision, *args, **kwargs):
+        if revision == origin:
+            raise KnowledgeReadContextIntegrityError('invalid selected revision')
+        return original(repo, space, revision, *args, **kwargs)
+
+    monkeypatch.setattr(native.statements, '_context', check)
+    with pytest.raises(KnowledgeReadContextIntegrityError, match='invalid selected revision'):
+        native.prepare_query(lane.world.world_id, 'B', GM, repository=lane.repo,
+            resolve_binding=lambda _: bound(lane), authored_references=selected,
+            world_attachments=True)
 
 
 @pytest.mark.parametrize('mutation', ['world', 'native', 'binding', 'revision', 'node', 'role'])
@@ -484,12 +528,15 @@ def test_graph_destination_reuses_one_author_grant(application_state_dsn, tmp_pa
     _check_exact_reopenable_citation(lane, monkeypatch, workspace=True)
 
 
-def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_region=None, workspace=False):
+def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_region=None, workspace=False,
+                                    after_conversion=False):
     """APP-read prefix plus actual SDK writer/citation owner, not ordinary Build delivery."""
     from application_state.agent_conversation.native_writer import model_frame
     from application_state.agent_conversation.native_completion import normalize_output
     from tests.test_surface_native_completion import producing_case, answer
-    from apps.live_control_server.services.native_statement_clause_reads import open_clause, open_assertion_source
+    from apps.live_control_server.services.native_statement_clause_reads import (
+        graph_workspace_claim, open_assertion_source, open_clause,
+    )
     core, _service, turn = read_human(lane, statement=statement)
     context, record = turn.graph_context_receipt, turn.graph_context_execution
     work = dict(world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
@@ -528,8 +575,19 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     # ordinary Build factory/completion persistence is still a separate gate.
     completed = turn.model_copy(update={'status': 'completed', 'completion': result,
         'graph_context_execution': stored})
-    monkeypatch.setattr(native, 'reopen_context', lambda query, principal: core
-        if query == core.query and principal == GM else pytest.fail('Original pinned query changed'))
+    if after_conversion:
+        from tests.test_record_statement_write import convert_lane
+
+        space = lane.world.world_id
+        monkeypatch.setattr(native, "resolve_managed_world_binding", lambda _: bound(lane))
+        expected = graph_workspace_claim(completed, citations, GM)
+        assert not isinstance(expected, str), expected
+        convert_lane(lane.repo.record_database, space, lane.repo.get_head(space).head_revision_id)
+        monkeypatch.setattr(lane.repo, "_read_record_graph", lambda *_: pytest.fail("whole graph"))
+        monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("whole revision"))
+    else:
+        monkeypatch.setattr(native, 'reopen_context', lambda query, principal, *, support_only: core
+            if query == core.query and principal == GM else pytest.fail('Original pinned query changed'))
     service = SimpleNamespace(inspect_turn=lambda **_: completed)
     index = 0 if pdf_region is None else next(
         i for i, citation in enumerate(citations) if getattr(citation, 'region', None) == pdf_region
@@ -537,7 +595,6 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     opened = (open_clause if statement else open_assertion_source)(world_id=turn.world_id,
         turn_id=turn.turn_id, citation_index=index, principal=GM, service=service)
     assert opened.citation == citations[index]
-    from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
     with monkeypatch.context() as probe:
         calls = []
         reader = native.read_authored_reference
@@ -550,6 +607,14 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
             assert len({c.assertion_id for c in citations}) > 1
             assert not isinstance(destination, str), destination
             assert len(calls) == 1
+            if after_conversion:
+                assert destination == expected
+                lane.repo.withdraw_native_source(
+                    space_id=lane.world.world_id, source_artifact_id=opened.citation.source_artifact_id,
+                    source_revision_id=opened.citation.source_revision_id,
+                )
+                assert graph_workspace_claim(completed, citations, GM) == "unavailable"
+                assert len(calls) == 1
         else:
             assert destination == "unsupported"
             assert not calls
@@ -655,3 +720,42 @@ def test_empty_reference_input_refuses_orphan_human_records_without_capture(reco
     with pytest.raises(ValueError, match='captured|captured before'):
         changed = execution(context.context_receipt_sha256, policy, events)
         validate_context_binding(context, changed)
+
+
+def test_supplied_context_rechecks_source_epoch_before_entity_read(lane, monkeypatch):
+    from tests.test_native_plan_assertions import _prepared_query_source
+
+    publish(lane)
+    selected = references(lane)
+    source, binding = _prepared_query_source(lane)
+    admit_unrelated(lane, 'new-source-authority')
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('stale access reached entity lookup')
+
+    monkeypatch.setattr(native.EntityReadService, 'get_complete_entity', forbidden)
+    with pytest.raises(ValueError, match='Authored selection source authority changed'):
+        native.prepare_query(lane.world.world_id, 'B', GM, repository=lane.repo,
+            resolve_binding=lambda _: binding, authored_references=selected,
+            source_context=source, authored_only=True)
+
+
+def test_missing_historical_world_attachment_returns_no_support(lane, monkeypatch):
+    publish(lane)
+    selected = references(lane)
+    origin = selected.references[0].graph_revision
+    admit_unrelated(lane, 'new-head')
+    original = lane.repo.get_revision
+
+    def retained(space, pin):
+        return None if pin == origin else original(space, pin)
+
+    monkeypatch.setattr(lane.repo, 'get_revision', retained)
+    _, result = native.prepare_query(lane.world.world_id, 'B', GM, repository=lane.repo,
+        resolve_binding=lambda _: bound(lane), authored_references=selected,
+        world_attachments=True, authored_only=True)
+    target, = result.authored_targets
+    assert target.status == 'unavailable'
+    assert target.selection_revision_id == origin
+    assert target.gap_codes == ('native_authored_entity_unavailable',)
+    assert not target.matches and not target.assertion_matches

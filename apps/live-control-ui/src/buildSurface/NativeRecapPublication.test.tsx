@@ -12,7 +12,7 @@ import {readNativeRecovery,recoveryKey} from './nativeRecapPublicationRecovery';
 let snapshot:api.Snapshot,context:api.Context,projection:ExactRunCandidateProjection,packet:api.Confirmation;
 let admitted:boolean,supported:boolean;
 const review={runId:'run',worldId:'native',sourceDomain:'recap',sourceArtifactId:'app-source',inspectionStatus:'ready'} as ExactRunReviewPackage;
-const run={run_id:'run',revision:2,source_artifact_id:'app-source',source_domain:'recap',campaign_id:'campaign',session_id:'session-8',components:{candidate_graph:{sha256:'a'.repeat(64)}}} as ExtractionRunRecord;
+const run:ExtractionRunRecord={schema_version:'dmb_extraction_run_v1',version:'1',status:'reviewable',run_id:'run',revision:2,source_artifact_id:'app-source',source_domain:'recap',campaign_id:'campaign',session_id:'session-8',components:{candidate_graph:{kind:'candidate_graph',uri:'test:graph',sha256:'a'.repeat(64)}}};
 const onBusy=vi.fn();
 function mount(){return render(<NativeRecapPublication review={{...review,sourceRevisionId:'sha256:'+snapshot.sourceSha256}} run={run} worldId="world" onBusy={onBusy}/>);}
 function status():sourceApi.NativeRecapSourceStatus{return {schema_version:'dmb_native_recap_source_status_v2',state:'admitted',run_id:'00000000-0000-4000-8000-000000000002',run_revision:3,managed_world_id:'world',native_world_id:'native',binding_version:1,campaign_id:'campaign',session_id:'session-8',app_source_artifact_id:'app-source',app_source_revision_id:snapshot.sourceRevisionId,app_body_sha256:snapshot.sourceSha256,admission_id:'actual-source-admission',admission_committed:true,command_sha256:'d'.repeat(64),published_revision_id:'rev:admitted',evidence_ref_id:'context-evidence',failure_code:null,opening:{state:'verified'}};}
@@ -114,10 +114,12 @@ it.each(['candidate_parent_stale','candidate_source_authority_stale','candidate_
     await choose();expect(api.prepareRecap).toHaveBeenCalledTimes(2);
     expect(vi.mocked(api.prepareRecap).mock.calls[1][1].prepare_coordinates.expected_parent_revision_id).toBe('rev:fresh');
   });
-it('explicitly archives typed extension parent-CAS rejection; only a new user action creates a fresh request',async()=>{
-  const {raw}=await rejectStage('extension',new LiveApiError('Verified extension precommit refusal',409,{code:'knowledge_stale_parent_revision'}));
+it.each(['knowledge_stale_parent_revision','knowledge_stale_source_epoch'])(
+  'archives a verified extension conflict %s only on explicit request',async(code)=>{
+  const {raw}=await rejectStage('extension',new LiveApiError('Verified extension precommit refusal',409,{code}));
   const oldRequest=vi.mocked(api.extendEvidence).mock.calls[0][1];
-  context.prepare_coordinates={...context.prepare_coordinates,expected_parent_revision_id:'rev:extension-fresh',expected_source_authority_epoch:9};
+  const parent=code==='knowledge_stale_source_epoch'?oldRequest.expected_parent_revision_id:'rev:extension-fresh';
+  context.prepare_coordinates={...context.prepare_coordinates,expected_parent_revision_id:parent,expected_source_authority_epoch:9};
   fireEvent.click(screen.getByRole('button',{name:'Archive rejected extension and review again'}));
   await screen.findByRole('button',{name:'Extend exact support evidence'});
   expect(localStorage.getItem(recoveryKey('world','run'))).toBeNull();
@@ -128,7 +130,7 @@ it('explicitly archives typed extension parent-CAS rejection; only a new user ac
   fireEvent.click(screen.getByRole('button',{name:'Extend exact support evidence'}));
   await waitFor(()=>expect(api.extendEvidence).toHaveBeenCalledTimes(2));
   const next=vi.mocked(api.extendEvidence).mock.calls[1][1];
-  expect(next.expected_parent_revision_id).toBe('rev:extension-fresh');expect(next.expected_source_authority_epoch).toBe(9);
+  expect(next.expected_parent_revision_id).toBe(parent);expect(next.expected_source_authority_epoch).toBe(9);
   expect(next.extension_id).not.toBe(oldRequest.extension_id);
   expect(JSON.parse(raw).operation.request).toEqual(oldRequest);
 });
@@ -136,6 +138,8 @@ it.each([
   ['confirmation',409,'arbitrary_conflict'],['confirmation',401,'candidate_parent_stale'],
   ['confirmation',403,'candidate_review_expired'],['confirmation',503,'candidate_source_authority_stale'],
   ['confirmation',409,'knowledge_stale_parent_revision'],['confirmation',503,'native_recap_commit_outcome_unknown'],
+  ['confirmation',409,'knowledge_stale_source_epoch'],['extension',503,'knowledge_stale_source_epoch'],
+  ['extension',409,'knowledge_publication_outcome_unknown'],['extension',403,'knowledge_stale_source_epoch'],
   ['extension',409,'candidate_parent_stale'],['extension',401,'knowledge_stale_parent_revision'],
   ['extension',403,'knowledge_stale_parent_revision'],['extension',503,'knowledge_stale_parent_revision'],
   ['extension',409,'native_text_source_admission_integrity_error'],['extension',409,'arbitrary_conflict'],
