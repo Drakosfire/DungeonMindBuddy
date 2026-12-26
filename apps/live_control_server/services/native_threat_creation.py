@@ -343,14 +343,14 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
             and prepared.prepared_change_id == prepared.dungeonmind_publication_id == publication_id(draft_id)
             and prepared.prepared_operations == reviewed_intent.operations,
             "The prepared creature differs from the reviewed intent")
+    def check():
+        require(native.binding(review.world_id) == bound, "The World binding changed")
+        if authorize_write is not None:
+            authorize_write()
+
     prior = None if mixed else existing(repo, bound, draft_id)
     if record:
         require(document.current(repo, bound) is not None, "The reviewed storage changed")
-
-        def check():
-            require(native.binding(review.world_id) == bound, "The World binding changed")
-            if authorize_write is not None:
-                authorize_write()
 
         @contextmanager
         def first_commit():
@@ -375,7 +375,7 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
             )
             require(len(verified.object_results) == 1 and verified.object_results[0].client_op_id == "creature",
                     "The saved creature differs from its review")
-            check()
+            creature_pdf.verify_reply(repo, bound, review, check, verified_epoch=prepared.record_parent.source_epoch)
             return dict(
                 state="published", world_id=review.world_id, draft_id=str(draft_id),
                 native_world_id=bound["native_world_id"], binding_version=bound["binding_version"],
@@ -421,6 +421,7 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
                 and len(verified.object_results) == 1
                 and verified.object_results[0].durable_object_id == publication["node_id"],
                 "The saved creature differs from the verified publication")
-    if authorize_write is not None:
-        authorize_write()
+    if review.pdf_regions and document.current(repo, bound) is not None:
+        creature_pdf.verify_reply(repo, bound, review, check)
+    check()
     return publication

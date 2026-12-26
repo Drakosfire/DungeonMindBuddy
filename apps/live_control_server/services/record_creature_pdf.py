@@ -61,8 +61,18 @@ def _admit(repo, bound, head, region, created_at, read_text, check):
             )],
         )
         domain, profile = native.descriptors(repo, space, head.revision_id)
+        def still_available():
+            # Core repeats this callback after acquiring the source epoch lock.
+            # A withdrawal during extraction must prevent the derived write.
+            check()
+            if open_native_pdf_region(
+                region, authorized_space_id=space, audience=frozenset(), declared_labels=frozenset(),
+                load=repo.get_native_pdf_source,
+            ) != data:
+                raise ApplicationStateConflictError("The reviewed PDF changed during extraction")
+
         receipt = records.publish_if_active(
-            repo, request, domain, profile, check, lambda: pdf.guard(bound, check),
+            repo, request, domain, profile, still_available, lambda: pdf.guard(bound, check),
         )
         head = pdf.current(repo, space, check)
         if (receipt is None or head is None
@@ -123,3 +133,38 @@ def selected_text(repo, head, review, check):
                 opened.source_artifact_id, opened.source_revision_id, opened.body_sha256,
             )
         yield pin
+
+def verify_reply(repo, bound, review, check, *, verified_epoch=None):
+    """An allocation alone cannot grant access to the reviewed PDF or its text."""
+    space = bound["native_world_id"]
+    head = pdf.current(repo, space, check)
+    if head is None:
+        raise ApplicationStateConflictError("The reviewed storage changed")
+    if head.source_epoch != verified_epoch:
+        for region in review.pdf_regions:
+            if open_native_pdf_region(
+                region, authorized_space_id=space, audience=frozenset(), declared_labels=frozenset(),
+                load=repo.get_native_pdf_source,
+            ) is None:
+                raise ApplicationStateConflictError("The reviewed PDF is unavailable")
+        tuple(selected_text(repo, head, review, check))
+        key = review.source_evidence_id
+
+        def allowed(_, selected, rid, evidence):
+            check()
+            return (selected, rid, evidence) == (space, head.revision_id, key)
+
+        with open_record_passage_if_active(
+            repo.record_database, space_id=space, revision_id=head.revision_id, evidence_ref_id=key,
+            authorize=allowed, project=document.projection, source_projection=native.project_current_document_sources,
+        ) as selected:
+            if selected is None or selected.head != head:
+                raise ApplicationStateConflictError("The creature source changed")
+            opened = open_admitted_native_text(selected.access, key)
+            if (opened.status != "available" or opened.source_artifact_id != review.source_artifact_id
+                    or opened.source_revision_id != review.source_revision_id
+                    or opened.body_sha256 != review.body_sha256):
+                raise ApplicationStateConflictError("The reviewed creature source is unavailable")
+        if pdf.current(repo, space, check) != head:
+            raise ApplicationStateConflictError("Source authority changed during verification")
+    check()

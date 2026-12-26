@@ -293,3 +293,80 @@ def test_converted_pdf_passage_is_reused_without_extraction(snapshot, monkeypatc
     assert saved.status_code == 200, saved.text
     assert saved.json()["published_revision_id"] == c.head() != parent
     assert saved.json()["replayed"] is False
+
+
+def test_withdrawn_during_extraction_cannot_persist_derived_text(lane, monkeypatch):
+    from apps.live_control_server.services import build_pdf_region_render
+    from apps.live_control_server.services.native_pdf_evidence import pdf_region_text_admission_id
+    from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
+
+    c = lane
+    revision = _region(c)
+    space = c.bound["native_world_id"]
+
+    def withdraw(*args, **kwargs):
+        c.lane.repo.withdraw_native_source(
+            space_id=space, source_artifact_id=revision.source_artifact_id,
+            source_revision_id=revision.source_revision_id,
+        )
+        return "Must not be persisted"
+
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", withdraw)
+    result = c.client.post(c.url + "/prepare", json=c.request)
+    assert result.status_code == 409, result.text
+    key = pdf_region_text_admission_id(NativePdfRegionV1.model_validate(c.request["pdf_regions"][0]))
+    assert service.records.receipt(c.lane.repo, space, key, lambda: None) is None
+
+
+@pytest.mark.parametrize("converted", [True, False])
+def test_pdf_withdrawn_after_committed_readback_hides_result(snapshot, monkeypatch, converted):
+    from apps.live_control_server.services import build_pdf_region_render
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
+    c = snapshot
+    revision = _region(c)
+    space = c.bound["native_world_id"]
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: "Armor")
+    if not converted:
+        convert_lane(c.lane.repo.record_database, space, c.head())
+    packet = prepare(c)
+    saved = confirm(c, packet)
+    assert saved.status_code == 200, saved.text
+    child = c.head()
+    if converted:
+        convert_lane(c.lane.repo.record_database, space, child)
+        replay = confirm(c, packet)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()["node_id"] == saved.json()["node_id"]
+
+    def withdraw():
+        c.lane.repo.withdraw_native_source(
+            space_id=space, source_artifact_id=revision.source_artifact_id,
+            source_revision_id=revision.source_revision_id,
+        )
+
+    if converted:
+        existing = service.existing
+        calls = []
+
+        def withdraw_at_lookup(*args):
+            result = existing(*args)
+            calls.append(result)
+            if len(calls) == 2:
+                withdraw()
+            return result
+
+        monkeypatch.setattr(service, "existing", withdraw_at_lookup)
+    else:
+        read = RecordAddCommand.read
+
+        def withdraw_after_readback(*args):
+            result = read(*args)
+            assert result is not None
+            withdraw()
+            return result
+
+        monkeypatch.setattr(RecordAddCommand, "read", withdraw_after_readback)
+    refused = confirm(c, packet)
+    assert refused.status_code == 409 and saved.json()["node_id"] not in refused.text
+    assert c.head() == child
