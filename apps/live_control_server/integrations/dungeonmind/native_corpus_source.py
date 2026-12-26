@@ -691,10 +691,13 @@ def verified_page_successor(principal, catalog, page, saved):
 
     def admission(revision, digest):
         key = workspace_admission_id(authority, world, page.document_id, revision, digest)
-        receipt = repository.get_native_source_admission_receipt(authority.native_world_id, key)
+        from .record_document_source import receipt as lookup
+
+        receipt = lookup(repository, authority.native_world_id, key, lambda: _guest_access(principal, world))
         if receipt is None:
             return None
-        if (receipt.space_id != authority.native_world_id or receipt.admission_id != key
+        publication = receipt.publication_receipt
+        if (publication.space_id != authority.native_world_id or publication.publication_id != key
                 or receipt.origin is None or receipt.origin.namespace != ORIGIN_NAMESPACE
                 or receipt.origin.object_id != str(page.document_id)
                 or receipt.origin.revision_id != f"registry-revision:{revision}"
