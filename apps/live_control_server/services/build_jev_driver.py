@@ -163,8 +163,13 @@ def freeze_interaction(adapter):
             capability = getattr(adapter.request, "build_write_capability", None)
             retry_scope = ({"prose_retry_id": retry.turn_id}
                            if retry and capability and capability.boundary_editor_json else {})
+            from .native_statement_delivery import visible_answers
+
             dialogue, adapter.revision_objective = adapter.service.list_build_dialogue(
-                adapter.world_id, conversation_id, with_objective=True, **retry_scope)
+                adapter.world_id, conversation_id, with_objective=True,
+                statement_authorizer=lambda frames: visible_answers(adapter.world_id, adapter.native_principal, frames),
+                **retry_scope,
+            )
     history = project_dialogue(dialogue)
     from application_state.agent_conversation.authored_graph_references import provider_references
     related=(adapter.budget.get("buildJevActions") or {}).get("related_page_catalog")

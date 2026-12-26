@@ -1569,7 +1569,8 @@ PlanGraphResolver = Callable[
 class AgentTurnExecutionPersistencePort(Protocol):
     """Narrow SERVER-facing APP-STATE seam for guarded Graph execution."""
 
-    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False, prose_retry_id=None): ...
+    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False,
+                            prose_retry_id=None, statement_authorizer=None): ...
 
     def accept_turn(self, submission: TurnSubmission, *, build_retry_capability: BuildWriteCapability | None = None) -> Turn: ...
 
@@ -9332,10 +9333,17 @@ def execute_agent_turn(
                 conversation_id = (durable_turn.conversation_id if durable_turn is not None
                     else policy_conversation_id)
                 page = {"before_sequence": durable_turn.sequence} if durable_turn is not None else {}
+                from .native_statement_delivery import visible_answers
+
+                def authorize_statements(frames):
+                    return visible_answers(canonical_world_id, native_principal, frames)
+
                 with trace.measure_app_storage("turn_opening_conversation_history"):
                     if adapter.bootstrap is None and type(conversation_service) is AgentConversationService:
                         history, adapter.revision_objective, adapter.prior_graph_save_sha256 = (
-                            conversation_service.opening_context(canonical_world_id, conversation_id, **page)
+                            conversation_service.opening_context(
+                                canonical_world_id, conversation_id, statement_authorizer=authorize_statements, **page,
+                            )
                         )
                     else:
                         # Retained graph navigation needs the complete validated turns.
@@ -9345,7 +9353,8 @@ def execute_agent_turn(
                         previous_turns = conversation_service.list_turns(
                             canonical_world_id, conversation_id, opening=True, **page)
                         history, adapter.revision_objective = opening_dialogue(
-                            previous_turns, world_id=canonical_world_id, conversation_id=conversation_id)
+                            previous_turns, world_id=canonical_world_id, conversation_id=conversation_id,
+                            statement_authorizer=authorize_statements)
                         previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
                         adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
                 if discussion_retry:
