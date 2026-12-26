@@ -123,7 +123,7 @@ def test_draft_boundaries_require_the_actual_root_section():
     from evals.buddy_benchmark.build_targeting import draft_states
 
     body = "## Encounters\n\n### Immediate aftermath\n\nBody.\n\n## Prep concerns to resolve before play"
-    for invalid in ("#"+body, "> "+body, "```\n"+body+"\n```",
+    for invalid in (body.replace("###", "  ###"), "#"+body, "> "+body, "```\n"+body+"\n```",
                     body.replace("Body.", "## Unrelated"), body.replace("###", "> ###")):
         with pytest.raises(ValueError):
             draft_states(invalid)

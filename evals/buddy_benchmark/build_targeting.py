@@ -113,6 +113,7 @@ def draft_states(markdown):
     end = "## Prep concerns to resolve before play"
     paragraph = "The water drains. Who goes down first?\n\n"
     if (any(markdown.count(key) != 1 for key in (start, first, end))
+            or any(key not in markdown.splitlines() for key in (start.strip(), first.strip(), end))
             or not markdown.index(start) < markdown.index(first) < markdown.index(end)
             or paragraph.strip() in markdown or "\n\n" + end not in markdown):
         raise ValueError("Expected the populated Session 33 Prep outline")
