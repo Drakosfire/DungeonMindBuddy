@@ -61,13 +61,17 @@ class RecordStatements:
                     raise PermissionError("Source authority changed")
             yield selected
 
+    def allowed(self):
+        require_explorer_access(self.principal, self.pin.managed_world_id)
+        return native.binding(self.pin.managed_world_id) == self.bound
+
     def bundle(self, key):
         with self.open_object(key) as selected:
             if selected is None:
                 raise PermissionError("Statement storage changed")
             return service._checked_bundle(
                 self.repo, self.pin.native_world_id, self.pin.revision_id, self.pin.campaign_id,
-                key, selected.complete, selected.support,
+                key, selected.complete, selected.support, converted_access=self.allowed,
             )
 
     def check_release(self):
@@ -79,8 +83,7 @@ class RecordStatements:
                 raise PermissionError("Document authority changed")
         if self.repo.open_native_source_view(space).epoch != self.epoch:
             raise PermissionError("Source authority changed")
-        require_explorer_access(self.principal, self.pin.managed_world_id)
-        if native.binding(self.pin.managed_world_id) != self.bound:
+        if not self.allowed():
             raise PermissionError("World binding changed")
 
 

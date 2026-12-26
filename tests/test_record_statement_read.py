@@ -107,8 +107,10 @@ def test_subject_rechecks_authority_after_bundle_verification(converted, monkeyp
 
 
 @pytest.mark.parametrize("converted", ["record-v1"], indirect=True)
-def test_subject_keeps_verified_sibling_when_extension_proof_fails(converted, monkeypatch):
-    from dungeonmind.infrastructure.postgres import record_extension_passage
+@pytest.mark.parametrize("broken", ["converted", "extension"])
+def test_subject_keeps_verified_sibling_when_one_proof_fails(converted, monkeypatch, broken):
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+    from dungeonmind.infrastructure.postgres import record_converted_passage, record_extension_passage
 
     lane, _, api, _ = converted
     extended = _save(lane, api)
@@ -117,16 +119,25 @@ def test_subject_keeps_verified_sibling_when_extension_proof_fails(converted, mo
     })
     original = _save(lane, api)
     revision = original["receipt"]["published_revision_id"]
+    monkeypatch.setattr(lane.repo, "get_publication_receipt", lambda *_: pytest.fail("legacy receipt fallback"))
     before = _get(lane, api, revision)
     assert before.status_code == 200 and len(before.json()["statements"]) == 2
 
     def unavailable(*_args, **_kwargs):
         raise PermissionError("private passage details")
 
-    monkeypatch.setattr(record_extension_passage, "read_record_extension_passage", unavailable)
+    if broken == "converted":
+        def damaged(*_args, **_kwargs):
+            raise PersistenceIntegrityError("private receipt fingerprint")
+
+        monkeypatch.setattr(record_converted_passage, "read_converted_passage", damaged)
+        valid, omitted = extended, original
+    else:
+        monkeypatch.setattr(record_extension_passage, "read_record_extension_passage", unavailable)
+        valid, omitted = original, extended
     after = _get(lane, api, revision)
     assert after.status_code == 200, after.text
     assert after.json()["status"] == "partial"
     assert after.json()["gap_codes"] == ["statement_bundle_unavailable"]
-    assert after.json()["statements"] == [original["bundle"]]
-    assert "private" not in after.text and extended["bundle"]["payload"]["quote"] not in after.text
+    assert after.json()["statements"] == [{**valid["bundle"], "revision_id": revision}]
+    assert "private" not in after.text and omitted["bundle"]["payload"]["quote"] not in after.text

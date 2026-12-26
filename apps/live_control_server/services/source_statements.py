@@ -151,7 +151,17 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
     if type(proof) is not dict:
         _refuse("statement_source_invalid", "Complete admitted source proof required")
     extension = None
-    if isinstance(record_receipt, (ConvertedPassage, RecordExtensionPassage)):
+    if isinstance(record_receipt, ConvertedPassage) and record_receipt.extension is None:
+        receipt = record_receipt.receipt
+        if (
+            set(proof) != {"source_admission_id", "evidence_ref_id"}
+            or receipt.space_id != space
+            or receipt.admission_id != proof["source_admission_id"]
+            or receipt.publication_receipt.publication_id != receipt.admission_id
+        ):
+            _refuse("statement_source_invalid", "Converted admission differs from the selected source")
+        bindings = receipt.bindings
+    elif isinstance(record_receipt, (ConvertedPassage, RecordExtensionPassage)):
         receipt = record_receipt.receipt
         extension = record_receipt.extension
         if (
@@ -390,7 +400,7 @@ def _bundle(repo, space, revision, campaign, statement_id, role="gm", pinned=Non
 
 
 def _checked_bundle(repo, space, revision, campaign, statement_id, statement, access,
-                    open_passage=_open_statement_passage):
+                    open_passage=_open_statement_passage, *, converted_access=None):
     if not statement.found:
         raise StatementUnavailableError("statement_bundle_unavailable", "Complete statement is unavailable")
     if statement.completeness.status != "complete":
@@ -455,7 +465,8 @@ def _checked_bundle(repo, space, revision, campaign, statement_id, statement, ac
             )
     try:
         record_receipt = native.statement_admission(
-            repo, space, access, payload["proof"], clause["source_sha256"]
+            repo, space, access, payload["proof"], clause["source_sha256"],
+            converted_access=converted_access,
         )
     except (PermissionError, DungeonMindError) as exc:
         # The source can change after the subject was admitted. Keep this
