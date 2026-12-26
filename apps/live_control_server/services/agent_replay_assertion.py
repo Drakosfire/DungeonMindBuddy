@@ -22,7 +22,7 @@ def open_native_replay_assertion(*, service, principal, world_id, turn_id, trace
                                                        trace_id=trace_id, sequence=sequence, assertion_id=assertion_id)
         query, grant, saved = selected
         authority = query.authority
-        reopened = _reopen_record(reopen_context(query, principal), grant, assertion_id, principal, assertion=True)
+        reopened = _reopen_record(reopen_context(query, principal, support_only=True), grant, assertion_id, principal, assertion=True)
         retained = compact_assertion_read(reopened) if isinstance(saved, NativePlanAssertionReadV2) else reopened
         if retained != saved:
             raise ValueError("Pinned native assertion differs from its saved read")

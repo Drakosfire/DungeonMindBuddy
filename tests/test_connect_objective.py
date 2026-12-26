@@ -57,7 +57,7 @@ def test_surname_in_a_longer_fixed_name_does_not_reopen_that_endpoint(monkeypatc
     refs = facts.references(view, command.message)
     assert refs.labels == {"a": "Nolan Vale", "b": "vale"}
     result = facts.directed(command, action.envelope, refs,
-        dict(action="connect", source="b", target="a", predicate="sibling"))
+        dict(action="connect", source="b", target="a", counterpart="a", predicate="sibling"))
     assert result.pending.fixed.name == "Nolan Vale"
     assert {p.name for p in result.pending.alternatives} == {"Rowan Vale", "Elira Vale"}
 
@@ -254,7 +254,7 @@ def test_shepherd_keeps_distinct_records_and_requires_disambiguation(monkeypatch
     action = SimpleNamespace(envelope=dict(graph=view, native_world_id="world", binding_version=1))
     refs = facts.references(view, command.message)
     result = facts.directed(command, action.envelope, refs,
-                            dict(action="connect", source="b", target="a", predicate="leads"))
+                            dict(action="connect", source="b", target="a", counterpart="a", predicate="leads"))
     question = result.pending
     assert {(p.object_id, p.name, p.detail) for p in question.alternatives} == set(records[:3])
 

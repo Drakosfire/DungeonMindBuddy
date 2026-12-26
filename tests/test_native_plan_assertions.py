@@ -2854,7 +2854,8 @@ def test_citation_closure_counts_distinct_evidence_across_reads(monkeypatch):
     claim = NativeAssertionClaimV1.model_construct(
         text="A cited Plan card", assertion_ids=[assertion.assertion_id], qualifications=[metadata])
 
-    def citation(receipt, authorization, event, selected, span, *, index):
+    def citation(receipt, authorization, event, selected, span, *, index, pending_identity=None):
+        assert pending_identity is None
         return SimpleNamespace(segment_index=index, read_event_id=event.event_id,
             assertion_id=selected.assertion.assertion_id, evidence_ref_id=span.evidence_ref_id)
 

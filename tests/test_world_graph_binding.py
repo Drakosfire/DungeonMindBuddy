@@ -595,3 +595,66 @@ def test_existing_binding_validates_legacy_and_migrated_heads():
     with pytest.raises(WorldGraphBindingError, match="head revision is invalid"):
         _validate_native_binding_head(NATIVE_ID, lambda _: authority)
     assert authority.get_revision_calls == [(NATIVE_ID, "rev:head-1")] * 3
+
+
+@pytest.mark.parametrize("storage", ["snapshot", "record"])
+def test_bind_selects_only_the_requested_world_and_exact_head(root, monkeypatch, storage):
+    from dungeonmind.infrastructure.postgres import record_head
+
+    managed = _existing_unbound_world(root, name="Current World")
+    authority = _Authority(revision_id=" rev:opaque ")
+    authority.record_database = object()
+    calls = []
+
+    def inspect(database, *, space_id, expected_revision_id, authorize):
+        assert database is authority.record_database
+        calls.append((space_id, expected_revision_id))
+        assert authorize(None, space_id, expected_revision_id)
+        assert not authorize(None, "other", expected_revision_id)
+        assert not authorize(None, space_id, "other")
+        assert not authorize(None, space_id, None)
+        return authority.revision if storage == "record" else None
+
+    monkeypatch.setattr(record_head, "read_record_head_if_active", inspect)
+    bound = bind_native_graph(
+        managed.world_id, native_world_id=NATIVE_ID, expected_binding_version=0,
+        authority_validator=lambda _: authority,
+    )
+    assert bound.native_graph_binding.validated_head_revision_id == " rev:opaque "
+    assert calls == [(NATIVE_ID, " rev:opaque ")]
+    assert authority.get_revision_calls == (calls if storage == "snapshot" else [])
+
+
+@pytest.mark.parametrize(("failure", "status"), [
+    ("space_id", 502), ("revision_id", 502), ("graph_schema", 502),
+    ("advanced", 409), ("unverified", 503),
+])
+def test_invalid_record_head_never_falls_back_or_claims_world(root, monkeypatch, failure, status):
+    from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+    from dungeonmind.infrastructure.postgres import record_head
+
+    managed = _existing_unbound_world(root, name="Invalid Current World")
+    before = world_snapshot()
+    authority = _Authority()
+    authority.record_database = object()
+
+    def inspect(database, *, space_id, expected_revision_id, authorize):
+        if failure == "advanced":
+            raise KnowledgeStaleParentRevisionError(
+                space_id=space_id, expected_parent_revision_id=expected_revision_id,
+                actual_head_revision_id="private-new-head",
+            )
+        if failure == "unverified":
+            raise ValueError("private-verification-detail")
+        return SimpleNamespace(**{**vars(authority.revision), failure: "private-invalid"})
+
+    monkeypatch.setattr(record_head, "read_record_head_if_active", inspect)
+    with pytest.raises(WorldGraphBindingError) as error:
+        bind_native_graph(
+            managed.world_id, native_world_id=NATIVE_ID, expected_binding_version=0,
+            authority_validator=lambda _: authority,
+        )
+    assert error.value.status_code == status
+    assert "private" not in str(error.value)
+    assert not authority.get_revision_calls
+    assert world_snapshot() == before

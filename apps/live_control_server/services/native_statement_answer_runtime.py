@@ -22,13 +22,16 @@ from application_state.agent_conversation.native_statement_answer import (
 )
 from .plan_jev_writer import PlanWriterProvider
 from .native_statement_answer_context import build_frame
+from .native_statement_delivery import can_deliver
 
 
 class NativeStatementWriter:
-    def __init__(self, service, turn):
+    def __init__(self, service, turn, principal):
         from .agent_turn_service import _ClaimFence
 
         self.service = service
+        self.principal = principal
+        self.source_denied = False
         self.fence = _ClaimFence(service, turn)
         self.prepared = None
         self.authorization = None
@@ -99,12 +102,20 @@ class NativeStatementWriter:
             envelope_sha256=auth.envelope_sha256,
             prepared_request_json=raw,
         )
+        if not can_deliver(self.turn, self.principal):
+            self.source_denied = True
+            return False
         self.append([auth, inclusion])
         self.prepared, self.authorization = prepared, auth
         return True
 
     async def lifecycle(self, event):
         if self.prepared is None or event.request != self.prepared:
+            return False
+        # Authorization was persisted before this final transport gate.
+        # A denial here still permits the known_not_sent event to be recorded.
+        if event.outcome == "sending" and not can_deliver(self.turn, self.principal):
+            self.source_denied = True
             return False
         outcome = {
             "sending": "sdk_entered",
@@ -301,6 +312,7 @@ def execute(
                 status_code=409,
                 provider_dispatched=False,
             )
+    resuming = existing_turn is not None
     if existing_turn is None:
         try:
             frame = build_frame(request.native_statement_selection, principal)
@@ -389,6 +401,12 @@ def execute(
             status_code=409,
             provider_dispatched=False,
         )
+    if resuming:
+        if not can_deliver(existing_turn, principal):
+            raise turns.AgentTurnServiceError(
+                "Saved answer sources are unavailable.", code="native_statement_context_unavailable",
+                status_code=409, provider_dispatched=False,
+            )
     claim = service.claim_turn(
         existing_turn.world_id,
         existing_turn.conversation_id,
@@ -398,7 +416,7 @@ def execute(
     )
     if claim.disposition == "completed":
         return turns._completed_turn_replay(
-            request, owner=owner, turn=claim.turn, trace_builder=trace
+            request, owner=owner, turn=claim.turn, trace_builder=trace, native_principal=principal
         )
     if claim.disposition == "pending":
         raise turns.AgentTurnServiceError(
@@ -407,7 +425,7 @@ def execute(
             status_code=409,
         )
     trace.bind_durable_turn(claim.turn)
-    writer = NativeStatementWriter(service, claim.turn)
+    writer = NativeStatementWriter(service, claim.turn, principal)
     try:
         completed = asyncio.run(writer.run(transport=transport))
     except Exception as exc:
@@ -429,6 +447,11 @@ def execute(
                 code="turn_persistence_indeterminate",
                 status_code=503,
             ) from persist_exc
+        if writer.source_denied:
+            raise turns.AgentTurnServiceError(
+                "Saved answer sources are unavailable.", code="native_statement_context_unavailable",
+                status_code=409, provider_dispatched=False,
+            ) from exc
         raise turns.AgentTurnServiceError(
             "Native writer stopped; its original attempt remains recorded.",
             code="native_statement_writer_interrupted",
@@ -439,5 +462,5 @@ def execute(
         owner=owner,
         turn=completed,
         trace_builder=trace,
-        native_model_calls=writer.model_calls,
+        native_model_calls=writer.model_calls, native_principal=principal,
     )

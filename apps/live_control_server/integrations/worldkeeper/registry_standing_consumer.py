@@ -58,13 +58,29 @@ def digest(value):
     return hashlib.sha256(canonical(value)).hexdigest()
 
 
+def _snapshot_fields(cls):
+    # Signed standing and audience packets predate the optional record proof.
+    # Only that field can be omitted, and only for a snapshot plan.
+    return tuple(
+        field.name for field in fields(cls)
+        if cls is not wk.PreparedWorldChange or field.name != "record_parent"
+    )
+
+
 def _encode(value):
     if is_dataclass(value) and type(value).__name__ in _TYPES:
         if type(value) is not _TYPES[type(value).__name__]:
             raise ValueError("unknown prepared type")
+        if type(value) is wk.PreparedWorldChange and (
+            getattr(value, "record_parent", None) is not None
+            or type(value.parent_graph_payload_sha256) is not str
+        ):
+            raise ValueError("snapshot preparation required")
         return {
             "type": type(value).__name__,
-            "fields": {f.name: _encode(getattr(value, f.name)) for f in fields(value)},
+            "fields": {
+                name: _encode(getattr(value, name)) for name in _snapshot_fields(type(value))
+            },
         }
     if isinstance(value, datetime):
         if value.utcoffset() is None:
@@ -114,9 +130,9 @@ def _decode(value):
             return tuple(_decode(v) for v in value["items"])
         if tag in _TYPES and set(value) == {"type", "fields"}:
             cls = _TYPES[tag]
-            if type(value["fields"]) is not dict or set(value["fields"]) != {
-                f.name for f in fields(cls)
-            }:
+            if type(value["fields"]) is not dict or set(value["fields"]) != set(
+                _snapshot_fields(cls)
+            ):
                 raise ValueError("incomplete prepared fields")
             decoded = {k: _decode(v) for k, v in value["fields"].items()}
             hints = get_type_hints(cls)

@@ -729,7 +729,9 @@ def test_world_removal_stops_source_writes(tmp_path, application_state_dsn, memo
     import psycopg
     from tests.application_state.test_purge_journal import _insert
 
-    world, record = _committed_source(tmp_path, provisioned=True)
+    # A normal World removal requires an active binding. Provisioning
+    # reservations require a different, exact cleanup request.
+    world, record = _committed_source(tmp_path)
     space = world.native_graph_binding.native_world_id
     if boundary != "genesis":
         native._ensure_native_source_space(memory_repository, world.world_id, space)
@@ -757,7 +759,9 @@ def test_world_removal_excluded_during_source_writes(tmp_path, application_state
     import psycopg
     from tests.application_state.test_purge_journal import _insert
 
-    world, record = _committed_source(tmp_path, provisioned=True)
+    # A normal World removal requires an active binding. Provisioning
+    # reservations require a different, exact cleanup request.
+    world, record = _committed_source(tmp_path)
     space = world.native_graph_binding.native_world_id
     observed = []
 

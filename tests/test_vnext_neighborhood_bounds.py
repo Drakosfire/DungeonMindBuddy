@@ -100,3 +100,19 @@ def test_native_anchor_selector_preserves_exact_ids():
     for malformed in ("classic:abc", encoded + "!", native_anchor_id("", "ev:exact")):
         with pytest.raises(ValueError, match="invalid native neighborhood anchor"):
             native_anchor_selection(malformed)
+
+
+def test_node_limit_preserves_explicit_admitted_seeds_and_caps_expansion():
+    """A narrow display budget never drops an explicitly requested visible seed."""
+    result = SimpleNamespace(
+        found_seed_entity_ids=("a", "b"),
+        entity_depths=(("a", 0), ("b", 0), ("neighbor", 1)),
+        traversal_assertions=(),
+    )
+    bounded = bound_neighborhood(
+        result,
+        ["b", "hidden", "a", "b"],
+        SimpleNamespace(max_nodes=1, max_relationships=1),
+    )
+    assert bounded.node_ids == ("b", "a")
+    assert bounded.nodes_truncated

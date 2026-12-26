@@ -6,6 +6,29 @@
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
 
+### Graph support generations
+
+APP 0294 records changes to the page, map and binding inputs that can alter
+a graph display independently of Core history. Each managed World has a
+token. Changes to shared media storage, truncation and unresolved owners
+also invalidate a shared token. A token grants no access. Reuse requires
+both tokens on the same active binding plus independent principal, revision
+and Core source checks. Use a fresh display if any check is unavailable.
+
+Stop writers and verify the target database, owner and recovery copy before
+applying 0294. Installing triggers takes table locks. As the App owner run
+the [read-only grant](../../deploy/production/grant-graph-support.sql)
+with psql error stopping enabled after migration, role recreation or
+restore. Check inherited permissions if it refuses a broader grant. Confirm
+a disposable page visibility change rotates its World token on commit
+and leaves it unchanged on rollback. A restored database must pass the
+same check. Clear in-memory graph caches before serving restored data.
+
+To revert, stop Buddy, verify the backup and downgrade to 20261220_0293
+with the 0294 migration package before starting the matching previous
+image. Only invalidation metadata is removed. Reapplying 0294 issues fresh
+tokens for existing Worlds. Coordinate later migrations before reverting.
+
 ### Image Library deletion permissions
 
 Verify the production host, App database, table owner and current recovery backup.

@@ -443,7 +443,9 @@ class GraphAction:
         record_action(self.observe, self.identity, "invoked", tool=self.name)
         command = getattr(self, "command", None)
         dispatch = getattr(command, "dispatch", None)
-        prepared = explorer.prepare(request, self.principal, **({"dispatch": dispatch} if dispatch else {}))
+        options = {"dispatch": dispatch} if dispatch else {}
+        options.update(_receipt_options(self.name))
+        prepared = explorer.prepare(request, self.principal, **options)
         status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name)
         record_action(self.observe, self.identity, status, reply, tool=self.name)
         return status, reply
@@ -546,7 +548,9 @@ class GraphConnect(GraphAction):
             if hits is not None:
                 return self.stop(refresh_choices(command, current["graph"], hits))
             revision = current["graph"]["revision_id"]
-            if changed and revision == pending.revision_id and pending.searched_before(command.message):
+            # Record Worlds re-admit the fixed name even on a repeated hint.
+            # Once verified, keep the previous no-match without another search.
+            if revision == pending.revision_id and pending.searched_before(command.message):
                 return self.stop(ask_identity(pending.searched(command.turn_id, command.message, (), revision)))
             # Inspect already admitted every name matching the hint. A broad
             # surname search can truncate even when the exact records are here.
@@ -802,11 +806,29 @@ async def answer_identity(command, action):
     return DirectedFact(people[source], predicate, people[target])
 
 
-def bind_add(command, graph):
+def _add_offer(command, world, principal):
+    if command.resolved and command.object_kind:
+        from .native_graph_record_admission import check_resolved_name
 
+        check = check_resolved_name(world, principal, command.name)
+        if check is not None:
+            envelope = dict(native_world_id=check.native_world_id, binding_version=check.binding_version,
+                            graph=dict(revision_id=check.revision_id, capabilities=check.capabilities))
+            return envelope, bind_add(command, envelope["graph"], exact_match=check.matched)
+    lookup = command.name if command.resolved else command.message
+    envelope = explorer.action_candidates(world, principal, lookup)
+    return envelope, bind_add(command, envelope["graph"])
+
+
+def bind_add(command, graph, *, exact_match=None):
     caps = graph["capabilities"]
     if not caps["create"] or (command.object_kind and command.object_kind not in caps["object_kinds"]):
         return "This World does not support that kind of Graph object."
+    duplicate = f"An object named “{command.name}” already exists. Nothing changed."
+    if exact_match is not None:
+        if not command.resolved or not command.object_kind:
+            raise ValueError("An exact name check requires resolved Add arguments")
+        return duplicate if exact_match else command
     if explorer.incomplete_identity_lookup(graph):
         return "The World lookup is incomplete. I couldn't check for an existing object."
     # A shared family name can help distinguish a character from a place.
@@ -818,7 +840,7 @@ def bind_add(command, graph):
         for alias in node["presentation"]["recorded_names"]:
             name = alias.strip().casefold()
             if name == wanted:
-                return f"An object named “{command.name}” already exists. Nothing changed."
+                return duplicate
             if not command.object_kind and " " in wanted and name.endswith(ending):
                 kinds.add(node["kind"])
     return command if command.object_kind else replace(command, shared_ending_kinds=tuple(sorted(kinds)))
@@ -1053,7 +1075,8 @@ class DependentConnection(GraphAction):
         try:
             status, reply = await super().invoke(call)
         except explorer.NativeGraphExplorerError as exc:
-            if exc.status >= 500 or exc.status in (408, 429):
+            # A binding change or access denial can follow the actual commit.
+            if isinstance(exc, explorer.NativeGraphOutcomeUnverified) or exc.status >= 500 or exc.status in (408, 429):
                 from .conversation_graph_write import GraphWriteUnverified
                 record_action(self.observe, self.identity, "unknown", tool=self.name)
                 raise GraphWriteUnverified("The additional connection needs verification.") from exc
@@ -1110,13 +1133,20 @@ class RejectedWrite(str):
     """Terminal journal rejection, distinct from a commit with hidden links."""
 
 
+def _receipt_options(tool):
+    if tool in (ADD.key, CONNECT.key, CREATE_CONNECTED.key):
+        return {"receipt_only": True}
+    return {}
+
+
 def finish(result, identity, principal, renew, observe, tool):
     from .conversation_graph_write import GraphWriteUnverified, committed_reply
+    options = _receipt_options(tool)
     if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
         renew()
-        result = explorer.confirm(identity, principal)
+        result = explorer.confirm(identity, principal, **options)
     if result["status"] == "unknown":
-        result = explorer.operation(identity, principal)
+        result = explorer.operation(identity, principal, **options)
     status = result["status"]
     if status == "committed":
         return status, committed_reply(result, tool)
@@ -1132,11 +1162,12 @@ def finish(result, identity, principal, renew, observe, tool):
 
 def reconcile(identity, principal, kind, tool, renew, observe, **checks):
     """Every step resumes from its own journal. Only a missing step may start."""
-    result = explorer.operation(identity, principal, resume=True, **checks)
+    options = _receipt_options(tool)
+    result = explorer.operation(identity, principal, resume=True, **options, **checks)
     chained = result.get("has_dependent_connection") is True
     if result.get("recovery_action") == "retry_prepare":
         renew()
-        result = explorer.retry_prepare(identity, principal, kind=kind)
+        result = explorer.retry_prepare(identity, principal, kind=kind, **options)
     if result["status"] == "not_found":
         return None
     status, reply = finish(result, identity, principal, renew, observe, tool)
@@ -1193,16 +1224,16 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
                     return GraphCreateConnected.declined
                 return "Which single person or location should I add to Graph? Nothing changed."
             command = resolved
-        lookup = command.name if isinstance(command, AddRequest) and command.resolved else command.message
-        if isinstance(command, ConnectedRequest) and command.dispatch:
-            lookup = " ".join([command.name, command.existing, command.link[0] if command.link else ""])
-        envelope = explorer.action_candidates(identity.managed_world_id, principal, lookup)
+        world = identity.managed_world_id
         if isinstance(command, ConnectedRequest):
+            lookup = (" ".join([command.name, command.existing, command.link[0] if command.link else ""])
+                      if command.dispatch else command.message)
+            envelope = explorer.action_candidates(world, principal, lookup)
             action_type = GraphCreateConnected
             binding = bind_connected(command, envelope["graph"])
         else:
             action_type = GraphAdd
-            binding = bind_add(command, envelope["graph"])
+            envelope, binding = _add_offer(command, world, principal)
         if isinstance(binding, str):
             record_action(observe, identity, "unbound", tool=command.tool)
             return binding

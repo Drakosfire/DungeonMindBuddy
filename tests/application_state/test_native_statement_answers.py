@@ -16,9 +16,9 @@ def completed_native(lane, application_state_dsn, monkeypatch, tmp_path):
     commit(lane)
     wire = Wire()
     client = native_client(lane, monkeypatch, tmp_path, wire)
-    assert (
-        client.post("/api/live/agent/turn", json=request_for(lane)).status_code == 200
-    )
+    lane.original_request = request_for(lane)
+    response = client.post("/api/live/agent/turn", json=lane.original_request)
+    assert response.status_code == 200
     service = AgentConversationService()
     world = lane.selection.managed_world_id
     (turn,) = service.list_turns(
@@ -146,7 +146,9 @@ def test_retained_v1_turns_reconstruct_original_request_and_remain_readable(
     service, turn, dsn = completed_native
     execution = turn.graph_context_execution.model_dump(mode="json", by_alias=True)
     policy = NativeStatementWriterPolicyV1(
-        **{**execution["policy"], "policy_version": "native_statement_writer_v1"}
+        model=execution["policy"]["model"],
+        output_token_reserve=8192,
+        context_limit_tokens=1050000,
     )
     execution["policy"] = policy.model_dump(mode="json")
     execution["execution_policy_sha256"] = digest(policy)
@@ -155,6 +157,7 @@ def test_retained_v1_turns_reconstruct_original_request_and_remain_readable(
     )
     request = json.loads(inclusion["prepared_request_json"])
     instructions, schema = writer_contract(turn.graph_context_receipt, policy)
+    request["max_output_tokens"] = policy.output_token_reserve
     request["instructions"] = instructions
     request["text"]["format"]["schema"] = schema
     raw = canonical(request)
@@ -164,6 +167,7 @@ def test_retained_v1_turns_reconstruct_original_request_and_remain_readable(
         if "envelope_sha256" in event:
             event["envelope_sha256"] = envelope
     execution["events"][0]["input_tokens"] = native_input_tokens(raw)
+    execution["events"][0]["output_token_reserve"] = policy.output_token_reserve
     capture = next(
         e
         for e in execution["events"]
@@ -219,7 +223,9 @@ def test_historical_empty_v1_execution_cannot_start_a_new_call(
     service, turn, dsn = completed_native
     execution = turn.graph_context_execution.model_dump(mode="json", by_alias=True)
     policy = NativeStatementWriterPolicyV1(
-        **{**execution["policy"], "policy_version": "native_statement_writer_v1"}
+        model=execution["policy"]["model"],
+        output_token_reserve=8192,
+        context_limit_tokens=1050000,
     )
     execution.update(
         policy=policy.model_dump(mode="json"),
@@ -233,7 +239,7 @@ def test_historical_empty_v1_execution_cannot_start_a_new_call(
         )
     wire = Wire()
     client = native_client(lane, monkeypatch, tmp_path, wire)
-    reply = client.post("/api/live/agent/turn", json=request_for(lane))
+    reply = client.post("/api/live/agent/turn", json=lane.original_request)
     assert reply.status_code == 409
     assert (
         reply.json()["detail"]["code"] == "native_statement_historical_policy_retained"

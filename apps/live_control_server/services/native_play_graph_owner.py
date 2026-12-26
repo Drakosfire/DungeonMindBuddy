@@ -40,7 +40,7 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
     from application_state.agent_conversation.play_authored_sources import PlayAuthoredSourceContextV1, reads
     from application_state.agent_conversation.authored_graph_references import validate_selected_source_read
     from ..integrations.dungeonmind.native_corpus_source import (
-        NativeRecapTransferBudget, prepare_native_source_context, read_authored_source,
+        NativeRecapTransferBudget, check_record_source_release, prepare_native_source_context, read_authored_source,
     )
     refs = request.authored_references
     if refs is None:
@@ -79,6 +79,7 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
                 text = None if body is None else body[extent.char_start:extent.char_end]
             if text != row.excerpt.text:
                 raise ValueError('Retained Play source is no longer readable at its original extent')
+        check_record_source_release(prepared)
         return PreparedPlayAuthoredSources(frozen, tuple(PreparedPlaySourceRead(
             row.reference_index, row.catalog, row.excerpt) for row in captured), budget)
     if prepared is None:
@@ -91,6 +92,7 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
         catalog, excerpt = read_authored_source(prepared, ref, reserve_transfer=budget.reserve)
         validate_selected_source_read(ref, catalog, excerpt, authority_sha256=ctx.authority_sha256)
         rows.append(PreparedPlaySourceRead(index, catalog, excerpt))
+    check_record_source_release(prepared)
     return PreparedPlayAuthoredSources(ctx, tuple(rows), budget)
 
 

@@ -17,7 +17,7 @@ from apps.live_control_server.services.graph_document_relationship import (
     confirm_native_relationship,
 )
 from apps.live_control_server.config import repo_root
-from dungeonmind.domain.errors import DungeonMindError
+from dungeonmind.domain.errors import DungeonMindError, PersistenceUnavailableError
 from apps.live_control_server.services.native_graph_inspection import InspectionUnavailable
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.source_artifact_registry import SourceArtifactRegistryError
@@ -182,6 +182,10 @@ def post_native_relationship_prepare(
         if principal.auth_method == "hosted_owner":
             _relationship_principal(request, body.review.world_id)
         return result
+    except PersistenceUnavailableError as exc:
+        raise HTTPException(503, detail={"code": "native_relationship_unavailable"}) from exc
+    except PermissionError as exc:
+        raise HTTPException(409, detail={"code": "native_relationship_support_unavailable"}) from exc
     except (GraphObjectAuthoringError, DungeonMindError, ValueError) as exc:
         raise HTTPException(
             status_code=getattr(exc, "status_code", 409),
@@ -205,6 +209,10 @@ def post_native_relationship_confirm(
         if authorize_world is not None:
             authorize_world()
         return jsonable_encoder(result)
+    except PersistenceUnavailableError as exc:
+        raise HTTPException(503, detail={"code": "native_relationship_unavailable"}) from exc
+    except PermissionError as exc:
+        raise HTTPException(409, detail={"code": "native_relationship_support_unavailable"}) from exc
     except (GraphObjectAuthoringError, DungeonMindError, ValueError) as exc:
         raise HTTPException(
             status_code=getattr(exc, "status_code", 409),

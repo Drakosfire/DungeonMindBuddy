@@ -620,7 +620,7 @@ def test_wrong_creation_shape_clarifies_once_and_keeps_chat_open(world_chat, mon
     import json
     from apps.live_control_server.services import conversation_graph_write as commands
     from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
-    from tests.test_pi_graph_connect import Wire
+    from tests.test_pi_graph_connect import Wire, mock_creation_writer, sibling_arguments
     from tests.test_plan_jev_writer import WriterWire
 
     chat = world_chat
@@ -636,7 +636,20 @@ def test_wrong_creation_shape_clarifies_once_and_keeps_chat_open(world_chat, mon
     def forbidden(*args, **kwargs):
         pytest.fail("No legacy command, substitute tool or Graph action is authorized")
     monkeypatch.setattr(commands, "command_for_turn", forbidden)
-    monkeypatch.setattr(commands, "execute", forbidden)
+    # Reconciliation may read the journal before the selected writer binds
+    # arguments. A mismatched shape must stop before any candidate or save.
+    monkeypatch.setattr(commands.explorer, "operation", lambda *a, **kw: {"status": "not_found"})
+    monkeypatch.setattr(commands.explorer, "action_candidates", forbidden)
+    monkeypatch.setattr(commands.pi_graph_connect, "_add_offer", forbidden)
+    extractions = []
+
+    def arguments(state):
+        extractions.append(state["request"])
+        if selected == "graph_add":
+            return dict(name="Witness", kind="person", requires_other_work=True)
+        return sibling_arguments(complete=False, existing=None, predicate=None, new_object_end=None)
+
+    mock_creation_writer(monkeypatch, arguments)
     wire = Wire(opening=selected)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire, decision_api_key="synthetic")
     for _ in range(2):
@@ -646,7 +659,7 @@ def test_wrong_creation_shape_clarifies_once_and_keeps_chat_open(world_chat, mon
         assert saved == _outcome(chat.client, chat.world, key).json()["saved_turn"]
         assert saved["assistant_text"].endswith("? Nothing changed.")
         assert saved["provenance"]["capability_reply"] and not saved.get("graph_write_receipt")
-        assert wire.calls == 1
+        assert wire.calls == 2 and extractions == [message]
 
     pointer = chat.service.get_world_pointer(chat.world)
     conversation = pointer.active_conversation_id
@@ -667,7 +680,8 @@ def test_wrong_creation_shape_clarifies_once_and_keeps_chat_open(world_chat, mon
     assert response.status_code == 200, response.text[:300]
     previous, latest = chat.service.list_turns(chat.world, conversation)
     assert previous.turn_id == first.turn_id and latest.assistant_text == idea
-    assert not latest.provenance.owner_reply and wire.calls == 2 and len(writer.calls) == 1
+    assert not latest.provenance.owner_reply and wire.calls == 4 and len(writer.calls) == 1
+    assert extractions == [message]
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
@@ -689,18 +703,34 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     }
     writes = []
     import psycopg
-    from tests.test_pi_graph_connect import Wire
+    import asyncio
+    from tests.test_pi_graph_connect import Wire, mock_creation_writer, sibling_arguments
     from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    from apps.live_control_server.services.pi_graph_connect import GraphAction, resolve_connected
+
+    extractions = []
+
+    def arguments(state):
+        extractions.append(state["request"])
+        return sibling_arguments(name="Witness", existing="Tower", predicate="located_in")
+
+    mock_creation_writer(monkeypatch, arguments)
     wire = Wire("graph_create_and_connect")
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire, decision_api_key="synthetic")
 
     def execute(command, *, principal, world_id, turn_id, **context):
-        assert command.name == "Witness" and world_id == chat.world
+        assert world_id == chat.world
         if interrupted == "legacy":
-            assert not wire.calls and command.dispatch is None
+            assert command.name == "Witness" and not wire.calls and command.dispatch is None
             writes.append(turn_id)
             raise commands.GraphWriteUnverified("Legacy commit reply interrupted")
-        assert wire.calls == 1 and command.dispatch.capability == command.tool
+        assert wire.calls == 2 and command.dispatch.capability == command.tool
+        assert command.needs_arguments and command.message == payload["message"]
+        action = GraphAction({}, None, commands._identity(world_id, turn_id), principal,
+                             context["renew"], context["trace"], context["calls"],
+                             context["transport"], context["observe"])
+        command = asyncio.run(resolve_connected(action, command))
+        assert (command.name, command.existing, command.predicate) == ("Witness", "Tower", "located_in")
         # Model the owner's journal transaction. Worker loss tests use the real store.
         with psycopg.connect(application_state_dsn) as conn:
             command.dispatch.authorize(conn, world_id, principal.subject)
@@ -771,7 +801,8 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     replay = chat.client.post(TURN_URL, json=payload)
     assert replay.status_code == 200, replay.text[:300]
     assert replay.json()["graph_write_receipt"] == reply["graph_write_receipt"]
-    assert writes == [saved["turn_id"]] and wire.calls == int(interrupted != "legacy")
+    assert writes == [saved["turn_id"]] and wire.calls == (0 if interrupted == "legacy" else 2)
+    assert extractions == ([] if interrupted == "legacy" else [payload["message"]])
     if interrupted:
         assert lookups == [commands._identity(chat.world, saved["turn_id"])] * 3
     assert saved["turn_id"] == reply["graph_write_root_turn_id"]
