@@ -323,6 +323,54 @@ def test_history_checks_all_inputs_in_one_batch_and_keeps_independent_receipts(l
     assert len(reads) == 1
 
 
+def test_world_library_withholds_statement_text_across_delivery_views(lane, monkeypatch, tmp_path):
+    from application_state.agent_conversation import AgentConversationService
+    from apps.live_control_server.routes import conversation_library as routes
+
+    commit(lane)
+    world = lane.world.world_id
+    request = request_for(lane)
+    wire = Wire()
+    service = AgentConversationService()
+    with native_client(lane, monkeypatch, tmp_path, wire) as client:
+        monkeypatch.setattr(routes, "_verified_world_id", lambda selected: selected)
+        client.app.include_router(routes.router)
+        response = client.post("/api/live/agent/turn", json=request)
+        assert response.status_code == 200, response.text
+        text = response.json()["answer"]["text"]
+        conversation = service.get_active_conversation(world).conversation_id
+        original, = service.list_turns(world, conversation)
+        root = f"/api/live/agent/worlds/{world}/conversations"
+        selectors = [
+            ("active/messages", "messages"), ("active/messages?retry_lineage=true", "messages"),
+            (f"{conversation}/messages", "messages"), (f"{conversation}/turns", "turns"),
+            (f"{conversation}/turns?view=full", "turns"), (f"{conversation}/turns?view=saved", "turns"),
+            (f"turn-outcome?client_turn_id={request['turn_id']}", "saved_turn"),
+        ]
+
+        def read(hidden):
+            for selector, field in selectors:
+                view = client.get(f"{root}/{selector}")
+                assert view.status_code == 200, (selector, view.text)
+                result = view.json()[field]
+                row = result if field == "saved_turn" else result[0]
+                assert row["turn_id"] == str(original.turn_id) and row["sequence"] == original.sequence
+                assert row["user_text"] == request["message"]
+                if hidden:
+                    assert "unavailable" in row["assistant_text"] and "B fled" not in view.text
+                    assert not row.get("attachments") and not row.get("citation_preview")
+                else:
+                    assert row["assistant_text"] == text
+
+        monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("full revision read"))
+        read(False)
+        _withdraw(lane)
+        read(True)
+        assert len(wire.requests) == 1
+        durable, = service.list_turns(world, conversation)
+        assert durable == original
+
+
 def test_ordinary_post_persists_and_reopens_exact_native_clause(
     lane, application_state_dsn, monkeypatch, tmp_path
 ):

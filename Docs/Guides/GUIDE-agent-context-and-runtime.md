@@ -49,6 +49,13 @@ answer or nested receipt. Reopening a citation still requires the exact
 passage. [HTTP tests](../../tests/test_agent_native_statement_answers.py)
 cover withdrawal and recovery from an unavailable source check.
 
+[Library routes](../../apps/live_control_server/routes/conversation_library.py)
+check saved outcomes, retry pages and active or archived message pages
+before showing an answer. Lightweight reads select only source identifiers,
+hashes, origin and scope for this check. The [library projection](../../src/application_state/agent_conversation/statement_access.py)
+keeps the answer hidden when no source authorizer is available. Never
+grant access from a cached copy of a completed turn.
+
 ## Find the owning tests
 
 - [Runtime contract tests](../../tests/test_agent_runtime.py) cover the port and

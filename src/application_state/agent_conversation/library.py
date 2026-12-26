@@ -7,6 +7,7 @@ from uuid import UUID
 import unicodedata
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from . import statement_access
 from application_state.agent_conversation.service import AgentConversationService, _turn_write
 from application_state.cli import assert_connection_at_head
 from application_state.unit_of_work import checked_unit_of_work, unit_of_work
@@ -416,7 +417,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     with storage_phase("history_message_fetch"):
         rows = conn.execute(
             f"""SELECT turn_id,conversation_id,sequence,status,{repo.delivery_status_sql()} AS delivery_status,user_text,assistant_text,idempotency_key,
-                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt{presentation}
+                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt,{statement_access.MESSAGE_ACCESS}{presentation}
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
                 AND (%s::bigint IS NULL OR sequence<%s)
             ORDER BY sequence DESC LIMIT %s""",
@@ -448,7 +449,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     with storage_phase("history_message_projection"):
         messages = _project_message_rows(page, world, conversation, metadata, references, lineage,
                                          include_suggestions=retry_lineage)
-    return messages, page[0]["sequence"] if len(rows) > limit else None
+    return messages, page[0]["sequence"] if len(rows) > limit else None, statement_access.message_inputs(page)
 
 
 def _project_message_rows(page, world, conversation, metadata, references, lineage, *, include_suggestions):
@@ -574,6 +575,7 @@ def read_messages(
     *,
     limit: int = 50,
     before_sequence: int | None = None,
+    statement_authorizer=None,
 ):
     """Stored text grants no evidence, retry or authoring authority."""
     _message_selector(limit, before_sequence)
@@ -585,9 +587,10 @@ def read_messages(
         ).fetchone()
         if owner is None:
             raise ApplicationStateNotFoundError("Conversation not found in this World")
-        messages, cursor = _message_page(
+        messages, cursor, inputs = _message_page(
             conn, world, conversation, limit, before_sequence
         )
+    statement_access.protect(messages, inputs, statement_authorizer)
     return {
         "schema": "dmb_conversation_messages_v1",
         "world_id": world,
@@ -656,18 +659,19 @@ def read_active_selection(world: str, *, first_turn_id: str | None = None):
 
 def read_active_messages(
     world: str, *, limit: int = 50, before_sequence: int | None = None,
-    retry_lineage: bool = False,
+    retry_lineage: bool = False, statement_authorizer=None,
 ):
     """Pointer and message metadata share one APP snapshot, never a replay authority."""
     _message_selector(limit, before_sequence)
     with _history_snapshot(active=True) as conn:
         pointer, active = _active_owner(conn, world)
         ident = active.conversation_id if active else None
-        messages, cursor = (
+        messages, cursor, inputs = (
             _message_page(conn, world, ident, limit, before_sequence, metadata=True, retry_lineage=retry_lineage)
             if ident
-            else ([], None)
+            else ([], None, {})
         )
+    statement_access.protect(messages, inputs, statement_authorizer)
     return {
         "schema": "dmb_active_conversation_messages_v5" if retry_lineage else "dmb_active_conversation_messages_v4",
         "world_id": world,
@@ -704,6 +708,7 @@ def read_turns(
     *,
     limit: int = 50,
     before_sequence: int | None = None,
+    statement_authorizer=None,
 ):
     service = AgentConversationService()
     from .retry import library_contexts
@@ -717,6 +722,7 @@ def read_turns(
         from .repository import history_delivery_overrides
         delivery = history_delivery_overrides(conn, world, turns)
     rows = [_turn_row(turn, world, conversation, delivery) for turn in turns]
+    statement_access.protect(rows, statement_access.turn_inputs(turns), statement_authorizer)
     for row, retry_context in zip(rows, contexts, strict=True):
         row["retry_context"] = retry_context
     return {
@@ -837,7 +843,8 @@ def read_turn_status(world: str, client_turn_id: str, *, expected_conversation_i
     return {"world_id": world, **row}
 
 
-def read_saved_outcome(world: str, idempotency_key: UUID, *, expected_conversation_id: UUID | None = None):
+def read_saved_outcome(world: str, idempotency_key: UUID, *, expected_conversation_id: UUID | None = None,
+                       statement_authorizer=None):
     """Read an exact turn by World key without a pointer requirement or dispatch."""
     from . import repository
 
@@ -852,10 +859,13 @@ def read_saved_outcome(world: str, idempotency_key: UUID, *, expected_conversati
         owner = repository.get_conversation(conn, world, meta.conversation_id)
         if owner is None:
             raise ApplicationStateIntegrityError("The saved turn has no matching conversation")
-        return _project_saved_turns(conn, world, owner, [turn])[0]
+        rows = _project_saved_turns(conn, world, owner, [turn])
+    statement_access.protect(rows, statement_access.turn_inputs([turn]), statement_authorizer)
+    return rows[0]
 
 
-def read_saved_turns(world: str, conversation: UUID, *, limit: int = 50, before_sequence: int | None = None):
+def read_saved_turns(world: str, conversation: UUID, *, limit: int = 50, before_sequence: int | None = None,
+                     statement_authorizer=None):
     """Read canonical outcomes newest page first, ordered by saved sequence."""
     from . import repository
 
@@ -868,6 +878,7 @@ def read_saved_turns(world: str, conversation: UUID, *, limit: int = 50, before_
             conn, world, conversation, limit=limit, before_sequence=before_sequence, lookahead=True,
         )
         rows = _project_saved_turns(conn, world, owner, turns)
+    statement_access.protect(rows, statement_access.turn_inputs(turns), statement_authorizer)
     return {
         "schema": "dmb_saved_conversation_turns_v1",
         "world_id": world,
@@ -878,7 +889,7 @@ def read_saved_turns(world: str, conversation: UUID, *, limit: int = 50, before_
 
 
 def read_retry_attempts(
-    world, conversation, turn_id, *, limit=50, before_sequence=None
+    world, conversation, turn_id, *, limit=50, before_sequence=None, statement_authorizer=None
 ):
     from . import repository as repo
     from .retry import library_contexts
@@ -907,10 +918,11 @@ def read_retry_attempts(
             row = _turn_row(item, world, conversation, delivery)
             row["retry_context"] = retry_context
             rows.append(row)
-        return {
-            "schema": "dmb_conversation_library_turns_v3",
-            "world_id": world,
-            "conversation_id": str(conversation),
-            "turns": rows,
-            "next_before_sequence": rows[0]["sequence"] if more else None,
-        }
+    statement_access.protect(rows, statement_access.turn_inputs(turns), statement_authorizer)
+    return {
+        "schema": "dmb_conversation_library_turns_v3",
+        "world_id": world,
+        "conversation_id": str(conversation),
+        "turns": rows,
+        "next_before_sequence": rows[0]["sequence"] if more else None,
+    }
