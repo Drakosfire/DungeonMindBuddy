@@ -1,5 +1,6 @@
 """Resolve a linked place, register label evidence, and settle one map change."""
 
+from copy import deepcopy
 from datetime import UTC, datetime
 
 import pytest
@@ -91,6 +92,15 @@ def test_map_after_conversion(tmp_path, application_state_dsn, native_core_dsn, 
         convert_lane(repo.record_database, world, published)
         from dungeonmind.infrastructure.postgres import vnext_knowledge
         monkeypatch.setattr(vnext_knowledge, "_insert_revision", forbidden)
+        _, parent, original = read_map_publication(work)
+        damaged = deepcopy(original)
+        damaged["prepared"]["value"]["fields"]["dungeonmind_publication_id"] = "unknown"
+        save(work, "prepared", parent, damaged)
+        with pytest.raises(ValueError, match="another region"):
+            maps.publish_map_label(work)
+        assert read_map_publication(work) == ("prepared", parent, damaged)
+        assert repo.get_head(world).head_revision_id == published
+        save(work, "prepared", parent, original)
     maps.publish_map_label(work)
     state, _, packet = read_map_publication(work)
     assert state == "published" and repo.get_head(world).head_revision_id == published

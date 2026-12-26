@@ -104,12 +104,18 @@ def _admit_label(repo, work, context):
     return receipt, request
 
 
-def _commit(repo, work, prepared, packet):
+def _snapshot(work, packet):
+    prepared = transport.decode_prepared(packet["prepared"])
+    operation = _map_operation(work, packet["parent"])
     transport.verify_prepared_parent(prepared, packet["parent"])
     if (prepared.space_id != work.target.native_world_id or prepared.producer != _PRODUCER
-            or prepared.prepared_change_id != _map_operation(work, packet["parent"])):
+            or prepared.prepared_change_id != operation or prepared.dungeonmind_publication_id != operation):
         raise ValueError("Map publication belongs to another region")
 
+    return prepared
+
+
+def _commit(repo, work, prepared, packet):
     @contextmanager
     def keep_current():
         if repo.get_publication_receipt(prepared.space_id, prepared.dungeonmind_publication_id):
@@ -157,7 +163,7 @@ def _record_map(repo, work, prior, binding, reader):
             except AutomaticPublicationPinChanged:
                 reader = identity.select(repo, binding, None)
         else:
-            prepared = transport.decode_prepared(packet["prepared"])
+            prepared = _snapshot(work, packet)
             if repo.get_publication_receipt(target.native_world_id, prepared.dungeonmind_publication_id):
                 _commit(repo, work, prepared, packet)
                 return
@@ -219,7 +225,7 @@ def publish_map_label(work: MapRegionWork) -> None:
         context, access = native.access_context(repo, space)
         if prior and prior[0] == "prepared":
             packet = prior[2]
-            prepared = transport.decode_prepared(packet["prepared"])
+            prepared = _snapshot(work, packet)
             if (repo.get_publication_receipt(space, prepared.dungeonmind_publication_id)
                     or context == packet["parent"]):
                 _commit(repo, work, prepared, packet)
