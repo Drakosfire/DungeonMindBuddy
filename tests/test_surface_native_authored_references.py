@@ -528,7 +528,7 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     # ordinary Build factory/completion persistence is still a separate gate.
     completed = turn.model_copy(update={'status': 'completed', 'completion': result,
         'graph_context_execution': stored})
-    monkeypatch.setattr(native, 'reopen_context', lambda query, principal: core
+    monkeypatch.setattr(native, 'reopen_context', lambda query, principal, *, support_only: core
         if query == core.query and principal == GM else pytest.fail('Original pinned query changed'))
     service = SimpleNamespace(inspect_turn=lambda **_: completed)
     index = 0 if pdf_region is None else next(

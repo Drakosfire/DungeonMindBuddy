@@ -247,6 +247,16 @@ passage budget at both revisions. Recheck the source epoch, document
 policy and World binding before returning any selected answers. Query
 discovery and historical query reopening are separate reads.
 
+For [saved Plan citations and replay](../../apps/live_control_server/services/record_plan_history.py),
+use the original grant and retained revision. Verify the query descriptors
+against that revision and recheck current access. Open each assertion’s
+admitted evidence inside its read transaction. Share the passage budget
+across the grant and compare the result with the saved read before display.
+This support-only context has no catalog. Workspace destination checks
+and resumed discovery still request a catalog.
+[History tests](../../tests/test_record_plan_history.py) forbid whole graph
+reads after discovery and cover withdrawal and changes during a read.
+
 For a passage added before conversion, keep the extension ID in the
 statement proof. The internal packet binds both the original source and
 the extension receipt. Only the extension owns that span. Recovery checks

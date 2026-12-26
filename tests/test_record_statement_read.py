@@ -415,8 +415,9 @@ def test_plan_refuses_changed_selected_statement_authority(converted, monkeypatc
 
 @pytest.mark.parametrize("converted", ["saved"], indirect=True)
 @pytest.mark.parametrize("revoke", [False, True])
+@pytest.mark.parametrize("reopen", [False, True])
 def test_plan_authored_statement_rechecks_guest_after_assertions_with_session_locked(
-    converted, guests, application_state_dsn, monkeypatch, revoke,
+    converted, guests, application_state_dsn, monkeypatch, revoke, reopen,
 ):
     from types import SimpleNamespace
     from uuid import UUID
@@ -472,6 +473,9 @@ def test_plan_authored_statement_rechecks_guest_after_assertions_with_session_lo
         row = conn.execute("SELECT 1 FROM application_state.index_graph_sessions WHERE session_id=%s FOR UPDATE",
                            (session_id,)).fetchone()
         assert row
+        if reopen:
+            monkeypatch.setattr(native_graph_reads, "resolve_managed_world_binding", lambda _: binding)
+            ctx = native_graph_reads.reopen_context(query, principal, support_only=True)
         if revoke:
             with pytest.raises(ValueError, match="Selected statement access unavailable"):
                 native_graph_reads.read_authored_reference(ctx, grant, principal)

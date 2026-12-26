@@ -94,10 +94,11 @@ def _reopen_record(context, grant, identity, principal, *, assertion, authored_c
     return reopened[0]
 
 
-def _citation_context(turn, principal):
+def _citation_context(turn, principal, *, support_only=True):
     from application_state.agent_conversation.native_execution import effective_native_query
     from .native_graph_reads import reopen_context
-    return reopen_context(effective_native_query(turn.graph_context_receipt, turn.graph_context_execution), principal)
+    return reopen_context(effective_native_query(turn.graph_context_receipt, turn.graph_context_execution),
+                          principal, support_only=support_only)
 
 
 def _retained_record(turn, citation):
@@ -164,7 +165,7 @@ def graph_workspace_claim(turn, citations, principal):
     if any(isinstance(c, NativeAssertionPdfCitationV1) for c in citations):
         return "unsupported"
     try:
-        context = _citation_context(turn, principal)
+        context = _citation_context(turn, principal, support_only=False)
         authority = context.query.authority
         evidence = set()
         spans = []

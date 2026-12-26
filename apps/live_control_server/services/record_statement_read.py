@@ -4,6 +4,7 @@ from contextlib import contextmanager
 
 from dungeonmind.domain.errors import DungeonMindError
 from dungeonmind.infrastructure.postgres.record_entity import open_record_object_if_active
+from dungeonmind.infrastructure.postgres.record_head import RecordHead
 
 from application_state.errors import ApplicationStateError
 
@@ -136,6 +137,25 @@ def open_subject(repo, bound, principal, managed_world_id, revision, campaign, e
     yield None
 
 
+def plan_records(repo, authority, principal, *, campaign=None):
+    """Bind one selected read to the query or its statement's narrower campaign."""
+    world, space = authority.managed_world_id, authority.native_world_id
+    pin = InspectionPin(
+        managed_world_id=world, native_world_id=space, binding_version=authority.binding_version,
+        revision_id=authority.revision_id, scope_mode="campaign" if campaign else authority.scope_mode,
+        campaign_id=campaign or authority.campaign_id,
+    )
+    bound = native.binding(world)
+    if (bound["managed_world_id"], bound["native_world_id"], bound["binding_version"]) != (
+        world, space, pin.binding_version,
+    ):
+        raise ValueError("Graph binding differs from selected query")
+    # The authored read can already hold the guest session row for update.
+    # Revalidate the session without taking a second lock on that same row.
+    require_access = require_guest_read_access if isinstance(principal, HostedGuestGraphPrincipal) else require_explorer_access
+    return RecordStatements(repo, bound, principal, pin, require_access=require_access)
+
+
 def plan_selection(context, match, principal, open_passage):
     """Read an authorized statement and retain its exact verified passage."""
     from functools import partial
@@ -145,31 +165,26 @@ def plan_selection(context, match, principal, open_passage):
     if type(repo) not in (native._GraphRepository, native.GraphReadRepository):
         return None
     authority = context.query.authority
-    world, space = authority.managed_world_id, authority.native_world_id
     if authority.scope_mode == "campaign" and authority.campaign_id != match.campaign_id:
         raise ValueError("Statement campaign differs from selected query")
-    pin = InspectionPin(
-        managed_world_id=world, native_world_id=space, binding_version=authority.binding_version,
-        revision_id=authority.revision_id, scope_mode="campaign", campaign_id=match.campaign_id,
-    )
-    bound = native.binding(world)
-    if (bound["managed_world_id"], bound["native_world_id"], bound["binding_version"]) != (
-        world, space, pin.binding_version,
-    ):
-        raise ValueError("Statement binding differs from selected query")
-    # The authored read can already hold the guest session row for update.
-    # Revalidate the session without taking a second lock on that same row.
-    require_access = require_guest_read_access if isinstance(principal, HostedGuestGraphPrincipal) else require_explorer_access
-    records = RecordStatements(repo, bound, principal, pin, require_access=require_access)
+    records = plan_records(repo, authority, principal, campaign=match.campaign_id)
+    pin = records.pin
     with records.open_object(match.statement_id) as selected:
         if selected is None:
+            if isinstance(context.pinned, RecordHead):
+                raise ValueError("Statement storage changed")
             return None
-        access = context.pinned[1]
+        if isinstance(context.pinned, RecordHead):
+            head = context.pinned
+            expected = head.space_id, head.revision_id, head.source_epoch
+        else:
+            access = context.pinned[1]
+            expected = access.space_id, access.revision_id, access.source_view.epoch
         if (descriptor(records.identity.domain_contract_ref, "domain") != authority.domain_ref.model_dump()
                 or descriptor(records.identity.semantic_profile_ref, "profile") != authority.profile_ref.model_dump()):
             raise ValueError("Statement descriptors differ from selected query")
-        if ((access.space_id, access.revision_id, access.source_view.epoch)
-                != (space, pin.revision_id, records.epoch) or records.epoch < authority.acquisition_epoch):
+        if (expected != (pin.native_world_id, pin.revision_id, records.epoch)
+                or records.epoch < authority.acquisition_epoch):
             raise ValueError("Statement source authority differs from selected query")
         bundle = records._checked(match.statement_id, selected, partial(records._remember, reader=open_passage))
     return records, bundle
