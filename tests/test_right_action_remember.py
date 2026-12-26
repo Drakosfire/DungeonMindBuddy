@@ -54,3 +54,25 @@ def test_inventory_checks_world_and_distinguishes_unavailable(monkeypatch):
     monkeypatch.setattr(inventory.statblock_saved_revision, "iter_saved_mechanics", unavailable)
     snapshot = inventory.snapshot(adapter)
     assert snapshot.pages == ("Available",) and snapshot.statblocks is None
+
+
+def test_inventory_local_matching_and_counts():
+    from application_state.agent_conversation.native_retrieval import InventoryQuery, WorldInventory
+    from apps.live_control_server.services.world_inventory import execute
+
+    catalog = WorldInventory(world_id="one", pages=("TＨRINN’s map", "Unrelated", "Thrin"),
+                             statblocks=("Thrinn", "Thrinn", "Secret"))
+    query = InventoryQuery(records="both", terms=["Thrin", "Thrinn"], output="names")
+    found = execute("find", query, catalog)
+    assert found.results["pages"].names == ("Thrin", "TＨRINN’s map")
+    assert found.results["statblocks"].names == ("Thrinn", "Thrinn")
+    assert "Unrelated" not in found.model_dump_json() and "Secret" not in found.model_dump_json()
+    count = InventoryQuery(records="statblocks", terms=[], output="count")
+    assert execute("list", count, catalog).model_dump()["results"] == {
+        "statblocks": dict(searched=3, matched=3, names=None)}
+    assert execute("find", count, catalog).results == {}
+    with pytest.raises(ValueError):
+        InventoryQuery(records="both", terms=[" "], output="names")
+    missing = catalog.model_copy(update={"pages": None, "statblocks": ()})
+    result = execute("find", query, missing)
+    assert result.results["pages"] is None and result.results["statblocks"].matched == 0

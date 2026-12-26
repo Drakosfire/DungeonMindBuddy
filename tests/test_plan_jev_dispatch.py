@@ -282,7 +282,7 @@ def test_actual_first_plan_decision_freezes_wire_claim_and_selection(plan_adapte
     assert [row.kind for row in execution.events] == ['plan_jev_provider_authorized_v1',
         'provider_outcome', 'provider_outcome', 'plan_jev_retrieval_selected_v1']
     assert not dispatch.authorize(dispatch.prepared)
-    with pytest.raises(ValueError, match='unique'): dispatch.acknowledge(result)
+    with pytest.raises(ValueError, match='unique'): asyncio.run(dispatch.acknowledge(result))
 
 
 def test_controller_sdk_failure_before_authorization_retains_failed_interval(monkeypatch):
@@ -456,7 +456,7 @@ def test_controller_accounting_preserves_refusal_and_exception_identity(monkeypa
     assert caught.value is failure
     assert dispatch.record(SimpleNamespace()) is False
     with pytest.raises(ValueError, match='unique actual authorized producer'):
-        dispatch.acknowledge(None)
+        asyncio.run(dispatch.acknowledge(None))
     monkeypatch.setattr(module, 'prepare_decision', lambda *args, **kwargs: {})
     class Client:
         async def decide(self, *args, **kwargs):

@@ -2601,8 +2601,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         if domain == "remember":
             inventory = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])["inventory"]
             assert inventory["action"] == draft_choice
-            assert inventory["pages"] == ["Example"]
-            assert inventory["statblocks"] == ["Example", "Example"]
+            assert inventory["results"]["pages"]["names"] == ["Example"]
+            assert inventory["results"]["statblocks"]["names"] == ["Example", "Example"]
         expected = draft_choice == "editable_chat_drafts"
         assert saved == replay["saved_turn"] and not queries and not draft_requests
         assert len(wire.calls) == len(decisions.calls) == 1
@@ -4689,7 +4689,13 @@ def _draft_transactions(monkeypatch, service, producer, address):
 def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, choice, hosted):
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
-    from apps.live_control_server.services import build_related_pages, statblock_saved_revision
+    from apps.live_control_server.services import build_related_pages, statblock_saved_revision, world_inventory
+
+    async def arguments(action, state, *, validate, **kwargs):
+        assert state["action"] == choice and state["user_utterance"] == "Check the catalog."
+        return validate(dict(records="both", terms=["Example"] if choice == "find" else [], output="names"))[0]
+
+    monkeypatch.setattr(world_inventory, "resolve_arguments", arguments)
     monkeypatch.setattr(build_related_pages, "discover", lambda request: [
         dict(world_id=request.owner_scope.world_id, title="Example")])
     monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
