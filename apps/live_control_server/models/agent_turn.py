@@ -328,7 +328,7 @@ class AgentTurnRequest(BaseModel):
         """World discussion is independent of saved work, including a Play Run."""
         return (
             (self.surface.surface_id in {"build", "plan"}
-             or (self.surface.surface_id in {"play", "workspace"} and self.client_work_state == "none"
+             or (self.surface.surface_id in {"play", "workspace", "index"} and self.client_work_state == "none"
                  and self.working_text is None))
             and self.primary_work is None
             and self.client_work_state in {"none", "new_unsaved"}

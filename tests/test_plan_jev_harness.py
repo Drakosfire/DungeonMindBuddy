@@ -293,7 +293,7 @@ def test_world_discussion_without_capabilities(application_state_dsn, monkeypatc
 
 
 @pytest.mark.parametrize("surface,with_excerpt", [
-    ("build", False), ("plan", False), ("play", False), ("workspace", False),
+    ("build", False), ("plan", False), ("play", False), ("workspace", False), ("index", False),
     ("build", True), ("plan", True),
 ])
 @pytest.mark.parametrize("message", [
@@ -1434,7 +1434,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 "Read the full source. Correction: Éphanna heard three bells." if evidence == "offer" else
                 "Read the full source. What did Éphanna hear?" if source else "What did B do?",
         owner_scope=dict(kind="world", world_id=world), primary_work=None,
-        client_work_state="none" if saved_origin or surface in {"play", "workspace"} or evidence == "replace_selection" else "new_unsaved",
+        client_work_state="none" if saved_origin or surface in {"play", "workspace", "index"} or evidence == "replace_selection" else "new_unsaved",
         graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
@@ -1589,7 +1589,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "what is open" in options["read_saved_work"]
                 answer["answers"]["requested_work"].update(choice="read_saved_work",
                     probabilities={key: float(key == "read_saved_work") for key in options})
-            if surface == "workspace" and not draft_offer:
+            if surface in {"workspace","index"} and not draft_offer:
                 assert "read_current_draft" not in body["questions"].get("requested_work", {}).get("criteria", {})
             if draft_offer:
                 assert set(body["questions"]) == {"requested_work", "source_scope"}

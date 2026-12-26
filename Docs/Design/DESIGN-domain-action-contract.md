@@ -80,3 +80,15 @@ after verifying the installed validator, reader compatibility, historical
 receipt replay and original-operation retry. Keep a compatible reader
 after new Index World writes and recover forward. Never resubmit a saved
 command as a new user request.
+
+### Index activation after App 0295
+
+Fresh draft-free Index requests for the current World follow Domain → Action.
+The Graph owner can offer Add and Create-and-Connect through the same catalog
+as Connect. The selected tool resolves typed arguments. Graphless legacy
+requests remain separate. The regular Home composer uses workspace.
+
+For an existing v1 Index receipt only, match the original submitted fields.
+A journaled direct write used graph mode none. Preserve that normalization
+only for its old fingerprint and reject newly attached references. Reopen
+the original result or recover its owner receipt without a second write.

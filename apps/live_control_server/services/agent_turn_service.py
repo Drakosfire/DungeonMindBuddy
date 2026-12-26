@@ -6558,7 +6558,7 @@ def _completed_turn_replay(
         capability_reply=turn_meta.provenance.capability_reply,
         **({"graph_write_root_turn_id": turn_meta.provenance.graph_write_root_turn_id,
             "graph_write_receipt": turn_meta.graph_write_receipt}
-           if turn_meta.provenance.direct_graph_write and request.surface.surface_id in {"plan", "build"} else {}),
+           if turn_meta.provenance.direct_graph_write and request.surface.surface_id in {"plan", "build", "index"} else {}),
         plan_proposal=None if request.world_question else project_plan_authoring_proposal(turn),
         lore_save_review=lore_reference,
         client_thread_id=request.client_thread_id,
@@ -7927,7 +7927,7 @@ def execute_agent_turn(
             raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
                                         status_code=exc.status_code, provider_dispatched=False) from exc
     # Governed requests always reach the shared opening. Only legacy requests
-    # without a Jev opening (including complete-only Index) use direct commands.
+    # without a Jev opening (including graphless legacy requests) use direct commands.
     if (not _governed_graph_turn(request) and not discussion_retry and request.retry_of is None
             and not answer and retained is None):
         graph_command = conversation_graph_write.command_for_turn(request)

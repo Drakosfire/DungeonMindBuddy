@@ -226,14 +226,14 @@ ADD = Capability(
     "Save one named person or location as a standalone World Graph object now. "
     "Inventing or describing a character, place or story idea in chat requests no save.",
     None, "Create one standalone Graph object.", None, None, None,
-    ("build", "plan", "workspace"), trace_links=frozenset({"node_id"}),
+    ("build", "plan", "index", "workspace"), trace_links=frozenset({"node_id"}),
 )
 CREATE_CONNECTED = Capability(
     "graph_create_and_connect",
     "Save a new named object and its directed connection to an existing World Graph object now. "
     "Discussing possible relationships or drafting a story requests no save.",
     None, "Create a new object and connect it to one existing object in one Graph commit.",
-    None, None, None, ("build", "plan", "workspace"), trace_links=frozenset({"node_id", "assertion_id"}),
+    None, None, None, ("build", "plan", "index", "workspace"), trace_links=frozenset({"node_id", "assertion_id"}),
 )
 from . import document_undo
 

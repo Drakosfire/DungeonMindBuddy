@@ -684,7 +684,7 @@ def test_wrong_creation_shape_clarifies_once_and_keeps_chat_open(world_chat, mon
     assert extractions == [message]
 
 
-@pytest.mark.parametrize("surface", ["build", "plan"])
+@pytest.mark.parametrize("surface", ["build", "plan", "index"])
 @pytest.mark.parametrize("interrupted", [False, True, "legacy"])
 def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, interrupted, application_state_dsn):
     import json
@@ -701,6 +701,8 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         "working_text": {"title":"My Draft","text":"Untrusted", "selection":"", "truncated":False},
         "message": "Create a person named Witness and connect it to Tower as located in.",
     }
+    if surface == "index":
+        payload.update(client_work_state="none", working_text=None)
     writes = []
     import psycopg
     import asyncio
@@ -811,3 +813,10 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     row, = active.json()["messages"]
     assert row["graph_write_receipt"] == saved["graph_write_receipt"]
     assert row["provenance"]["surface_id"] == surface
+    assert row["provenance"]["surface_instance_id"] == key
+    if surface == "index":
+        changed = dict(payload, message="Create someone else.")
+        changed.pop("continuation", None)
+        mismatch = chat.client.post(TURN_URL, json=changed)
+        assert mismatch.status_code == 409, mismatch.text[:300]
+        assert writes == [saved["turn_id"]] and wire.calls == (0 if interrupted == "legacy" else 2)
