@@ -29,13 +29,18 @@ class InlineInsert:
                 or capture.conversation_id != turn.conversation_id or capture.idempotency_key != turn.idempotency_key
                 or capture.expected_pointer_revision != pointer_revision):
             raise Conflict("Caret belongs to another Send")
+        # tiptapJsonToSemanticMarkdown emits a final LF even when the saved
+        # Page ends at its last character. Only that suffix leaves all inline
+        # positions identical. Never normalize the bytes sent to the journal.
         pin = intent.origin_work.work
+        draft = capture.draft_markdown
+        same_body = draft == markdown or (not markdown.endswith(("\n", "\r")) and draft == markdown + "\n")
         if (turn.world_id != page.world_id or page.presentation_sha256 is not None
                 or (pin.object_id, pin.expected_revision, pin.expected_content_sha256)
                 != (str(page.document_id), page.object_revision, page.content_sha256)
                 or (basis.world_id, basis.document_id, basis.registry_revision, basis.content_sha256)
                 != (page.world_id, pin.object_id, pin.expected_revision, pin.expected_content_sha256)
-                or not capture.boundary_editor_json or capture.draft_markdown != markdown
+                or not capture.boundary_editor_json or not same_body
                 or page.content_sha256 != sha256_utf8(markdown) or leading_yaml(markdown)):
             raise Conflict("Caret requires the exact saved Build draft")
         if not self.text.strip() or any(c in self.text for c in "\0\r\n"):
@@ -48,7 +53,7 @@ class InlineInsert:
     def _splice(self, markdown):
         basis = self.editor.basis
         editor = self.editor.boundary_editor_json
-        at = resolve_draft_caret(basis, editor, markdown).byte_offset
+        at = resolve_draft_caret(basis, editor, self.editor.draft_markdown).byte_offset
         raw = markdown.encode()
         updated = (raw[:at] + self.text.encode() + raw[at:]).decode()
         # Match the entire new Markdown against the expected editor tree.
