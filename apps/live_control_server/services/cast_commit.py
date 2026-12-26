@@ -119,7 +119,7 @@ def _timed(data, key, name, caster, targets, notes="", **terms):
             target_ids=targets,
             summon_ids=[],
             owner_id=None,
-            concentration=False,
+            concentration="roll_grant" in terms,
             notes=notes,
             instructions=terms.pop("instructions", []),
             rounds_left=None,
@@ -365,6 +365,12 @@ def change(saved, attempt, result, payment=None):
                 "source_turn_started": False,
             },
         )
+    if (grant := result.get("roll_effect")) and grant["targets"]:
+        if not payment or not set(grant["targets"]) <= set(targets):
+            raise Conflict("Check concentration recipients and payment.")
+        old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
+        _timed(data, "timed:" + str(attempt.cast), grant["name"], attempt.actor,
+               grant["targets"], roll_grant=grant["roll_grant"])
     if (effect := result.get("condition_effect")) and effect["targets"]:
         if saved.draft.effects is not None:
             old = saved.draft.effects.model_dump(mode="json")

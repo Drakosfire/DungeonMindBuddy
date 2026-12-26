@@ -572,3 +572,18 @@ it('reviews manual labels for just this cast',async()=>{
   fireEvent.click(await screen.findByRole('button',{name:'No effect on this cast'}));
   await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({occurrence:'row',label_review:'opaque'}));
 });
+
+it.each([["Bless",4,null],["Bane",-4,"Charisma"]] as const)("targets a persistent grant for %s", async(name,die,ability)=>{
+  const send=paidFixture([2,3],balances,true,{area:false,count:4,ability,roll_grant:{signed_die:die,range_feet:30,seconds:60,visible:!!ability,components:"V, S, M"}},name,true);
+  await screen.findByText(/L2 · 2\/3/);
+  fireEvent.click(screen.getByRole("button",{name:"Cast "+name}));
+  fireEvent.click(await screen.findByRole("button",{name:/Level 2 ·/}));
+  fireEvent.click(await screen.findByRole("button",{name:"Target Ally"}));
+  const cast=screen.getByRole("button",{name:/Cast · Level 2/});
+  if(ability){
+    expect(cast).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Ally save bonus"),{target:{value:"0"}});
+  }
+  fireEvent.click(cast);
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({slot:2,targets:["ally"],requirements_checked:true,rulings:ability?{ally:{modifier:0}}:{},answers:[]}));
+});
