@@ -170,6 +170,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
   const detailOpen = Boolean(selected || editor?.kind === "create");
   return <dialog ref={modal} className="loose-ends-dialog" aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); if (leaveEditor()) onClose(); }}>
+    <div className="loose-ends-chrome">
     <header className="loose-ends-header">
       <div><h2 id={titleId}>Loose ends</h2><p>{worldName} · GM only</p></div>
       <button type="button" className="loose-ends-exit" aria-label="Close ledger" onClick={() => { if (leaveEditor()) onClose(); }}>×</button>
@@ -178,6 +179,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
       <button type="button" aria-pressed={view === "ledger"} onClick={() => setView("ledger")}>Ledger</button>
       <button type="button" aria-pressed={view === "coverage"} onClick={() => setView("coverage")}>Recap coverage</button>
     </nav>
+    </div>
     <HistoryScopePanel worldId={worldId} active={view === "coverage"} />
     <div className="loose-ends-layout" hidden={view !== "ledger"} data-detail-open={detailOpen}>
       <section className="loose-ends-list" aria-label="World loose ends">

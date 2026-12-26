@@ -25,7 +25,8 @@ from fastapi.responses import (
 from apps.live_control_server.routes.conversation_library import router as conversation_library_router
 from apps.live_control_server.routes.conversation_work_plans import router as conversation_work_plans_router
 from apps.live_control_server.routes.loose_ends import (
-    HISTORY_CATALOG_PATH, HISTORY_REVIEW_PATH, LOOSE_END_PATH, LOOSE_ENDS_PATH, SCENE_PINS_PATH,
+    HISTORY_ADVANCE_PATH, HISTORY_CATALOG_PATH, HISTORY_LATEST_PATH, HISTORY_REVIEW_PATH,
+    HISTORY_SCANS_PATH, LOOSE_END_PATH, LOOSE_ENDS_PATH, SCENE_PINS_PATH,
     router as loose_ends_router,
 )
 from apps.live_control_server.routes.rules_lookup import router as rules_lookup_router
@@ -564,6 +565,9 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", SCENE_PINS_PATH): resolve_hosted_loose_ends_world,
     ("GET", HISTORY_CATALOG_PATH): resolve_hosted_loose_ends_world,
     ("POST", HISTORY_REVIEW_PATH): resolve_hosted_loose_ends_world,
+    ("GET", HISTORY_LATEST_PATH): resolve_hosted_loose_ends_world,
+    ("POST", HISTORY_SCANS_PATH): resolve_hosted_loose_ends_world,
+    ("POST", HISTORY_ADVANCE_PATH): resolve_hosted_loose_ends_world,
     ("GET", "/api/live/world-mechanics/associations"): resolve_hosted_statblock_inventory,
     ("POST", "/api/live/world-mechanics/associations"): resolve_hosted_mechanics_association,
     ("GET", "/api/live/world-mechanics/associations/creatures"): resolve_hosted_plan_world_context,
