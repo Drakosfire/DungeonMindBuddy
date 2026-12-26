@@ -40,7 +40,7 @@ def _allowed(binding):
 
 
 def current(repo, binding):
-    if type(repo) is not native._GraphRepository:
+    if type(repo) not in (native._GraphRepository, native.GraphReadRepository):
         return None
     space = binding["native_world_id"]
     return read_record_head_if_active(
@@ -177,7 +177,7 @@ def prepare(repo, binding, context, operation_id, change, ids):
     return codec.encode_record_review(prepared, document=True)
 
 
-def commit(repo, binding, context, packet, source_fence, producer, operation_id):
+def commit(repo, binding, context, packet, source_fence, producer, operation_id, *, confirmed_by=None, recover_only=False):
     from .automatic_markdown_commit import AutomaticPublicationPinChanged
 
     prepared = codec.restore_document_review(packet)
@@ -213,7 +213,7 @@ def commit(repo, binding, context, packet, source_fence, producer, operation_id)
         if past is None:
             raise AutomaticPublicationPinChanged("Document support was withdrawn")
         return past.committed
-    if prior is not None:
+    if prior is not None or recover_only:
         return prior
     with source_fence():
         head = current(repo, binding)
@@ -222,4 +222,4 @@ def commit(repo, binding, context, packet, source_fence, producer, operation_id)
             if prior is not None:
                 return prior
             raise AutomaticPublicationPinChanged("Document or Graph changed before publication")
-        return WorldChangeCommitter(authority).commit_prepared_change(prepared, producer)
+        return WorldChangeCommitter(authority).commit_prepared_change(prepared, confirmed_by if confirmed_by is not None else producer)

@@ -41,6 +41,15 @@ WorldKeeper verifies the historical parent and child. This exceptional
 recovery can reconstruct those revisions. An unpublished snapshot packet
 needs fresh preparation on the current records.
 
+Connected pages use the same saved document support. Each authored
+declaration keeps its own byte interval. The signed review covers the
+specific record parent and prepared operations. A first save rechecks the
+operator, selected identities and current page under the page lock. After
+a lost reply, retry with the same operation to verify the saved child even
+if the author has continued writing. A stale unpublished review requires
+fresh confirmation. The HTTP response still carries the page, connection
+IDs and publication receipt.
+
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.
