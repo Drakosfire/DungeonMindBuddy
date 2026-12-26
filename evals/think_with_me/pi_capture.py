@@ -1134,7 +1134,7 @@ def _verify_review(
 
 
 def _action_menu(raw_parent, domain, expected_menu):
-    if json.loads(raw_parent).get("domain_menu") not in ("segmented_v1", "make_v2", "change_v3", "document_v4", "placement_v5"):
+    if json.loads(raw_parent).get("domain_menu") not in ("segmented_v1", "make_v2", "change_v3", "document_v4", "placement_v5", "caret_v6"):
         return expected_menu
     from application_state.agent_conversation.jev_retrieval_contract import (
         NativeRetrievalDecisionInputV2, prepare_decision,

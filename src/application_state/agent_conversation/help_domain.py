@@ -32,7 +32,7 @@ def prepare_domain_v1(opening: DecisionRequest, *, menu: str | None = None) -> D
             or not any(q.name == "requested_work" for q in opening.questions)):
         raise ValueError("Expected a World or Play work opening")
     domains = _domains_v1()
-    if menu in ("document_v4", "placement_v5"):
+    if menu in ("document_v4", "placement_v5", "caret_v6"):
         domains["make"] = (
             "Help me Make. Produce a new artifact or piece of content. Creating a new document "
             "from existing conversation or draft text belongs here, even if the text stays unchanged. "
@@ -42,7 +42,7 @@ def prepare_domain_v1(opening: DecisionRequest, *, menu: str | None = None) -> D
             "Help me Run. Operate the game or interface, or advance an activity. "
             "Saving content as a new document belongs to Make. Editing existing content belongs to Change."
         )
-    if menu == "placement_v5":
+    if menu in ("placement_v5", "caret_v6"):
         domains["change"] = (
             "Help me Change. Modify something that already exists. Inserting new material "
             "into the open page, at the cursor or in place of a selection changes that page. "
