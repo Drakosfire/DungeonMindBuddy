@@ -212,6 +212,15 @@ for evidence interactions. Buddy owns pending work and review. DungeonMind
 owns durable World facts and provenance, with WorldKeeper coordinating the
 supported publication path.
 
+When a saved page becomes a source, [the document owner](../../apps/live_control_server/integrations/dungeonmind/native_world_source_admission.py)
+keeps the page and World locked during dispatch. Use the saved document
+revision, original timestamp and admission ID to verify a record receipt.
+An interrupted reply can be reconciled by ID even after another edit.
+[Recovery checks](../../tests/test_record_document_source.py) also exercise
+withdrawal and exclusion of concurrent World removal. Page reconciliation
+reads the two receipt formats together under one source epoch. Only
+independent current access can authorize opening the text.
+
 For a selected passage, the [extension client](../../apps/live-control-ui/src/api/nativeRecapPublicationApi.ts)
 advertises record receipts through the Accept header while keeping the saved
 request unchanged. It checks either the original snapshot receipt or a record

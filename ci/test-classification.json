@@ -1671,6 +1671,7 @@
       "tests/test_recap_world_genesis.py",
       "tests/test_recap_write_mechanical_payload.py",
       "tests/test_recap_write_output_schema.py",
+      "tests/test_record_document_source.py",
       "tests/test_record_graph_discovery.py",
       "tests/test_record_plan_history.py",
       "tests/test_record_proposal_admission.py",
