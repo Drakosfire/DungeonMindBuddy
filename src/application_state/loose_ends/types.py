@@ -4,10 +4,12 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 Status = Literal["open", "parked", "dismissed", "closed", "merged"]
 DecisionAction = Literal["track", "set_aside", "dismiss", "close", "reopen"]
+Surface = Literal["prep", "run"]
+SCENE_PATTERN = r"^scene:[a-z0-9][a-z0-9._-]{0,127}$"
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300, pattern=r"^[^\x00]*$")]
 Title = Annotated[ShortText, Field(min_length=1)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=6000, pattern=r"^[^\x00]*$")]
@@ -18,6 +20,14 @@ Version = Annotated[int, Field(strict=True, ge=1)]
 
 class LedgerInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class SceneContext(LedgerInput):
+    surface: Surface
+    work_id: UUID
+    scene_id: Annotated[str, StringConstraints(pattern=SCENE_PATTERN)]
+    source_revision: StrictInt | UUID
+    source_digest: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
 
 
 class ThreadText(LedgerInput):

@@ -29,7 +29,7 @@ from .dialogue_projection import DialogueProposal
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
 from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
-from .action_change import DocumentReversal, MarkerScene, SavedDocument, SavedDraftEdit, SavedPlayEdit, SavedCombatEdit
+from .action_change import DocumentReversal, MarkerScene, SavedDocument, SavedDraftEdit, SavedPlayEdit, SavedCombatEdit, SavedLooseEnd
 from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
@@ -7478,6 +7478,7 @@ class Turn(StrictModel):
     document_reversal: DocumentReversal | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_document: SavedDocument | SavedDraftEdit | SavedPlayEdit | SavedCombatEdit | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_loose_end: SavedLooseEnd | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     failure_code: str | None
     provenance: TurnProvenance
@@ -7570,6 +7571,14 @@ class Turn(StrictModel):
     def validate_claim_expiry(self) -> "Turn":
         from .revision_commit import receipt as revision_receipt
         revision_receipt(self)
+        if self.saved_loose_end is not None and (
+            self.status != "completed" or not self.provenance.capability_reply
+            or self.saved_loose_end.turn_id != self.turn_id or self.saved_loose_end.change.after != self.assistant_text
+            or self.saved_document is not None or self.saved_passage is not None or self.prepared_roster is not None
+            or self.document_reversal is not None or self.graph_write_receipt is not None
+            or self.graph_context_execution is not None or self.completion is not None
+        ):
+            raise ValueError("Saved Loose Ends action requires its completed owner turn")
         if self.document_reversal is not None and (
             self.status != "completed" or not self.provenance.capability_reply
             or self.document_reversal.turn_id != self.turn_id or self.document_reversal.original == self.turn_id

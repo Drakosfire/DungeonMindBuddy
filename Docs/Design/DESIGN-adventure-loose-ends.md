@@ -88,6 +88,13 @@ Pin an idea as a cue on the selected card or track it as a ledger record.
 Both actions are explicit. Pinned ideas appear on the same card in Prep
 and Run and can be removed from either surface.
 
+Ask Buddy from the Adventure conversation for ways to bring back past
+events, objects or loose ends. Buddy uses the admitted saved scene when
+there is one. The reply labels recorded evidence and proposed preparation.
+Choose **Pin to card** or **Track in ledger** from the reply to save that
+one idea. Undo removes the independent cue or dismisses the new tracking
+record if it still has its original version.
+
 ## Authority and verification
 
 [Buddy application state](../../src/application_state/README.md) owns the

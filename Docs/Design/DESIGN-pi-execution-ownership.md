@@ -238,6 +238,12 @@ performs one structured read or synthesis step against the reviewed source
 scope. The job owns progress and historical findings. Pi owns conversational
 execution.
 
+When Pi selects Adventure opportunities in conversation, the registered
+[Loose Ends action](../../apps/live_control_server/services/conversation_loose_ends.py)
+uses the turn's approved writer and records both scoped calls on that
+attempt. The GM's next turn can select a typed offer. Its receipt and
+private effect commit together.
+
 The World conversation runtime job complements that inventory. It builds the
 ordinary worker and exercises the mounted host with synthetic providers and
 disposable App data. test_local_observer_parity compares the exact Jev and
