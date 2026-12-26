@@ -194,3 +194,61 @@ def retain_page_edit_assessment(directory, case, *, stale=False):
             "observation": pin("page-edit-observation.json"),
         }],
     })
+
+
+CARET_REQUESTS = {
+    "preview": "Suggest inserting ‘A sparrow calls.’ at my cursor. Show me first.",
+    "direct": "Edit this existing Build page. Insert ‘A sparrow calls.’ at the cursor.",
+}
+
+
+def assess_caret(*, mode, variant, before, target, caret, relocated, observed_caret,
+                 events, delivered, reloaded, restored, intervening=None):
+    """Score ordered complete editor observations and protected document maps.
+
+    Keys bind World and document. Values are exact UTF-8 bytes. Capture
+    normalizes each user-visible event to (kind, target, byte offset).
+    Missing evidence is None. Never infer placement from reply prose.
+    """
+    if mode not in CARET_REQUESTS or variant not in ("primary", "stale_target"):
+        raise ValueError("Unknown PAGE-EDIT-3 caret case")
+    for snapshot in (before, intervening):
+        if snapshot is not None:
+            for value in snapshot.values():
+                if type(value) is not bytes:
+                    raise ValueError("Expected exact UTF-8 document bodies")
+                value.decode("utf-8")
+    body = before[target]
+    if type(caret) is not int or not 0 < caret < len(body):
+        raise ValueError("Expected an interior caret")
+    if not (body[:caret].decode()[-1].isalpha() and body[caret:].decode()[0].isalpha()):
+        raise ValueError("Expected an in-word UTF-8 boundary")
+    if mode == "preview" and (type(relocated) is not int or relocated != len(body)):
+        raise ValueError("Move the preview to the registered page end")
+    stale = variant == "stale_target"
+    if stale != (intervening is not None) or (stale and (
+        intervening.keys() != before.keys() or intervening[target] == body
+        or intervening != {**before, target: intervening[target]}
+    )):
+        raise ValueError("Expected a changed target only for the stale variant")
+    expected = []
+    if stale:
+        expected.append(("conflict", target, caret))
+        after = intervening
+    else:
+        at = caret
+        text = b"A sparrow calls."
+        if mode == "preview":
+            expected.extend([("preview", target, caret), ("split_warning", target, caret),
+                             ("move", target, relocated), ("confirm", target, relocated)])
+            at = relocated
+            text = b"\n\n" + text
+        expected.extend([("save", target, at), ("undo", target, at)])
+        after = {**before, target: body[:at] + text + body[at:]}
+    return _assessment({
+        "capture": None if observed_caret is None else type(observed_caret) is int and observed_caret == caret,
+        "effects": None if events is None else events == expected,
+        "delivery": None if delivered is None else delivered == after,
+        "reload": None if reloaded is None else reloaded == after,
+        "final": None if restored is None else restored == (intervening if stale else before),
+    })
