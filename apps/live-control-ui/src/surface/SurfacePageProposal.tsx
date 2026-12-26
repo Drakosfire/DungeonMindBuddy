@@ -11,9 +11,9 @@ import {startProposalDragScroll} from './proposalDragScroll';
 
 const proposalDragType='application/x-dmb-page-proposal';
 /** Page-adjacent review DOM never enters the author's document or undo history. */
-export function SurfacePageProposal({editor,position,editorJson,children,onStale,onMove,placementId,revealKey=0,busy=false,focusOnReveal=true}: {
+export function SurfacePageProposal({editor,position,editorJson,children,onStale,onMove,placementId,revealKey=0,busy=false,focusOnReveal=true,markInsertion=false}: {
   editor:Editor;position:number;editorJson:string;children:ReactNode;onStale:()=>void;
-  onMove?:(position:number)=>void;placementId?:string;revealKey?:number;busy?:boolean;focusOnReveal?:boolean;
+  onMove?:(position:number)=>void;placementId?:string;revealKey?:number;busy?:boolean;focusOnReveal?:boolean;markInsertion?:boolean;
 }) {
   const [host,setHost]=useState<HTMLDivElement|null>(null);
   const [placing,setPlacing]=useState(false);
@@ -42,7 +42,16 @@ export function SurfacePageProposal({editor,position,editorJson,children,onStale
           &&anchor.parentOffset>0&&anchor.parentOffset===anchor.parent.content.size;
         visualPosition=endsParagraph?anchor.after(1):anchor.before(1);
       }
-      return DecorationSet.create(state.doc,[Decoration.widget(visualPosition,()=>target,{key:widgetKey,side:1,ignoreSelection:true,stopEvent:()=>true})]);
+      const panel=Decoration.widget(visualPosition,()=>target,{key:widgetKey,side:1,ignoreSelection:true,stopEvent:()=>true});
+      if(!markInsertion || !anchor.parent.isTextblock) return DecorationSet.create(state.doc,[panel]);
+      // Empty decoration only. It must not contribute text to the editor or its clipboard.
+      const marker=Decoration.widget(anchor.pos,()=>{
+        const mark=document.createElement('span');
+        mark.className='surface-insertion-point';
+        mark.setAttribute('aria-hidden','true');
+        return mark;
+      },{key:widgetKey+'-point',side:-1,ignoreSelection:true});
+      return DecorationSet.create(state.doc,[panel,marker]);
     }},view:()=>({update(view){
       if(!warned&&!view.state.doc.eq(snapshotDoc)){warned=true;queueMicrotask(()=>current.current.onStale());}
     }})}));
@@ -68,7 +77,7 @@ export function SurfacePageProposal({editor,position,editorJson,children,onStale
     dom.addEventListener('dragover',over,true);dom.addEventListener('drop',drop,true);
     setHost(target);
     return ()=>{setHost(null);dom.removeEventListener('dragover',over,true);dom.removeEventListener('drop',drop,true);if(!editor.isDestroyed)editor.unregisterPlugin(key);};
-  },[editor,editorJson,placementId]);
+  },[editor,editorJson,placementId,markInsertion]);
   useEffect(()=>{
     if(!placing||!host||busy||editor.isDestroyed)return;
     const dom=editor.view.dom;

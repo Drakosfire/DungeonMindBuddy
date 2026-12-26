@@ -769,3 +769,19 @@ it('shows a mid-word cursor across marks and clears the note after Move without 
  await waitFor(()=>expect(screen.queryByText(/Saving here will split/)).toBeNull());
  expect(editor.getJSON()).toEqual(before);
 });
+
+it('marks the saved gap before punctuation without adding text or leaking a marker after review',async()=>{
+ editor.commands.setContent('<p>Amber.</p>');
+ editor.commands.setTextSelection(6);
+ const captured=await bridge.capture();record.reservation.basis=captured.basis;saved.placement_caret=6;
+ const before=editor.getJSON();
+ const view=render(<Review/>);
+ expect((await screen.findByRole('note')).textContent).toContain('Amber│.');
+ const marker=editor.view.dom.querySelector('.surface-insertion-point');
+ expect(marker?.previousSibling?.textContent).toBe('Amber');
+ expect(marker?.nextSibling?.textContent).toBe('.');
+ expect(editor.getJSON()).toEqual(before);
+ view.unmount();
+ expect(editor.view.dom.querySelector('.surface-insertion-point')).toBeNull();
+ expect(editor.getJSON()).toEqual(before);
+});
