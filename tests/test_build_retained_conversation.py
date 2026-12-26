@@ -801,7 +801,7 @@ def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaim
     assert not offered_revisions(turns, **scope)[turns[3].turn_id].evidence
 
 
-@pytest.mark.parametrize("window,related", [(6, False), (50, False), (6, True), (50, True)])
+@pytest.mark.parametrize("window,related", [(n, related) for n in (6, 50, 51, 102) for related in (False, True)])
 def test_offer_keeps_competing_sources_when_first_claim_leaves_window(application_state_dsn, window, related):
     import psycopg
     from psycopg.types.json import Jsonb
