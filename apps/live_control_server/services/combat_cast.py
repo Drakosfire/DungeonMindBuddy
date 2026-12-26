@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from application_state.combat_encounters import access
 from application_state.combat_encounters import repository as repo
@@ -103,8 +103,8 @@ class Attempt(BaseModel):
     roll_mode: Literal["shared", "individual"] | None = Field(
         None, exclude_if=lambda v: v is None
     )
-    targets: list[str] = Field(default_factory=list, max_length=9)
-    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=7)
+    targets: list[str] = Field(default_factory=list, max_length=11)
+    rulings: dict[str, Ruling] = Field(default_factory=dict, max_length=11)
     willing: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     consume_material: bool = Field(False, strict=True, exclude_if=lambda v: not v)
     requirements_checked: bool = Field(False, strict=True, exclude_if=lambda v: not v)
@@ -114,6 +114,14 @@ class Attempt(BaseModel):
         default_factory=dict, max_length=100
     )
     answers: list[dict] = Field(default_factory=list, max_length=24)
+
+
+    @field_validator("targets")
+    @classmethod
+    def distinct_extended_selection(cls, targets):
+        if len(targets) > 9 and len(set(targets)) != len(targets):
+            raise ValueError("Only unique grant recipients can exceed nine targets")
+        return targets
 
 
 def _attack_catalog():
@@ -358,6 +366,14 @@ def bind(pair, sheet, attempt):
             v is not None for v in (attempt.slot, attempt.adjust, attempt.sequences)
         ):
             raise Gap("Cantrip")
+        if spec.get("roll_grant"):
+            if mixed or not prior or ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
+                raise Gap("Review the casting grant")
+            dc = int(read("SaveDC0"))
+            if not 1 <= dc <= 100:
+                raise Gap("Check the printed save DC")
+            return spec, source, dict(action=spec["action"], dc=dc,
+                                      occurrence=attempt.occurrence, version=attempt.version)
         if spec.get("temporary") or spec.get("removal") or spec.get("timed"):
             if ability != spec["ability"][:3].lower() or not 1 <= level <= 20:
                 raise Gap
@@ -531,6 +547,12 @@ def evaluate(saved, attempt, binding):
     rows = {row.id: row for row in saved.draft.entities}
     if actor not in rows or rows[actor].defeated:
         raise Conflict("Caster unavailable")
+    from . import roll_cast
+
+    if spec.get("roll_grant"):
+        return roll_cast.resolve(saved, attempt, spec, grant, rows)
+    if len(attempt.targets) > 9 or len(attempt.rulings) > 7:
+        raise Conflict("Check target count.")
     if spec.get("timed"):
         from . import timed_cast
 
@@ -650,12 +672,16 @@ def evaluate(saved, attempt, binding):
                 ]
         facts["actors"][k] = item
     state = saved.draft.effects
+    automatic, ranks = roll_cast.bindings(state)
     next_attacks = []
     sources = {}
     sight_blocked = set()
     policies = None
     relevant = set()
     for effect in state.active if state else []:
+        if effect.id in automatic:
+            facts["effects"][effect.id] = {"rule": automatic[effect.id]}
+            continue
         if roll := effect.next_attack:
             if "save" not in spec:
                 if state.cursor < state.processed:
@@ -734,7 +760,7 @@ def evaluate(saved, attempt, binding):
     context = {
         "record_digest": digest(record),
         "review_digest": digest(facts),
-        "ranks": {},
+        "ranks": ranks,
         "conditions": {k: ["unknown"] * len(r.conditions) for k, r in rows.items()},
     }
     base = interaction_snapshot(record, facts, context)
