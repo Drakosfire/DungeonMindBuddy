@@ -57,6 +57,18 @@ export function isDocumentReversal(value:unknown, turn:Record<string,unknown>): 
 }
 
 export function isSavedDocument(value: unknown, turn: Record<string, unknown>): value is import('./types').SavedDocumentLink {
+  if (exactObject(value, ['kind','turn_id','producer_turn_id','draft_number','revision','change'])) {
+    const draft = value as Record<string,unknown>;
+    const owner = turn.provenance as Record<string,unknown> | undefined;
+    return owner?.capability_reply === true && owner.direct_graph_write == null && owner.graph_write_root_turn_id == null
+      && !['graph_write_receipt','saved_passage','prepared_roster','user_question','document_reversal'].some(k=>k in turn)
+      && draft.kind === 'chat_draft' && uuid(draft.turn_id) && draft.turn_id === turn.turn_id
+      && uuid(draft.producer_turn_id) && draft.producer_turn_id !== turn.turn_id
+      && typeof draft.draft_number === 'number' && Number.isSafeInteger(draft.draft_number)
+      && draft.draft_number > 0 && draft.draft_number <= 2147483647
+      && typeof draft.revision === 'number' && Number.isSafeInteger(draft.revision) && draft.revision > draft.draft_number
+      && isChange(draft.change) && !!draft.change.before;
+  }
   const adventure = Object.hasOwn(value ?? {}, 'plan_scene_id');
   if (!exactObject(value, ['turn_id','document_id','work_revision_id','title','change',
       ...(adventure ? ['plan_scene_id'] : [])])) return false;

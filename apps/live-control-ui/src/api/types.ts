@@ -1761,7 +1761,18 @@ export interface ConversationGraphWriteReceipt {
   assertion_id: string | null;
 }
 
-export interface SavedDocumentLink {
+export interface SavedDraftEdit {
+  kind: "chat_draft";
+  turn_id: string;
+  producer_turn_id: string;
+  draft_number: number;
+  revision: number;
+  change: VerifiedChange;
+}
+
+export type SavedDocumentLink = SavedDraftEdit | SavedPageLink;
+
+export interface SavedPageLink {
   plan_scene_id?: string;
   turn_id: string;
   document_id: string;

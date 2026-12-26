@@ -105,9 +105,9 @@ export function buddyTraceText(trace: BuddyTurnContextTrace, bundle?: TraceExpor
     utterance(trace.terminal_status === 'completed' ? exchange?.assistant_text : null,
       trace.terminal_status === 'completed' ? 'Saved reply unavailable.' : 'No completed reply for this attempt.'),
     ...(saved && saved.turn_id === trace.turn_id && bundle?.trace.terminal_status === 'completed' ? [
-      '## Saved document',
+      'kind' in saved ? '## Saved chat draft' : '## Saved document',
       utterance([saved.change.before ?? 'Created', saved.change.after].join(' → '), ''),
-      utterance(saved.work_revision_id, ''),
+      utterance('kind' in saved ? saved.producer_turn_id : saved.work_revision_id, ''),
       ...(saved.change.undo ? ['Undone before this export.'] : []),
     ] : []),
     '## Execution timeline',
