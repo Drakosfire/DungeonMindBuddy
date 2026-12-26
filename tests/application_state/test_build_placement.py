@@ -35,7 +35,7 @@ def offer(editor, choice=BUILD_EDIT):
     dialogue = [dict(role=role, content=str(i)+"x"*1300) for i in range(4) for role in ("user", "assistant")]
     placement = BuildPlacement(event(choice), editor, question="Make that change.", title="Shores", dialogue=dialogue)
     request = placement.request
-    assert request.state["dialogue_reference"] == [dict(row, content=row["content"][:1200]) for row in dialogue[-6:]]
+    assert request.state["dialogue_reference"] == dialogue
     assert not {"work", "requested_work", "confirmed_work"} & {q.name for q in request.questions}
     for hidden in (editor.basis.world_id, editor.basis.document_id, editor.basis.editor_sha256,
                    str(editor.conversation_id), str(editor.idempotency_key), "editor_json", "selection_generation"):
@@ -112,6 +112,25 @@ def test_world_reservation_retains_only_chosen_location(captured_page, target):
     identity = dict(turn_id=proof.turn_id, attempt=1, idempotency_key=editor.idempotency_key,
                     conversation_id=editor.conversation_id)
     work = saved.writer_work(execution, dialogue=(), **identity)
+    assert "history_format" not in saved.model_dump()
+    history = [dict(role=role, content=f"{i} " + "x"*1250 + " left")
+               for i in range(5) for role in ("user", "assistant")]
+    for legacy in (True, False):
+        admitted = ([dict(row, content=row["content"][:1200]) for row in history[-6:]]
+                    if legacy else history)
+        decision = BuildPlacement(opening, editor, question=intent.message, title="Shores", dialogue=admitted)
+        data = saved.model_dump()
+        data.update(dialogue=admitted, arguments_sha256=argument_digest(decision, editor, votes))
+        if not legacy:
+            data["history_format"] = "complete_v2"
+        restored = BuildReservation.model_validate(data)
+        assert restored.writer_work(execution, dialogue=history, **identity) == work
+        if not legacy:
+            for index in (0, -1):
+                changed_history = history.copy()
+                changed_history[index] = dict(history[index], content=history[index]["content"] + " right")
+                with pytest.raises(ValueError, match="dialogue"):
+                    restored.writer_work(execution, dialogue=changed_history, **identity)
     reservation = saved.reservation(execution)
     assert reservation.origin.arguments_sha256 == proof.arguments_sha256
     assert reservation.page_body_offer == (editor.page_body_offer if target == "page_body" else None)

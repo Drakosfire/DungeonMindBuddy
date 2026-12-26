@@ -29,8 +29,7 @@ def offer(capture, catalog, question, choice=ADVENTURE_EDIT):
     placement = Placement(event, editor, question=question, dialogue=dialogue)
     request = placement.request
     assert request.state["user_request"] == question
-    assert request.state["dialogue_reference"] == [
-        dict(row, content=row["content"][:1200]) for row in dialogue[-6:]]
+    assert request.state["dialogue_reference"] == dialogue
     assert not {"requested_work", "confirmed_work"} & {q.name for q in request.questions}
     encoded = request.model_dump_json()
     for forbidden in (capture.world_id, capture.document_id, capture.editor_sha256, capture.selection_sha256,
