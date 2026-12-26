@@ -60,3 +60,19 @@ class PreparedRoster(Closed):
     def change(self) -> VerifiedChange:
         noun = "combatant" if self.roster_count == 1 else "combatants"
         return VerifiedChange(before=None, after=f"Combat {self.outcome} with {self.roster_count} {noun}.")
+
+
+class SavedDraftEdit(Closed):
+    """The original answer owns the numbered editor. The instruction owns Undo."""
+    kind: Literal["chat_draft"]
+    turn_id: UUID
+    producer_turn_id: UUID
+    draft_number: int = Field(strict=True, gt=0, le=2147483647)
+    revision: int = Field(strict=True, gt=0)
+    change: VerifiedChange
+
+    @model_validator(mode="after")
+    def require_edit(self):
+        if self.producer_turn_id == self.turn_id or not self.change.before:
+            raise ValueError("Draft edit needs a previous answer and version")
+        return self

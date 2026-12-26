@@ -14,9 +14,9 @@ from application_state.content import pages, repository
 from application_state.content.types import sha256_utf8
 from application_state.errors import ApplicationStateConflictError as Conflict
 
-from .action_change import InverseReceipt, SavedDocument, VerifiedChange
+from .action_change import InverseReceipt, SavedDocument, SavedDraftEdit, VerifiedChange
 from . import document_creation as creation
-from . import plan_document_edit, scene_document
+from . import plan_document_edit, scene_document, draft_journal
 from .document_receipt import Change, PlanVersion, Version, prove_restored, verify_undo
 
 if TYPE_CHECKING:
@@ -90,7 +90,7 @@ def _require_edit(change):
         raise Conflict("Document properties changed during edit")
 
 
-def _records(conn, world, conversation, *, turns=None, document=None):
+def _records(conn, world, conversation, *, turns=None, document=None, include_drafts=False):
     """Bind each immutable forward/inverse pair to a committed instruction."""
     if (turns is None) == (document is None):
         raise ValueError("Select turns or one document")
@@ -108,6 +108,12 @@ def _records(conn, world, conversation, *, turns=None, document=None):
               AND c.grant_basis='instruction' AND {scope}""",
             (world, conversation, WRITE, EDIT, list(turns) if turns is not None else str(document))).fetchall()
     for capability, turn, actor, text, payload, key, reversal in rows:
+        if "address" in payload.get("after", {}):
+            if not include_drafts or capability != EDIT:
+                raise Conflict("Chat draft is not a page")
+            saved, undo = draft_journal.verified_pair(conn, world, conversation, turn, actor, payload, key, reversal)
+            yield saved, undo, text
+            continue
         model = scene_document.SceneChange if "plan_scene_id" in payload else Change
         saved = model.model_validate(payload)
         if (saved.before is None) != (capability == WRITE):
@@ -151,7 +157,12 @@ def _inverse(undo):
 def read_receipts(conn, world, conversation, answers):
     """AtomicEffect supplies the pending answer during commit and saved answers on reload."""
     links = {}
-    for saved, undo, _ in _records(conn, world, conversation, turns=answers):
+    for saved, undo, _ in _records(conn, world, conversation, turns=answers, include_drafts=True):
+        if isinstance(saved, draft_journal.DraftChange):
+            if answers[saved.turn_id] != draft_journal.answer(saved):
+                raise Conflict("Draft differs from the saved answer")
+            links[saved.turn_id] = draft_journal.link(saved, undo)
+            continue
         if answers[saved.turn_id] != answer(saved.after.title, created=saved.before is None):
             raise Conflict("Document differs from the saved answer")
         links[saved.turn_id] = _link(saved, _inverse(undo) if undo else None)
@@ -277,13 +288,17 @@ def undo(conn, world, turn, root, principal, key):
     if not row:
         raise Conflict("Missing document turn")
     conversation, = row
-    record = next(_records(conn, world, conversation, turns=[turn]), None)
+    record = next(_records(conn, world, conversation, turns=[turn], include_drafts=True), None)
     if not record:
         raise Conflict("Missing document receipt")
     saved, prior, text = record
     capability = WRITE if saved.before is None else EDIT
     if key != uuid5(turn, f"undo:{capability}"):
         raise Conflict("Wrong document inverse")
+    if isinstance(saved, draft_journal.DraftChange):
+        if text != draft_journal.answer(saved):
+            raise Conflict("Missing draft answer")
+        return draft_journal.undo_edit(conn, saved, prior, principal, key)
     if text != answer(saved.after.title, created=saved.before is None):
         raise Conflict("Missing document answer")
     _authorize(principal, world, saved.actor_key)
