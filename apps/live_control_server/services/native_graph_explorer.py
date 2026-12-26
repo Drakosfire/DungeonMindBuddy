@@ -1289,7 +1289,7 @@ def _record_commit(
 
 
 def _verify_committed_record(
-    record: dict[str, Any], bound: dict[str, Any], aggregate: Any
+    record: dict[str, Any], bound: dict[str, Any], aggregate: Any, *, converted_child=None
 ) -> dict[str, Any]:
     expected = _expected_results(record, aggregate)
     result = aggregate.prospective_result
@@ -1306,6 +1306,17 @@ def _verify_committed_record(
             "The saved operation outcome differs from its exact native receipt.",
             503,
         )
+    if converted_child is not None:
+        # Core has checked the allocation against its conversion proof. Compare
+        # the retained child header without materializing the old snapshot.
+        if (converted_child.space_id != bound["native_world_id"]
+                or converted_child.revision_id != actual["child_revision_id"]
+                or converted_child.parent_revision_id != actual["parent_revision_id"]
+                or converted_child.graph_payload_sha256 != actual["graph_sha256"]):
+            raise NativeGraphExplorerError(
+                "native_publication_integrity_failure", "Converted child differs from its receipt.", 503,
+            )
+        return actual
     child = native.read_repository().get_revision(
         bound["native_world_id"], actual["child_revision_id"]
     )
@@ -2242,7 +2253,12 @@ def withdraw_connection(identity, principal, *, source_id: str, assertion_id: st
         state, aggregate = _publication_state(repo, bound, prepared)
         if state != "committed":
             raise NativeGraphExplorerError("receipt_unavailable", "Graph verification unavailable.", 503)
-        receipt = _verify_committed_record(record, bound, aggregate)
+        child = aggregate.publication_receipt.published_revision_id
+        links = native.retained_lineage(repo, space, child, child)
+        converted = None
+        if links is not None:
+            (converted,) = links
+        receipt = _verify_committed_record(record, bound, aggregate, converted_child=converted)
         admission = _source_admission_id(identity.operation_id, principal.subject, bound)
         source = repo.get_native_source_admission_receipt(space, admission)
         digest = hashlib.sha256(_source_body(record["request"]).encode()).hexdigest()
@@ -2251,7 +2267,11 @@ def withdraw_connection(identity, principal, *, source_id: str, assertion_id: st
             raise conflict
         status = _connection_support_status(repo, space, source)
         head = None
-        if status == "active":
+        if status == "active" and converted is not None:
+            from .native_graph_record_undo import converted_head
+
+            head = converted_head(repo, bound, principal, record["request"], receipt, source)
+        elif status == "active":
             _, access = native.access_context(repo, space)
             _source_matches(repo, bound, record["request"], principal.subject, access, source)
             current = _graph_envelope(bound, principal)

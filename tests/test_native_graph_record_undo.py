@@ -10,6 +10,7 @@ from apps.live_control_server.services import (
     native_graph_explorer as graph,
     native_graph_record_undo as undo,
 )
+from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_native_graph_record_prepare import (  # noqa: F401
     create,
     flow,
@@ -153,3 +154,81 @@ def test_acknowledgment_requires_the_same_historical_proof_and_epoch(saved, fail
     saved.echo_epoch = 8
     assert saved.undo() == 8
     assert saved.seen.count("withdraw") == 1
+
+
+@pytest.mark.parametrize("schema", ["dm_vnext_graph_v1", "dm_vnext_graph_v2"])
+def test_undo_snapshot_connection_after_record_edit(
+    native_core_dsn, application_state_dsn, monkeypatch, schema,
+):
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from dungeonmind.application.vnext import initialize_empty_knowledge_space
+    from dungeonmind.infrastructure.postgres import vnext_knowledge, record_support
+    from graph_memory.vnext import domain_runtime
+    from tests.test_record_statement_write import convert_lane
+
+    native = graph.native
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    repo = native.repository()
+    space, world = "space:converted", "converted"
+    bound = dict(managed_world_id=world, native_world_id=space, binding_version=1)
+    principal = graph.NativeGraphPrincipal(subject="actor", role="gm", auth_method="local_operator")
+
+    def access(actor, name):
+        assert actor == principal and name == world
+
+    monkeypatch.setattr(graph, "_require_access", access)
+    monkeypatch.setattr(native, "binding", lambda _: dict(bound, source_root_relpath="corpus/fixture"))
+    initialize_empty_knowledge_space(
+        repository=repo, space_id=space, initialization_id="init", created_at=datetime.now(UTC),
+        domain_contract=domain_runtime.dungeonbuddy_world_domain_contract(),
+        semantic_profile=domain_runtime.dungeonbuddy_dnd5e_manual_profile(), graph_schema=schema,
+    )
+
+    def publish(model, **fields):
+        request = model.model_validate(dict(
+            **bound, operation_id=str(uuid4()),
+            expected_revision_id=repo.get_head(space).head_revision_id, **fields,
+        ))
+        key = graph.NativeGraphExplorerOperationRequest(
+            managed_world_id=world, operation_id=request.operation_id,
+        )
+        assert graph.prepare(request, principal)["status"] == "prepared"
+        result = graph.confirm(key, principal)
+        assert result["status"] == "committed"
+        return key, result
+
+    def add(name, kind):
+        _, result = publish(
+            graph.NativeGraphExplorerCreateRequest, name=name, object_kind=kind, kind="create_object",
+        )
+        return result["created_node_id"]
+
+    target, source = add("Harbor", "location"), add("Mira", "person")
+    operation, link = publish(
+        graph.NativeGraphExplorerConnectRequest, kind="connect",
+        source_id=source, target_id=target, predicate="visited",
+    )
+    convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
+    add("Newcomer", "person")
+    edge = link["assertion_id"]
+    assert graph.confirm(operation, principal)["assertion_id"] == edge
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("converted Undo attempted a full graph read")
+
+    def withdraw():
+        return graph.withdraw_connection(operation, principal, source_id=source, assertion_id=edge)
+
+    monkeypatch.setattr(graph, "_graph_envelope", forbidden)
+    monkeypatch.setattr(vnext_knowledge, "_reconstruct", forbidden)
+    monkeypatch.setattr(native, "access_context", forbidden)
+    before = repo.open_native_source_view(space).epoch
+    with monkeypatch.context() as shared:
+        shared.setattr(record_support, "converted_support_is_exclusive", lambda *a, **kw: False)
+        with pytest.raises(graph.NativeGraphExplorerError) as denied:
+            withdraw()
+        assert denied.value.code == "connection_changed"
+        assert repo.open_native_source_view(space).epoch == before
+    assert withdraw() == withdraw() == before + 1
