@@ -2342,3 +2342,70 @@ def test_edit_location_no_false_final_line(chat, updated):
     saved = chat.post("build", "Rewrite the saved body of Mirathorn.")
     assert saved["saved_document"] and chat.read().markdown == updated
     chat.location(saved, 409)
+
+
+@pytest.mark.parametrize("mode", ["buttons", "chat", "tampered", "stale"])
+def test_scene_document_journal(chat, monkeypatch, mode):
+    """Control the resolved argument handoff, exercise the real turn and journal."""
+    from application_state.agent_conversation import scene_document as cards, document_journal as journal
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from application_state.content import service, repository
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services import conversation_document_edit as editor
+
+    plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+    key = plan.work_object_id
+    start = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Coast\n\n"
+             "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
+    service.commit_plan(str(key), start, expected_world_id=WORLD, expected_revision=plan.object_revision)
+
+    async def prepare(adapter, turn, *args):
+        observed = adapter.request._admission.observed_reply_id
+        actor = actor_key(adapter.native_principal.subject)
+        move = turn.user_text.startswith("Move")
+        selector = "previous" if move else "named"
+        edit = cards.Move("scene:gate") if move else cards.Insert("beat:coast", "Bird", "A seabird calls.")
+        with checked_unit_of_work() as conn:
+            target = cards.PlanVersion.locked(conn, WORLD, key)
+            working = repository.get_working_copy_revision(conn, key)
+            _, body = cards.resolve(conn, turn, actor, observed, selector, target, edit)
+        if mode == "tampered":
+            body += "extra"
+        if mode == "stale":
+            service.autosave_plan(str(key), "Local draft", expected_world_id=WORLD,
+                                  expected_revision=target.object_revision)
+        return journal.answer(target.title), (target, working, body, None, selector, observed, None, None, edit)
+
+    monkeypatch.setattr(editor, "_prepare", prepare)
+    chat.vote = "edit_document"
+    saved = chat.post("build", "Add a card in Mirathorn adventure.")
+    assert chat.read().markdown == OLD
+    def read():
+        return service.snapshot_plan(str(key)).markdown
+    if mode in ("tampered", "stale"):
+        assert "saved_document" not in saved
+        assert read() == ("Local draft" if mode == "stale" else start)
+        return
+    link = saved["saved_document"]
+    inserted = read()
+    assert inserted.startswith(start) and link["plan_scene_id"] in inserted
+    moved = chat.post("workspace", "Move that before Gate.", previous=saved)
+    assert moved["saved_document"]["plan_scene_id"] == link["plan_scene_id"]
+    assert read().index("A seabird calls.") < read().index("A closed gate.")
+    assert chat.post(repeat=True)["saved_document"] == moved["saved_document"]
+    history = library.read_active_messages(WORLD)["messages"]
+    assert [row["saved_document"] for row in history] == [link, moved["saved_document"]]
+    if mode == "buttons":
+        assert chat.undo(moved) == chat.undo(moved)
+        assert read() == inserted
+        chat.undo(saved)
+    else:
+        chat.vote = "undo_document"
+        chat.reversal = dict(target="previous", title=None)
+        undone = chat.post("play", "Undo that.", previous=moved)
+        assert undone["document_reversal"]["original"] == moved["turn_id"]
+        assert read() == inserted
+        again = chat.post("workspace", "Undo the insertion too.", previous=undone)
+        assert again["document_reversal"]["original"] == saved["turn_id"]
+    assert read() == start and chat.read().markdown == OLD
+    assert all(row["saved_document"]["change"]["undo"] for row in library.read_active_messages(WORLD)["messages"][:2])
