@@ -113,3 +113,43 @@ it("opens a single current editor at either receipt and undoes using the instruc
   expect(await screen.findByDisplayValue("Restored")).toBeVisible();
   expect(screen.getByText(/Revision 6/)).toBeVisible();
 });
+
+import * as runs from "../api/liveApi";
+import * as reviews from "../playSurface/review/sessionReviewApi";
+import type {SavedPlayEdit,WorldPlayRunRecordV2} from "../api/types";
+const play:SavedPlayEdit={kind:"play_field",turn_id:"turn",run_id:"run",scene_id:"scene:gate",
+  field:"scene_note",run_revision:3,review_revision:0,change};
+
+it("shows the addressed scene on demand and marks newer text",async()=>{
+  const read=vi.spyOn(runs,"getWorldPlayRun").mockResolvedValue({run_revision:5,
+    progress:{notes_by_element_id:{"scene:gate":"Saved at gate","scene:other":"Other"}}} as unknown as WorldPlayRunRecordV2);
+  render(<SavedAction world="world" conversation="chat" turn="turn" documentLink={play} summary={null}/>);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Show change"}));
+  expect(await screen.findByText("Saved at gate")).toBeVisible();
+  expect(read).toHaveBeenCalledWith("run","world");
+  expect(screen.getByText(/latest saved text at revision 5/)).toBeVisible();
+  expect(screen.queryByText("Other")).toBeNull();
+});
+
+it("shows the saved review without navigating or changing the active run",async()=>{
+  const read=vi.spyOn(reviews,"readSessionReview").mockResolvedValue({world_id:"world",run_id:"run",source_changed:false,
+    review:{revision:2,status:"ended",final_thoughts:"Closing line"} as reviews.SessionReview});
+  render(<SavedAction world="world" conversation="chat" turn="turn" summary={null}
+    documentLink={{...play,scene_id:null,field:"closing_reflections",review_revision:2}}/>);
+  fireEvent.click(screen.getByRole("button",{name:"Show change"}));
+  expect(await screen.findByText("Closing line")).toBeVisible();
+  expect(read).toHaveBeenCalledWith("run","world");
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+it.each([true,false])("matches the Play field on interrupted Undo (%s)",async same=>{
+  const post=vi.spyOn(api,"undoSavedAction").mockRejectedValue(new Error("lost"));
+  vi.spyOn(api,"readActiveConversationMessages").mockResolvedValue({world_id:"world",conversation_id:"chat",
+    messages:[{turn_id:"turn",status:"completed",saved_document:{...play,scene_id:same?play.scene_id:"scene:other",
+      change:{...change,undo:{operation_id:"inverse",receipt:"42"}}}}]} as api.ActiveConversationMessages);
+  render(<SavedAction world="world" conversation="chat" turn="turn" summary={null} documentLink={play}/>);
+  fireEvent.click(screen.getByRole("button",{name:"Undo"}));
+  expect(await screen.findByText(same?"Undone":"Check Undo")).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(1);
+});

@@ -680,3 +680,16 @@ it("accepts draft edits only with separate producer and edit identities",()=>{
     {document_id:conversation},{change:{before:null,after:"New"}}])
     expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
 });
+
+it("binds saved Play fields to the original completed turn without private restoration text",()=>{
+  const s=fixture().saved_turn;
+  const link={kind:"play_field",turn_id:turn,run_id:key,field:"scene_note",scene_id:"scene:gate",
+    run_revision:2,review_revision:0,change:{before:"Notes 1",after:"Notes 2"}};
+  const saved={...s,provenance:{...s.provenance,capability_reply:true},saved_document:link};
+  expect(decodeDiscussion(delivery,saved).saved_document).toEqual(link);
+  const review={...link,field:"closing_reflections",scene_id:null,review_revision:2};
+  expect(decodeDiscussion(delivery,{...saved,saved_document:review}).saved_document).toEqual(review);
+  for(const patch of [{turn_id:key},{scene_id:null},{run_revision:0},{review_revision:-1},{original:"Private"},
+    {field:"closing_reflections"},{...review,review_revision:1},{scene_id:"beat:gate"}])
+    expect(()=>decodeDiscussion(delivery,{...saved,saved_document:{...link,...patch}})).toThrow();
+});
