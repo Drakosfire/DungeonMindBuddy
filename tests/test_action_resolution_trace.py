@@ -1,0 +1,40 @@
+from types import SimpleNamespace as Row
+
+import pytest
+
+from application_state.agent_conversation.surface_action_catalog import conversation_work
+from apps.live_control_server.services import provider_transcript
+from apps.live_control_server.services.plan_jev_dispatch import _record_action_resolution
+
+
+def resolution(monkeypatch, choice, share, *, revision=None, action=None, effective="discuss"):
+    steps = []
+    monkeypatch.setattr(provider_transcript, "application_step", lambda *args: steps.append(args))
+    event = Row(controller_attempt_id="original", world_action=action, revision_response=revision)
+    vote = Row(selected=choice, probabilities={choice: share})
+    result = Row(answers={"requested_work": vote, "requested_result": Row(selected="answer_in_chat")})
+    _record_action_resolution(event, result, effective)
+    assert vote.selected == choice and vote.probabilities == {choice: share}
+    return steps
+
+
+@pytest.mark.parametrize("choice", ["write_document", "edit_document", "undo_document",
+                                    "cancel_connection", "editable_chat_drafts", "preview_sky_accent"])
+def test_split_action_explained_on_original_attempt(monkeypatch, choice):
+    for share in (0.46, 0.5):
+        assert conversation_work(choice, {choice: share}) == "discuss"
+        assert resolution(monkeypatch, choice, share) == [
+            ("original", "Action resolution",
+             f"The selected action ({choice}) did not receive more than half the Action vote. Continue in chat.")]
+    assert conversation_work(choice, {choice: 0.51}) == choice
+    assert not resolution(monkeypatch, choice, 0.51, action=choice)
+    assert not resolution(monkeypatch, choice, 0.51)
+
+
+def test_no_false_split_and_retained_read(monkeypatch):
+    assert not resolution(monkeypatch, "discuss", 0.4)
+    assert not resolution(monkeypatch, "read_source", 0.4)
+    assert not resolution(monkeypatch, "write_document", 0.4, revision=Row(relation="repeat"))
+    steps = resolution(monkeypatch, "propose_build_edit_with_source", 0.9, effective="read_source")
+    assert steps == [("original", "Action resolution",
+                      "The result vote selected a chat reply. Source lookup remains selected. No editor suggestion.")]

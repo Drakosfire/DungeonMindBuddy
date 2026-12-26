@@ -958,7 +958,7 @@ class PlanJevDispatch:
                     else:
                         # A preview without a registered proposal stays in chat.
                         self.world_work = opening_choice(event) or "discuss"
-                    _record_suggestion_resolution(event, result, self.world_work)
+                    _record_action_resolution(event, result, self.world_work)
                 self.selection = selected_fields["requested_work"] if placement else selected
                 return self.selection
 
@@ -1085,18 +1085,22 @@ class PlanJevDispatch:
                             await client.aclose()
 
 
-def _record_suggestion_resolution(event, result, effective):
-    """Explain only a narrowed fresh proposal, after the selection was recorded."""
-    from application_state.agent_conversation.surface_action_catalog import WORLD_SUGGESTIONS
+def _record_action_resolution(event, result, effective):
+    """Explain a narrowed fresh Action vote, after the selection was recorded."""
+    from application_state.agent_conversation.surface_action_catalog import WORLD_SUGGESTIONS, lacks_action_majority
     from .provider_transcript import application_step
 
     work = result.answers["requested_work"]
-    if work.selected not in WORLD_SUGGESTIONS or event.world_action is not None:
+    if event.world_action is not None:
         return
     if event.revision_response is not None and event.revision_response.relation != "new_topic":
         return
-    if not work.probabilities or work.probabilities.get(work.selected, 0) <= 0.5:
-        reason = "The proposed edit did not receive more than half the Action vote."
+    suggestion = work.selected in WORLD_SUGGESTIONS
+    if lacks_action_majority(work.selected, work.probabilities):
+        subject = "The proposed edit" if suggestion else f"The selected action ({work.selected})"
+        reason = f"{subject} did not receive more than half the Action vote."
+    elif not suggestion:
+        return
     elif intent := result.answers.get("requested_result"):
         if intent.selected != "use_action":
             reason = "The result vote selected a chat reply."
@@ -1105,6 +1109,10 @@ def _record_suggestion_resolution(event, result, effective):
         else:
             return
     else:
+        return
+    if not suggestion:
+        if effective == "discuss":
+            application_step(event.controller_attempt_id, "Action resolution", f"{reason} Continue in chat.")
         return
     routes = {"read_source": "Source lookup remains selected. No editor suggestion.",
               "discuss": "Continue in chat without an editor suggestion."}
