@@ -2239,7 +2239,7 @@ def test_move_previous_before(chat, instruction, tmp_path, final):
 
 
 @pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify", "adventure", "build_collision",
-                                  "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
+                                  "caret_live", "caret_named", "caret_plan", "caret_collision", "caret_competing", "caret_mismatch", "caret_unknown", "caret_live_stale", "caret", "caret_stale", "caret_changed", "caret_structure", "caret_other_send", "caret_other_origin"])
 def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
     from hashlib import sha256
     from tests.test_plan_jev_harness import _build_placement_reply
@@ -2276,7 +2276,18 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         payload["origin_work"].pop("text_selection")
         payload["message"] = "Insert 'Bird' at my cursor."
 
-        # Exercise the transaction before enabling the live argument offer.
+        chat.edit = dict(target="cursor", title="", operation="insert_at_caret",
+                         first_id=None, last_id=None, replacement="Bird")
+        if mode == "caret_named":
+            payload["message"] = "On Source insert 'Bird' at my cursor."
+        if mode == "caret_competing":
+            payload["message"] = "Insert 'Bird' into Mirathorn."
+        if mode == "caret_mismatch":
+            chat.edit.update(title="Mirathorn")
+        if mode == "caret_unknown":
+            payload["message"] = "Insert 'Bird' in the missing destination."
+            chat.edit.update(target="unresolved", operation="clarify", replacement="")
+    if mode in ("caret", "caret_stale", "caret_structure", "caret_other_send", "caret_other_origin", "caret_changed"):
         async def prepare(adapter, turn, *args):
             pin = conversation_placement._basis(adapter, turn, intent=adapter.submitted_intent)
             capture = await conversation_placement._capture(adapter, turn, pin)
@@ -2299,14 +2310,30 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
                 version, working, updated, None, "caret", None, token, None, None, insertion)
 
         monkeypatch.setattr(edits, "_prepare", prepare)
-    if mode in ("adventure", "build_collision"):
+    if mode in ("adventure", "build_collision", "caret_plan", "caret_collision"):
         from application_state.content import service
-        plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
+        title = {"caret_plan": "Harbor", "caret_collision": "Source"}.get(mode, "Mirathorn")
+        plan = service.create_world_plan(title=title, world_id=WORLD)
         plan_key = str(plan.work_object_id)
         adventure = ("<!-- dmb-playable-element:v2 kind=beat id=beat:coast beat_kind=spine -->\n## Encounters\n\n"
                      "<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nA closed gate.")
         service.commit_plan(plan_key, adventure, expected_world_id=WORLD, expected_revision=plan.object_revision)
-        if mode == "adventure":
+        if mode in ("caret_plan", "caret_collision"):
+            if mode == "caret_plan":
+                edit = chat.edit
+                chat.edit = dict(destination="adventure", position="card1", card_title="Gull", target="named",
+                                 title=title, operation="insert_card", first_id=None, last_id=None, replacement="Fog.")
+                previous = chat.post("workspace", "Add Gull at the end of Encounters in Harbor Adventure.")
+                assert previous["saved_document"]["document_id"] == plan_key
+                adventure = service.snapshot_plan(plan_key).markdown
+                chat.edit = edit
+                payload["conversation_baseline"].update(expected_active_conversation_id=previous["conversation_id"],
+                    expected_pointer_revision=AgentConversationService().get_world_pointer(WORLD).revision,
+                    observed_reply_id=previous["turn_id"])
+            else:
+                payload["message"] = "On the Build page Source insert 'Bird' at my cursor."
+            chat.edit.update(destination="build", position="", card_title="")
+        elif mode == "adventure":
             payload["message"] = "Use this as inspiration and add an encounter card at the end of Encounters in the Mirathorn adventure."
             chat.edit.update(destination="adventure", position="card1", card_title="Bird", section_id=None,
                              operation="insert_card")
@@ -2338,6 +2365,8 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
             if mode.startswith("caret"):
                 editor = json.dumps({"type": "doc", "content": [{"type": "paragraph",
                     "content": [{"type": "text", "text": source}]}]})
+                if mode == "caret_live_stale":
+                    save_page(tmp_path, page.document_id, "Newer.")
                 row["build"]["boundary_editor_json"] = editor
                 row["build"]["basis"].update(selection=None, caret=3, editor_sha256=sha256(editor.encode()).hexdigest())
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["Origin"],
@@ -2354,9 +2383,23 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
                 "X-Buddy-Retrieval-Stream":"1"})
             assert response.status_code == 200, response.text[:300]
     asyncio.run(run())
+    if mode in ("caret_competing", "caret_mismatch"):
+        assert "draft_requested" not in events and not outcomes[0].get("saved_document")
+        assert page_text(tmp_path, page.document_id) == source and chat.read().markdown == target
+        return
+    if mode == "caret_unknown":
+        assert "draft_requested" not in events and outcomes[0]["user_question"]
+        assert page_text(tmp_path, page.document_id) == source
+        return
     if mode.startswith("caret"):
         assert events.count("draft_requested") == 1
-        if mode == "caret":
+        if mode in ("caret_live", "caret_named", "caret_live_stale"):
+            assert chat.calls.count(("writer",)) == 1
+            assert "insert_at_caret" in chat.instructions
+        if mode in ("caret_plan", "caret_collision"):
+            assert service.snapshot_plan(plan_key).markdown == adventure
+            assert "insert_at_caret" in chat.instructions
+        if mode in ("caret", "caret_live", "caret_named", "caret_plan", "caret_collision"):
             assert events[-1] == "result", events
             assert page_text(tmp_path, page.document_id) == "AlBirdpha. Private other paragraph."
             assert outcomes[0]["saved_document"]["document_id"] == page.document_id
@@ -2364,7 +2407,7 @@ def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
         else:
             assert events[-1] == "result" and len(outcomes) == 1
             assert not outcomes[0].get("saved_document")
-        assert page_text(tmp_path, page.document_id) == ("Newer." if mode == "caret_stale" else source)
+        assert page_text(tmp_path, page.document_id) == ("Newer." if mode in ("caret_stale", "caret_live_stale") else source)
         return
     assert events[-1] == "result", (events, chat.calls)
     assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
