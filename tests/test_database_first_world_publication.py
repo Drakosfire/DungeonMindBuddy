@@ -508,6 +508,54 @@ def test_native_first_world_confirm_activates_and_recovers_without_mutable_run(
     assert not case.authority.initializations
 
 
+@pytest.mark.parametrize("admitted", [False, True])
+def test_first_world_replay_after_conversion_and_page_save(
+    native_first_world_core_dsn, monkeypatch, tmp_path, admitted,
+):
+    from apps.live_control_server.models.native_first_world_publication import NativeFirstWorldConfirmRequest
+    from tests.application_state.world_catalog_fixtures import world_snapshot
+    from tests.test_record_statement_write import convert_lane
+
+    case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn, admitted=admitted)
+    request = NativeFirstWorldConfirmRequest.model_validate({
+        "schema": "dmb_native_first_world_confirm_request_v1",
+        "plan": case.plan.model_dump(mode="json", by_alias=True)})
+
+    def confirm():
+        return case.native.confirm_native_first_world(
+            request, principal_subject="test-operator", repository=case.repository)
+
+    result = confirm()
+    assert result.activation_status == "active"
+    space = case.plan.native_target.native_world_id
+    convert_lane(case.repository._database, space, result.committed_revision_id)
+    recovered = confirm()
+    assert recovered.recovered and recovered.committed_revision_id == result.committed_revision_id
+    from tests.test_demo_j1_native_world_source_admission import _admit, _committed_source
+    from apps.live_control_server.services.world_container_registry import get_world_container
+
+    world = get_world_container(case.plan.world_id)
+    _, page = _committed_source(tmp_path, world=world, provisioned=True, markdown="A new town.\n")
+    saved = _admit(tmp_path, page.document_id)
+    assert saved.state == "admitted" and saved.published_revision_id != result.committed_revision_id
+    counts = _native_core_counts(native_first_world_core_dsn)
+    catalog = world_snapshot()
+    read = case.repository.get_revision
+
+    def original_only(space_id, revision_id):
+        assert revision_id != saved.published_revision_id
+        return read(space_id, revision_id)
+
+    monkeypatch.setattr(case.repository, "get_revision", original_only)
+    retry = confirm()
+    assert retry.recovered and retry.committed_revision_id == result.committed_revision_id
+    assert case.repository.get_head(space).head_revision_id == saved.published_revision_id
+    assert retry.native_publication == result.native_publication
+    assert retry.activation_status == "active"
+    assert _native_core_counts(native_first_world_core_dsn) == counts
+    assert world_snapshot() == catalog
+
+
 def test_native_first_world_reuse_rejects_role_changed_after_real_introduction(
     native_first_world_core_dsn, monkeypatch, tmp_path,
 ):
