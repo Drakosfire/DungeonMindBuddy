@@ -32,3 +32,39 @@
 .surface-construction-preview h2 { font-size:1.35rem; }
 .surface-construction-preview :is(h3,h4,h5,h6) { font-size:1.1rem; }
 .surface-construction-preview pre { white-space:pre-wrap; }
+
+.surface-insertion-point {
+  display:inline-block;
+  position:relative;
+  width:0;
+  height:1.1em;
+  vertical-align:text-bottom;
+  pointer-events:none;
+  user-select:none;
+}
+.surface-insertion-point::before {
+  content:"";
+  position:absolute;
+  inset:-.12em auto 0 -1px;
+  width:3px;
+  background:#007474;
+  box-shadow:0 0 0 1px white;
+}
+.surface-insertion-point::after {
+  content:"";
+  position:absolute;
+  top:-.38em;
+  left:-4px;
+  border:5px solid transparent;
+  border-top-color:#007474;
+}
+.surface-page-proposal .surface-insertion-context {
+  margin:.4rem 0;
+  padding:.4rem .65rem;
+  color:#24384a;
+  background:#edf6f5;
+  font: .85rem/1.45 var(--font-sans,system-ui,sans-serif);
+  overflow-wrap:anywhere;
+}
+.surface-insertion-context bdi { display:block; white-space:pre-wrap; }
+.surface-insertion-context strong { color:#007474; }
