@@ -113,3 +113,122 @@ def test_recheck(monkeypatch):
     pair[1].interpretation.review = "pending"
     with pytest.raises(c.Conflict):
         run(offers(a))
+
+
+def ranger():
+    saved, a, pair, sheet = actor("Fire Bolt", 274, "2d10 Fire")
+    sheet.update(
+        classes="Ranger 6",
+        species="Tiefling",
+        abilities={"wis": 14, "cha": 8, "int": 12},
+        attacks="Fire Bolt · +5 · 2d10 Fire",
+    )
+    spans = pair[1].evidence.spans
+    for s in spans:
+        s.text = {
+            "spellCastingClass0": "Ranger",
+            "spellSource1": "Fiendish Legacy Spells",
+            "spellCastingAbility0": "WIS",
+            "spellAtkBonus0": "+5",
+            "spellSaveHit1": "+5",
+        }.get(s.id, s.text)
+    for k, v in {
+        "RACE": "Tiefling",
+        "spellName2": "Cure Wounds",
+        "spellSource2": "Ranger",
+        "spellPage2": "PHB-2024 259",
+        "spellName3": "Hellish Rebuke",
+        "spellSource3": "Fiendish Legacy Spells",
+        "spellPage3": "PHB-2024 284",
+    }.items():
+        spans.append(NS(id=k, page=5, text=v, locator=Widget(field=k, occurrence=1)))
+    return saved, a, pair, sheet
+
+
+def test_origin_and_class_on_one_page(monkeypatch):
+    saved, a, pair, sheet = ranger()
+    saved.draft.entities[1].hp = 15
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    assert [(r["name"], r["paid"]) for r in run(offers(a))["rows"]] == [
+        ("Fire Bolt", False),
+        ("Cure Wounds", True),
+    ]
+    assert run()["decision"]["kind"] == "targets"
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    a.requirements_checked = True
+    q = run()
+    assert q["decision"]["bonus"] == 5
+    a.answers = [{"request": q["request"], "value": {"d20": [14], "dice": {}}}]
+    q = run()
+    assert q["decision"]["count"] == 2
+    a.answers.append(
+        {"request": q["request"], "value": {"faces": [2, 3], "apply": False}}
+    )
+    assert run()["status"] == "saved"
+    assert current[0].draft.entities[1].hp == 10 and not current[0].draft.pools
+    assert run(c.Undo(undo=a.cast, revision=2))["status"] == "saved"
+    a.occurrence = "spellName2"
+    assert c.bind(pair, sheet, a)[2]["score"] == 14
+
+
+def test_origin_uses_its_own_attack_and_unique_ability():
+    _, a, pair, sheet = ranger()
+    sheet["abilities"].update(cha=14)
+    assert c.bind(pair, sheet, a)[2]["status"] == "choice"
+    a.origin_ability = "Charisma"
+    next(s for s in pair[1].evidence.spans if s.id == "spellAtkBonus0").text = "+7"
+    assert c.bind(pair, sheet, a)[2]["ability"] == "Charisma"
+    a.origin_ability = "Intelligence"
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "unknown", "species", "source"])
+def test_origin_conflicts(defect):
+    _, a, pair, sheet = ranger()
+    spans = {s.id: s for s in pair[1].evidence.spans}
+    if defect == "duplicate":
+        spans["spellName3"].text = "Fire Bolt"
+        spans["spellPage3"].text = "PHB-2024 274"
+    if defect == "unknown":
+        spans["spellName3"].text = "Unknown"
+    if defect == "species":
+        spans["RACE"].text = sheet["species"] = "Human"
+    if defect == "source":
+        spans["spellSource1"].text = "Ranger"
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+def check_healing(monkeypatch, setup, modifier):
+    saved, a, pair, sheet = setup
+    saved.draft.entities[1].hp = 15
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    options = run()["pools"]
+    a.sequences = {str(r["level"]): 0 for r in options}
+    a.adjust = dict.fromkeys(a.sequences, 1)
+    assert run()["status"] == "saved"
+    a.adjust = None
+    a.revision = 2
+    a.sequences = dict.fromkeys(a.sequences, 1)
+    a.slot = 1
+    assert run()["decision"]["modifier"] == modifier
+    a.targets = ["b"]
+    a.rulings = {"b": c.Ruling(scope="character")}
+    a.requirements_checked = True
+    q = run()
+    assert q["decision"]["kind"] == "healing"
+    a.answers = [{"request": q["request"], "value": {"faces": [2, 3]}}]
+    assert run()["status"] == run()["status"] == "saved"
+    assert current[0].draft.entities[1].hp == 20 + modifier
+    assert latest(None, None, None, None, "slot:1") == (2, 0)
+    assert run(c.Undo(undo=a.cast, revision=3))["status"] == "saved"
+    assert current[0].draft.entities[1].hp == 15
+    assert latest(None, None, None, None, "slot:1") == (3, 1)
+
+
+def test_ranger_heal(monkeypatch):
+    setup = ranger()
+    setup[1].occurrence = "spellName2"
+    check_healing(monkeypatch, setup, 2)
