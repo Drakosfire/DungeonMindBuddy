@@ -1,4 +1,4 @@
-import {useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
+import {openCombatSnapshot,useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
 import {castSummary,damageBreakdown} from '../../combat/castSummary';
 import {SavedAreaConsequence} from '../../combat/AreaConsequence';
 import {castOffers,castDecision} from '../../combat/combatApi';
@@ -26,7 +26,6 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import {
   createWorldCombatEncounter,
   createManualCombatEncounter,
-  getAnyWorldCombatEncounter,
   listWorldCombatEncounterPicker,
   combatEncounterPickerRecord,
   type CombatEncounterPickerRecord,
@@ -377,7 +376,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     }
     setLoading(true);
     if (scope) {
-      const opening=scope.initialRecord ? Promise.resolve(scope.initialRecord) : getAnyWorldCombatEncounter(worldId, scope.encounterId,...(scope.runScope?[scope.runScope] as const:[] as const));
+      const opening=scope.initialRecord ? Promise.resolve(scope.initialRecord) : openCombatSnapshot(worldId, scope.encounterId,...(scope.runScope?[scope.runScope] as const:[] as const));
       void opening.then(async opened => {
         if (!alive || generation !== worldRequestGeneration.current) return;
         await adoptRecord(opened,worldId,scope.encounterId,generation);
@@ -397,7 +396,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           if (!resumeLast) return;
           setBusy("open");
           try {
-            const opened = await getAnyWorldCombatEncounter(worldId, selected);
+            const opened = await openCombatSnapshot(worldId, selected);
             if (alive && generation === worldRequestGeneration.current) {
               await adoptRecord(opened, worldId, selected, generation);
             }
@@ -566,7 +565,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     setBusy("open");
     setError(null);
     try {
-      const opened = await getAnyWorldCombatEncounter(requestedWorldId, requestedEncounterId,...(scope?.runScope?[scope.runScope] as const:[] as const));
+      const opened = await openCombatSnapshot(requestedWorldId, requestedEncounterId,...(scope?.runScope?[scope.runScope] as const:[] as const));
       if (generation !== worldRequestGeneration.current) return;
       await adoptRecord(opened, requestedWorldId, requestedEncounterId, generation);
     } catch (caught) {
@@ -709,7 +708,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     setBusy("reload");
     setError(null);
     try {
-      const opened = await getAnyWorldCombatEncounter(requestedWorldId, requestedEncounterId,...(scope?.runScope?[scope.runScope] as const:[] as const));
+      const opened = await openCombatSnapshot(requestedWorldId, requestedEncounterId,...(scope?.runScope?[scope.runScope] as const:[] as const));
       if (generation !== worldRequestGeneration.current) return;
       // Explicit reload discards only this owned local recovery after a verified read.
       if (opened.world_id !== requestedWorldId || opened.encounter_id !== requestedEncounterId) throw new Error('Combat response belongs to a different encounter.');

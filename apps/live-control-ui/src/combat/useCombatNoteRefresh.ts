@@ -44,3 +44,19 @@ export function useCombatNoteRefresh(base:AnyCombatRecord|null, blocked:boolean,
     return ()=>{active=false;};
   },[base,blocked,signal]);
 }
+
+// The editor cannot listen until its initial snapshot is available.
+export async function openCombatSnapshot(...args:Parameters<typeof getAnyWorldCombatEncounter>) {
+  const [world,id,run]=args;
+  if(run)return getAnyWorldCombatEncounter(...args);
+  let changed=false;
+  const stop=watchDocumentReceipts(world,combatNoteKey(id),()=>{changed=true;});
+  try {
+    const first=await getAnyWorldCombatEncounter(...args);
+    if(!changed)return first;
+    changed=false;
+    const latest=await getAnyWorldCombatEncounter(...args);
+    if(changed)throw new Error('Notes changed again while opening. Reopen the encounter.');
+    return latest;
+  } finally {stop();}
+}

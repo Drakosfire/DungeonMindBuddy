@@ -1,3 +1,5 @@
+import {openCombatSnapshot} from "../../combat/useCombatNoteRefresh";
+import {combatNoteKey,observeDocumentReceipt} from "../../agentInteraction/documentReceipt";
 import * as playersApi from '../../players/api';
 import {fromFields} from '../../players/importSheet';
 import {playerActor} from '../../players/CombatPlayers';
@@ -2246,4 +2248,15 @@ describe("CombatRosterModule", () => {
     expect(button).toHaveAttribute('aria-description',[...conditions,'Slowed'].join(', '));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+});
+
+it.each([false,true])('checks a receipt during initial GET (manual=%s)',async manual=>{
+  const initial=manual?manualCombatRecord():record();
+  const next={...initial,revision:2};
+  const get=vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValueOnce(initial).mockResolvedValueOnce(next);
+  const opening=openCombatSnapshot(initial.world_id,initial.encounter_id);
+  observeDocumentReceipt({world:initial.world_id,documentId:combatNoteKey(initial.encounter_id),turn:'edit',undone:false});
+  expect(await opening).toBe(next);
+  expect(get).toHaveBeenCalledTimes(2);
+  get.mockRestore();
 });
