@@ -80,6 +80,12 @@ class NativeGraphExplorerOperationRequest(Closed):
     operation_id: OperationId
 
 
+# Status checks may include the exact saved draft to check retry eligibility.
+NativeGraphExplorerLookupRequest = (
+    NativeGraphExplorerOperationRequest | NativeGraphExplorerPrepareRequest
+)
+
+
 def canonical_operation_id(value: str) -> str:
     try:
         parsed = str(UUID(value))

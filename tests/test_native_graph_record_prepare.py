@@ -1881,6 +1881,41 @@ def test_dependent_request_requires_verified_pair_and_uses_its_exact_child(
 
 
 @pytest.mark.parametrize("fixture", ["reviewed", "reviewed_link"])
+def test_confirmation_retry_matches_saved_draft_and_never_dispatches_on_read(request, fixture):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.routes import native_graph_explorer as routes
+    from apps.live_control_server.services.hosted_native_graph_access import _REQUESTS
+
+    case = request.getfixturevalue(fixture)
+    case.narrow = True
+    key = case.identity.model_dump()
+    draft = case.saved()["request"]
+    case.store.mark_unknown(key["operation_id"], updated_at=graph._now())
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[routes.native_graph_explorer_dependency] = lambda: case.principal
+    prefix = "/api/live/native-graph-explorer/"
+    path = prefix + "operations/read"
+    assert _REQUESTS[path].validate_python(draft).operation_id == key["operation_id"]
+    with TestClient(app, headers={"X-Buddy-Graph-Response": "change-v1"}) as client:
+        plain = client.post(path, json=key).json()
+        assert plain["status"] == "unknown" and "recovery_action" not in plain
+        changed = {"name": "Other"} if fixture == "reviewed" else {"predicate": "other"}
+        for edit in (changed, {"expected_revision_id": "other"}, {"binding_version": 42}):
+            conflict = client.post(path, json=draft | edit)
+            assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "operation_id_conflict"
+        assert client.post(prefix + "confirm", json=draft).status_code == 422
+        result = client.post(path, json=draft).json()
+        assert result["status"] == "unknown" and result["recovery_action"] == "retry_confirm"
+        assert "commit" not in case.seen
+        committed = client.post(prefix + "confirm", json=key).json()
+        assert committed["status"] == "committed"
+        assert client.post(path, json=draft).json() == committed
+        assert case.seen.count("commit") == 1
+
+
+@pytest.mark.parametrize("fixture", ["reviewed", "reviewed_link"])
 def test_managed_change_response_as_of_verification(request, fixture, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

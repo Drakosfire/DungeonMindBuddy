@@ -116,7 +116,7 @@ export type OperationLookupResult =
   | { readonly status: "committed"; readonly operation_id: string; readonly graph?: NativeGraph; readonly created_node_id?: string }
   | { readonly status: "not_found"; readonly operation_id: string }
   | { readonly status: "rejected"; readonly operation_id: string; readonly code: string; readonly error: string }
-  | { readonly status: "unknown"; readonly operation_id: string; readonly recovery_action?: "retry_prepare" };
+  | { readonly status: "unknown"; readonly operation_id: string; readonly recovery_action?: "retry_prepare" | "retry_confirm" };
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type CapabilityReader = () => string;
@@ -151,7 +151,7 @@ export type VerifiedGraphChange = {
 
 export interface NativeGraphDemoApi {
   confirmChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | ConfirmResult>;
-  readChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | OperationLookupResult>;
+  readChange?(operation: NativePrepareRequest, checkDraft?: boolean): Promise<VerifiedGraphChange | OperationLookupResult>;
   readInitialGraph?(): Promise<NativeGraph>;
   readGraph(signal?: AbortSignal): Promise<NativeGraph>;
   searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;
@@ -259,7 +259,7 @@ export function parseGraphConfirmation(value: unknown, operationId: string): Con
   throw invalidResponse();
 }
 
-export function parseGraphOperation(value: unknown, operationId: string): OperationLookupResult {
+export function parseGraphOperation(value: unknown, operationId: string, checkDraft = false): OperationLookupResult {
   if (!record(value) || value.operation_id !== operationId) throw invalidResponse();
   if (value.status === "prepared" && (value.review === undefined || record(value.review) && typeof value.review.summary === "string")) {
     return value as unknown as OperationLookupResult;
@@ -270,7 +270,8 @@ export function parseGraphOperation(value: unknown, operationId: string): Operat
     return value as unknown as OperationLookupResult;
   }
   if (value.status === "not_found") return value as unknown as OperationLookupResult;
-  if (value.status === "unknown" && (value.recovery_action === undefined || value.recovery_action === "retry_prepare")) {
+  if (value.status === "unknown" && (value.recovery_action === undefined || value.recovery_action === "retry_prepare"
+    || checkDraft && value.recovery_action === "retry_confirm")) {
     return value as unknown as OperationLookupResult;
   }
   if (value.status === "rejected" && typeof value.code === "string" && typeof value.error === "string") return value as unknown as OperationLookupResult;

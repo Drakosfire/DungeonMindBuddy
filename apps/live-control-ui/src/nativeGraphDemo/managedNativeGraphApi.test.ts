@@ -935,6 +935,19 @@ describe("managed change receipts", () => {
     expect(fetcher).toHaveBeenCalledTimes(4);
   });
 
+  it("accepts confirmation retry only on a read with the exact bound draft", async () => {
+    const offer = envelope({ graph: undefined, status: "unknown", operation_id: create.operation_id, recovery_action: "retry_confirm" });
+    const { client, fetcher } = await setup(offer, offer, { ...offer, operation_id: "another" });
+    await expect(client.api.readChange!(create)).rejects.toMatchObject({ code: "invalid_response" });
+    await expect(client.api.readChange!(create, true)).resolves.toMatchObject({ recovery_action: "retry_confirm" });
+    const [path, init] = fetcher.mock.calls[2];
+    expect(path).toBe("/api/live/native-graph-explorer/operations/read");
+    expect(JSON.parse(init.body)).toEqual({
+      ...create, managed_world_id: "managed-a", native_world_id: nativeGraph.world_id, binding_version: 1,
+    });
+    await expect(client.api.readChange!(create, true)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+  });
+
   it("maps a lost confirmation without a retry", async () => {
     const { client, fetcher } = await setup();
     fetcher.mockRejectedValueOnce(new TypeError("connection lost"));

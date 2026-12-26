@@ -1364,6 +1364,19 @@ def test_owned_id_cannot_select_foreign_unowned_hidden_or_missing_world(
     _assert_unchanged(x, before, {})
 
 
+def test_exact_draft_lookup_keeps_hosted_owner_scope_and_does_not_confirm(hosted):
+    x = hosted
+    draft = _payload(x, "prepare")
+    assert x.client.post("prepare", json=draft).json()["status"] == "prepared"
+    before, journal = _snapshot(x.lane.repo), copy.deepcopy(InMemoryExplorerStore.rows)
+    for options in ({"session": "other-session"}, {"origin": None}):
+        denied = x.client.post("operations/read", json=draft, **options)
+        assert denied.status_code == 403 and draft["name"] not in denied.text
+    assert x.client.post("operations/read", json=draft).json()["status"] == "prepared"
+    assert x.client.post("operations/read", json=draft | {"name": "changed"}).status_code == 409
+    _assert_unchanged(x, before, journal)
+
+
 @pytest.mark.parametrize("operation", ["confirm", "operations/read"])
 def test_guessed_operation_does_not_cross_principal_or_world(hosted, operation):
     x = hosted

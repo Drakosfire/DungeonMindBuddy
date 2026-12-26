@@ -565,6 +565,7 @@ export function createManagedNativeGraphApi(
     path: typeof CONFIRM_PATH | typeof OPERATIONS_READ_PATH,
     input: NativePrepareRequest,
     parse: (value: unknown, operationId: string) => T,
+    checkDraft = false,
   ): Promise<VerifiedGraphChange | T> {
     if (!binding || !nonEmptyString(input.operation_id) || !nonEmptyString(input.expected_revision_id)) {
       throw invalidManagedGraph("The selected World is not verified for this operation.");
@@ -581,7 +582,10 @@ export function createManagedNativeGraphApi(
           Accept: "application/json", "Content-Type": "application/json", "X-Buddy-Graph-Response": "change-v1",
           ...(base ? { "X-Buddy-Graph-Display": base.key } : {}),
         },
-        body: JSON.stringify({ managed_world_id: managedWorldId, operation_id: operation.operation_id }),
+        body: JSON.stringify(checkDraft && path === OPERATIONS_READ_PATH
+          ? { ...operation, managed_world_id: managedWorldId, native_world_id: binding.nativeWorldId,
+              binding_version: binding.bindingVersion }
+          : { managed_world_id: managedWorldId, operation_id: operation.operation_id }),
       }, started);
     } catch (error) {
       if (invalidated || started !== generation) {
@@ -631,7 +635,8 @@ export function createManagedNativeGraphApi(
   const baseApi = createNativeGraphDemoApi({ transport });
   const api: NativeGraphDemoApi = {
     confirmChange: input => requestChange(CONFIRM_PATH, input, parseGraphConfirmation),
-    readChange: input => requestChange(OPERATIONS_READ_PATH, input, parseGraphOperation),
+    readChange: (input, checkDraft = false) => requestChange(OPERATIONS_READ_PATH, input,
+      (value, id) => parseGraphOperation(value, id, checkDraft), checkDraft),
     async searchMentions(query, signal) {
       const { response, body } = await send(MENTION_SEARCH_PATH, {
         method: "POST",
