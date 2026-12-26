@@ -281,3 +281,9 @@ identities for continuations, selected source, offered targets, effective
 operation, visible and saved replies, timing, tokens, cost and private Trace
 Explorer packages. Apply the existing independent content assessment separately
 from location. Preserve unknowns when evidence is missing.
+
+In [build_targeting.py](buddy_benchmark/build_targeting.py), assess_destination
+scores the saved-state and clarification portion of each Send. Require a separate
+Show change check against the saved document and actual inserted range for every
+completed edit. An absent observation leaves end-to-end delivery unproven and
+a different location fails it, even when the saved-state score passes.
