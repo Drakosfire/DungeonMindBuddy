@@ -31,10 +31,30 @@ store the original receipt format on records until the reviewed publication.
 After activation verify a new page save, then retry the original import.
 The original receipt must match and the page must remain at the head.
 
+## Check the deployment package
+
+Render the selected Compose configuration before rollout. Inspect only
+`services.buddy.environment.DMB_NEW_WORLD_GRAPH_STORAGE` and keep the
+complete configuration private. The example resolves an unset option to
+`snapshots`. Check that the installed host configuration passes the option
+through and that the candidate process sees the approved value. Verify
+the parent revision and original signed receipt after retrying an interrupted
+import. A profile change should preserve the graph and all record intervals.
+
+Keep the existing [World removal hold](RUNBOOK-worldgraph-restore-rehearsal.md#hosted-registration-release-held).
+On a disposable restore, also run the record case of
+`test_restricted_world_deletion_recovers_ack` with the isolated purge role.
+In addition to the snapshot privileges, the rehearsal uses SELECT on
+`dungeonmind.knowledge_graph_storage`, SELECT, DELETE and column UPDATE
+on `space_id` for `dungeonmind.knowledge_record_versions`, and EXECUTE on
+`dungeonmind.release_record_world(text)`. Only the separate purge role needs
+that release function. The test checks effective permissions under SET ROLE.
+Verify actual service logins independently before enabling removal.
+
 ## Recovery
 
 Stop new creation before rolling back the migration or changing hosts.
-Changing the setting to `snapshots` only affects future empty creation.
+Changing the setting to `snapshots` only affects future registrations.
 Keep record-capable readers and writers for any World already registered.
 When Core has committed but the catalog is pending, retry the same managed
 World. Do not create a replacement, move its head or edit storage flags.

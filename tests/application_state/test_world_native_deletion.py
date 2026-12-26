@@ -216,8 +216,20 @@ def test_world_review_requires_receipt_read_before_claim(owned, purge_database):
     assert review_local_world(actor_subject=record.owner_subject, world_id=record.world_id) == local
 
 
-def test_restricted_world_deletion_recovers_ack(owned, stamp_dsn, monkeypatch, purge_database):
-    _confirm_world(owned, stamp_dsn, monkeypatch, True, purge_database)
+@pytest.mark.parametrize("record_backed", [False, True])
+def test_restricted_world_deletion_recovers_ack(
+    owned, stamp_dsn, monkeypatch, purge_database, record_backed,
+):
+    if record_backed:
+        _, admin, _ = owned
+        with admin.transaction() as conn:
+            conn.execute("""
+                GRANT SELECT ON dungeonmind.knowledge_graph_storage TO dmb_fixture_purge;
+                GRANT SELECT, DELETE, UPDATE(space_id) ON dungeonmind.knowledge_record_versions
+                    TO dmb_fixture_purge;
+                GRANT EXECUTE ON FUNCTION dungeonmind.release_record_world(text) TO dmb_fixture_purge
+            """)
+    _confirm_world(owned, stamp_dsn, monkeypatch, True, purge_database, record_backed=record_backed)
 
 
 @pytest.mark.parametrize("lose_ack", [False, True])
@@ -225,7 +237,7 @@ def test_confirm_native_world_preserves_other_owner_and_identical_pdf(owned, sta
     _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, owned[1])
 
 
-def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database):
+def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database, *, record_backed=False):
     import asyncio
     from application_state.errors import ApplicationStateConflictError
     from apps.live_control_server.integrations.dungeonmind.world_purge_execution import dispatch_native_world
@@ -241,6 +253,10 @@ def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database):
                expected_revision=0)
     for key in (space, other):
         initialize(repo, key)
+        if record_backed and key == space:
+            from tests.test_record_statement_write import convert_lane
+
+            convert_lane(repo._database, key, repo.get_head(key).head_revision_id)
         retain_pdf(repo, key)
     survivor = repo.get_head(other)
     from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
