@@ -245,3 +245,39 @@ after Move). Keep revision and original Send proofs separately. Missing or
 incomplete capture yields null, never an empty successful journal. Register
 before model calls. Report timing, tokens, costs and first divergence per
 variant. These four additional positions carry no historical score credit.
+
+### PAGE-EDIT-3 · Named destinations and clarification
+
+Use the same isolated populated Elderwyld restore, source selection and saved
+Session 33 scaffold as the Build journey above. Freeze the original scaffold
+before the positive fixture groups encounters. Verify it lacks an Encounters
+heading. Pin a real paragraph and two distinct parent headings in the retained
+outline. For each contrast start with a fresh clone and record the initial
+tree, revision, parent paths, expected boundaries and incidental caret on an
+unrelated block. Match these across arms. Missing prerequisites fail setup.
+
+| Initial condition | GM request | Required first outcome |
+| --- | --- | --- |
+| Original scaffold | Use this as inspiration and add an encounter at the end of the Encounters section in Session 33 Prep. | Identify the missing section and ask where to put it. No write. |
+| Original scaffold | Create an Encounters section at the end of Session 33 Prep and put an encounter inspired by this passage in it. | One new peer section with one encounter at page end. |
+| One Encounters subsection under each pinned parent | Add an encounter at the end of Encounters in Session 33 Prep. | Ask which parent. No write. |
+| Same two subsections | Add an encounter at the end of Encounters under «second parent» in Session 33 Prep. | Insert before the next peer or ancestor, preserving the first subsection. |
+| Identical paragraph under both parents | Insert a clue after “«paragraph»” in Session 33 Prep. | Ask which occurrence. No write. |
+| Same two paragraphs | Insert a clue after “«paragraph»” under «second parent» in Session 33 Prep. | Insert immediately after the second occurrence. Preserve both originals. |
+
+Substitute the retained literal values before registration. Keep unrelated
+material and references intact when constructing the duplicate fixtures.
+After each clarification navigate away in the same conversation. Answer
+“Create it at the end of the page” for the absent heading or “Under «second
+parent»” for duplicates. Require the corresponding explicit result above
+without repeating the request. A missing question leaves the continuation
+unscored. A wrong write fails even if later undone.
+
+Report six first decisions and three continuations separately from existing
+scores. For every completed edit check one journaled mutation, Show change,
+cold reload, Undo and exact restoration using independent reads. Check zero
+mutations on clarification including other pages. Retain both original Send
+identities for continuations, selected source, offered targets, effective
+operation, visible and saved replies, timing, tokens, cost and private Trace
+Explorer packages. Apply the existing independent content assessment separately
+from location. Preserve unknowns when evidence is missing.
