@@ -92,7 +92,6 @@ READ_ONLY = frozenset(
         "read_current_draft",
         "read_draft_and_source",
         "inspect_relationship",
-        "loose_end_opportunities",
         "different_destination",
         "clarify_request",
     )
@@ -111,6 +110,8 @@ def compile_action(domain, request):
     if domain != "remember":
         return "typesafe", request
     criteria = dict(work["criteria"])
+    # No probability ballot on Flash. A gated operation must never appear here.
+    criteria.pop("loose_end_opportunities", None)
     if request["state"]["surface"] != "world" or "read_source" not in criteria:
         raise ValueError("Expected World read menu")
     inventory = {"find", "list"} <= criteria.keys()

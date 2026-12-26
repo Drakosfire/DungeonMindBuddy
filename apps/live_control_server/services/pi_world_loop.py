@@ -365,7 +365,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 if is_flash(opening.authorization):
                     from .world_inventory import execute, snapshot, _authorize, InventoryQuery, InventoryResult
                     query = event.inventory_query
-                    if query is None:
+                    if query == "clarify":
                         result = InventoryResult(world_id=_authorize(adapter), results={},
                             query=InventoryQuery(records="both",terms=(),output="names"))
                     else:

@@ -931,7 +931,7 @@ class PlanJevDispatch:
                     if selected_fields["world_action"] in ("find", "list"):
                         from application_state.agent_conversation.hybrid_action import FlashResult
                         if isinstance(result, FlashResult):
-                            selected_fields["inventory_query"] = result.choice.query
+                            selected_fields["inventory_query"] = "clarify" if result.choice.clarify else result.choice.query
                         selected_fields["inventory"] = "local_v1"
                     event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:

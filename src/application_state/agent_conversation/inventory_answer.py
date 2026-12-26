@@ -89,7 +89,10 @@ def completion_for(context, execution, opening, result):
             or opening.world_action not in ("find", "list") or opening.inventory != "local_v1"
             or result.world_id != execution.policy.action.intent.world_id):
         raise ValueError("Inventory answer requires this World’s typed lookup")
-    if opening.inventory_query is not None and opening.inventory_query != result.query:
+    if opening.inventory_query == "clarify":
+        if result.results or result.query != InventoryQuery(records="both", terms=(), output="names"):
+            raise ValueError("Inventory clarification cannot contain a search")
+    elif opening.inventory_query is not None and opening.inventory_query != result.query:
         raise ValueError("Different search than selected")
     if (opening.world_action == "find" and not result.query.terms) != (not result.results):
         raise ValueError("Missing or unrequested inventory results")

@@ -69,7 +69,7 @@ class WorldInventory(BaseModel):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
-    inventory_query: InventoryQuery | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_query: InventoryQuery | Literal["clarify"] | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory: WorldInventory | Literal["local_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -638,7 +638,7 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
                else f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}")
     verify_response_capture(turn, trace, item_id, raw)
     result = (FlashResult if is_flash(auth) else DecisionResult).model_validate(strict_json(raw))
-    if getattr(event, "inventory_query", None) != (result.choice.query if is_flash(auth) else None):
+    if getattr(event, "inventory_query", None) != (("clarify" if result.choice.clarify else result.choice.query) if is_flash(auth) else None):
         raise ValueError("Changed inventory arguments")
     from .jev_retrieval_contract import NativePlayIntentDecisionInputV1
     from .native_play_opening import decode_play_opening
