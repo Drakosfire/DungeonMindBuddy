@@ -33,3 +33,18 @@ def test_only_root_sections_and_one_current_offer():
                    dict(document_id=uuid4()), dict(revision=3), dict(markdown=text+"!"), dict(edge="append")):
         with pytest.raises(ValueError):
             outline.resolve(**(args | change))
+
+
+@pytest.mark.parametrize("closing", [":::\n", ""])
+def test_protected_setext_is_not_an_anchor(closing):
+    text = "::: note\n---\nBody\n" + closing
+    assert not DocumentOutline.capture(uuid4(), 1, text).offers()
+
+
+def test_indistinguishable_paths_stay_unresolved():
+    text = "# A\n## Notes\n## notes\n"
+    page = uuid4()
+    outline = DocumentOutline.capture(page, 1, text)
+    for key in ("section2", "section3"):
+        with pytest.raises(ValueError, match="Ambiguous"):
+            outline.resolve(document_id=page, revision=1, markdown=text, selected=(key,), edge="end")

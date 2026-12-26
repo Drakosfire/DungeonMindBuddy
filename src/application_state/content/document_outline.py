@@ -32,7 +32,8 @@ class DocumentOutline:
         prefix = leading_yaml(markdown)
         base = len(prefix.encode())
         raw = markdown.encode()
-        blocks, offsets, tokens = _partition(markdown[len(prefix):])
+        protected = set()
+        blocks, offsets, tokens = _partition(markdown[len(prefix):], protected_lines=protected)
         # The partition keeps leading whitespace with the first block. Use
         # the actual heading line, but exclude headings inside protected blocks.
         roots = {start for start, _ in blocks}
@@ -41,6 +42,8 @@ class DocumentOutline:
             if token.type != "heading_open" or token.level:
                 continue
             start, stop = token.map
+            if not protected.isdisjoint(range(start, stop)):
+                continue
             left = offsets[start]
             if left not in roots and raw[base:base + left].strip():
                 continue
@@ -73,4 +76,9 @@ class DocumentOutline:
         section = next((s for s in self.sections if s.key == selected[0]), None)
         if section is None:
             raise ValueError("Section was not offered")
+        def normalized(path):
+            return tuple(" ".join(part.casefold().split()) for part in path)
+
+        if sum(normalized(s.path) == normalized(section.path) for s in self.sections) != 1:
+            raise ValueError("Ambiguous section path")
         return {"before": section.heading, "start": section.body, "end": section.end}[edge]
