@@ -13,7 +13,7 @@ def catalog():
     raw = (attack_worker.BUNDLE / "roll_grants.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "416ff25288ab7d71788ea4ecb65388962a20a0a008d822f310f9388e6d944299"
+        != (attack_worker.BUNDLE.parent / "roll_grants.sha256").read_text().strip()
     ):
         raise Conflict("Changed roll grant catalog.")
     return json.loads(raw)["rows"]

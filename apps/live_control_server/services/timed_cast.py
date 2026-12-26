@@ -13,7 +13,7 @@ def _terms(spec):
     raw = (attack_worker.BUNDLE / "factory.json").read_bytes()
     if (
         sha256(raw).hexdigest()
-        != "c4182282497e07723668c243d035cf0f80ba02331abfc7248f6529e107e738d1"
+        != (attack_worker.BUNDLE.parent / "factory.sha256").read_text().strip()
     ):
         raise Conflict("Changed action factory.")
     matches = [
