@@ -8,6 +8,7 @@
       "tests/test_paid_attack.py",
       "tests/test_elapsed_speed.py",
       "tests/test_graph_cast.py",
+      "tests/test_cast_permissions.py",
       "tests/test_combat_actor_snapshot.py",
       "tests/test_combat_interactions.py",
       "tests/test_combat_attacks.py",

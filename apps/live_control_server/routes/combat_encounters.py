@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 from uuid import UUID
-from apps.live_control_server.services.combat_cast import Attempt, Settlement, Sight, Undo
+from apps.live_control_server.services.combat_cast import Attempt, Offers, Settlement, Sight, Undo
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
@@ -316,7 +316,7 @@ def saved_effect_history(encounter_id: UUID, world_id: Annotated[str, Query(min_
 
 
 @router.post("/{encounter_id}/cast")
-def cast_spell(encounter_id: UUID, body: Attempt | Settlement | Sight | Undo, request: Request,
+def cast_spell(encounter_id: UUID, body: Attempt | Offers | Settlement | Sight | Undo, request: Request,
                world_id: Annotated[str, Query(min_length=1, max_length=63)]) -> dict:
     from .players import authorized, check
     from apps.live_control_server.services.combat_cast import handle
