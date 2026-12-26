@@ -470,6 +470,7 @@ def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, n
     if record_backed:
         from tests.test_record_statement_write import convert_lane
 
+        monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
         source._ensure_native_source_space(repo, world, space, authorize_world=authorize)
         convert_lane(repo._database, space, repo.get_head(space).head_revision_id)
         monkeypatch.setattr(type(repo), "get_revision", lambda *_: pytest.fail("snapshot load"))

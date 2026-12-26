@@ -27,6 +27,12 @@ def _span(body, text):
     )
 
 
+@pytest.fixture(autouse=True)
+def legacy_origin(monkeypatch):
+    """These cases start on snapshots and exercise the conversion boundary."""
+    monkeypatch.setattr(native, "_genesis_repository", lambda repo: repo)
+
+
 @pytest.mark.parametrize("converted", [True, False, "lost_snapshot", "unsaved_snapshot"])
 def test_automatic_document_retry(application_state_dsn, native_core_dsn, tmp_path, monkeypatch, converted):
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)

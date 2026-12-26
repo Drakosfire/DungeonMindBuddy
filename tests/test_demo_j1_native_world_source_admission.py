@@ -84,6 +84,7 @@ def _admit(root: Path, document_id: str, *, expected_revision: int | None = None
 @pytest.fixture
 def memory_repository(monkeypatch: pytest.MonkeyPatch) -> InMemoryNativeSourceEvidenceRepository:
     repository = InMemoryNativeSourceEvidenceRepository()
+    monkeypatch.setattr(native, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(native, "_repository", lambda: repository)
     return repository
 

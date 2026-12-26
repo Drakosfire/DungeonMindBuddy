@@ -898,6 +898,7 @@ def world_lane(lane, application_state_dsn, monkeypatch, request):
                                content_sha256=artifact.content_sha256)
     lane.text = source.markdown
     lane.data.source_bytes = source.markdown.encode("utf-8")
+    monkeypatch.setattr(service.world_admission, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(service.world_admission, "_repository", lambda: lane.repo)
     admitted = service.world_admission.admit_native_world_source(lane.tmp_path,
         record.document_id, expected_revision=record.revision,

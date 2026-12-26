@@ -17,7 +17,7 @@ from tests.test_native_recap_source_admission import native_core_dsn as native_c
 from tests.test_world_graph_binding import LOCAL_TOKEN, _enable_local_auth
 
 
-@pytest.mark.parametrize("selection", ["records", "snapshots"])
+@pytest.mark.parametrize("selection", [None, "snapshots"])
 def test_open_reserved_world_and_save_first_page(
     application_state_dsn, native_core_dsn, tmp_path, monkeypatch, selection,
 ):
@@ -40,24 +40,22 @@ def test_open_reserved_world_and_save_first_page(
     def lost(*args, **kwargs):
         raise world_graph_binding.WorldGraphBindingError("interrupted", status_code=503)
 
-    if selection == "records":
-        monkeypatch.setattr(vnext_knowledge, "_insert_revision", forbidden)
-        monkeypatch.setattr(vnext_knowledge, "_insert_artifact", forbidden)
+    # Even a host still passing the old Compose setting creates records.
+    if selection is None:
+        monkeypatch.delenv("DMB_NEW_WORLD_GRAPH_STORAGE", raising=False)
+    else:
+        monkeypatch.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", selection)
+    monkeypatch.setattr(vnext_knowledge, "_insert_revision", forbidden)
+    monkeypatch.setattr(vnext_knowledge, "_insert_artifact", forbidden)
 
     with TestClient(app, client=("127.0.0.1", 50000)) as client:
         assert client.post(path).status_code == 401
-        monkeypatch.setenv(config.NEW_WORLD_GRAPH_STORAGE_ENV, "unknown")
-        assert client.post(path, headers=auth).status_code == 503
-        assert repo.get_head(space) is None
-        monkeypatch.setenv(config.NEW_WORLD_GRAPH_STORAGE_ENV, selection)
         with monkeypatch.context() as failure:
             failure.setattr(world_graph_binding, "_save_binding_record", lost)
             assert client.post(path, headers=auth).status_code == 503
         initial = repo.get_head(space)
         assert initial is not None
         assert get_world_container(world.world_id).native_graph_binding.status == "provisioning"
-        opposite = "snapshots" if selection == "records" else "records"
-        monkeypatch.setenv(config.NEW_WORLD_GRAPH_STORAGE_ENV, opposite)
         opened = client.post(path, headers=auth)
         assert opened.status_code == 200, opened.text
         assert client.post(path, headers=auth).status_code == 200
@@ -70,9 +68,8 @@ def test_open_reserved_world_and_save_first_page(
         repo._database, space_id=space, expected_revision_id=initial.head_revision_id,
         authorize=lambda _, target, pin: (target, pin) == (space, initial.head_revision_id),
     )
-    assert (head is not None) == (selection == "records")
-    if head is not None:
-        monkeypatch.setattr(type(repo), "get_revision", forbidden)
+    assert head is not None
+    monkeypatch.setattr(type(repo), "get_revision", forbidden)
     _, page = _committed_source(tmp_path, world=active, provisioned=True, markdown="One town.\n")
     saved = _admit(tmp_path, page.document_id)
     assert saved.state == "admitted"
@@ -81,30 +78,8 @@ def test_open_reserved_world_and_save_first_page(
     assert len(repo.head_events(space)) == 2
 
 
-@pytest.mark.parametrize("choice", [None, "records"])
-def test_deployment_passes_storage_choice_and_defaults_to_snapshots(monkeypatch, tmp_path, choice):
-    import json
-    import os
+def test_deployment_has_no_graph_storage_switch():
     from pathlib import Path
-    import re
-    import shutil
-    import subprocess
 
-    if not shutil.which("docker") or subprocess.run(
-        ["docker", "compose", "version"], capture_output=True,
-    ).returncode:
-        pytest.skip("requires Docker Compose for offline configuration rendering")
     compose = Path(__file__).resolve().parents[1] / "deploy/production/compose.production.yaml"
-    key = config.NEW_WORLD_GRAPH_STORAGE_ENV
-    env = {name: "fixture" for name in re.findall(r"\$\{([A-Z0-9_]+):\?", compose.read_text())}
-    env.update(PATH=os.environ["PATH"], BUDDY_PERSISTENT_ROOT=str(tmp_path))
-    if choice:
-        env[key] = choice
-    rendered = subprocess.check_output(
-        ["docker", "compose", "--env-file", os.devnull, "-f", str(compose), "config", "--format", "json"],
-        cwd=tmp_path, env=env,
-    )
-    actual = json.loads(rendered)["services"]["buddy"]["environment"][key]
-    assert actual == (choice or "snapshots")
-    monkeypatch.setenv(key, actual)
-    assert config.new_world_record_storage() == (choice == "records")
+    assert "DMB_NEW_WORLD_GRAPH_STORAGE" not in compose.read_text()
