@@ -8,12 +8,12 @@ from psycopg.rows import dict_row
 
 from application_state.content.document_outline import DocumentOutline
 from application_state.content.types import sha256_utf8
-from .collaboration import Closed
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateNotFoundError,
 )
 
+from .collaboration import Closed
 
 # Legacy initial drafts copied assistant_text verbatim. Later reviewed
 # corrections are written from their validated mechanics as new revisions.
@@ -173,6 +173,21 @@ class DraftVersion(Closed):
             raise ApplicationStateConflictError("Draft text differs from the selected revision")
         # The database allocates revision IDs across the entire producing turn.
         return DocumentOutline.capture(self.address.turn_id, self.revision, markdown)
+
+    def historical_text(self, conn):
+        """Read an exact journal revision without claiming it is still current."""
+        address = self.address
+        with conn.cursor(row_factory=dict_row) as cursor:
+            row = cursor.execute(
+                """SELECT markdown FROM agent.conversation_draft_revision
+                   WHERE world_id=%s AND conversation_id=%s AND turn_id=%s
+                     AND draft_number=%s AND revision=%s""",
+                (address.world_id, address.conversation_id, address.turn_id,
+                 address.draft_number, self.revision),
+            ).fetchone()
+        if row is None or sha256_utf8(row["markdown"]) != self.content_sha256:
+            raise ApplicationStateConflictError("Draft revision does not match its receipt")
+        return row["markdown"]
 
     def locked_text(self, conn):
         address = self.address

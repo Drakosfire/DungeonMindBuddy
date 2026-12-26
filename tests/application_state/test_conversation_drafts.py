@@ -168,6 +168,8 @@ def test_independent_conversation_draft_edits(application_state_dsn, monkeypatch
         assert client.put(first_path, json={"expected_revision": 1, "markdown": "Stale"}).status_code == 409
         assert client.get(f"{base}/{uuid4()}/drafts/{first['turn_id']}").status_code == 404
     _check_variant_response_loss(service, second, monkeypatch, app, second_path)
+    with connect(application_state_dsn) as conn, pytest.raises(ApplicationStateConflictError, match="variants"):
+        conversation_drafts.DraftAddress(**second, draft_number=1).read(conn)
 
     body = {"idempotency_key": "confirmed-key"}
     receipt = {"revision_id": "saved-revision"}
@@ -513,3 +515,9 @@ def test_numbered_draft_outline_and_locked_identity(application_state_dsn):
         with pytest.raises(ApplicationStateConflictError):
             selected.locked_text(conn)
         assert address.read(conn)[0].revision == 6
+
+        assert selected.historical_text(conn) == text
+        wrong_number = address.model_copy(update={"draft_number": 1})
+        for changes in ({"address": wrong_number}, {"content_sha256": "0" * 64}, {"revision": 2}):
+            with pytest.raises(ApplicationStateConflictError):
+                selected.model_copy(update=changes).historical_text(conn)
