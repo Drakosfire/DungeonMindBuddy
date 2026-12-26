@@ -82,7 +82,7 @@ def resolve(conn, turn, actor, observed, selector, target, edit):
             content = edit.value.strip().casefold()
             instruction = turn.user_text.casefold()
             if mentioned_pages(content, titles) and (
-                    content not in instruction or not mentioned_pages(instruction.replace(content, " "), titles)):
+                    content not in instruction or not mentioned_pages(instruction.replace(content, " ", 1), titles)):
                 raise Conflict("Missing independent Adventure destination")
         if PlanVersion.locked(conn, turn.world_id, target.document_id) != target:
             raise Conflict("Adventure changed")
