@@ -5,6 +5,7 @@ import json
 import logging
 import re
 from collections import Counter
+from dataclasses import dataclass
 
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
@@ -296,6 +297,12 @@ def _qualification_ids(partial, related, observations):
     return sorted(key for key in qualifications - primary if observations[key - 1].kind not in _IGNORED)
 
 
+@dataclass(frozen=True)
+class _CheckedOutcome:
+    proposal: Proposal
+    superseded: frozenset[int]
+
+
 def _checked_partial_outcomes(analysis, source, observations, earlier, threads, *, infer, authorize):
     candidates = [
         item for item in analysis.partial_outcomes if _valid_references(item, observations, earlier, threads)
@@ -351,13 +358,32 @@ def _checked_partial_outcomes(analysis, source, observations, earlier, threads, 
         ):
             raise ApplicationStateConflictError("A partial outcome check did not select performance evidence.")
         if decision.outcome != "unverified":
-            result.append(Proposal(
-                kind="partial" if decision.outcome == "partial" else "changed",
-                title=decision.title, explanation=decision.explanation,
-                thread=candidate.thread, earlier=candidate.earlier,
-                observations=list(dict.fromkeys(decision.observations + decision.qualifications)),
+            result.append(_CheckedOutcome(
+                proposal=Proposal(
+                    kind="partial" if decision.outcome == "partial" else "changed",
+                    title=decision.title, explanation=decision.explanation,
+                    thread=candidate.thread, earlier=candidate.earlier,
+                    observations=list(dict.fromkeys(decision.observations + decision.qualifications)),
+                ),
+                superseded=frozenset(candidate.observations) if decision.outcome == "no_delivery" else frozenset(),
             ))
     return result, usage
+
+
+def _superseded_fulfillment(proposal, observations, checked):
+    if proposal.kind != "resolved" or any(observations[key - 1].kind == "cancelled" for key in proposal.observations):
+        return False
+    fulfillment = {key for key in proposal.observations if observations[key - 1].kind == "fulfilled"}
+    if not fulfillment:
+        return False
+    for outcome in checked:
+        correction = outcome.proposal
+        same_thread = proposal.thread is not None and proposal.thread == correction.thread
+        same_lead = (proposal.thread is None and correction.thread is None
+                     and bool(set(proposal.earlier) & set(correction.earlier)))
+        if (same_thread or same_lead) and fulfillment <= outcome.superseded:
+            return True
+    return False
 
 
 def _ground(analysis, source, observations, earlier, threads, known, reviewed, *, checked_outcomes=()):
@@ -365,8 +391,10 @@ def _ground(analysis, source, observations, earlier, threads, known, reviewed, *
     seen = set()
     known_titles = {_key(title) for title, _ in known}
     proofs = _proofs(observations, _lines(source["markdown"]))
-    for proposal in (*checked_outcomes, *analysis.proposals):
+    for proposal in [*(item.proposal for item in checked_outcomes), *analysis.proposals]:
         if not _valid_references(proposal, observations, earlier, threads):
+            continue
+        if _superseded_fulfillment(proposal, observations, checked_outcomes):
             continue
         current = [observations[key - 1] for key in set(proposal.observations)]
         past = [earlier[key - 1] for key in set(proposal.earlier)]

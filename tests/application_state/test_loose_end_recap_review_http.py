@@ -476,5 +476,50 @@ def test_partial_check_cites_a_later_correction_in_the_same_recap():
             _checked_partial_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
     result, _ = _checked_partial_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
     corrected, = result
-    assert corrected.kind == "changed"
-    assert corrected.observations == [2]
+    assert corrected.proposal.kind == "changed"
+    assert corrected.proposal.observations == [2]
+
+
+
+def test_no_delivery_correction_suppresses_only_the_superseded_fulfillment():
+    lines = [
+        "The courier initially reported that the rope had been delivered.",
+        "The courier corrected the receipt. They displayed one sample without delivering any rope.",
+        "The courier paid the independent mooring fee.",
+        "The gatekeeper cancelled the order for an extra rope.",
+    ]
+    source = {"work_revision_id": uuid4(), "campaign_id": "harbor", "session": 3, "markdown": "\n".join(lines)}
+    observations = [
+        Occurrence(kind=kind, statement=line, lines=[number])
+        for number, (kind, line) in enumerate(zip(
+            ("fulfilled", "contradiction", "fulfilled", "cancelled"), lines,
+        ), 1)
+    ]
+    analysis = RecapAnalysis.model_validate({
+        "proposals": [
+            _proposal("resolved", "The rope was delivered", observations=[1], thread=1),
+            _proposal("resolved", "Mooring fee paid", observations=[3], thread=2),
+            _proposal("resolved", "Extra rope cancelled", observations=[4], thread=1),
+            _proposal("conflict", "Disputed receipt", observations=[1, 2], thread=1),
+        ],
+        "partial_outcomes": [_proposal("partial", "Reported rope delivery", observations=[1], thread=1)],
+    })
+    threads = [{"thread_id": uuid4(), "title": "Promised rope", "description": ""},
+               {"thread_id": uuid4(), "title": "Mooring fee", "description": ""}]
+
+    def infer(schema, instructions, packet, *, authorize):
+        authorize()
+        assert schema is PartialOutcomeReview
+        proposal, = packet["proposals"]
+        assert {"id": 2, "passages": [lines[1]]} in proposal["qualifications"]
+        return PartialOutcomeReview(decisions=[{
+            "proposal": 1, "outcome": "no_delivery", "title": "No rope delivered",
+            "explanation": "The correction says only a sample was displayed.", "observations": [2],
+        }]), {}
+
+    checked, _ = _checked_partial_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
+    findings = _ground(analysis, source, observations, [], threads, {}, set(), checked_outcomes=checked)
+    assert [item["title"] for item in findings] == [
+        "No rope delivered", "Mooring fee paid", "Extra rope cancelled", "Disputed receipt",
+    ]
+    assert [proof["line"] for proof in findings[0]["evidence"]] == [2]
