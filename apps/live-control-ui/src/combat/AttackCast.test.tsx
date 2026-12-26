@@ -8,7 +8,7 @@ import * as api from '../players/api';
 import type {CombatEncounterDraft} from './combatTypes';
 import type {Casting} from './AttackCast';
 afterEach(()=>{cleanup();sessionStorage.clear();vi.restoreAllMocks();});
-it.each([['Ray of Frost','311',1,'Wizard','Wizard'],['Acid Splash','239',4,'Wizard','Wizard',true],['Acid Splash','239',4,'Wizard','Wizard',false],['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant,one=false)=>{
+it.each([['Ray of Frost','311',1,'Sorcerer','Sorcerer'],['Ray of Frost','311',1,'Wizard','Wizard'],['Acid Splash','239',4,'Wizard','Wizard',true],['Acid Splash','239',4,'Wizard','Wizard',false],['Eldritch Blast','267',2,'Warlock','Warlock'],['Fire Bolt','274',1,'Warlock','Eldritch Invocations'],['Poison Spray','306',1,'Wizard','Wizard'],['Poison Spray','306',1,'Warlock','Warlock']] as const)('resumes %s without spending a slot',async(name,page,count,cls,grant,one=false)=>{
   HTMLDialogElement.prototype.showModal=function(){this.open=true};
   HTMLDialogElement.prototype.close=function(){this.open=false};
   const record:api.Snapshot={pc_id:'pc',revision:2,operation_id:crypto.randomUUID(),created_at:'',
@@ -31,7 +31,7 @@ it.each([['Ray of Frost','311',1,'Wizard','Wizard'],['Acid Splash','239',4,'Wiza
       {kind:'damage',area:true,shared:x.targets.length>1,count:2,sides:6,target:x.targets[0]}}:
     x.answers.length?{status:'saved'}:{status:'ask',request:'q',bonus:7,damage_type:'Fire',decision:x.targets.length?
     {kind:'attack',target:'b',count:1,index:0,bonus:7,dc:15,dice:{}}:{kind:'targets',count,...(name==='Ray of Frost'?{on_hit:{feet:10},range:'60 feet',components:'V, S'}:{}),area:count===4,ability:'dexterity',eligible:['b','c']}});
-  const casting={key:'world-revision',send} as Casting;
+  const casting={key:'world-revision',send,offers:async()=>[{occurrence:'occ',name,paid:false}]} as Casting;
   const close=vi.fn();
   const mount=()=>render(<CombatRosterWorkspace playerWorld="test" casting={casting} draft={draft} renderRow={(e,p)=>
     <tr key={e.id}><td><button onClick={ev=>p.open(ev.currentTarget)}>Sheet {e.name}</button></td></tr>}/>);
@@ -520,4 +520,55 @@ it('checks all saved grants for the recipient and clears the previous distance',
   await screen.findByText(/Outside all active/);
   rerender(sight(1));
   expect(screen.queryByText(/Outside all active/)).toBeNull();
+});
+
+it('ignores a late grant from an earlier encounter revision',async()=>{
+  const record:api.Snapshot={pc_id:'pc',revision:2,operation_id:crypto.randomUUID(),created_at:'',
+    digest:'a'.repeat(64),sheet:fromFields([{CharacterName:'Test','CLASS  LEVEL':'Sorcerer 6'}])};
+  const actor=playerActor(record,'w');
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  vi.spyOn(api,'companion').mockResolvedValue(null);
+  vi.spyOn(api,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'b'.repeat(64),review:'accepted'},
+    evidence:{spans:[{page:1,id:'occ',text:'Ray of Frost',locator:{field:'spellName1'}}]}}} as api.SavedReading);
+  const {act}=await import('@testing-library/react');
+  let finish!:()=>void;
+  const offers=vi.fn<NonNullable<Casting['offers']>>()
+    .mockImplementationOnce(()=>new Promise(resolve=>{finish=()=>resolve([{occurrence:'occ',name:'Ray of Frost',paid:false}])}))
+    .mockResolvedValue([]);
+  const view=(key:string)=><CombatPlayerSheet world="test" actor={actor} pin={actor.player_sheet!}
+    draft={{entities:[actor]} as CombatEncounterDraft} close={()=>{}} casting={{key,offers,send:vi.fn()}}/>;
+  const {rerender}=render(view('first'));
+  await waitFor(()=>expect(offers).toHaveBeenCalledOnce());
+  rerender(view('second'));
+  await waitFor(()=>expect(offers).toHaveBeenCalledTimes(2));
+  await act(async()=>finish());
+  expect(screen.getByRole('button',{name:'Ray of Frost'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Cast Ray of Frost'})).toBeNull();
+});
+
+it('asks for a tied origin ability and resubmits the reviewed choice',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const actor=playerActor({pc_id:'pc',revision:1,operation_id:crypto.randomUUID(),created_at:'',
+    digest:'b'.repeat(64),sheet:fromFields([{CharacterName:'Test','CLASS  LEVEL':'Ranger 6'}])},'w');
+  const send=vi.fn().mockResolvedValueOnce({status:'choice',origin:'Infernal',abilities:['Wisdom','Charisma']})
+    .mockResolvedValue({status:'hold',reason:'test'});
+  render(<AttackCast inspecting name="Fire Bolt" actor={actor} occurrence="row" version="reading"
+    casting={{key:'source',send}} close={()=>{}} draft={{entities:[actor]} as CombatEncounterDraft}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Cast Fire Bolt'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Charisma'}));
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({occurrence:'row',origin_ability:'Charisma'}));
+});
+it('reviews manual labels for just this cast',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const actor=playerActor({pc_id:'pc',revision:1,operation_id:crypto.randomUUID(),created_at:'',
+    digest:'b'.repeat(64),sheet:fromFields([{CharacterName:'Test','CLASS  LEVEL':'Ranger 6'}])},'w');
+  const send=vi.fn().mockResolvedValueOnce({status:'review',labels:['Ward'],token:'opaque'})
+    .mockResolvedValue({status:'hold',reason:'test'});
+  render(<AttackCast state="review" inspecting name="Fire Bolt" actor={actor} occurrence="row" version="reading"
+    casting={{key:'source',send}} close={()=>{}} draft={{entities:[actor]} as CombatEncounterDraft}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Check Fire Bolt'}));
+  fireEvent.click(await screen.findByRole('button',{name:'No effect on this cast'}));
+  await waitFor(()=>expect(send.mock.lastCall?.[0]).toMatchObject({occurrence:'row',label_review:'opaque'}));
 });

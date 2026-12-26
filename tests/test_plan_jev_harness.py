@@ -1932,7 +1932,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         monkeypatch.setattr(agent, name, forbidden)
     if placement and placement not in {"chat", "split_source"}:
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
-        if build_placement:
+        if build_placement and not real_saved_page:
             _install_saved_read(monkeypatch, agent, world, surface, saved_origin, saved_markdown,
                                 placement == "stale", decisions, forbidden)
     if wants_saved:
@@ -2028,7 +2028,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 row.update(draft=None, authoring=_placement_reply(row, placement))
             else:
                 row.update(draft=snapshot)
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), **client_options) as client:
                 response = await client.post(f"/api/live/agent/worlds/{world}/conversation/draft-reply",
                                              json=row)
                 assert response.status_code == 204, response.text
@@ -4257,3 +4257,24 @@ def test_local_observer_parity(application_state_dsn, monkeypatch, tmp_path, req
     for event, body in zip(providers, ordinary[:3], strict=True):
         assert event["data"]["body"].encode() == body
         assert event["data"]["sha256"] == sha256(body).hexdigest()
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_plain_build_placement(application_state_dsn, monkeypatch, tmp_path, request, stale):
+    from hashlib import sha256
+    from tests.page_fixtures import create_page_fixture, save_page
+    from tests.hosted_world_discussion import hosted_discussion
+
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Bell",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    body = "Saved harbor."
+    saved = save_page(tmp_path, page.document_id, body)
+    origin = dict(work=dict(kind="build", object_id=str(page.document_id),
+        expected_revision=saved.revision, expected_content_sha256=sha256(body.encode()).hexdigest()))
+    if stale:
+        save_page(tmp_path, page.document_id, "Changed before capture.")
+    with hosted_discussion(monkeypatch) as boundary:
+        _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
+            message_override="Rewrite the selection.", hosted=boundary, real_saved_page=True,
+            saved_origin=origin, saved_markdown=body, placement="stale" if stale else "propose",
+            writer_segments=[dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
