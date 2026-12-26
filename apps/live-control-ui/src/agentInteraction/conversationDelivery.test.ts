@@ -210,6 +210,36 @@ it("rejects indistinguishable, mixed or incomplete saved sheet choices",()=>{
 const roster={turn_id:turn,document_id:conversation,scene_id:"scene:gate",encounter_id:key,
   revision:1,roster_count:8,outcome:"created"};
 
+it("accepts distinct Pin and Track choices for the same Loose Ends opportunity", () => {
+  const {saved_turn: saved} = fixture();
+  const choice = {key, name:"Lantern at the gate", kind:"Pin to card", detail:"", view:null};
+  const question = {
+    question_turn:turn, mode:"choose", surfaces:["plan","play","workspace"],
+    prompt:"Keep an idea?", preview:"The Gate", consequence:"Pin a private cue or track a ledger record.",
+    choices:[choice, {...choice, key:conversation, kind:"Track in ledger"}],
+  };
+  const owner = {...saved, provenance:{...saved.provenance, capability_reply:true}};
+  expect(decodeDiscussion(delivery, {...owner, user_question:question}).user_question).toEqual(question);
+  expect(() => decodeDiscussion(delivery, {...owner, user_question:{...question,
+    choices:[choice, {...choice, key:conversation}],
+  }})).toThrow("Invalid saved question");
+});
+
+it("retains the exact Loose Ends action for Undo and rejects an unrelated result", () => {
+  const {saved_turn: saved} = fixture();
+  const owner = {...saved, assistant_text:"Pinned the lantern.", provenance:{...saved.provenance, capability_reply:true}};
+  const effect = {turn_id:turn, effect_id:turn, title:"Lantern", action:"pin", playable_id:conversation,
+    scene_id:"scene:gate", change:{before:null, after:owner.assistant_text}};
+  const answered = {...delivery, baseline:{...baseline, question_answer:{question_turn:key, action:"select" as const,
+    key:conversation}}};
+  const reply = {...owner, saved_loose_end:effect, previous_question:key};
+  expect(decodeDiscussion(answered, reply).saved_loose_end).toEqual(effect);
+  expect(() => decodeDiscussion(answered, {...reply, previous_question:undefined})).toThrow("Missing question transition");
+  for (const bad of [{effect_id:key}, {scene_id:null}, {action:"track"}, {change:{before:null,after:"Changed"}}]) {
+    expect(() => decodeDiscussion(answered, {...reply,saved_loose_end:{...effect,...bad}})).toThrow("Invalid saved Loose Ends action");
+  }
+});
+
 it("rejects wrong-turn, malformed and conflicting roster results",()=>{
   const {saved_turn:s}=fixture();
   const receipt={...s,provenance:{...s.provenance,capability_reply:true},prepared_roster:roster};

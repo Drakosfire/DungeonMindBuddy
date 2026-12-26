@@ -250,7 +250,7 @@ UNDO_DOCUMENT = Capability(
                         document_undo.Receipt, "document_reversal"),
 )
 
-from application_state.loose_ends import conversation as loose_end_choices
+from . import loose_end_action as loose_end_choices
 from .action_change import SavedLooseEnd
 
 LOOSE_END_OPPORTUNITIES = Capability(

@@ -1,20 +1,24 @@
 """Serve the admitted Adventure opportunity operation and its explicit follow-up choices."""
 
+import asyncio
 import logging
+from types import SimpleNamespace
+from unicodedata import normalize
+from urllib.parse import urlencode
 
 from fastapi import HTTPException
+from generationengine.utils.schema_utils import make_schema_strict
 from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
 
 from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
 from application_state.agent_conversation.surface_action_catalog import LOOSE_END_OPPORTUNITIES
-from application_state.agent_conversation.types import (
-    PLAN_PLAYABLE_TARGET_REFERENCE_KIND, TurnResult, decode_plan_playable_target_reference,
-)
+from application_state.agent_conversation.types import TurnResult
 from application_state.errors import ApplicationStateError, ApplicationStateConflictError
-from application_state.loose_ends import conversation, opportunities
+from application_state.agent_conversation import loose_end_action as conversation
+from application_state.loose_ends import opportunities
 
 from .conversation_opening import Binding, Resolution
-from .loose_end_history_model import infer_history
+from .action_arguments import resolve_arguments
 
 _LOG = logging.getLogger(__name__)
 _UNAVAILABLE = "I couldn’t verify the saved context for these opportunities."
@@ -42,33 +46,51 @@ def _authorize(adapter, world):
         raise HTTPException(status_code=403)
 
 
-def _saved_scene(turn):
-    origin = turn.provenance
-    if origin.surface_id == "plan":
-        target = next((decode_plan_playable_target_reference(ref) for ref in origin.supporting_work
-                       if ref.kind == PLAN_PLAYABLE_TARGET_REFERENCE_KIND), None)
-        if target and target.kind == "scene":
-            return opportunities.SceneContext(surface="prep", work_id=origin.primary_work.object_id,
-                                              scene_id=target.id, source_revision=origin.primary_work.object_revision)
-    if origin.surface_id == "play" and (saved := turn.play_context_receipt):
-        when_inspected = getattr(saved, "inspected_scene_id", None)
-        if scene_id := when_inspected or saved.scene_id:
-            revision = getattr(saved, "edition_revision_id", None) or saved.runbook_work_revision_id
-            return opportunities.SceneContext(surface="run", work_id=saved.run_id,
-                                              scene_id=scene_id, source_revision=revision)
+def _saved_scene(adapter):
+    origin = adapter.request.origin_work
+    if origin is None:
+        return None
+    work = origin.work
+    if work.kind == "plan" and (target := origin.playable_target) and target.kind == "scene":
+        return opportunities.SceneContext(surface="prep", work_id=work.object_id, scene_id=target.id,
+                                           source_revision=work.expected_revision, source_digest=work.expected_content_sha256)
+    if work.kind == "run" and (target := origin.play_target):
+        if scene_id := target.inspected_scene_id or target.scene_id:
+            return opportunities.SceneContext(surface="run", work_id=work.object_id, scene_id=scene_id,
+                                               source_revision=work.expected_revision,
+                                               source_digest=work.play_content_basis.content_sha256)
     return None
 
 
-def _response(result):
+def _inference(adapter, calls, transport):
+    def infer(schema, instructions, packet, *, authorize):
+        action = SimpleNamespace(
+            renew=authorize, trace=adapter.fence.trace, calls=calls, transport=transport,
+            observe=adapter.context_capture.observe if adapter.context_capture else None,
+        )
+        is_search = schema is opportunities.OpportunitySearch
+        answer = asyncio.run(resolve_arguments(
+            action, packet, instructions=instructions, schema=make_schema_strict(schema.model_json_schema()),
+            name="search_loose_ends" if is_search else "suggest_loose_ends",
+            effort="low" if is_search else "medium", validate=lambda data: (schema.model_validate(data), {}),
+            document_writer=adapter.budget["providerRoles"]["writer"],
+        ))
+        return answer, {}
+
+    return infer
+
+
+def _response(result, world_id):
     if not result.suggestions:
         return "I didn’t find a relevant opportunity in the available Adventure context."
     parts = []
     for idea in result.suggestions:
         part = f"**{idea.title}**\n\nWhy now: {idea.why_now}\n\nPrep idea: {idea.idea}"
-        if idea.evidence:
-            evidence = idea.evidence[0]
-            line = f"{evidence.title}, saved revision {evidence.revision_n}, line {evidence.line}"
-            part += f"\n\nRecorded evidence ({line}):\n\n> {evidence.excerpt}"
+        for evidence in idea.evidence:
+            title = evidence.title.replace("[", "\\[").replace("]", "\\]")
+            source = "/build?" + urlencode({"world": world_id, "documentId": evidence.document_id})
+            passage = f"[{title}]({source}), saved revision {evidence.revision_n}, line {evidence.line}"
+            part += f"\n\nRecorded evidence ({passage}):\n\n> {evidence.excerpt}"
         parts.append(part)
     return "\n\n".join(parts)
 
@@ -98,14 +120,20 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
         try:
             authorize()
             if decision is None:
-                scene = _saved_scene(turn)
+                scene = _saved_scene(adapter)
                 result = opportunities.suggest(
                     turn.world_id, opportunities.Request(focus=turn.user_text, scene=scene),
-                    owner_subject=conversation.owner_subject(principal.subject), authorize=authorize, infer=infer_history,
+                    owner_subject=conversation.owner_subject(principal.subject), authorize=authorize,
+                    infer=_inference(adapter, calls, transport),
                 )
-                reply = _response(result)
-                ideas = tuple(conversation.OfferedIdea(title=item.title, idea=item.idea,
-                               already_tracked=item.tracked_thread_id is not None) for item in result.suggestions)
+                reply = _response(result, turn.world_id)
+                choices = {}
+                for item in result.suggestions:
+                    name = " ".join(normalize("NFKC", item.title).lower().split())
+                    choices.setdefault(name, conversation.OfferedIdea(
+                        title=item.title, idea=item.idea, already_tracked=item.tracked_thread_id is not None,
+                    ))
+                ideas = tuple(choices.values())
                 if any(scene or not idea.already_tracked for idea in ideas):
                     next_question = conversation.PendingOpportunity(
                         origin_turn=turn.turn_id, question_turn=turn.turn_id, revision_id=str(turn.turn_id),

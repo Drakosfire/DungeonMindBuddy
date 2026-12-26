@@ -1,6 +1,5 @@
 """Private cues keyed by World, playable source, and stable card identity."""
 
-from typing import Literal
 from uuid import UUID
 
 from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
@@ -17,10 +16,7 @@ from apps.live_control_server.services.play_run_edition_structure import Edition
 from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
 
 from .service import _require_world, _thread
-from .types import LedgerInput, Reason, ShortText, Title
-
-Surface = Literal["prep", "run"]
-SCENE_PATTERN = r"^scene:[a-z0-9][a-z0-9._-]{0,127}$"
+from .types import LedgerInput, Reason, SCENE_PATTERN, ShortText, Surface, Title
 
 
 class PinCommand(LedgerInput):
@@ -41,7 +37,10 @@ class IdeaCue(LedgerInput):
     cue: Reason
 
 
-def prep_source(conn, world_id: str, work_id: UUID):
+def prep_source(conn, world_id: str, work_id: UUID, *, lock: bool = False):
+    if lock:
+        conn.execute("SELECT 1 FROM content.work_object WHERE work_object_id = %s AND world_id = %s FOR SHARE",
+                     (work_id, world_id))
     obj = content.get_work_object(conn, work_id)
     if obj is None or obj.world_id != world_id or obj.kind != "plan" or obj.status != "active":
         raise ApplicationStateNotFoundError("Saved Adventure not found in this World.")

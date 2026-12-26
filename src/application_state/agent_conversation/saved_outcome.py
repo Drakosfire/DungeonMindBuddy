@@ -229,6 +229,7 @@ def project_saved_turn(
     roster = getattr(meta, "prepared_roster", None) if completed else None
     reversal = getattr(meta, "document_reversal", None) if completed else None
     document = getattr(meta, "saved_document", None) if completed else None
+    loose_end = getattr(meta, "saved_loose_end", None) if completed else None
     passage = saved_passage_link(meta) if completed else None
     preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
     attachments = list(_attachments(turn, meta, base, plan_action_id, draft_count if completed else 0))
@@ -252,6 +253,7 @@ def project_saved_turn(
         **({"accent_preview": accent} if accent else {}),
         **({"document_reversal": reversal.model_dump(mode="json", exclude={"change"})} if reversal else {}),
         **({"saved_document": document.model_dump(mode="json")} if document else {}),
+        **({"saved_loose_end": loose_end.model_dump(mode="json")} if loose_end else {}),
         **({"prepared_roster": roster.model_dump(mode="json")} if roster else {}),
         **({"saved_passage": passage.model_dump(mode="json")} if passage else {}),
         **({"user_question": user_question} if user_question else {}),

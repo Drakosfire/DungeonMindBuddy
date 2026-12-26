@@ -74,7 +74,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
             answers = {}
             for name, question in fields.items():
                 if name == "domain":
-                    vote = "make" if getattr(scenario, "vote", None) == "write_document" else "change"
+                    vote = getattr(scenario, "domain", None)
+                    if vote is None:
+                        vote = "make" if getattr(scenario, "vote", None) == "write_document" else "change"
                 elif name == "requested_work":
                     vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
                 elif name == "requested_result":
@@ -166,6 +168,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                                        focus=dict(kind="none", campaign_id=None, session_id=None)))
                 if surface == "play" and hasattr(scenario, "play_origin"):
                     scenario.payload["origin_work"] = scenario.play_origin
+                if surface == "plan" and hasattr(scenario, "plan_origin"):
+                    scenario.payload["origin_work"] = scenario.plan_origin
                 if hasattr(scenario, "selection"):
                     scenario.payload["authored_references"] = scenario.selection
             data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload, status=status,

@@ -15,9 +15,7 @@ from application_state.agent_conversation.collaboration import Closed
 from application_state.agent_conversation.objective_evidence import ObjectiveGap
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
 
-from . import scene_pins, service
-from .opportunities import SceneContext
-from .types import Reason, ThreadText, Title
+from application_state.loose_ends.types import Reason, SceneContext, ThreadText, Title
 
 if TYPE_CHECKING:
     from application_state.agent_conversation.conversation_objective import Dispatch
@@ -122,6 +120,8 @@ def _offered_choice(conn, turn, command: ApplyOpportunity, subject: str):
 
 
 def commit(conn, turn, command: ApplyOpportunity, subject: str, answer: str) -> SavedLooseEnd:
+    from application_state.loose_ends import opportunities, scene_pins, service
+
     pending, idea, action = _offered_choice(conn, turn, command, subject)
     if answer != answer_for(idea, action):
         raise ApplicationStateConflictError("The Loose Ends reply differs from the selected action.")
@@ -131,6 +131,7 @@ def commit(conn, turn, command: ApplyOpportunity, subject: str, answer: str) -> 
         service._require_world(cur, turn.world_id, owner_subject(subject), lock=True)
         if action == "pin":
             scene = pending.scene
+            opportunities.scene_context(conn, turn.world_id, scene, lock=True)
             playable_id = scene_pins._scene_source(conn, turn.world_id, scene.surface, scene.work_id, scene.scene_id)
             scene_id = scene.scene_id
             scene_pins.save_idea(cur, (turn.world_id, playable_id, scene_id),
@@ -164,6 +165,8 @@ def verified_change(turn):
 
 
 def undo(conn, world, turn, root, principal, key):
+    from application_state.loose_ends import service
+
     with conn.cursor(row_factory=dict_row) as cur:
         service._require_world(cur, world, owner_subject(principal.subject), lock=True)
         cur.execute("SELECT receipt FROM loose_ends.conversation_effect WHERE world_id = %s AND turn_id = %s FOR UPDATE",

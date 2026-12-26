@@ -1672,6 +1672,8 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
             from application_state.agent_conversation.revision_commit import saved_passage_link
             if document := getattr(turn, "saved_document", None):
                 values["saved_document"] = document
+            if loose_end := getattr(turn, "saved_loose_end", None):
+                values["saved_loose_end"] = loose_end
             link = saved_passage_link(turn)
             if link:
                 values["saved_passage"] = link
