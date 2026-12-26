@@ -181,6 +181,135 @@ def request_for(lane):
     }
 
 
+def _withdraw(lane):
+    world = lane.selection.managed_world_id
+    root = lane.repo.get_native_source_admission_receipt(world, lane.selection.source_admission_id)
+    lane.repo.withdraw_native_source(
+        space_id=world, source_artifact_id=root.source_artifact_id, source_revision_id=root.source_revision_id,
+    )
+
+
+@pytest.mark.parametrize("when", ["before_dispatch", "during_dispatch", "after_delivery"])
+def test_withdrawal_blocks_statement_delivery_without_repeat_dispatch(lane, monkeypatch, tmp_path, when):
+    from application_state.agent_conversation import AgentConversationService
+    from apps.live_control_server.services.native_statement_answer_runtime import NativeStatementWriter
+
+    commit(lane)
+    world = lane.selection.managed_world_id
+    request = request_for(lane)
+    wire = Wire(on_enter=(lambda: _withdraw(lane)) if when == "during_dispatch" else None)
+    if when == "before_dispatch":
+        authorize = NativeStatementWriter.authorize
+
+        async def withdraw_before_authorization(writer, prepared):
+            _withdraw(lane)
+            return await authorize(writer, prepared)
+
+        monkeypatch.setattr(NativeStatementWriter, "authorize", withdraw_before_authorization)
+    with native_client(lane, monkeypatch, tmp_path, wire) as client:
+        first = client.post("/api/live/agent/turn", json=request)
+        if when == "after_delivery":
+            assert first.status_code == 200, first.text
+            _withdraw(lane)
+        else:
+            assert first.status_code == 409, first.text
+            assert first.json()["detail"]["code"] == "native_statement_context_unavailable"
+            assert "B fled" not in first.text
+
+        service = AgentConversationService()
+        conversation = service.get_active_conversation(world).conversation_id
+        original, = service.list_turns(world, conversation)
+        assert original.status == ("interrupted" if when == "before_dispatch" else "completed")
+        assert original.graph_context_receipt.frame.supports[0].clause_text
+        monkeypatch.setattr(lane.repo, "get_revision", lambda *_: pytest.fail("historical Graph reload"))
+        monkeypatch.setattr(lane.repo, "get_head", lambda *_: pytest.fail("current head substituted"))
+        replay = client.post("/api/live/agent/turn", json=request)
+        assert replay.status_code == 409, replay.text
+        assert "B fled" not in replay.text and "native_statement_context" not in replay.json()
+        assert len(wire.requests) == (0 if when == "before_dispatch" else 1)
+        for correlated in (True, False):
+            page = client.get(f"/api/live/agent/worlds/{world}/conversation",
+                              params={"include_turn_correlation": correlated})
+            assert page.status_code == 200, page.text
+            hidden, = page.json()["turns"]
+            assert hidden["turn_id"] == str(original.turn_id) and hidden["sequence"] == original.sequence
+            assert hidden["idempotency_key"] == str(original.idempotency_key)
+            assert hidden["user_text"] == request["message"]
+            assert "native_statement_context" not in hidden and "B fled" not in page.text
+            if original.status == "completed":
+                assert "unavailable" in hidden["assistant_text"]
+        durable, = service.list_turns(world, conversation)
+        assert durable == original
+
+
+@pytest.mark.parametrize("failure", ["binding", "unavailable", "epoch"])
+def test_statement_delivery_recovers_only_with_current_authority(lane, monkeypatch, tmp_path, failure):
+    from application_state.errors import ApplicationStateUnavailableError
+    from apps.live_control_server.services import native_statement_delivery as delivery
+
+    commit(lane)
+    wire = Wire()
+    request = request_for(lane)
+    world = lane.world.world_id
+    path = f"/api/live/agent/worlds/{world}/conversation"
+    with native_client(lane, monkeypatch, tmp_path, wire) as client:
+        saved = client.post("/api/live/agent/turn", json=request)
+        assert saved.status_code == 200, saved.text
+        receipt = saved.json()["native_statement_context"]["receipt"]
+        view = lane.repo.open_native_source_view(world)
+        with monkeypatch.context() as patch:
+            if failure == "binding":
+                bound = delivery.native.binding(world)
+                patch.setattr(delivery.native, "binding", lambda _: {**bound, "binding_version": 2})
+            elif failure == "epoch":
+                from types import SimpleNamespace
+                calls = iter([view, SimpleNamespace(epoch=view.epoch + 1)] * 2)
+                patch.setattr(lane.repo, "open_native_source_view", lambda _: next(calls))
+            else:
+                def unavailable(*_):
+                    raise ApplicationStateUnavailableError("private policy error")
+
+                patch.setattr(lane.repo, "open_native_source_view", unavailable)
+            blocked = client.post("/api/live/agent/turn", json=request)
+            assert blocked.status_code == 409, blocked.text
+            hidden = client.get(path)
+            assert hidden.status_code == 200 and "native_statement_context" not in hidden.json()["turns"][0]
+            for response in (blocked, hidden):
+                assert "B fled" not in response.text and "private" not in response.text
+        recovered = client.post("/api/live/agent/turn", json=request)
+        assert recovered.status_code == 200 and recovered.json()["native_statement_context"]["receipt"] == receipt
+        assert client.get(path).json()["turns"][0]["native_statement_context"]["receipt"] == receipt
+        assert len(wire.requests) == 1
+
+
+def test_history_checks_all_inputs_in_one_batch_and_keeps_independent_receipts(lane, monkeypatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import native_statement_delivery as delivery
+
+    commit(lane)
+    frame = build_frame(selection_for(lane), GM)
+    support, = frame.supports
+    other = support.model_copy(update={"source_body_sha256": "0" * 64})
+    verified = SimpleNamespace(frame=frame, context_receipt_sha256="verified")
+    mixed = SimpleNamespace(frame=frame.model_copy(update={"supports": [support, other]}),
+                            context_receipt_sha256="unavailable")
+    world = lane.world.world_id
+    view = lane.repo.open_native_source_view(world)
+    reads = []
+
+    def read(**kwargs):
+        reads.append(kwargs)
+        return view.get_native_metadata_snapshot(**kwargs)
+
+    proxy = SimpleNamespace(epoch=view.epoch, get_native_metadata_snapshot=read)
+    monkeypatch.setattr(lane.repo, "open_native_source_view", lambda _: proxy)
+    assert delivery.visible_receipts(world, GM, [mixed, verified]) == {"verified"}
+    assert reads == [{"artifact_ids": [support.source_artifact_id], "revision_ids": [support.source_revision_id]}]
+    assert not delivery.visible_receipts(world, None, [verified])
+    assert not delivery.visible_receipts(world, SimpleNamespace(role="player"), [verified])
+    assert len(reads) == 1
+
+
 def test_ordinary_post_persists_and_reopens_exact_native_clause(
     lane, application_state_dsn, monkeypatch, tmp_path
 ):

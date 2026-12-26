@@ -6341,10 +6341,11 @@ def _completed_turn_replay(
     turn: Turn | MixedCompletedTurnV1,
     trace_builder: AgentTurnTraceBuilder | None = None,
     native_model_calls=None,
+    native_principal=None,
     graph_model_calls=None,
     graph_tool=None,
 ) -> AgentTurnResponse:
-    """Project a completed durable receipt without loading runtime/current state."""
+    """Project the saved result without redispatch. Recheck access to source text."""
     mixed = isinstance(turn, MixedCompletedTurnV1)
     if mixed:
         try:
@@ -6366,6 +6367,15 @@ def _completed_turn_replay(
     stored_context = (turn.base_projection.turn if turn.base_projection.kind=='approved' else
         turn.base_projection if turn.base_projection.kind=='unclaimed' else None) if mixed else turn
     stored_receipt = getattr(stored_context,'graph_context_receipt',None)
+    from application_state.agent_conversation.native_statement_input import NativeStatementContextReceiptV1
+    if isinstance(stored_receipt, NativeStatementContextReceiptV1):
+        from .native_statement_delivery import can_deliver
+
+        if not can_deliver(stored_context, native_principal):
+            raise AgentTurnServiceError(
+                "Saved answer sources are unavailable.", code="native_statement_context_unavailable",
+                status_code=409, provider_dispatched=native_model_calls is not None,
+            )
     shared_native = type(stored_receipt) is _app_state_graph_execution_types().SurfaceNativeContextReceiptV1
     from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1, NativeBuildRequestQueryV1
     pending_build = type(stored_receipt) is BuildPendingContextReceiptV1
@@ -6626,7 +6636,6 @@ def _completed_turn_replay(
         )
         if references:
             response.answer.saved_statblocks = references
-    from application_state.agent_conversation.native_statement_input import NativeStatementContextReceiptV1
     if not mixed and isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1):
         from apps.live_control_server.models.agent_turn import AgentNativeStatementTurnResponseV1
         return AgentNativeStatementTurnResponseV1.model_validate({
@@ -8040,7 +8049,7 @@ def execute_agent_turn(
                     durable_turn = recovered
             if durable_turn is not None and durable_turn.status == "completed":
                 return _completed_turn_replay(
-                    request, owner=owner, turn=durable_turn, trace_builder=trace
+                    request, owner=owner, turn=durable_turn, trace_builder=trace, native_principal=native_principal
                 )
             if (durable_turn is not None and durable_turn.provenance.direct_graph_write
                     and graph_command is None and recovery is None):

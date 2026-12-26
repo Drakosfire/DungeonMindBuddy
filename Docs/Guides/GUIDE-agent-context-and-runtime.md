@@ -34,6 +34,21 @@ separately because local operator experiments bypass this transport.
    [AGENTS.md](../../AGENTS.md#model-prompt-context-boundary). Audit the final
    serialized request and host-side checks at the affected boundary.
 
+## Delivering a saved statement answer
+
+The [delivery check](../../apps/live_control_server/services/native_statement_delivery.py)
+checks the GM, World binding and every source sent to the writer, including
+uncited sources. Check access before starting an interrupted attempt, at
+dispatch and before returning a new or replayed answer. Current authority
+can withhold saved content. It cannot replace a historical selection or
+authorize a second provider attempt.
+
+The Agent history route checks source metadata once per page. If access
+cannot be verified, keep the saved turn and show its position without the
+answer or nested receipt. Reopening a citation still requires the exact
+passage. [HTTP tests](../../tests/test_agent_native_statement_answers.py)
+cover withdrawal and recovery from an unavailable source check.
+
 ## Find the owning tests
 
 - [Runtime contract tests](../../tests/test_agent_runtime.py) cover the port and
