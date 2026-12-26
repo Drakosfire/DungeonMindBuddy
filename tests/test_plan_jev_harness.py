@@ -2621,6 +2621,39 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert service.open_conversation_draft(*scope, draft_number=number) == dict(revision=number, markdown=text)
         with pytest.raises(ApplicationStateNotFoundError):
             service.open_conversation_draft(*scope, draft_number=3 if expected else 1)
+        from application_state.agent_conversation.draft_destination import DraftTarget, resolve
+        from application_state.agent_conversation.repository import get_turn
+        from application_state.errors import ApplicationStateConflictError
+        with connect(application_state_dsn) as conn:
+            producer = get_turn(conn, world, scope[2])
+            following = producer.model_copy(update={"sequence": producer.sequence + 1, "turn_id": uuid4()})
+            target = DraftTarget(draft_number=2, answer_sequence=None)
+            admitted = (producer.turn_id,)
+            for send, ids, sequence, number in (
+                (producer, admitted, None, 2), (following, (), None, 2),
+                (following, admitted, following.sequence, 2), (following, admitted, None, 3),
+                (following.model_copy(update={"conversation_id": uuid4()}), admitted, None, 2),
+                (following.model_copy(update={"world_id": "elsewhere"}), admitted, None, 2),
+            ):
+                with pytest.raises(ApplicationStateConflictError):
+                    resolve(conn, send, ids, DraftTarget(draft_number=number, answer_sequence=sequence))
+            if expected:
+                version, body = resolve(conn, following, admitted, target)
+                assert version.address.turn_id == producer.turn_id and version.revision == 2
+                assert body == "A drowned singer wakes."
+                assert resolve(conn, following, admitted, DraftTarget(
+                    draft_number=2, answer_sequence=producer.sequence)) == (version, body)
+                from application_state.agent_conversation.conversation_drafts import edit_draft
+                edit_draft(conn, **version.address.model_dump(), expected_revision=2, markdown="GM revision")
+                current, body = resolve(conn, following, admitted, target)
+                assert current.revision == 3 and body == "GM revision"
+            else:
+                from application_state.agent_conversation.conversation_drafts import create_drafts
+                create_drafts(conn, world_id=world, conversation_id=conversation, turn_id=producer.turn_id,
+                              passages=["Legacy", "Other"])
+                with pytest.raises(ApplicationStateConflictError, match="numbered World chat draft"):
+                    resolve(conn, following, admitted, target)
+            conn.rollback()
         return
     if placement:
         from apps.live_control_server.services.provider_transcript import read_transcript
