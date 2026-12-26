@@ -30,15 +30,15 @@ from tests.test_source_statements import (
 )
 
 
-@pytest.mark.parametrize("lane", ["snapshot", "records", "audience-records", "reserved-records", "direct-records"])
+@pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records", "reserved-records", "direct-records"])
 def test_pdf_event_preserves_review_and_reopens_citation(
     native_core_dsn, application_state_dsn, tmp_path, monkeypatch, lane,
 ):
     from dungeonmind.application.vnext.materialization import NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA
 
-    reserved = lane in {"reserved-records", "direct-records"}
+    reserved = lane in {"reserved", "reserved-records", "direct-records"}
     record = lane in {"records", "audience-records", "reserved-records", "direct-records"}
-    if lane == "reserved-records":
+    if lane in {"reserved", "reserved-records"}:
         from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
         monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     token = token_urlsafe(32)
@@ -95,6 +95,39 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         draft = {"operation_id": str(uuid4()), "region": region,
                  "name": "Alarm", "description": "The bell calls the villagers."}
         assert client.post(events + "/prepare", json=draft).status_code == 401
+        if lane == "reserved":
+            from apps.live_control_server.services import pdf_adventure_event_review as review_service
+            from tests.test_record_statement_write import convert_lane
+
+            genesis = repo.get_head(space)
+            refused = client.post(events + "/prepare", json=draft, headers=auth)
+            assert refused.status_code == 409, refused.text
+            assert repo.get_head(space) == genesis
+            with monkeypatch.context() as legacy:
+                legacy.setattr(review_service, "_check_reserved_parent", lambda *_: None)
+                old_review = client.post(events + "/prepare", json=draft, headers=auth)
+            assert old_review.status_code == 200, old_review.text
+            prepared = old_review.json()
+            parent = repo.get_head(space)
+            refused = client.post(events + "/confirm", json=prepared, headers=auth)
+            assert refused.status_code == 409, refused.text
+            assert repo.get_head(space) == parent
+            with monkeypatch.context() as legacy:
+                legacy.setattr(review_service, "_check_reserved_parent", lambda *_: None)
+                # Simulate an older release committing before activation was acknowledged.
+                interrupted = client.post(events + "/confirm", json=prepared, headers=auth)
+            assert interrupted.status_code == 503, interrupted.text
+            committed = repo.get_head(space)
+            assert committed != parent
+            assert catalog_owner.get_world(world.world_id).record.native_graph_binding.status == "provisioning"
+            convert_lane(repo.record_database, space, committed.head_revision_id)
+            replayed = client.post(events + "/confirm", json=prepared, headers=auth)
+            assert replayed.status_code == 200, replayed.text
+            assert replayed.json()["replayed"] is True
+            assert replayed.json()["published_revision_id"] == committed.head_revision_id
+            assert repo.get_head(space) == committed
+            assert catalog_owner.get_world(world.world_id).record.native_graph_binding.status == "active"
+            return
         if record:
             from tests.test_record_statement_write import convert_lane
             if lane != "direct-records":
