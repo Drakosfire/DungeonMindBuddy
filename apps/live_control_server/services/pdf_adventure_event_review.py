@@ -164,32 +164,6 @@ def prepare(world_id, draft, principal, *, authorize_write):
     return {"draft": envelope["draft"], "prepared": encoded, "token": sign_publication_intent(envelope)}
 
 
-class _SavedEventPublication:
-    """Supply the immutable result to Core's exact verifier without a writer."""
-
-    def __init__(self, reader, publication, check):
-        self.reader = reader
-        self.publication = publication
-        self.check = check
-
-    def get_revision(self, space_id, revision_id):
-        self.check()
-        receipt = self.publication.publication_receipt
-        if space_id != receipt.space_id or revision_id not in (
-            receipt.expected_parent_revision_id, receipt.published_revision_id,
-        ):
-            raise ApplicationStateIntegrityError("Event replay selected an unrelated revision.")
-        return self.reader.get_revision(space_id, revision_id)
-
-    def publish_prospective_publication(self, command, publication_id, _request_sha, _results):
-        # Core compares the returned receipt and bindings with the compiled command.
-        self.check()
-        receipt = self.publication.publication_receipt
-        if (command.space_id, publication_id) != (receipt.space_id, receipt.publication_id):
-            raise ApplicationStateIntegrityError("Event replay selected an unrelated publication.")
-        return self.publication
-
-
 def confirm(world_id, request, principal, *, authorize_write):
     envelope = decode_publication_intent(request.token, allow_expired_recovery=True)
     identity = resolve_managed_source_identity(world_id)
@@ -250,12 +224,13 @@ def confirm(world_id, request, principal, *, authorize_write):
             raise ApplicationStateConflictError("The previous review does not match this Event publication.")
         _require_region(repo, space, draft, evidence_id)
         reader = native.read_repository()
-        replay = _SavedEventPublication(reader, KnowledgeProspectivePublication(
+        publication = KnowledgeProspectivePublication(
             publication_receipt=receipt, prospective_result=saved.prospective_result,
-        ), check)
+        )
         domain, profile = native.descriptors(reader, space, prepared.expected_parent_revision_id)
-        runtime = transport.runtime(replay, domain, profile, now=prepared.prepared_at, operation_id=publication_id)
-        verified = runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
+        verified = transport.verify_saved_publication(
+            reader, publication, prepared, domain, profile, check=check, confirmed_by=principal.subject,
+        )
         replayed = True
     if len(verified.object_results) != 1 or verified.object_results[0].client_op_id != "event":
         raise ApplicationStateIntegrityError("Unexpected Event publication result.")
