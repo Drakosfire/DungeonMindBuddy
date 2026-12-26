@@ -935,6 +935,7 @@ def prepare(request, principal):
 
 
 def _confirm_record(envelope, packet, principal, bound, prepared):
+    from apps.live_control_server.services.automatic_markdown_commit import AutomaticPublicationPinChanged
     from application_state.unit_of_work import unit_of_work
     from application_state.world_catalog.purge import lock_world_publication
     from apps.live_control_server.services.hosted_native_graph_access import require_explorer_access
@@ -982,10 +983,13 @@ def _confirm_record(envelope, packet, principal, bound, prepared):
                 yield
 
     authorize()
-    result = document.commit(
-        repo, bound, context, packet, first_commit, envelope.producer, envelope.prepared_change_id,
-        confirmed_by=principal.subject,
-    )
+    try:
+        result = document.commit(
+            repo, bound, context, packet, first_commit, envelope.producer, envelope.prepared_change_id,
+            confirmed_by=principal.subject,
+        )
+    except AutomaticPublicationPinChanged as exc:
+        raise ReviewRefused("native_recap_commit_stale") from exc
     authorize()
     return {"status": "committed", "recovered": recovering, "result": jsonable_encoder(result)}
 

@@ -103,3 +103,40 @@ def test_manual_timeline(graph, lane, application_state_dsn, monkeypatch):  # no
     assert result.status_code == 200, result.text
     assert any(row["client_op_id"].startswith("placement:") for row in result.json()["result"]["assertion_results"])
     assert review.confirm(lane, packet).json()["result"] == result.json()["result"]
+
+
+@pytest.mark.parametrize("change", ["head", "epoch"])
+def test_stale_confirmation_allows_fresh_review(graph, lane, application_state_dsn, monkeypatch, change):  # noqa: F811
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+
+    binding = native.binding
+    monkeypatch.setattr(native, "binding", lambda world: dict(binding(world), managed_world_id=world))
+    space = review.SPACE_ID
+    db = graph.record_database
+    parent = graph.get_head(space).head_revision_id
+    convert_lane(db, space, parent)
+    original = review.confirmation(lane)
+    if change == "head":
+        other = review.confirmation(lane)
+        saved = review.confirm(lane, other)
+        assert saved.status_code == 200, saved.text
+    else:
+        request = review.NativeTextSourceAdmissionV1(
+            space_id=space, admission_id="different-source", expected_parent_revision_id=parent,
+            created_at=lane.now, body_text=lane.text, expected_body_sha256=lane.digest,
+            source_classification="dungeonbuddy.source:session_recap", authority="primary",
+            visibility=review.META["visibility"],
+            origin=dict(namespace="test.recap", object_id="another-session", revision_id="1"),
+            spans=[lane.span("foreign", "support", 0, lane.first_end)],
+        )
+        command = RecordSourceCommand(request, lane.domain, lane.profile, lambda *_: True)
+        command.dispatch(db, command.prepare(db))
+    latest = graph.get_head(space)
+    assert latest.head_revision_id != parent
+    assert (review.service.document.current(graph, native.binding("managed")).source_epoch
+            > lane.body["expected_source_authority_epoch"]) == (change == "epoch")
+    rejected = review.confirm(lane, original)
+    assert rejected.status_code == 409, rejected.text
+    assert rejected.json()["detail"]["code"] == "native_recap_commit_stale"
+    assert graph.get_head(space) == latest
+    assert graph.get_publication_receipt(space, original["envelope"]["prepared_change_id"]) is None
