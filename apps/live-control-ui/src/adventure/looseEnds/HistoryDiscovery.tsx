@@ -23,10 +23,11 @@ function Evidence({ label, items }: { label: string; items: HistoricalEvidence[]
 
 const NO_FINDINGS = "The scan found no supported findings in this scope.";
 
-export function HistoryDiscovery({ worldId, active, reviewed }: {
+export function HistoryDiscovery({ worldId, active, reviewed, onScanFailed }: {
   worldId: string;
   active: boolean;
   reviewed?: { scope: HistoryScope; digest: string };
+  onScanFailed?: () => void;
 }) {
   const [scan, setScan] = useState<HistoryScan>();
   const [question, setQuestion] = useState("");
@@ -37,10 +38,13 @@ export function HistoryDiscovery({ worldId, active, reviewed }: {
   const startAttempt = useRef<{ id: string; basis: string } | null>(null);
 
   useLayoutEffect(() => {
-    if (active) {
-      setScan(undefined);
-      setError("");
-    }
+    setScan(undefined);
+    setError("");
+    setBusy(false);
+    return () => {
+      task.current?.abort();
+      task.current = null;
+    };
   }, [worldId, active]);
 
   useEffect(() => {
@@ -57,8 +61,6 @@ export function HistoryDiscovery({ worldId, active, reviewed }: {
     });
     return () => controller.abort();
   }, [worldId, active]);
-
-  useEffect(() => () => task.current?.abort(), []);
 
   async function run(launch: (signal: AbortSignal) => Promise<HistoryScan>) {
     if (task.current) return;
@@ -78,12 +80,18 @@ export function HistoryDiscovery({ worldId, active, reviewed }: {
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setScan(previous => previous && {...previous, findings: null, progress: {...previous.progress, preview: null}});
+        setScan(previous => previous && {
+          ...previous, scope: {...previous.scope, boundary: null}, findings: null,
+          progress: {...previous.progress, next_source: null, preview: null},
+        });
+        onScanFailed?.();
         setError(cause instanceof Error ? cause.message : "Could not advance the scan.");
       }
     } finally {
-      task.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (task.current === controller) {
+        task.current = null;
+        setBusy(false);
+      }
     }
   }
 

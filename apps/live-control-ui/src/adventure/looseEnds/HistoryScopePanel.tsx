@@ -1,5 +1,5 @@
 import { HistoryDiscovery } from "./HistoryDiscovery";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   listRecapReferences, reviewHistoryScope,
@@ -35,6 +35,17 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
   const [busy, setBusy] = useState(false);
   const currentReview = useRef<AbortController | null>(null);
 
+  useLayoutEffect(() => {
+    setCatalog(undefined);
+    setReview(undefined);
+    setReviewError("");
+    setBusy(false);
+    return () => {
+      currentReview.current?.abort();
+      currentReview.current = null;
+    };
+  }, [worldId, active]);
+
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -48,8 +59,6 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     });
     return () => controller.abort();
   }, [worldId, active, refresh]);
-
-  useEffect(() => () => currentReview.current?.abort(), []);
 
   const available = Array.from(new Set(catalog?.map(item => item.campaign_id)));
   const next = available.find(id => !ranges.some(range => range.campaign_id === id));
@@ -105,8 +114,10 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     } catch (error) {
       if (!controller.signal.aborted) setReviewError(errorMessage(error));
     } finally {
-      currentReview.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (currentReview.current === controller) {
+        currentReview.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -158,7 +169,7 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     </form>}
     {busy && <p role="status">Checking the saved revisions…</p>}
     {reviewError && <p role="alert">{reviewError}</p>}
-    <HistoryDiscovery worldId={worldId} active={active} reviewed={review && {
+    <HistoryDiscovery worldId={worldId} active={active} onScanFailed={() => setReview(undefined)} reviewed={review && {
       scope: review.scope, digest: review.result.review_digest,
     }} />
     {review && <section aria-label="Included recap evidence">
