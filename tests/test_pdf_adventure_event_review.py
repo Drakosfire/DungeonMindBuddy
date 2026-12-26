@@ -30,14 +30,14 @@ from tests.test_source_statements import (
 )
 
 
-@pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records"])
+@pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records", "reserved-records"])
 def test_pdf_event_preserves_review_and_reopens_citation(
     native_core_dsn, application_state_dsn, tmp_path, monkeypatch, lane,
 ):
     from dungeonmind.application.vnext.materialization import NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA
 
-    reserved = lane == "reserved"
-    record = lane in {"records", "audience-records"}
+    reserved = lane in {"reserved", "reserved-records"}
+    record = lane in {"records", "audience-records", "reserved-records"}
     token = token_urlsafe(32)
     for key, value in {
         WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: native_core_dsn,
@@ -104,6 +104,16 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         assert unavailable.status_code == 503, unavailable.text
         assert unavailable.json()["detail"]["code"] == "authority_unavailable"
         assert repo.get_head(space) == before
+        if reserved and record:
+            from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as owner
+            with monkeypatch.context() as mismatch:
+                original_id = owner._stable_id
+                mismatch.setattr(owner, "_stable_id", lambda kind, *args: (
+                    "different" if kind == "dmb-world-genesis" else original_id(kind, *args)
+                ))
+                rejected = client.post(events + "/prepare", json=draft, headers=auth)
+                assert rejected.status_code == 409, rejected.text
+                assert repo.get_head(space) == before
         wrong = draft | {"region": region | {"content_sha256": "0" * 64}}
         assert client.post(events + "/prepare", json=wrong, headers=auth).status_code == 409
         if record:
@@ -179,6 +189,26 @@ def test_pdf_event_preserves_review_and_reopens_citation(
                     change.setattr(records, "read_record_preparation", fail_read)
                     failed = client.post(events + "/prepare", json=draft, headers=auth)
                     assert failed.status_code == status, failed.text
+            if reserved:
+                # An interrupted attempt and another region on the same upload
+                # move the parent without changing the source epoch.
+                with monkeypatch.context() as offline:
+                    def unavailable(*args, **kwargs):
+                        raise PersistenceUnavailableError("offline")
+                    offline.setattr(records.WorldChangeCommitter, "commit_prepared_change", unavailable)
+                    failed = client.post(events + "/confirm", json=packet, headers=auth)
+                    assert failed.status_code == 503, failed.text
+                other_region = draft | {"operation_id": str(uuid4()), "region": region | {"right": 0.5}}
+                other = client.post(events + "/prepare", json=other_region, headers=auth)
+                assert other.status_code == 200, other.text
+                current = repo.get_head(space)
+                stale = client.post(events + "/confirm", json=packet, headers=auth)
+                assert stale.status_code == 409, stale.text
+                assert stale.json()["detail"]["code"] == "pdf_review_unpublished"
+                assert repo.get_head(space) == current
+                refreshed = client.post(events + "/prepare", json=draft, headers=auth)
+                assert refreshed.status_code == 200, refreshed.text
+                packet = refreshed.json()
             # Another upload changes the authority epoch without changing the graph.
             stale_head = repo.get_head(space)
             another = client.post(source, params={"admission_id": str(uuid4())},
@@ -223,6 +253,16 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         foreign_space = foreign_world.native_graph_binding.native_world_id
         assert repo.get_head(foreign_space) is None
         before = repo.get_head(space).head_revision_id
+        if reserved and record:
+            from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as owner
+            with monkeypatch.context() as mismatch:
+                original_id = owner._stable_id
+                mismatch.setattr(owner, "_stable_id", lambda kind, *args: (
+                    "different" if kind == "dmb-world-genesis" else original_id(kind, *args)
+                ))
+                rejected = client.post(events + "/confirm", json=packet, headers=auth)
+                assert rejected.status_code == 409, rejected.text
+                assert repo.get_head(space).head_revision_id == before
         tampered = packet | {"draft": draft | {"name": "Changed"}}
         assert client.post(events + "/confirm", json=tampered, headers=auth).status_code == 409
         assert repo.get_head(space).head_revision_id == before
@@ -276,6 +316,11 @@ def test_pdf_event_preserves_review_and_reopens_citation(
             from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_source_identity
 
             identity = resolve_managed_source_identity(world.world_id)
+            if record:
+                second = draft | {"operation_id": str(uuid4()), "name": "Different event"}
+                denied = client.post(events + "/prepare", json=second, headers=auth)
+                assert denied.status_code == 409, denied.text
+                assert repo.get_head(space).head_revision_id == saved_head
             for supplied_identity, revision, message in (
                 (replace(identity, provisioning_id="provision:" + "0" * 32), saved_head, "reservation changed"),
                 (identity, "rev:unrelated", "does not descend"),
@@ -287,7 +332,7 @@ def test_pdf_event_preserves_review_and_reopens_citation(
                     )
                 assert catalog_owner.get_world(world.world_id).record.native_graph_binding.status == "provisioning"
                 assert repo.get_head(space).head_revision_id == saved_head
-        if record:
+        if record and not reserved:
             from dungeonmind.domain.errors import PersistenceUnavailableError
             with monkeypatch.context() as failure:
                 read = RecordAddCommand.read
@@ -361,7 +406,18 @@ def test_pdf_event_preserves_review_and_reopens_citation(
             )
 
         if record:
-            withdraw()
+            with monkeypatch.context() as change:
+                original_binding = native.binding
+
+                def withdraw_during_readback(target):
+                    value = original_binding(target)
+                    withdraw()
+                    return value
+
+                change.setattr(native, "binding", withdraw_during_readback)
+                refused = client.post(events + "/confirm", json=packet, headers=auth)
+                assert refused.status_code in (409, 503), refused.text
+                assert receipt["node_id"] not in refused.text
             refused = client.post(events + "/confirm", json=packet, headers=auth)
         else:
             service = pdf_adventure_events.service

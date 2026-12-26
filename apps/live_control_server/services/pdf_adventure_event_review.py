@@ -29,7 +29,7 @@ from apps.live_control_server.services.native_pdf_evidence import register_pdf_r
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_source_identity
 from apps.live_control_server.services.world_container_registry import get_world_container
 from apps.live_control_server.services.world_graph_binding import (
-    WorldGraphBindingError, activate_native_source_graph,
+    WorldGraphBindingError, _record_initialization, activate_native_source_graph,
 )
 from graph_memory.vnext.domain_runtime import GM_LABEL
 
@@ -106,6 +106,33 @@ def _require_region(repo, space, draft, evidence_id):
         raise ApplicationStateConflictError("The reviewed PDF region is unavailable.")
 
 
+def _check_reserved_parent(world_id, repo, revision_id, check):
+    check()
+    initial = get_world_container(world_id)
+    if initial.native_graph_binding.status != "provisioning":
+        return
+    try:
+        receipt = _record_initialization(repo, initial, revision_id, check)
+    except WorldGraphBindingError as exc:
+        raise ApplicationStateConflictError("Verify the reserved World before saving another Event.") from exc
+    if receipt is None:
+        raise ApplicationStateConflictError("Storage changed during Event review.")
+
+
+def _finish_binding(world_id, identity, repo, revision_id, check):
+    if get_world_container(world_id).native_graph_binding.status == "provisioning":
+        check()
+        try:
+            activate_native_source_graph(
+                world_id, identity=identity, repository=repo,
+                published_revision_id=revision_id,
+            )
+        except WorldGraphBindingError as exc:
+            raise EventPublicationRecoveryRequired() from exc
+    check()
+    native.binding(world_id)
+
+
 def prepare(world_id, draft, principal, *, authorize_write):
     if not draft.name.strip() or not draft.description.strip():
         raise ApplicationStateConflictError("Provide the Event name and reviewed text.")
@@ -123,8 +150,7 @@ def prepare(world_id, draft, principal, *, authorize_write):
         raise ApplicationStateConflictError("This Event operation is already published. Retry its confirmation.")
     now = datetime.now(UTC)
     if head is not None:
-        if get_world_container(world_id).native_graph_binding.status != "active":
-            raise ApplicationStateConflictError("Finish opening the World before PDF review.")
+        _check_reserved_parent(world_id, repo, head.revision_id, check)
         head, evidence_ids, regions = records.register(repo, bound, head, (draft.region,), now, check)
         change = _intent(space, draft, evidence_ids[0],
                          audience_schema=head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
@@ -207,10 +233,11 @@ def confirm(world_id, request, principal, *, authorize_write):
 
         verified, replayed = records.commit(
             repo, prepared, (draft.region,), check, first_commit, principal.subject, client_id="event",
+            before_dispatch=lambda revision: _check_reserved_parent(world_id, repo, revision, check),
         )
         if len(verified.object_results) != 1 or verified.object_results[0].client_op_id != "event":
             raise ApplicationStateIntegrityError("Unexpected Event publication result.")
-        native.binding(world_id)
+        _finish_binding(world_id, identity, repo, verified.child_revision_id, check)
         _require_region(repo, space, draft, evidence_id)
         check()
         return {
@@ -248,18 +275,7 @@ def confirm(world_id, request, principal, *, authorize_write):
     if aggregate is None or resolve_managed_source_identity(world_id) != identity:
         raise EventPublicationRecoveryRequired()
     result = aggregate.prospective_result
-    if get_world_container(world_id).native_graph_binding.status == "provisioning":
-        authorize_write()
-        try:
-            activate_native_source_graph(
-                world_id, identity=identity, repository=repo,
-                published_revision_id=result.published_revision_id,
-            )
-        except WorldGraphBindingError as exc:
-            raise EventPublicationRecoveryRequired() from exc
-    if resolve_managed_source_identity(world_id) != identity:
-        raise EventPublicationRecoveryRequired()
-    native.binding(world_id)
+    _finish_binding(world_id, identity, repo, result.published_revision_id, check)
     entities = [entry for entry in result.results if entry.result_kind == "entity"]
     if len(entities) != 1 or entities[0].client_op_id != "event":
         raise ApplicationStateIntegrityError("The reviewed Event publication returned an unexpected result.")

@@ -126,7 +126,7 @@ def prepare(repo, head, regions, change, operation, now, check, *, passages=()):
     }
 
 
-def commit(repo, prepared, regions, check, fence, principal, *, client_id, passages=()):
+def commit(repo, prepared, regions, check, fence, principal, *, client_id, passages=(), before_dispatch=None):
     proof = prepared.record_parent
     pin = PdfSupportSelection(
         proof.space_id, proof.parent_revision_id, proof.source_epoch,
@@ -164,6 +164,9 @@ def commit(repo, prepared, regions, check, fence, principal, *, client_id, passa
                 check()
                 return prior, True
             raise UnpublishedPdfReview("The World changed. Edit the draft and review it again.")
+        # A stale review must reconcile before checking a first-write reservation.
+        if before_dispatch is not None:
+            before_dispatch(head.revision_id)
         try:
             result = WorldChangeCommitter(authority).commit_prepared_change(prepared, principal)
         except (CommitAuthorityIntegrityFailure, PreparedChangeStale):

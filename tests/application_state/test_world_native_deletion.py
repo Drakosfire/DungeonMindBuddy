@@ -395,7 +395,8 @@ def test_readback_outage_after_pin_retains_app_world_without_redispatch(owned, s
     assert dispatches == [op]
 
 
-def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, native_core_dsn, monkeypatch):
+@pytest.mark.parametrize("record_backed", [False, True])
+def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, native_core_dsn, monkeypatch, record_backed):
     from application_state.world_catalog.service import get_world
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
@@ -411,6 +412,13 @@ def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, n
     def authorize(target):
         assert target == world
         assert get_world(target).record.owner_subject == reserved.owner_subject
+
+    if record_backed:
+        from tests.test_record_statement_write import convert_lane
+
+        source._ensure_native_source_space(repo, world, space, authorize_world=authorize)
+        convert_lane(repo._database, space, repo.get_head(space).head_revision_id)
+        monkeypatch.setattr(type(repo), "get_revision", lambda *_: pytest.fail("snapshot load"))
 
     active = initialize_empty_world_graph(world, authorize_world=authorize)
     assert get_world(world).record == active
