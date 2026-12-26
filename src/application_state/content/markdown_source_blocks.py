@@ -11,7 +11,7 @@ def source_block_spans(text: str) -> tuple[tuple[int, int], ...]:
     return _partition(text)[0]
 
 
-def _partition(text):
+def _partition(text, *, protected_lines=None):
     if not isinstance(text, str):
         raise ValueError("Authored body must be exact text")
     if not text:
@@ -46,8 +46,12 @@ def _partition(text):
             start = stack.pop()
             if not stack:
                 spans.append((start, index + 1))
+                if protected_lines is not None:
+                    protected_lines.update(range(start, index + 1))
     if stack:
         spans.append((stack[0], len(raw_lines)))
+        if protected_lines is not None:
+            protected_lines.update(range(stack[0], len(raw_lines)))
     starts = {0, len(raw_lines)} | {start for start, _ in spans}
     starts = sorted(
         start
