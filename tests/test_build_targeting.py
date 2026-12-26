@@ -127,3 +127,33 @@ def test_draft_boundaries_require_the_actual_root_section():
                     body.replace("Body.", "## Unrelated"), body.replace("###", "> ###")):
         with pytest.raises(ValueError):
             draft_states(invalid)
+
+
+def test_draft_intent_distinguishes_new_alternative_from_in_place_edit():
+    from evals.buddy_benchmark.build_targeting import assess_draft_intent
+    import pytest
+
+    before = {"pages": {"p": "Page"}, "old": "Earlier answer",
+              ("old", 1): (1, "Ford"), ("old", 2): (3, "Amber bells.")}
+    sentence = "The ferryman refuses silver."
+    for case, action, key, change in [
+        ("amend", "edit_document", ("old", 2), (4, "Amber bells.\n\n" + sentence)),
+        ("another", "editable_chat_drafts", ("new", 1), (1, sentence)),
+    ]:
+        saved = {**before, key: change}
+        args = dict(producer="old", current="new", generated="Waiting.", before=before,
+                    case=case, action=action, after=saved, reopened=saved,
+                    writes=[(key, change[0])], opened=(key, change[0]))
+        def grade(**overrides):
+            return assess_draft_intent(**{**args, **overrides})["status"]
+        assert grade() == "pass"
+        for name in ("action", "after", "reopened", "writes", "opened"):
+            assert grade(**{name: None}) == "unproven"
+        assert grade(action="discuss") == "fail"
+        assert grade(writes=args["writes"] * 2) == "fail"
+        assert grade(opened=(("old", 1), 1)) == "fail"
+        for protected in saved:
+            assert grade(reopened={**saved, protected: "changed"}) == "fail"
+        assert grade(after={**saved, ("old", 2): (4, "Waiting.\n\n" + sentence)}) == "fail"
+        with pytest.raises(ValueError):
+            grade(generated="Amber bells.")

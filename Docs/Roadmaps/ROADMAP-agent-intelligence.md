@@ -41,6 +41,14 @@ Deliver serially against main. Keep each behavior change independently reviewabl
 
 ## Shared document targeting
 
+**Numbered drafts.** Serving #9364 passed the twelve isolated Elderwyld
+checks with one replayed Domain decision (#437). #435 stopped before the
+control writer. Signed-in Build selected Change but chose a new draft
+(53%) over editing (46%) and reused old wording. Keep delivery open.
+Compare [both draft intents](../../evals/right-action-coverage.md#existing-draft-or-new-alternative)
+and the section journey before release. Verify the amended draft, follow-up
+move, reload and independent reversals in signed-in Buddy.
+
 Elderwyld PAGE-EDIT-3 [comparison 423](https://github.com/Drakosfire/DungeonOverMind/pull/423) held activation. The candidate passed direct cursor insertion and preview with exact Undo. Production missed both. All four conflict cases preserved the peer edit but stopped before cursor capture. Both stale previews silently returned prose. Require explicit placement status at delivery and reload. Keep this result separate from subsequent verification.
 
 ### Delivered evidence and remaining scope
