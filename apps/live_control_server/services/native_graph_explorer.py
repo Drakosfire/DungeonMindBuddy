@@ -30,7 +30,6 @@ from dungeonmind.contracts.vnext.native_source import (
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import CODEC as RECORD_REVIEW
 from .native_graph_display import DisplayEdit
 from .graph_writer import ConnectObjects, CreateAndConnect, CreateNamedObject, GraphWriteBinding, compile_graph_write
-from worldkeeper.application.commit import PreparedChangeStale as PreparedChangeStale
 
 from application_state.errors import ApplicationStateError
 from application_state.native_graph_explorer import (
