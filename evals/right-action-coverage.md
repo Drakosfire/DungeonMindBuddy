@@ -331,3 +331,33 @@ from build_targeting.py. A missing observation stays unproven. A page write,
 a sibling edit or rewriting an assistant answer fails even if later reversed.
 Keep the original staging case and score separate. Report first divergence,
 visible and durable times, model usage and cost against serving Buddy.
+
+### PLAY-EDIT · Scene notes and closing reflections
+
+Keep the existing session edition case separate. Use two independent restores
+of populated Elderwyld and the same marked Session 33 Prep Adventure as
+PLAN-CARDS. In each, retain a competing run with the same scene IDs and a
+previously ended review for citation checks. Give the target and another
+scene distinct saved notes. During setup reopen the first run from a prior
+ended review and start the case playing Immediate aftermath.
+End the second during setup and save nonempty closing reflections and a
+distinct review draft. No target field ends with a newline.
+
+Use the two original requests per field in play_targeting.REQUESTS. Start in
+the relevant Play editor, then send the correction from Home. After each
+reply follow the actual change control and capture the rendered address,
+revision and full text. Reload cold. Undo the correction and then the append.
+Verify the editor at all five boundaries. Preserve the same history, source
+and permissions across production and candidate copies. Score each field
+separately with assess_play_field. Missing observations stay unproven.
+
+Capture the World, run, field and scene ID (absent for reflections), exact
+target text, play status and both revision counters. Protect the entire page
+inventory, Adventure and session edition, other runs, all remaining progress,
+sibling notes, review checkpoint and draft, and the original cited evidence
+reopened by revision. Normalize only the target text, its revision counter
+and volatile save metadata out of those protected snapshots. Retain full
+raw records privately. Capture every mutation in order including any
+transient changes. Any extra write, end or reopen fails. Record first
+divergence, Domain and Action, receipts, visible and durable latency, calls,
+tokens and cost using the existing Right Action admission and trace rules.
