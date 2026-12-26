@@ -149,7 +149,7 @@ function BuildPresentableSourceView({
 
   return <div className="build-surface-shell" data-testid="build-surface-shell">
     {navigationTarget.status !== "none" || graphTag ? <details className="build-source-evidence" open>
-      <summary>{graphTag ? "Saved document tag" : "Saved evidence passage"}</summary>
+      <summary>{graphTag ? "Saved document tag" : "Saved passage"}</summary>
       <BuildSourceReader showOutline={false} title={session.record!.title}
         markdown={session.snapshot!.committed_markdown ?? ""} dirty={session.dirty}
         navigationTarget={navigationTarget} graphTag={graphTag} />

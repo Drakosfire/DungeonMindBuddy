@@ -3818,6 +3818,8 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   expect(matching).toHaveBeenCalledTimes(1);
   const undo=await screen.findByRole("button",{name:"Undo"});
   const turn=saved[0].turn_id;
+  expect(screen.getByRole("link",{name:"Show change ↗"})).toHaveAttribute(
+    "href","/build?world=world&documentId="+thread+"&savedPassage="+turn);
   const inverse={operation_id:crypto.randomUUID(),receipt:crypto.randomUUID()};
   history.mockResolvedValueOnce({response:Response.json({turn_id:turn,undo:inverse})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
   fireEvent.click(undo);
@@ -3831,6 +3833,7 @@ it("opens the exact document, reverses its original turn and reopens the undone 
   await screen.findByText("Undone");
   expect(screen.queryByRole("button",{name:"Undo"})).toBeNull();
   expect(screen.queryByRole("link",{name:"Open Session 32 ↗"})).toBeNull();
+  expect(screen.queryByRole("link",{name:"Show change ↗"})).toBeNull();
   fireEvent.click(screen.getByText("View revisions"));
   expect(screen.getByText("Session 32 · revision 2")).toBeVisible();
   expect(matching).toHaveBeenCalledTimes(2);
