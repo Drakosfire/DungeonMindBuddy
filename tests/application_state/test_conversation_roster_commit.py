@@ -344,7 +344,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     if case.startswith("late_") and case != "late_revoked":
         saved = send()
         assert saved["status"] == "completed"
-        assert saved["assistant_text"] == "I couldn’t complete that action. I left your World unchanged."
+        assert saved["assistant_text"] == "Combat preparation is unavailable right now. I left your World unchanged."
         assert "prepared_roster" not in saved and read(selected).json() is None
         assert _outcome(world_chat.client, WORLD, key).json()["saved_turn"]["assistant_text"] == saved["assistant_text"]
         assert send()["turn_id"] == saved["turn_id"]
@@ -653,3 +653,19 @@ def test_no_partial_effect(chat, monkeypatch, failure):
         assert not conn.execute("SELECT 1 FROM combat.scene_roster_receipt WHERE operation_id=%s", (key,)).fetchone()
         assert not conn.execute("SELECT 1 FROM agent.objective_transition WHERE turn_id=%s", (key,)).fetchone()
         assert repository.get_turn(conn, WORLD, key).status == "running"
+
+
+def test_unavailable_claim_names_each_operation_and_distinguishes_previews():
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES, unavailable_reply
+
+    replies = {key: unavailable_reply(cap, preview=False) for key, cap in CAPABILITIES.items()}
+    assert len(set(replies.values())) == len(CAPABILITIES)
+    assert replies["write_document"].startswith("Document creation is unavailable")
+    assert replies["edit_document"].startswith("Document editing is unavailable")
+    assert replies["undo_document"].startswith("Undoing a document change is unavailable")
+    for key, cap in CAPABILITIES.items():
+        assert replies[key].endswith("I left your World unchanged.")
+        if cap.preview is not None:
+            preview = unavailable_reply(cap, preview=True)
+            assert preview.startswith("Previewing ") and preview not in replies.values()
+            assert preview.endswith("I left your World unchanged.")
