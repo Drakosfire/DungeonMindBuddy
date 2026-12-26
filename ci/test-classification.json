@@ -1518,6 +1518,7 @@
       "tests/test_pc_identity_normalization.py",
       "tests/test_plan_document_edit_proposal.py",
       "tests/test_plan_jev_acquisition.py",
+      "tests/test_action_resolution_trace.py",
       "tests/test_plan_jev_dispatch.py",
       "tests/test_plan_jev_driver.py",
       "tests/test_plan_jev_failure_observation.py",
