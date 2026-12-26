@@ -86,3 +86,75 @@ def test_final_thoughts_are_optional_authored_and_separate_from_legacy_text(appl
     changed=commit_review(world_id=WORLD,run_id=run_id,command_id=str(uuid4()),request=request(run_id,"save",2,final_thoughts="Next time: the promise."))
     assert changed["final_thoughts"]=="Next time: the promise."
     assert changed["draft_markdown"]=="Retained older browser text"
+
+
+@pytest.mark.parametrize("scene", [True, False])
+def test_authored_field_transaction(application_state_dsn, scene):
+    from application_state.play.authored_field import PlayField, replace_field
+    from application_state.play.service import get_world_play_run_aggregate
+    from application_state.unit_of_work import checked_unit_of_work
+
+    _, _, aggregate = create_source_run()
+    key = aggregate.run.run_id
+    scope = dict(world_id=WORLD, run_id=key)
+    note = PlayField(**scope, field="scene_note", scene_id="scene:gate")
+    thoughts = PlayField(**scope, field="closing_reflections", scene_id=None)
+    target, forbidden = (note, thoughts) if scene else (thoughts, note)
+    run = str(key)
+    ended = commit_review(**scope, command_id=str(uuid4()), request=request(run, "end", final_thoughts="First"))
+    saved = commit_review(**scope, command_id=str(uuid4()), request=request(run, "save", 1, draft_markdown="Separate"))
+    if scene:
+        commit_review(**scope, command_id=str(uuid4()), request=request(run, "reopen", 2))
+    with checked_unit_of_work() as conn:
+        with pytest.raises(ApplicationStateConflictError):
+            forbidden.read(conn)
+        with pytest.raises(ApplicationStateConflictError):
+            note.model_copy(update={"scene_id": "scene:missing"}).read(conn)
+        before, text = target.read(conn)
+        assert before.present is (not scene)
+        assert text == ("" if scene else "First")
+
+    with pytest.raises(RuntimeError, match="rollback"):
+        with checked_unit_of_work() as conn:
+            replace_field(conn, before, text="temporary", command_id=uuid4())
+            raise RuntimeError("rollback")
+
+    with checked_unit_of_work() as conn:
+        assert target.read(conn) == (before, text)
+        changed = replace_field(conn, before, text="A new note.\nΩ", command_id=uuid4())
+        assert target.read(conn) == (changed, "A new note.\nΩ")
+    assert changed.run_revision == before.run_revision + int(scene)
+    assert changed.review_revision == before.review_revision + int(not scene)
+    with checked_unit_of_work() as conn:
+        with pytest.raises(ApplicationStateConflictError):
+            replace_field(conn, before, text="stale", command_id=uuid4())
+        restored = replace_field(conn, changed, text=text if before.present else None, command_id=uuid4())
+        assert target.read(conn) == (restored, text)
+    assert restored.present == before.present
+    assert get_world_play_run_aggregate(**scope).run.progress == aggregate.run.progress
+    head = read_review(**scope)["review"]
+    assert head["checkpoint"] == ended["checkpoint"]
+    assert head["draft_markdown"] == saved["draft_markdown"]
+    assert head["final_thoughts"] == "First"
+    assert head["status"] == ("playing" if scene else "ended")
+
+
+def test_note_rejects_intervening_end_and_reopen(application_state_dsn):
+    from application_state.play.authored_field import PlayField, replace_field
+    from application_state.unit_of_work import checked_unit_of_work
+
+    _, _, aggregate = create_source_run()
+    run = str(aggregate.run.run_id)
+    scope = dict(world_id=WORLD, run_id=run)
+    target = PlayField(**scope, field="scene_note", scene_id="scene:gate")
+    with checked_unit_of_work() as conn:
+        before, _ = target.read(conn)
+    commit_review(**scope, command_id=str(uuid4()), request=request(run, "end"))
+    commit_review(**scope, command_id=str(uuid4()), request=request(run, "reopen", 1))
+    with checked_unit_of_work() as conn:
+        now, _ = target.read(conn)
+        assert now.run_revision == before.run_revision
+        assert now.review_revision == before.review_revision + 2
+        with pytest.raises(ApplicationStateConflictError):
+            replace_field(conn, before, text="Stale note", command_id=uuid4())
+        assert target.read(conn) == (now, "")
