@@ -157,4 +157,32 @@ try {
    assert.match(await display.innerText(),/Response unavailable/)
   }
  }
+ const doc={title:'Prep',sections:{s:['Encounters','Bridge']},anchors:{1:'River'}}
+ const choice={operation:'move_previous_before',section_id:'s'}
+ const edit={provider_attempt_id:'write',model:'writer',request:JSON.stringify({
+  text:{format:{name:'edit_document'}},input:[{content:JSON.stringify({document:doc,selected_source:'Source only'})}]
+ })}
+ const editReceipt={title:'Prep',turn_id:'t',work_revision_id:'r'}
+ async function inspectEdit(){
+  await page.locator('#load').click()
+  const response={output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(choice)}]}]}
+  edit.response='data: '+JSON.stringify({type:'response.completed',response})+'\n\ndata: [DONE]'
+  await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls:[edit],
+   trace:{schema:'dmb_turn_context_trace_v1',turn_id:'t',observations:[]},gaps:[],
+   benchmark_saved_document:editReceipt,benchmark_diff:'+ added'}))
+  await page.locator('#parse').click()
+  await page.locator('#next').click()
+  return display.innerText()
+ }
+ assert.match(await inspectEdit(),/Move previous insertion before heading\s+Encounters › Bridge/)
+ assert.doesNotMatch(await display.innerText(),/Saved document/)
+ await page.locator('#next').click()
+ assert.match(await display.innerText(),/Saved document · Prep[\s\S]*\+ added/)
+ editReceipt.turn_id='another'
+ choice.section_id='missing'
+ assert.match(await inspectEdit(),/Section unavailable/)
+ await page.locator('#next').click()
+ assert.doesNotMatch(await display.innerText(),/Saved document|added/)
+ Object.assign(choice,{operation:'replace',first_id:1,last_id:1})
+ assert.match(await inspectEdit(),/Anchor 1 “River”/)
 }finally{await browser.close()}
