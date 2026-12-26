@@ -1,7 +1,10 @@
 """Private scene cues follow admitted card identity between Prep and Run."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import psycopg
+
+from application_state.play.lifecycle import set_world_play_session_trash
 from application_state.play.service import get_world_play_run_aggregate
 from tests.application_state.session_encounter_helpers import historical_world_run
 from tests.application_state.test_loose_ends_http import OWNER, WORLD, _change, _client, _seed
@@ -54,3 +57,29 @@ def test_private_pins_follow_an_exact_world_card_without_changing_decisions(appl
     assert client.get(prep_path, headers=OWNER).json() == []
     assert client.get(f"{WORLD}/{thread_id}", headers=OWNER).json() == closed
     assert get_world_play_run_aggregate(world_id=world, run_id=run_id) == baseline_run
+
+
+    set_world_play_session_trash(
+        world_id=world, run_id=UUID(run_id), expected_revision=baseline_run.run.run_revision,
+        expected_content_revision=0, restore=False,
+    )
+    assert client.get(run_path, headers=OWNER).status_code == 409
+    foreign_run = run_path.replace("lantern-reach", "river-reach")
+    assert client.get(foreign_run, headers=OWNER).status_code == 404
+
+    delete_base = f"/api/live/world-workspace/adventures/{unrelated.work_object_id}"
+    preview_path = delete_base + "/deletion?world_id=" + world
+    delete_path = delete_base + "/delete?world_id=" + world
+    preview = client.get(preview_path, headers=OWNER)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["scene_pin_count"] == 0
+    assert client.post(other_path, headers=OWNER, json=pin).status_code == 200
+    stale = client.post(delete_path, headers=OWNER, json={"confirmation": preview.json()["confirmation"]})
+    assert stale.status_code == 409
+    next_preview = client.get(preview_path, headers=OWNER).json()
+    assert next_preview["scene_pin_count"] == 1
+    removed = client.post(delete_path, headers=OWNER, json={"confirmation": next_preview["confirmation"]})
+    assert removed.status_code == 200, removed.text
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM loose_ends.scene_pin").fetchone()[0] == 0
+    assert client.get(f"{WORLD}/{thread_id}", headers=OWNER).json() == closed

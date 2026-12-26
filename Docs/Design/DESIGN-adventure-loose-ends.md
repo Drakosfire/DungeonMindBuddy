@@ -34,7 +34,8 @@ record keeps its cue available on the card. Removing a cue keeps the ledger
 record and its decision history available. The
 [scene-pin check](../../tests/application_state/test_loose_end_scene_pins_http.py)
 covers both surfaces and verifies that a card with the same ID in another
-Adventure has its own cues.
+Adventure has its own cues. The permanent deletion preview counts the
+Adventure's cues and requires another review after a cue changes.
 
 ## Authority and verification
 

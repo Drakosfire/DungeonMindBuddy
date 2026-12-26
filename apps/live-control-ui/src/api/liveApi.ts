@@ -2013,8 +2013,11 @@ export async function workspaceDeletion(world: string, folder: "sessions" | "adv
     ? result.run_id !== id || result.run_revision !== revision
     : result.document_id !== id || result.revision !== revision))
     throw new Error("Selected item changed");
-  if (!preview && result.deleted === true) return "";
-  if (preview && typeof result.confirmation === "string" && /^[0-9a-f]{64}$/.test(result.confirmation))
-    return result.confirmation;
+  const pinCount = result.scene_pin_count ?? 0;
+  if (!preview && result.deleted === true) return { confirmation: "", scenePinCount: 0 };
+  if (preview && typeof result.confirmation === "string" && /^[0-9a-f]{64}$/.test(result.confirmation)
+      && typeof pinCount === "number" && Number.isSafeInteger(pinCount) && pinCount >= 0) {
+    return { confirmation: result.confirmation, scenePinCount: pinCount };
+  }
   throw new Error("Unexpected workspace deletion response");
 }

@@ -36,7 +36,7 @@ class ScenePin(BaseModel):
 
 
 def _prep_scenes(conn, world_id: str, work_id: UUID):
-    obj = content.lock_work_object(conn, work_id)
+    obj = content.get_work_object(conn, work_id)
     if obj is None or obj.world_id != world_id or obj.kind != "plan" or obj.status != "active":
         raise ApplicationStateNotFoundError("Saved Adventure not found in this World.")
     revision = content.get_work_revision(conn, obj.current_revision_id) if obj.current_revision_id else None
@@ -46,6 +46,8 @@ def _prep_scenes(conn, world_id: str, work_id: UUID):
         conn, work_id, revision.revision_n, revision.work_revision_id, revision.content_sha256,
         expected_world_id=world_id,
     )
+    if source.object_revision != obj.object_revision or source.active_source_title is None:
+        raise ApplicationStateConflictError("Saved Adventure changed. Reload it before pinning.")
     try:
         return parse_playable_structure(source.revision.markdown).membership.scenes
     except EditionStructureError as exc:
@@ -53,9 +55,14 @@ def _prep_scenes(conn, world_id: str, work_id: UUID):
 
 
 def _run_scenes(conn, world_id: str, work_id: UUID):
-    run = runs.lock_run(conn, work_id)
+    prior = runs.get_run(conn, work_id)
+    if prior is None or prior.world_id != world_id or prior.campaign_id is not None:
+        raise ApplicationStateNotFoundError("Session not found in this World.")
+    run = runs.lock_run(conn, work_id, allow_trashed=True)
     if run is None or run.world_id != world_id or run.campaign_id is not None:
         raise ApplicationStateNotFoundError("Session not found in this World.")
+    if run.lifecycle_status != "active":
+        raise ApplicationStateConflictError("Reopen this session from Trash before using its cues.")
     _resolve_world_run_pin(conn, run, world_id=world_id)
     _, manifest, _ = _verified_aggregate(run, runs.get_manifest(conn, work_id))
     if not isinstance(manifest, PlayRunReferenceManifestV2):
@@ -116,3 +123,17 @@ def change_pin(
             return _pins(cur, key)
     except (LockNotAvailable, ObjectNotInPrerequisiteState) as exc:
         raise ApplicationStateConflictError("This World is being changed. Reopen it before pinning.") from exc
+
+
+def review_adventure_pins(conn, world_id: str, document_id: UUID) -> tuple[int, str]:
+    """Read the consent stamp while the caller holds the Adventure row lock."""
+    count, digest = conn.execute("""
+        SELECT count(*), sha256(string_agg(pg_catalog.record_send(pin.*), ''::bytea ORDER BY scene_id, thread_id))
+        FROM loose_ends.scene_pin pin WHERE world_id = %s AND playable_id = %s
+        """, (world_id, document_id)).fetchone()
+    return count, digest.hex() if digest else ""
+
+
+def remove_adventure_pins(conn, world_id: str, document_id: UUID) -> None:
+    conn.execute("DELETE FROM loose_ends.scene_pin WHERE world_id = %s AND playable_id = %s",
+                 (world_id, document_id))
