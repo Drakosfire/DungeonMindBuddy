@@ -903,6 +903,23 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
             baseline=baseline.model_dump(), basis=basis, editor=AdventureCapture(capture=capture, catalog=catalog),
             dialogue=(), answers={"target":"selection"}, target_capture_sha256=capture.sha256)
 
+        history = [dict(role=role, content=str(i) + "x"*1250 + " left")
+                   for i in range(5) for role in ("user", "assistant")]
+        identity = dict(turn_id=turn.turn_id, attempt=turn.attempt, conversation_id=turn.conversation_id,
+                        idempotency_key=turn.idempotency_key)
+        for legacy in (True, False):
+            data = witness.model_dump(by_alias=True)
+            if legacy:
+                assert "history_format" not in data
+                data["dialogue"] = [dict(row, content=row["content"][:1200]) for row in history[-6:]]
+            else:
+                data.update(history_format="complete_v2", dialogue=history)
+            restored = AdventureReservation.model_validate(data)
+            restored.writer_work(turn.graph_context_execution, dialogue=history, **identity)
+            if not legacy:
+                with pytest.raises(ValueError, match="original request"):
+                    restored.writer_work(turn.graph_context_execution, dialogue=history[2:], **identity)
+
         def claim(value=witness, target=capture, authorize=lambda *_: True):
             return adapter.service.reserve_plan_authoring_action(capture=target, turn_id=turn.turn_id,
                 expected_revision=turn.revision, adventure=value, authorize_current_access=authorize)
@@ -1309,7 +1326,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     domain = "imagine"
-    if placement or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
+    if placement or evidence == "reservation" or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
         domain = "change"
     elif draft_choice == "preview_prepare_combat":
         domain = "make"

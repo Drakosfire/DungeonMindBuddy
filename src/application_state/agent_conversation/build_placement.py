@@ -8,7 +8,8 @@ from application_state.build_proposal.prose_decision import (
     BuildBoundaryJudgment, prepare_build_boundary_decision, resolve_build_boundary,
 )
 from application_state.build_proposal.types import BuildProseBoundaryTarget, BuildWriteCapability
-from .jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue, _recent_pairs
+from .jev_retrieval_contract import MODEL, PROVIDER
+from .placement_history import placement_history
 from .surface_action_catalog import BUILD_SUGGESTIONS
 
 
@@ -28,7 +29,7 @@ class BuildPlacement:
             raise ValueError("A Build text suggestion requires its original editor")
         self.catalog = catalog_for_build_capability(editor)
         state = dict(user_request=question, current_page_title=title,
-                     dialogue_reference=_recent_pairs(tuple(RetrievalDialogue.model_validate(row) for row in dialogue)))
+                     dialogue_reference=placement_history(dialogue))
         locations = {}
         extra = ()
         if basis.selection:
