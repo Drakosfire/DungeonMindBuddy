@@ -613,7 +613,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     # The writer can name the supplied page, but cannot replace the proof
     # that located it. Keep the stricter previous-result check at commit.
     selector = "previous" if kind == "previous" else patch.target
-    if selector == "named" and decision is None and patch.operation not in ("clarify", "unsupported"):
+    if selector == "named" and (decision is None or location) and patch.operation not in ("clarify", "unsupported"):
         # A title inside patch content needs independent saved-result proof.
         if any(named_original(text, {1: page.title}) for text in (patch.original, patch.replacement)):
             if not history:
