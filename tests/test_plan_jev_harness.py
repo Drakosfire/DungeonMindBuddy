@@ -2607,6 +2607,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             row, = read_active_messages(world, retry_lineage=True)["messages"]
             assert row["assistant_text"] == saved["assistant_text"]
             assert row["assistant_text"].count("- Example") == 3
+            from application_state.agent_conversation.native_completion import _join_retained_completion
+
+            turn = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+            execution = turn.graph_context_execution
+            binding = execution.events[-1]
+            original = binding.inventory_result
+            records = original.results
+            changed = records["pages"].model_copy(update={"names": ("Different",)})
+            for edited in (original.model_copy(update={"world_id": "unrelated"}),
+                           original.model_copy(update={"results": dict(records, pages=changed)})):
+                forged = binding.model_copy(update={"inventory_result": edited})
+                altered = execution.model_copy(update={"events": [*execution.events[:-1], forged]})
+                with pytest.raises(ValueError, match="Inventory"):
+                    _join_retained_completion(turn.completion, turn.graph_context_receipt,
+                                              altered, binding.provider_attempt_id, {})
             return
         expected = draft_choice == "editable_chat_drafts"
         assert saved == replay["saved_turn"] and not queries and not draft_requests
