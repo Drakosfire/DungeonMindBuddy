@@ -286,13 +286,18 @@ Only the three attack routes use the live attack catalog. Sleep and Summon Fey s
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
-#### H4 · Frozen transfer across the remaining 35
+#### H4 · Remaining 35 · offline review complete
 
-[Goal and acceptance](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-remaining.md).
-Compare the shared graph, earlier roles and source-backed additions for all
-54 rule owners. Keep the compiler and RulesEngine frozen. Require six intact
-controls and complete replay before counting a transfer. Catalog every
-mechanical obligation independently of the first compiler rejection. H5 stays gated.
+[Gate](https://github.com/Drakosfire/DungeonOverMind/blob/b2bec4d1/Research/preflight/srd-remaining.md)
+· [Per-spell findings](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/composition/remaining)
+
+Zero complete transfers across all three arms. Six controls kept identical
+programs and proofs. All 63 replay checks passed in each arm. The enriched
+graph increased valid target ceilings from one to six across 47 spell and slot combinations.
+All seven physical anchors matched. Eleven spells changed rejection category
+between the earlier roles and enrichment. The 35 remain held.
+
+A ceiling alone never enables Cast. Combat still supplies actor, visibility and membership facts. No live catalog or encounter change. H5 stays gated.
 
 #### H4 · Shared semantic graph · four offline gates passed
 
