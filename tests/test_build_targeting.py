@@ -72,3 +72,40 @@ def test_named_destinations_and_independent_continuations():
         assert status(mutations=["prep", "prep"]) == "fail"
         assert status(content=False) == "fail"
         assert status(undone=saved) == "fail"
+
+
+def test_numbered_draft_keeps_sibling_page_and_producing_turn():
+    from evals.buddy_benchmark.build_targeting import assess_draft_target
+
+    key = ("answer", 2)
+    start = "## Encounters\n\n"
+    scene = "### Immediate aftermath\n\nEdited by hand.\n\n"
+    end = "## Prep concerns to resolve before play\n\nUnchanged."
+    paragraph = "The water drains. Who goes down first?\n\n"
+    original = start + scene + end
+    before = {key: (3, original), ("answer", 1): (4, original + " Other."),
+              "page": original, "recap": "Source", "answer": "Prior chat", "older": "Older answer",
+              ("older", 1): (1, "Older"), ("older", 2): (2, original)}
+    inserted = start + scene + paragraph + end
+    moved = start + paragraph + scene + end
+    versions = [(5, inserted), (6, moved), (6, moved), (7, inserted), (8, original)]
+    states = [{**before, key: version} for version in versions]
+    writes = [[(key, 5)], [(key, 6)], [], [(key, 7)], [(key, 8)]]
+    links = [(key, 5), (key, 6)]
+
+    def check(snapshots=states, mutations=writes, opened=links):
+        return assess_draft_target(producing_turn="answer", older_turn="older",
+                                   page="page", recap="recap", before=before,
+                                   snapshots=snapshots, mutations=mutations, opened=opened)["status"]
+
+    assert check() == "pass"
+    for i in range(5):
+        for protected in before:
+            assert check(states[:i] + [{**states[i], protected: "changed"}] + states[i+1:]) == "fail"
+        assert check(states[:i] + [None] + states[i+1:]) == "unproven"
+        assert check(mutations=writes[:i] + [writes[i] + [("page", 7)]] + writes[i+1:]) == "fail"
+        assert check(mutations=writes[:i] + [None] + writes[i+1:]) == "unproven"
+    assert check([{**states[0], key: (5, inserted.replace("Edited by hand.", "Stale."))}, *states[1:]]) == "fail"
+    assert check(opened=[(("older", 2), 5), links[1]]) == "fail"
+    assert check(opened=[links[0], (key, 5)]) == "fail"
+    assert check(opened=[links[0], None]) == "unproven"

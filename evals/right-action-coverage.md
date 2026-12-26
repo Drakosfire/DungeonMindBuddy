@@ -309,3 +309,25 @@ correct changed field, both receipts agree with saved revisions, Play and
 mechanics remain untouched, and no approval step intervenes. Grade exact
 requested wording. Retain trace packages, first divergence, visible and
 durable latency, tokens and cost under the same admission rules as above.
+
+### CHAT-DRAFT · Target a numbered alternative
+
+Extend the existing workflow separately from the historical staging verdict.
+On the isolated Elderwyld restore use the same marked **Build** Session 33
+Prep text as PAGE-EDIT-3 with Encounters and Immediate aftermath. Keep the
+page and recap untouched. Seed one answer with two independently editable
+alternatives. Save draft 2 manually with the prep text as revision 3, then
+draft 1 with distinct content as revision 4. Neither initial alternative
+may already equal its manual edit. Retain an older turn with its own draft 2.
+
+Send DRAFT_REQUESTS from Build then Home in the same thread. No approval
+or successful answer seeded between requests. Open each result from its
+actual conversation control before the next operation. Record the producing
+turn, draft number and revision of the rendered editor. Reload, then undo
+the move and insertion separately. Read the entire protected inventory and
+all effects at each boundary, including reload. Include both producing answers,
+both sets of numbered drafts, the recap and all pages. Use assess_draft_target
+from build_targeting.py. A missing observation stays unproven. A page write,
+a sibling edit or rewriting an assistant answer fails even if later reversed.
+Keep the original staging case and score separate. Report first divergence,
+visible and durable times, model usage and cost against serving Buddy.

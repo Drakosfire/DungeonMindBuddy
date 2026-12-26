@@ -95,3 +95,50 @@ def assess_destination(*, case, continuation, before, target, boundary, after,
         undo=None if undone is None else undone == before, content=content,
     )
     return _assessment(checks)
+
+
+DRAFT_REQUESTS = (
+    'In chat draft 2 only, add a paragraph at the end of Encounters saying '
+    '"The water drains. Who goes down first?" Leave the page alone.',
+    'Move that paragraph above the first encounter in the same draft.',
+)
+
+
+def draft_states(markdown):
+    """Independent literal boundaries for the existing Elderwyld prep fixture."""
+    start = "## Encounters\n\n"
+    first = "### Immediate aftermath\n\n"
+    end = "## Prep concerns to resolve before play"
+    paragraph = "The water drains. Who goes down first?\n\n"
+    if (any(markdown.count(key) != 1 for key in (start, first, end))
+            or not markdown.index(start) < markdown.index(first) < markdown.index(end)
+            or paragraph.strip() in markdown or "\n\n" + end not in markdown):
+        raise ValueError("Expected the populated Session 33 Prep outline")
+    return tuple(markdown.replace(key, paragraph + key, 1) for key in (end, first))
+
+
+def assess_draft_target(*, producing_turn, older_turn, page, recap, before, snapshots, mutations, opened):
+    """Compare immutable (revision, Markdown) pairs and protected records.
+
+    Draft keys include the producing turn and draft number. Mutations are
+    ordered (key, new revision) rows from the complete effect journal.
+    """
+    target = (producing_turn, 2)
+    sibling = (producing_turn, 1)
+    required = (producing_turn, older_turn, page, recap, sibling, target, (older_turn, 1), (older_turn, 2))
+    if len(set(required)) != len(required) or any(not key or not before.get(key) for key in required):
+        raise ValueError("Expected two distinct answers, their drafts, the prep page and recap")
+    revision, original = before[target]
+    if original != before[page] or revision != 3 or before[sibling][0] != 4 or before[sibling][1] == original:
+        raise ValueError("Edit draft two first, then draft one independently")
+    inserted, moved = draft_states(original)
+    checks = {}
+    labels = ("insert", "move", "reload", "undo_move", "undo_insert")
+    expected = ((5, inserted), (6, moved), (6, moved), (7, inserted), (8, original))
+    for name, value, state, journal in zip(labels, expected, snapshots, mutations, strict=True):
+        checks[name] = None if state is None else state == {**before, target: value}
+        writes = [] if name == "reload" else [(target, value[0])]
+        checks[name + "_effects"] = None if journal is None else journal == writes
+    for name, number, actual in zip(labels[:2], (5, 6), opened, strict=True):
+        checks[name + "_opened"] = None if actual is None else actual == (target, number)
+    return _assessment(checks)
