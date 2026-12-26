@@ -37,6 +37,7 @@ class BuildReservation(Frozen):
     editor: BuildWriteCapability
     title: str = Field(max_length=512)
     history_format: Literal["complete_v2"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    placement_format: Literal["explicit_caret_v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
     dialogue: tuple[RetrievalDialogue, ...]
     answers: dict[str, str]
     arguments_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -60,7 +61,7 @@ class BuildReservation(Frozen):
                 or placement_history(self.dialogue, legacy=self.history_format is None) != [row.model_dump() for row in self.dialogue]):
             raise ValueError("Build placement differs from its submitted origin")
         placement = BuildPlacement(opening, self.editor, question=intent.message,
-                                   dialogue=self.dialogue, title=self.title)
+                                   dialogue=self.dialogue, title=self.title, explicit_caret=self.placement_format is not None)
         target = placement.resolve(self.answers)
         if target is None or self.arguments_sha256 != argument_digest(placement, self.editor, self.answers):
             raise ValueError("Build placement requires one exact original target")
