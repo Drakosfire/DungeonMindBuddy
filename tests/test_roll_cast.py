@@ -114,3 +114,51 @@ def check_saves(record, e, die):
             dict(request=q["request"], value=dict(d20=[1], dice={e.id: 1}))
         )
     assert run()["ended"] == [e.id]
+
+
+@pytest.mark.parametrize("phase", ["repeat", "final"])
+@pytest.mark.parametrize("target", ["a", "b"])
+def test_staged_recipient_cannot_replace_own_focus(phase, target):
+    from apps.live_control_server.services import roll_cast
+
+    child = dict(
+        active("child", "a", [target]),
+        owner_id="focus",
+        concentration=False,
+        stages=dict(
+            phase=phase,
+            initial="Incapacitated",
+            final="Unconscious",
+            ends_on_damage=True,
+        ),
+        instructions=[
+            dict(
+                action="save",
+                timing="end",
+                whose="each",
+                instruction="Save",
+                amount="",
+                dc=12,
+                ends_on_success=True,
+            )
+        ],
+    )
+    saved, a, _, _ = wizard([active("focus", "a", []), child])
+    spec = roll_cast.catalog()[0]
+    grant = dict(action=spec["action"], dc=13, remaining={"9": 1}, turn_spends=0)
+    a.slot = 9
+
+    def quote():
+        return roll_cast.resolve(
+            saved,
+            a,
+            dict(spec, caps={"9": 1}),
+            grant,
+            {r.id: r for r in saved.draft.entities},
+        )
+
+    if target == "a":
+        with pytest.raises(c.Conflict, match="caster conditions"):
+            quote()
+    else:
+        assert quote()["decision"]["count"] == 11
