@@ -22,6 +22,7 @@ it("preserves an explicit passage cutoff as the GM reorders campaigns", async ()
   vi.mocked(listRecapReferences).mockResolvedValue([old, current]);
   const reviews = vi.mocked(reviewHistoryScope).mockImplementation(async (_world, scope) => ({
     excluded_final_recaps: 0,
+    review_digest: "a".repeat(64),
     campaigns: [{ campaign: scope.campaigns[1], gaps: [], unsequenced_sessions: [],
       recaps: [{ ...current, included_text: scope.cutoff ? through : through + " " + later, clipped: !!scope.cutoff }] }],
   }));
@@ -47,6 +48,7 @@ it("can review a campaign with no saved recap rows", async () => {
   vi.mocked(listRecapReferences).mockResolvedValue([]);
   const reviews = vi.mocked(reviewHistoryScope).mockImplementation(async (_world, scope) => ({
     excluded_final_recaps: 0,
+    review_digest: "a".repeat(64),
     campaigns: scope.campaigns.map(campaign => ({
       campaign,
       gaps: [{first_session: campaign.first_session, last_session: campaign.last_session}],

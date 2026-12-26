@@ -159,7 +159,7 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     {busy && <p role="status">Checking the saved revisions…</p>}
     {reviewError && <p role="alert">{reviewError}</p>}
     <HistoryDiscovery worldId={worldId} active={active} reviewed={review && {
-      scope: review.scope, revisions: review.result.campaigns.flatMap(item => item.recaps.map(source => source.work_revision_id)),
+      scope: review.scope, digest: review.result.review_digest,
     }} />
     {review && <section aria-label="Included recap evidence">
       <h4>Included recap evidence</h4>

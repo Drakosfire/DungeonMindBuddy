@@ -18,7 +18,7 @@ LineId = Annotated[int, Field(ge=1, strict=True)]
 class StartHistoryScan(LedgerInput):
     scan_id: UUID
     scope: HistoryScope
-    expected_revisions: list[UUID]
+    review_digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     question: Note = ""
 
 
@@ -50,9 +50,14 @@ class ReviewedCampaign(BaseModel):
     unsequenced_sessions: list[int]
 
 
+class ScanBoundary(RecapReference):
+    through: str
+
+
 class ScanCoverage(BaseModel):
     campaigns: list[ReviewedCampaign]
     excluded_final_recaps: int
+    boundary: ScanBoundary | None
 
 
 class ExactEvidence(RecapReference):
@@ -68,9 +73,16 @@ class Finding(BaseModel):
     later_evidence: list[ExactEvidence]
 
 
+class RecapPreview(BaseModel):
+    statement: str
+    evidence: list[ExactEvidence]
+
+
 class Progress(BaseModel):
     read: int
     total: int
+    reused: int
+    preview: RecapPreview | None
     next_source: RecapReference | None
 
 

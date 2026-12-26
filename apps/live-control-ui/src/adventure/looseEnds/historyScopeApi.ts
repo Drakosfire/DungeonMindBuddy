@@ -17,6 +17,7 @@ export type ScopeReview = {
     recaps: ScopedRecap[];
   }>;
   excluded_final_recaps: number;
+  review_digest: string;
 };
 
 function path(worldId: string) {
@@ -47,8 +48,10 @@ export type HistoryScan = {
   scope: {
     campaigns: Array<Omit<ScopeReview["campaigns"][number], "recaps">>;
     excluded_final_recaps: number;
+    boundary: (RecapReference & { through: string }) | null;
   };
-  progress: { read: number; total: number; next_source: RecapReference | null };
+  progress: { read: number; total: number; reused: number; next_source: RecapReference | null;
+    preview: {statement: string; evidence: HistoricalEvidence[]} | null };
   findings: HistoricalFinding[] | null;
   created_at: string;
 };
@@ -58,10 +61,10 @@ export function latestHistoryScan(worldId: string, signal: AbortSignal) {
 }
 
 export function startHistoryScan(worldId: string, scanId: string, scope: HistoryScope,
-  revisions: string[], question: string, signal: AbortSignal) {
+  reviewDigest: string, question: string, signal: AbortSignal) {
   return apiFetch<HistoryScan>(path(worldId) + "scans", {
     method: "POST", cache: "no-store", signal,
-    body: JSON.stringify({scan_id: scanId, scope, expected_revisions: revisions, question}),
+    body: JSON.stringify({scan_id: scanId, scope, review_digest: reviewDigest, question}),
   });
 }
 

@@ -419,7 +419,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     if (operation.endsWith("/advance")) return method === "POST" && init?.body == null;
     const body = requestBodyRecord(init?.body);
     return method === "POST" && (operation === "review" ? Array.isArray(body?.campaigns)
-      : Array.isArray(body?.expected_revisions) && typeof body?.scan_id === "string");
+      : typeof body?.review_digest === "string" && typeof body.scan_id === "string");
   }
   if (looseEndScenePinsPath.test(path)) {
     return method === "GET" && init?.body == null

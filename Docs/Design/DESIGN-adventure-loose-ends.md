@@ -60,13 +60,17 @@ and exclusion of drafts, standalone planning pages and text beyond the cutoff.
 After reviewing coverage, choose **Analyze reviewed recaps** and optionally
 ask a historical question. Buddy reads each included saved revision through
 the selected passage, then checks related observations in campaign order.
-The scan shows read progress. Resume continues with the next unread recap or
-the synthesis step. Open a finding's evidence to read its exact saved lines
-and any later evidence that supports its historical status.
+The scan shows progress and a provisional observation as recaps are read.
+Resume continues with the next unread recap or the synthesis step. A new
+question can reuse observations for the same saved revision, included text,
+and extraction configuration. Open a finding's evidence to see its exact
+saved lines. Buddy lists later in-scope evidence separately and checks its
+order before marking a finding fulfilled, partial, or cancelled.
 
 An analysis uses the reviewed revisions and cutoff. Buddy verifies the source
-scope when processing and before reopening the result. Historical findings
-are saved separately from the ledger. GM decisions use the ledger controls.
+scope when processing and before reopening the result. If a recap has changed
+or been withdrawn, review coverage again. Historical findings are saved
+separately from the ledger. GM decisions use the ledger controls.
 
 ## Authority and verification
 

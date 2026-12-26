@@ -12,7 +12,7 @@ from application_state.unit_of_work import checked_unit_of_work
 
 from .history_scan_types import (
     ExactEvidence, Finding, HistoricalAnalysis, HistoryScan, Progress, RecapObservations, ReviewedCampaign,
-    ScanCoverage, StartHistoryScan,
+    RecapPreview, ScanBoundary, ScanCoverage, StartHistoryScan,
 )
 from .history_scope import RecapReference, _AUTHORIZED, review_history_scope
 from .service import _require_world
@@ -37,7 +37,7 @@ def _scan(cur, world_id: str, scan_id: UUID, *, lock=False):
 
 def _sources(cur, world_id, scan_id):
     cur.execute("""
-        SELECT ordinal, reference, included_chars, included_sha256, extraction
+        SELECT ordinal, reference, included_chars, included_sha256, extraction, reused
         FROM loose_ends.history_source WHERE world_id = %s AND scan_id = %s ORDER BY ordinal
         """, (world_id, scan_id))
     return cur.fetchall()
@@ -74,7 +74,7 @@ def _source_lines(cur, world_id, row) -> dict[int, str]:
     clipped = revision["markdown"][:row["included_chars"]]
     if sha256_utf8(clipped) != row["included_sha256"] or len(clipped) != row["included_chars"]:
         raise ApplicationStateConflictError("The saved passage cutoff could not be verified.")
-    return {number: line.strip() for number, line in enumerate(clipped.splitlines(), 1) if line.strip()}
+    return {number: line for number, line in enumerate(clipped.split("\n"), 1) if line.strip()}
 
 
 def _indexed_observations(rows):
@@ -85,23 +85,50 @@ def _indexed_observations(rows):
     }
 
 
-def _check_findings(analysis, indexed) -> None:
+def _campaign_order(coverage):
+    return {item.campaign.campaign_id: index for index, item in enumerate(coverage.campaigns)}
+
+
+def _session(row, order):
+    ref = row["reference"]
+    return order[ref["campaign_id"]], ref["session"]
+
+
+def _ground_findings(analysis, indexed, coverage) -> HistoricalAnalysis:
+    order = _campaign_order(coverage)
+    grounded = []
     for finding in analysis.findings:
         if any(key not in indexed for key in [*finding.onset, *finding.developments]):
             raise ApplicationStateConflictError("A finding used an unverified evidence reference. Resume to retry.")
         if set(finding.onset) & set(finding.developments):
             raise ApplicationStateConflictError("A finding reused its opening as outcome evidence. Resume to retry.")
+
+        def position(pair):
+            row, observation = pair
+            return _session(row, order), row["ordinal"], min(observation.lines)
+
+        onset, observation = min((indexed[key] for key in finding.onset), key=position)
+        developments = [indexed[key] for key in finding.developments]
         kind = _PROVEN_STATUS.get(finding.status)
-        if kind and not any(indexed[key][1].kind == kind for key in finding.developments):
-            raise ApplicationStateConflictError("A historical outcome lacked supporting developments. Resume to retry.")
-        if finding.status == "conflict" and not finding.developments:
-            raise ApplicationStateConflictError("A historical conflict lacked another account. Resume to retry.")
+        supported = any(
+            item.kind == kind and (
+                _session(row, order) > _session(onset, order)
+                or (row["ordinal"] == onset["ordinal"] and min(item.lines) >= min(observation.lines))
+            ) for row, item in developments
+        )
+        if (kind and not supported) or (finding.status == "conflict" and not developments):
+            finding = finding.model_copy(update={
+                "status": "uncertain",
+                "explanation": "Review the cited observations. The outcome remains uncertain at the selected cutoff.",
+            })
+        grounded.append(finding)
+    return HistoricalAnalysis(findings=grounded)
 
 
 def _evidence_for(cur, world_id, rows, coverage, analysis) -> list[Finding]:
     indexed = _indexed_observations(rows)
-    _check_findings(analysis, indexed)
-    order = {summary.campaign.campaign_id: index for index, summary in enumerate(coverage.campaigns)}
+    analysis = _ground_findings(analysis, indexed, coverage)
+    order = _campaign_order(coverage)
     line_cache = {}
 
     def evidence(keys):
@@ -140,6 +167,19 @@ def _evidence_for(cur, world_id, rows, coverage, analysis) -> list[Finding]:
     return findings
 
 
+def _provisional(cur, world_id, rows) -> RecapPreview | None:
+    for row in reversed(rows):
+        extraction = RecapObservations.model_validate(row["extraction"]) if row["extraction"] is not None else None
+        if extraction and extraction.observations:
+            lead = extraction.observations[0]
+            ref = RecapReference.model_validate(row["reference"])
+            lines = _source_lines(cur, world_id, row)
+            return RecapPreview(statement=lead.statement, evidence=[
+                ExactEvidence(**ref.model_dump(), line=line, excerpt=lines[line]) for line in lead.lines
+            ])
+    return None
+
+
 def _readback(cur, world_id, scan, rows) -> HistoryScan:
     _require_visible(cur, world_id, rows)
     coverage = ScanCoverage.model_validate(scan["coverage"])
@@ -148,6 +188,8 @@ def _readback(cur, world_id, scan, rows) -> HistoryScan:
     return HistoryScan(
         scan_id=scan["scan_id"], question=scan["question"], scope=coverage, created_at=scan["created_at"],
         progress=Progress(read=len(rows) - len(missing), total=len(rows),
+                          reused=sum(row["reused"] for row in rows),
+                          preview=_provisional(cur, world_id, rows) if analysis is None else None,
                           next_source=RecapReference.model_validate(missing[0]["reference"]) if missing else None),
         findings=_evidence_for(cur, world_id, rows, coverage, analysis) if analysis else None,
     )
@@ -173,6 +215,8 @@ def _verify_start_replay(scan, stamp) -> None:
 
 
 def start_history_scan(world_id: str, request: StartHistoryScan, *, owner_subject: str | None, actor: str) -> HistoryScan:
+    from apps.live_control_server.services.loose_end_history_model import extraction_recipe
+
     key = (world_id, request.scan_id)
     stamp = _request_stamp(request)
     with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -185,48 +229,87 @@ def start_history_scan(world_id: str, request: StartHistoryScan, *, owner_subjec
 
         review = review_history_scope(world_id, request.scope, owner_subject=owner_subject)
         recaps = [recap for campaign in review.campaigns for recap in campaign.recaps]
-        if request.expected_revisions != [recap.work_revision_id for recap in recaps]:
-            raise ApplicationStateConflictError("The saved recap revisions changed. Review coverage again.")
+        if request.review_digest != review.review_digest:
+            raise ApplicationStateConflictError("The reviewed recap scope changed. Review coverage again.")
+        recipe = extraction_recipe()
+        cutoff = request.scope.cutoff
+        boundary = next((recap for recap in recaps if cutoff and recap.document_id == cutoff.document_id), None)
         coverage = ScanCoverage(
             excluded_final_recaps=review.excluded_final_recaps,
+            boundary=ScanBoundary(**RecapReference.model_validate(boundary.model_dump()).model_dump(),
+                                  through=cutoff.through) if boundary and cutoff else None,
             campaigns=[ReviewedCampaign(campaign=item.campaign, gaps=item.gaps,
                 unsequenced_sessions=item.unsequenced_sessions) for item in review.campaigns],
         )
         cur.execute("""
-            INSERT INTO loose_ends.history_scan (world_id, scan_id, actor, question, request_sha256, coverage, result)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO loose_ends.history_scan
+              (world_id, scan_id, actor, question, request_sha256, extraction_recipe, coverage, result)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (world_id, scan_id) DO NOTHING
-            """, (*key, actor, request.question, stamp, Jsonb(coverage.model_dump(mode="json")),
+            """, (*key, actor, request.question, stamp, recipe, Jsonb(coverage.model_dump(mode="json")),
                   None if recaps else Jsonb({"findings": []})))
         if cur.rowcount:
             for ordinal, recap in enumerate(recaps, 1):
                 ref = RecapReference.model_validate(recap.model_dump())
+                digest = sha256_utf8(recap.included_text)
+                cached = _cached_extraction(cur, (world_id, ref.work_revision_id, digest, recipe))
                 cur.execute("""
-                    INSERT INTO loose_ends.history_source
-                      (world_id, scan_id, ordinal, reference, included_chars, included_sha256)
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                    INSERT INTO loose_ends.history_source (
+                        world_id, scan_id, ordinal, reference, included_chars, included_sha256, extraction, reused
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """, (*key, ordinal, Jsonb(ref.model_dump(mode="json")), len(recap.included_text),
-                          sha256_utf8(recap.included_text)))
+                          digest, Jsonb(cached) if cached is not None else None, cached is not None))
         scan = _scan(cur, *key)
         _verify_start_replay(scan, stamp)
         return _readback(cur, world_id, scan, _sources(cur, *key))
 
 
-def _extract(cur, world_id, scan_id, row, *, infer, authorize):
-    from apps.live_control_server.services.loose_end_history_model import EXTRACTION
-
-    lines = _source_lines(cur, world_id, row)
-    if lines:
-        observations, usage = infer(RecapObservations, EXTRACTION,
-            {"lines": [{"id": number, "text": text} for number, text in lines.items()]}, authorize=authorize)
-        if any(line not in lines for item in observations.observations for line in item.lines):
-            raise ApplicationStateConflictError("An observation used an unverified passage. Resume to retry.")
-    else:
-        observations, usage = RecapObservations(observations=[]), {}
+def _cached_extraction(cur, key):
     cur.execute("""
-        UPDATE loose_ends.history_source SET extraction = %s, extraction_usage = %s
+        SELECT extraction FROM loose_ends.recap_observations
+        WHERE world_id = %s AND work_revision_id = %s AND included_sha256 = %s AND extraction_recipe = %s
+        """, key)
+    row = cur.fetchone()
+    return row["extraction"] if row is not None else None
+
+
+def _extract(cur, world_id, scan, row, *, infer, authorize):
+    from apps.live_control_server.services.loose_end_history_model import EXTRACTION, extraction_recipe
+
+    recipe = scan["extraction_recipe"]
+    if recipe != extraction_recipe():
+        raise ApplicationStateConflictError("The historical analysis configuration changed. Start a fresh scan.")
+    ref = RecapReference.model_validate(row["reference"])
+    cache_key = (world_id, ref.work_revision_id, row["included_sha256"], recipe)
+    cur.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0)) AS locked",
+                ("loose-end-recap:" + ":".join(map(str, cache_key)),))
+    if not cur.fetchone()["locked"]:
+        raise ApplicationStateConflictError("This recap is being reviewed in another scan. Resume to check its progress.")
+    cached = _cached_extraction(cur, cache_key)
+    usage = None
+    if cached is None:
+        lines = _source_lines(cur, world_id, row)
+        if lines:
+            observations, usage = infer(RecapObservations, EXTRACTION,
+                {"lines": [{"id": number, "text": text} for number, text in lines.items()]}, authorize=authorize)
+            if any(line not in lines for item in observations.observations for line in item.lines):
+                raise ApplicationStateConflictError("An observation used an unverified passage. Resume to retry.")
+        else:
+            observations = RecapObservations(observations=[])
+        extraction = observations.model_dump(mode="json")
+        authorize()
+        cur.execute("""
+            INSERT INTO loose_ends.recap_observations
+              (world_id, work_revision_id, included_sha256, extraction_recipe, extraction)
+            VALUES (%s, %s, %s, %s, %s)
+            """, (*cache_key, Jsonb(extraction)))
+    else:
+        extraction = RecapObservations.model_validate(cached).model_dump(mode="json")
+    cur.execute("""
+        UPDATE loose_ends.history_source SET extraction = %s, extraction_usage = %s, reused = %s
         WHERE world_id = %s AND scan_id = %s AND ordinal = %s
-        """, (Jsonb(observations.model_dump(mode="json")), Jsonb(usage), world_id, scan_id, row["ordinal"]))
+        """, (Jsonb(extraction), Jsonb(usage) if usage is not None else None, cached is not None,
+              world_id, scan["scan_id"], row["ordinal"]))
 
 
 def _synthesize(cur, world_id, scan, rows, *, infer, authorize):
@@ -241,7 +324,7 @@ def _synthesize(cur, world_id, scan, rows, *, infer, authorize):
             for key, (row, observation) in indexed.items()
         ]}
         analysis, usage = infer(HistoricalAnalysis, SYNTHESIS, packet, authorize=authorize)
-        _check_findings(analysis, indexed)
+        analysis = _ground_findings(analysis, indexed, ScanCoverage.model_validate(scan["coverage"]))
     else:
         analysis, usage = HistoricalAnalysis(findings=[]), {}
     cur.execute("""
@@ -259,13 +342,14 @@ def advance_history_scan(world_id: str, scan_id: UUID, *, owner_subject: str | N
 
             def admit():
                 authorize()
+                cur.execute("SELECT workspace.check_world_write(%s, false)", (world_id,))
                 _require_visible(cur, world_id, rows)
 
             admit()
             next_source = next((row for row in rows if row["extraction"] is None), None)
             if scan["result"] is None:
                 if next_source is not None:
-                    _extract(cur, *key, next_source, infer=infer, authorize=admit)
+                    _extract(cur, world_id, scan, next_source, infer=infer, authorize=admit)
                 else:
                     _synthesize(cur, world_id, scan, rows, infer=infer, authorize=admit)
             admit()

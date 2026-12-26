@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   advanceHistoryScan, latestHistoryScan, startHistoryScan, type HistoricalEvidence, type HistoricalFinding,
@@ -26,7 +26,7 @@ const NO_FINDINGS = "The scan found no supported findings in this scope.";
 export function HistoryDiscovery({ worldId, active, reviewed }: {
   worldId: string;
   active: boolean;
-  reviewed?: { scope: HistoryScope; revisions: string[] };
+  reviewed?: { scope: HistoryScope; digest: string };
 }) {
   const [scan, setScan] = useState<HistoryScan>();
   const [question, setQuestion] = useState("");
@@ -36,14 +36,24 @@ export function HistoryDiscovery({ worldId, active, reviewed }: {
   const lookup = useRef<AbortController | null>(null);
   const startAttempt = useRef<{ id: string; basis: string } | null>(null);
 
+  useLayoutEffect(() => {
+    if (active) {
+      setScan(undefined);
+      setError("");
+    }
+  }, [worldId, active]);
+
   useEffect(() => {
-    if (!active) return;
+    if (!active || task.current) return;
     const controller = new AbortController();
     lookup.current = controller;
     void latestHistoryScan(worldId, controller.signal).then(result => {
-      if (!controller.signal.aborted && result) setScan(result);
+      if (!controller.signal.aborted) setScan(result ?? undefined);
     }).catch(cause => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load the historical scan.");
+      if (!controller.signal.aborted) {
+        setScan(undefined);
+        setError(cause instanceof Error ? cause.message : "Could not load the historical scan.");
+      }
     });
     return () => controller.abort();
   }, [worldId, active]);
@@ -67,7 +77,10 @@ export function HistoryDiscovery({ worldId, active, reviewed }: {
         if (!controller.signal.aborted) setScan(outcome);
       }
     } catch (cause) {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not advance the scan.");
+      if (!controller.signal.aborted) {
+        setScan(previous => previous && {...previous, findings: null, progress: {...previous.progress, preview: null}});
+        setError(cause instanceof Error ? cause.message : "Could not advance the scan.");
+      }
     } finally {
       task.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -80,7 +93,8 @@ export function HistoryDiscovery({ worldId, active, reviewed }: {
     const basis = JSON.stringify([reviewed, question]);
     const id = startAttempt.current?.basis === basis ? startAttempt.current.id : crypto.randomUUID();
     startAttempt.current = { id, basis };
-    void run(signal => startHistoryScan(worldId, id, reviewed.scope, reviewed.revisions, question, signal));
+    setScan(undefined);
+    void run(signal => startHistoryScan(worldId, id, reviewed.scope, reviewed.digest, question, signal));
   }
 
   if (!reviewed && !scan && !error) return null;
@@ -99,11 +113,18 @@ export function HistoryDiscovery({ worldId, active, reviewed }: {
         const missing = gaps.reduce((total, gap) => total + gap.last_session - gap.first_session + 1, 0);
         return `${campaign.campaign_id} ${campaign.first_session}–${campaign.last_session}${missing ? ` (${missing} missing)` : ""}`;
       }).join(" · ")}</p>
+      {scan.scope.boundary && <p>Through {scan.scope.boundary.title} · Saved revision {scan.scope.boundary.revision_n}
+        {" · "}<q>{scan.scope.boundary.through}</q></p>}
       {scan.scope.excluded_final_recaps > 0 && <p>{scan.scope.excluded_final_recaps} unordered accounts held out at the final passage.</p>}
       <p role="status">
         Read {scan.progress.read} of {scan.progress.total} admitted recaps.
+        {scan.progress.reused > 0 && ` Reused ${scan.progress.reused} saved recap reads.`}
         {busy && (scan.progress.next_source ? ` Reading ${scan.progress.next_source.title}…` : " Checking outcomes and conflicts…")}
       </p>
+      {scan.progress.preview && <aside>
+        <h5>Provisional observation</h5><p>{scan.progress.preview.statement}</p>
+        <Evidence label="Saved passage" items={scan.progress.preview.evidence} />
+      </aside>}
       {scan.findings === null && !busy && <button type="button" onClick={() => void run(() => Promise.resolve(scan))}>Resume scan</button>}
       {scan.findings?.length === 0 && <p>{NO_FINDINGS}</p>}
       {scan.findings?.map((finding, index) => <article className="loose-ends-finding" key={index}>
