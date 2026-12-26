@@ -20,13 +20,17 @@ from tests.integration.test_media_catalog_postgres import png
 
 @pytest.fixture
 def catalog(application_state_dsn):
+    _seed_worlds()
+    return application_state_dsn
+
+
+def _seed_worlds():
     for name in ("harbor", "hill"):
         binding = NativeGraphBindingRecord(
             native_world_id=f"native:{name}", binding_version=3, status="active",
             validated_at="2026-10-20T04:05:06Z", validated_head_revision_id="rev:start",
         )
         service.save_world(_world(name, binding=binding), expected_revision=0)
-    return application_state_dsn
 
 
 def _read(world="harbor"):
@@ -173,19 +177,30 @@ def test_world_catalog_truncate_resets_the_shared_token(catalog):
     assert current.shared != old.shared and current.local != old.local
 
 
-def test_upgrade_backfills_and_rollback_preserves_saved_work(catalog):
-    page = pages.create_page(world_id="harbor", title="Retained port")
-    old = _read()
+def test_upgrade_backfills_and_rollback_preserves_saved_work(
+    application_state_dsn, application_state_database, monkeypatch,
+):
+    # 0295 requires forward recovery. Exercise 0294 at its own boundary.
     config = cli.alembic_config()
-    command.downgrade(config, "20261220_0293")
-    with psycopg.connect(catalog) as conn:
-        assert conn.execute("SELECT to_regclass('workspace.graph_support_generation')").fetchone() == (None,)
-        assert conn.execute("SELECT title FROM content.work_object WHERE work_object_id=%s",
-                            (page.page.work_object_id,)).fetchone() == ("Retained port",)
-    command.upgrade(config, "head")
-    assert _read().local != old.local
-    assert _read().shared != old.shared
-    assert service.get_world("harbor").record.name == "Elderwyld"
+    with empty_app_state(application_state_database) as dsn:
+        command.upgrade(config, "20261225_0294")
+        with monkeypatch.context() as predecessor:
+            predecessor.setattr(cli, "_alembic_head", lambda: "20261225_0294")
+            _seed_worlds()
+            page = pages.create_page(world_id="harbor", title="Retained port")
+            old = _read()
+        command.downgrade(config, "20261220_0293")
+        with psycopg.connect(dsn) as conn:
+            assert conn.execute("SELECT to_regclass('workspace.graph_support_generation')").fetchone() == (None,)
+            assert conn.execute("SELECT title FROM content.work_object WHERE work_object_id=%s",
+                                (page.page.work_object_id,)).fetchone() == ("Retained port",)
+        command.upgrade(config, "head")
+        assert _read().local != old.local
+        assert _read().shared != old.shared
+        assert service.get_world("harbor").record.name == "Elderwyld"
+        with psycopg.connect(dsn) as conn:
+            assert conn.execute("SELECT title FROM content.work_object WHERE work_object_id=%s",
+                                (page.page.work_object_id,)).fetchone() == ("Retained port",)
 
 
 def test_restore_retains_support_and_reinstalls_triggers(catalog, application_state_database, tmp_path):
