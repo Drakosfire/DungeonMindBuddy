@@ -687,3 +687,14 @@ def test_draft_caret_requires_exact_position_and_snapshot(captured_page):
     basis = basis.model_copy(update={"editor_sha256": digest(editor), "draft_sha256": digest(draft)})
     with pytest.raises(ValueError, match="literal"):
         resolve_draft_caret(basis, editor, draft)
+
+
+def test_draft_caret_rejects_hidden_markdown_escape(captured_page):
+    from application_state.build_proposal.prose_catalog import resolve_draft_caret
+
+    basis, editor, draft = captured_page
+    editor = editor.replace("The moon is 🌘.", "a*b")
+    draft = draft.replace("The moon is 🌘.", r"a\*b")
+    basis = basis.model_copy(update={"editor_sha256": digest(editor), "draft_sha256": digest(draft), "caret": 9})
+    with pytest.raises(ValueError, match="literal"):
+        resolve_draft_caret(basis, editor, draft)
