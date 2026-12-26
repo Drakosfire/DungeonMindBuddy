@@ -1,0 +1,49 @@
+.loose-end-opportunities {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.loose-ends-dialog > .loose-end-opportunities {
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.loose-end-opportunities h4,
+.loose-end-opportunities h5,
+.loose-end-opportunities p,
+.loose-end-opportunities dl {
+  margin: 0;
+}
+
+.loose-end-opportunities form,
+.loose-end-opportunities form > label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.loose-end-opportunities form > button {
+  justify-self: start;
+}
+
+.loose-end-opportunities textarea {
+  max-width: 100%;
+}
+
+.loose-end-opportunities dt {
+  font-weight: 600;
+}
+
+.loose-end-opportunities dd {
+  margin: 0 0 0.5rem;
+}
+
+.loose-end-opportunities figure {
+  margin-inline: 0;
+}
+
+.loose-end-opportunities blockquote {
+  margin-inline: 0;
+  white-space: pre-wrap;
+}

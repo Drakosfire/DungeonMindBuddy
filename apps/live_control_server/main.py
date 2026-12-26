@@ -26,7 +26,8 @@ from apps.live_control_server.routes.conversation_library import router as conve
 from apps.live_control_server.routes.conversation_work_plans import router as conversation_work_plans_router
 from apps.live_control_server.routes.loose_ends import (
     HISTORY_ADVANCE_PATH, HISTORY_CATALOG_PATH, HISTORY_LATEST_PATH, HISTORY_REVIEW_PATH,
-    HISTORY_SCANS_PATH, LOOSE_END_PATH, LOOSE_ENDS_PATH, SCENE_PINS_PATH,
+    HISTORY_SCANS_PATH, LOOSE_END_PATH, LOOSE_ENDS_PATH, OPPORTUNITIES_PATH,
+    SCENE_IDEA_PATH, SCENE_IDEAS_PATH, SCENE_PINS_PATH,
     router as loose_ends_router,
 )
 from apps.live_control_server.routes.rules_lookup import router as rules_lookup_router
@@ -563,6 +564,10 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", LOOSE_ENDS_PATH): resolve_hosted_loose_ends_world,
     ("GET", SCENE_PINS_PATH): resolve_hosted_loose_ends_world,
     ("POST", SCENE_PINS_PATH): resolve_hosted_loose_ends_world,
+    ("GET", SCENE_IDEAS_PATH): resolve_hosted_loose_ends_world,
+    ("POST", SCENE_IDEAS_PATH): resolve_hosted_loose_ends_world,
+    ("DELETE", SCENE_IDEA_PATH): resolve_hosted_loose_ends_world,
+    ("POST", OPPORTUNITIES_PATH): resolve_hosted_loose_ends_world,
     ("GET", HISTORY_CATALOG_PATH): resolve_hosted_loose_ends_world,
     ("POST", HISTORY_REVIEW_PATH): resolve_hosted_loose_ends_world,
     ("GET", HISTORY_LATEST_PATH): resolve_hosted_loose_ends_world,
