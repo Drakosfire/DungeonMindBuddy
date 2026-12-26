@@ -659,3 +659,59 @@ def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
     pin = pools.storage.Pin(world_id="elderwyld", native_world_id="native", pc_id="pc",
                             revision=1, owner_id="owner")
     assert pools.inspect_pool(pin, operation)["remaining"] == 2
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_authored_combat_note(application_state_dsn, manual):
+    from application_state.combat_encounters import service
+    from application_state.combat_encounters.authored_field import CombatNote, replace_note
+    from application_state.combat_encounters.manual_encounters import (
+        CreateManualEncounterRequest, ManualParticipant, SaveManualEncounterRequest,
+    )
+    from application_state.combat_encounters.manual_profiles import ManualCombatProfile, initial_actor_values
+    from application_state.combat_encounters.types import CombatEntity, CreateCombatEncounterRequest
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import unit_of_work
+
+    if manual:
+        profile = ManualCombatProfile(profile_id="watch", name="Watch", system_id="watch",
+            stats=[dict(field_id="post", label="Post", value_type="text", initial="East")],
+            resources=[], pacing=dict(mode="ordered", rounds=False))
+        request = CreateManualEncounterRequest(profile=profile)
+        actors = [ManualParticipant(id=k, name="Guard", values=initial_actor_values(profile),
+                                    statuses=("Hidden",), notes=k) for k in ("east", "west")]
+        save = SaveManualEncounterRequest
+    else:
+        request = CreateCombatEncounterRequest(title="Watch")
+        actors = [CombatEntity(id=k, name="Guard", order=i, hp=8, conditions=["Hidden"], notes=k)
+                  for i, k in enumerate(("east", "west"), 1)]
+        save = SaveCombatEncounterRequest
+    record = service.create_encounter(world_id="watch", request=request)
+    record.draft.entities = actors
+    initial = service.save_encounter(world_id="watch", encounter_id=record.encounter_id,
+                                    request=save(expected_revision=1, draft=record.draft))
+    field = CombatNote(world_id="watch", encounter_id=record.encounter_id, participant_id="west", field="notes")
+    with unit_of_work(application_state_dsn) as conn:
+        start, text = field.read(conn)
+        assert text == "west"
+        for change in (dict(world_id="other"), dict(participant_id="missing")):
+            with pytest.raises(ApplicationStateConflictError):
+                field.model_copy(update=change).read(conn)
+        with pytest.raises(ValueError):
+            replace_note(conn, start, text="x" * 4097)
+        first, _ = replace_note(conn, start, text="west\nDon't move.")
+        with pytest.raises(ApplicationStateConflictError):
+            replace_note(conn, start, text="stale")
+        second, _ = replace_note(conn, first, text="west\nWait.")
+    with unit_of_work(application_state_dsn) as conn:
+        assert field.read(conn) == (second, "west\nWait.")
+        third, _ = replace_note(conn, second, text="west\nDon't move.")
+        assert third.equivalent(first)
+        last, _ = replace_note(conn, third, text=text)
+        assert last.equivalent(start)
+    with pytest.raises(RuntimeError, match="journal failure"), unit_of_work(application_state_dsn) as conn:
+        replace_note(conn, last, text="uncommitted")
+        raise RuntimeError("journal failure")
+    final = service.get_encounter(world_id="watch", encounter_id=record.encounter_id)
+    assert final.revision == initial.revision + 4
+    assert final.draft == initial.draft

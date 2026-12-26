@@ -154,3 +154,29 @@ def test_scene_template_mutation_stops_when_authorization_changes(scene_case, op
 
     assert service.inspect_operation(world_id="elderwyld", operation_id=request.operation_id) is None
     assert create(scene_case).status_code == 200
+
+
+def test_authored_combat_note_template_history(scene_case, application_state_dsn):
+    from application_state.combat_encounters.authored_field import CombatNote, replace_note
+    from application_state.unit_of_work import unit_of_work
+
+    record = create(scene_case).json()["encounter"]
+    draft = record["draft"]
+    draft["entities"] = [dict(id="guard", name="Gate guard", order=1, notes="Original")]
+    saved = save_encounter(world_id="elderwyld", encounter_id=record["encounter_id"],
+                           request=SaveCombatEncounterRequest(expected_revision=1, draft=draft))
+    field = CombatNote(world_id="elderwyld", encounter_id=saved.encounter_id,
+                       participant_id="guard", field="notes")
+    with unit_of_work(application_state_dsn) as conn:
+        start, _ = field.read(conn)
+        current, _ = replace_note(conn, start, text="Look up.")
+    with pytest.raises(RuntimeError, match="journal failure"), unit_of_work(application_state_dsn) as conn:
+        replace_note(conn, current, text="Uncommitted.")
+        raise RuntimeError("journal failure")
+    got = read(scene_case).json()
+    assert [v["revision"] for v in got["versions"]] == [3, 2, 1]
+    key = dict(world_id="elderwyld", document_id=scene_case.obj.work_object_id, scene_id="scene:gate")
+    assert service.read_version(**key, revision=2) == saved
+    head = service.read_version(**key, revision=3)
+    assert head.draft.entities[0].notes == "Look up."
+    assert got["encounter"] == head.model_dump(mode="json", by_alias=True)
