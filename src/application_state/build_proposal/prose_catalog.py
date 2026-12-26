@@ -158,3 +158,36 @@ def catalog_for_build_capability(capability: BuildWriteCapability | None) -> Bui
     if capability is None or capability.boundary_editor_json is None:
         return None
     return freeze_build_prose_catalog(capability.basis, capability.boundary_editor_json, capability.draft_markdown)
+
+
+class BuildDraftCaret(StrictModel):
+    """A draft coordinate only. Commit requires independent saved revision validation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    basis: BuildProposalBasis
+    passage_alias: str
+    byte_offset: int = Field(ge=0)
+
+
+def resolve_draft_caret(basis: BuildProposalBasis, editor_json: str, draft: str) -> BuildDraftCaret:
+    """Map an exact collapsed ProseMirror position inside literal root prose."""
+    catalog = freeze_build_prose_catalog(basis, editor_json, draft)
+    passages = {row.before: row for row in catalog.passages}
+    source = draft.encode("utf-8")
+    position = 0
+    blocks = strict_json(editor_json)["content"]
+    for block, (start, end) in zip(blocks, source_block_spans(draft), strict=True):
+        row = passages.get(position)
+        if row and position < basis.caret < row.after:
+            if (any(node.get("marks") for node in block["content"])
+                    or source[start:end].rstrip(b"\r\n") != row.passage.encode("utf-8")):
+                raise ValueError("Build caret requires literal, unformatted Markdown")
+            # Each root paragraph opens with one position. A half surrogate
+            # must fail decoding rather than being rounded to a nearby point.
+            split = 2 * (basis.caret - position - 1)
+            prefix = row.passage.encode("utf-16-le")[:split].decode("utf-16-le")
+            return BuildDraftCaret(basis=basis, passage_alias=row.alias,
+                                   byte_offset=start + len(prefix.encode("utf-8")))
+        position += prose_editor_node_size(block)
+    raise ValueError("Build caret is outside supported root prose")
