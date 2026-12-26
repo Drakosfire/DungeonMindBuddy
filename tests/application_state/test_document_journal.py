@@ -445,3 +445,71 @@ def test_numbered_draft_history_and_undo(world, monkeypatch):
     assert original == first.undo() and undone == second.undo()
     assert service.open_conversation_draft(**scope, draft_number=2) == dict(revision=6, markdown="Original")
     assert first.current().markdown == "Before"
+
+
+@pytest.mark.parametrize("scene", [True, False])
+def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
+    from application_state.agent_conversation import play_document_edit, play_journal
+    from application_state.content import service as plans
+    from application_state.play.authored_field import PlayField
+    from application_state.play.service import create_world_play_run
+    from application_state.play.session_review import commit_review, ReviewCommand
+    from tests.application_state.session_encounter_helpers import session_request
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+
+    plan = plans.create_world_plan(title="Adventure", world_id=world)
+    plan, rev = plans.commit_plan(str(plan.work_object_id), V2_SOURCE_MARKDOWN,
+        expected_revision=plan.object_revision, expected_world_id=world)
+    run = uuid4()
+    request = session_request(world_id=world, playable_artifact_id=plan.work_object_id,
+        expected_playable_revision=rev.revision_n, expected_playable_content_sha256=rev.content_sha256)
+    create_world_play_run(world_id=world, run_id=run, request=request)
+    if not scene:
+        commit_review(world_id=world, run_id=str(run), command_id=str(uuid4()), request=ReviewCommand(
+            action="end", expected_revision=0, expected_run_revision=1,
+            expected_content_sha256=rev.content_sha256, final_thoughts="Private reflections"))
+    address = PlayField(world_id=world, run_id=run, field="scene_note" if scene else "closing_reflections",
+                        scene_id="scene:gate" if scene else None)
+
+    def current():
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    def commit(conn, turn, command, subject, reply):
+        before, _ = address.read(conn)
+        saved = play_document_edit.apply(conn, before, text=command.markdown, turn_id=turn.turn_id,
+            conversation_id=turn.conversation_id, actor_key=actor_key(subject))
+        journal._store(conn, saved, turn.turn_id)
+        return play_journal.link(saved, None)
+
+    # Supply the effect below the future typed placement adapter.
+    monkeypatch.setitem(vars(catalog.EDIT_DOCUMENT.atomic), "commit", commit)
+    args = dict(reply=play_journal.answer(address), draft_text="Change this field.")
+    original = current()
+    first = prepare(monkeypatch, world, address, "Private insertion", **args)
+    first.commit()
+    link = first.history()
+    assert link["kind"] == "play_field" and link["run_id"] == str(run)
+    assert link["scene_id"] == address.scene_id and link["field"] == address.field
+    assert "Private" not in str(link) and "document_id" not in link
+    second = prepare(monkeypatch, world, address, "Private correction", previous=first, **args)
+    second.commit()
+    with pytest.raises(Conflict):
+        first.undo()
+    with pytest.raises(Conflict):
+        second.undo(replace(second.principal, subject="hosted_dms:other", dms_subject="other"))
+    with monkeypatch.context() as patch:
+        def fail(*args):
+            raise Conflict("No receipt")
+        patch.setattr(journal, "_store", fail)
+        with pytest.raises(Conflict, match="No receipt"):
+            second.undo()
+    assert current()[1] == "Private correction"
+    undone = second.undo()
+    assert second.history()["change"]["undo"] == undone.model_dump(mode="json")
+    assert current()[1] == "Private insertion"
+    restored = first.undo()
+    final = current()
+    assert final[0].equivalent(original[0]) and final[1] == original[1]
+    assert first.undo() == restored and second.undo() == undone
+    assert current() == final

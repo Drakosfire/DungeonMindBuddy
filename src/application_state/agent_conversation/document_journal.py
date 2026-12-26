@@ -14,9 +14,9 @@ from application_state.content import pages, repository
 from application_state.content.types import sha256_utf8
 from application_state.errors import ApplicationStateConflictError as Conflict
 
-from .action_change import InverseReceipt, SavedDocument, SavedDraftEdit, VerifiedChange
+from .action_change import InverseReceipt, SavedDocument, SavedDraftEdit, SavedPlayEdit, VerifiedChange
 from . import document_creation as creation
-from . import plan_document_edit, scene_document, draft_journal
+from . import plan_document_edit, scene_document, draft_journal, play_journal
 from .document_receipt import Change, PlanVersion, Version, prove_restored, verify_undo
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ def _require_edit(change):
         raise Conflict("Document properties changed during edit")
 
 
-def _records(conn, world, conversation, *, turns=None, document=None, include_drafts=False):
+def _records(conn, world, conversation, *, turns=None, document=None, include_drafts=False, include_play=False):
     """Bind each immutable forward/inverse pair to a committed instruction."""
     if (turns is None) == (document is None):
         raise ValueError("Select turns or one document")
@@ -111,6 +111,12 @@ def _records(conn, world, conversation, *, turns=None, document=None, include_dr
               AND c.grant_basis='instruction' AND {scope}""",
             (world, conversation, WRITE, EDIT, list(turns) if turns is not None else str(document))).fetchall()
     for capability, turn, actor, text, payload, key, reversal in rows:
+        if "run_id" in payload.get("after", {}).get("address", {}):
+            if not include_play or capability != EDIT:
+                raise Conflict("Play field is not a page or chat draft")
+            saved, undo = play_journal.verified_pair(world, conversation, turn, actor, payload, key, reversal)
+            yield saved, undo, text
+            continue
         if "address" in payload.get("after", {}):
             if not include_drafts or capability != EDIT:
                 raise Conflict("Chat draft is not a page")
@@ -160,7 +166,12 @@ def _inverse(undo):
 def read_receipts(conn, world, conversation, answers):
     """AtomicEffect supplies the pending answer during commit and saved answers on reload."""
     links = {}
-    for saved, undo, _ in _records(conn, world, conversation, turns=answers, include_drafts=True):
+    for saved, undo, _ in _records(conn, world, conversation, turns=answers, include_drafts=True, include_play=True):
+        if isinstance(saved, play_journal.PlayChange):
+            if answers[saved.turn_id] != play_journal.answer(saved.after.address):
+                raise Conflict("Play field differs from the saved answer")
+            links[saved.turn_id] = play_journal.link(saved, undo)
+            continue
         if isinstance(saved, draft_journal.DraftChange):
             if answers[saved.turn_id] != draft_journal.answer(saved):
                 raise Conflict("Draft differs from the saved answer")
@@ -297,13 +308,17 @@ def undo(conn, world, turn, root, principal, key):
     if not row:
         raise Conflict("Missing document turn")
     conversation, = row
-    record = next(_records(conn, world, conversation, turns=[turn], include_drafts=True), None)
+    record = next(_records(conn, world, conversation, turns=[turn], include_drafts=True, include_play=True), None)
     if not record:
         raise Conflict("Missing document receipt")
     saved, prior, text = record
     capability = WRITE if saved.before is None else EDIT
     if key != uuid5(turn, f"undo:{capability}"):
         raise Conflict("Wrong document inverse")
+    if isinstance(saved, play_journal.PlayChange):
+        if text != play_journal.answer(saved.after.address):
+            raise Conflict("Missing Play field answer")
+        return play_journal.undo_edit(conn, saved, prior, principal, key)
     if isinstance(saved, draft_journal.DraftChange):
         if text != draft_journal.answer(saved):
             raise Conflict("Missing draft answer")

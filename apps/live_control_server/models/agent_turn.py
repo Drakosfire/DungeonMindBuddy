@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from application_state.agent_conversation.action_change import SavedDocument, SavedDraftEdit
+from application_state.agent_conversation.action_change import SavedDocument, SavedDraftEdit, SavedPlayEdit
 from application_state.agent_conversation.revision_commit import SavedPassageLink
 
 from application_state.agent_conversation.reviewed_action import ReviewedStepReference
@@ -1220,7 +1220,7 @@ class AgentNativeStatementTurnResponseV1(AgentTurnResponse):
 
 class AgentConversationHistoryTurn(BaseModel):
     saved_plan_reply: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
-    saved_document: SavedDocument | SavedDraftEdit | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_document: SavedDocument | SavedDraftEdit | SavedPlayEdit | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     model_config = ConfigDict(extra="forbid")
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
