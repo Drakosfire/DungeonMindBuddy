@@ -530,6 +530,10 @@ Lead with the selected domain or action and its probability. Expand alternatives
 and technical details on demand. Label routing separately from executed tools.
 Show the proposed and accepted text as checkpoints, preserving the original
 records. Missing provider data stays unavailable.
+For edit_document, show the proposed operation and the path from that request’s
+outline. Keep source selections separate. Show the benchmark revision and diff
+on the reply only when the save record belongs to the same turn. A model choice
+alone never establishes that the edit was applied.
 
 For private offline comparisons the embedded JSON or file input accepts
 `{"schema":"buddy_trace_collection_v1","builds":["New","Old"],"cases":[{"title":"A01","traces":[...]}]}`.

@@ -86,3 +86,17 @@ command as a new user request.
 After Action selects a Build or Adventure suggestion, the placement request uses every complete, admitted user and assistant pair in order. Preserve exact content, including corrections late in an exchange. An incomplete message cannot supply a missing speaker. The current instruction and original editor identity remain separate. History supplies references and grants no permission to save.
 
 New placement reservations retain history_format=complete_v2. The writer verifies the same admitted exchanges before using the target. Unmarked reservations reconstruct the original three-pair, 1,200-character projection for replay only. After writing a new reservation, recover forward with a reader that recognizes this format.
+
+### Opening a saved document change
+
+The saved-passage read accepts an edit_document turn using the same owner
+checks as a paragraph correction. The server verifies the committed journal
+entry and its immutable versions in a single read snapshot. Only unchanged
+saved bytes can receive a highlight. A nested Undo can restore those bytes.
+The browser must also match the document and committed digest. An undone
+edit or a stale document cannot redirect the reader to a nearby passage.
+
+An insertion points to the added blocks. A move can point to the relocated
+blocks when the preceding insertion and the result share a base and identical
+payload. Other edits show the affected line interval. A pure deletion with no
+surviving line has no highlight. The original document link remains available.

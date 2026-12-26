@@ -86,6 +86,10 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
       {documentLink && <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
         world, documentId: documentLink.document_id,
       })}>Open {documentLink.title} ↗</a>}
+      {documentLink && documentLink.change.before !== null && documentLink.turn_id === turn &&
+        <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
+          world, documentId: documentLink.document_id, savedPassage: turn,
+        })}>Show change ↗</a>}
       {passage && <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
         world, documentId: passage.document_id, savedPassage: passage.turn_id,
       })}>Open saved passage in {passage.title || "untitled page"} ↗</a>}
