@@ -144,9 +144,7 @@ def applicability(saved, attempt, spec, grant, pools):
             return {"status": "review", "labels": actor.conditions, "token": token}
         if token != attempt.label_review:
             raise Conflict("Recheck caster conditions.")
-    elif actor.conditions and not any(
-        spec.get(k) for k in ("removal", "temporary", "timed")
-    ):
+    elif actor.conditions:
         return {"status": "hold", "reason": "the caster’s unresolved conditions"}
     if grant.get("status") == "choice":
         return grant
@@ -177,7 +175,7 @@ def available(pair, sheet, query, context=None):
             cast=UUID(int=0),
         )
         try:
-            spec, _, grant = bind(pair, sheet, probe)
+            spec, source, grant = bind(pair, sheet, probe)
         except Conflict as exc:
             if not isinstance(
                 exc.__cause__, (KeyError, TypeError, ValueError, StopIteration)
@@ -203,7 +201,24 @@ def available(pair, sheet, query, context=None):
             pools = (
                 paid_slots.balances(conn, pin, spec["caps"]) if "caps" in spec else []
             )
+            if pools:
+                paid_slots.apply(saved, pin, probe, pools, grant)
             decision = applicability(saved, probe, spec, grant, pools)
+            if not decision and grant.get("turn_spends"):
+                try:
+                    quote = evaluate(
+                        saved,
+                        probe.model_copy(update={"sequential_srd": True}),
+                        (spec, source, grant),
+                    )
+                except Conflict:
+                    decision = {
+                        "status": "hold",
+                        "reason": "active effects and casting requirements",
+                    }
+                else:
+                    if quote.get("status") == "hold":
+                        decision = quote
             if decision:
                 row.update(state=decision["status"], reason=decision.get("reason"))
         rows.append(row)
