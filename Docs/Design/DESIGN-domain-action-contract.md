@@ -71,3 +71,17 @@ Keep historical rejected questions readable without synthesizing pending claims.
 After Action selects a Build or Adventure suggestion, the placement request uses every complete, admitted user and assistant pair in order. Preserve exact content, including corrections late in an exchange. An incomplete message cannot supply a missing speaker. The current instruction and original editor identity remain separate. History supplies references and grants no permission to save.
 
 New placement reservations retain history_format=complete_v2. The writer verifies the same admitted exchanges before using the target. Unmarked reservations reconstruct the original three-pair, 1,200-character projection for replay only. After writing a new reservation, recover forward with a reader that recognizes this format.
+
+### Build insertion context
+
+For a Build suggestion at the caret or page end, the captured draft gives
+the writer context. Only the original resolved location determines where
+the new passage can go. The writer returns just the insertion. The optional
+`insertion_context_format` value `page_v1` retains this distinction for
+reconstruction. Absent markers preserve the old ending or caret excerpt.
+The nearby caret text still locates the insertion. Adventure already carries
+the full draft alongside its insertion locator. Selection and paragraph
+operations keep their existing scope.
+
+Deploy compatible readers before creating marked reservations. Preserve
+those readers on rollback after a marked write.

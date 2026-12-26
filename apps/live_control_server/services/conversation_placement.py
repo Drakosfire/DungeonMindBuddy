@@ -119,6 +119,7 @@ async def prepare(adapter, driver, rules, proof, *, transport, api_key):
                 return
             bound = BuildReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
                 client_turn_id=client_id, baseline=adapter.request.conversation_baseline.model_dump(),
+                insertion_context_format="page_v1" if answers["target"] in ("page_end", "caret") else None,
                 editor=editor, title=basis.title[:512], history_format="complete_v2", dialogue=placement_history(dialogue), answers=answers,
                 arguments_sha256=argument_digest(placement, editor, answers))
             # Keep unusable placement out of writer authorization. Chat still proceeds.

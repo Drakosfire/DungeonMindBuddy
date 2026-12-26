@@ -967,7 +967,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "source", "split_source", "correct_source", "correct", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["page_end", "caret", "propose", "source", "split_source", "correct_source", "correct", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
 def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from hashlib import sha256
 
@@ -975,7 +975,9 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
     origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3,
                             expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
-        message_override=("Make that a warning instead." if mode in {"correct", "correct_source"} else
+        message_override=("Append a warning to the page." if mode == "page_end" else
+                          "Insert a warning at my cursor." if mode == "caret" else
+                          "Make that a warning instead." if mode in {"correct", "correct_source"} else
                           "Imagine trouble at the dock." if mode == "chat" else
                           "Read the full source about Éphanna and rewrite the selection." if mode in {"source", "split_source"} else
                           "Rewrite the selection."),
@@ -1207,13 +1209,17 @@ def _build_placement_reply(event, mode):
     key = event.pop("idempotency_key")
     if mode == "missing":
         return None
+    insertion = mode in {"page_end", "caret"}
     draft = "Alpha. Private other paragraph."
+    if insertion:
+        draft += " Water." * 200
     return BuildWriteCapability(conversation_id=target["conversation_id"], idempotency_key=key,
         expected_pointer_revision=target["pointer_revision"], draft_markdown=draft,
+        page_end_offer=dict(end=len(draft) + 2) if insertion else None,
         basis=dict(world_id="managed", document_id=target["document_id"], registry_revision=target["revision"],
             content_sha256=target["content_sha256"], visibility="player_safe" if mode == "visibility" else "internal",
             editor_sha256="b"*64, draft_sha256=sha256(draft.encode()).hexdigest(),
-            caret=1, selection=dict(end=7, text="Alpha."), draft_generation=1, selection_generation=3)
+            caret=1, selection=None if insertion else dict(end=7, text="Alpha."), draft_generation=1, selection_generation=3)
         ).model_dump(mode="json", by_alias=True)
 
 
@@ -1496,11 +1502,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 self.calls.append(req)
                 if "target" in body["questions"]:
                     state = body["state"]
-                    assert draft_requests and (state["selected_passage"] if build_placement else state["focus"]["text"]) == "Alpha."
+                    assert draft_requests
+                    if placement in {"page_end", "caret"}:
+                        assert "selected_passage" not in state
+                    else:
+                        assert (state["selected_passage"] if build_placement else state["focus"]["text"]) == "Alpha."
                     assert "Private other paragraph" not in str(body)
                     if placement == "fault":
                         return httpx2.Response(503, request=req)
-                    name, choice = "target", "unresolved" if placement == "unresolved" else "selection"
+                    name, choice = "target", placement if placement in {"page_end", "caret", "unresolved"} else "selection"
                 else:
                     if not wire.calls:
                         assert not draft_requests
@@ -2504,7 +2514,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         return
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
-    proposed = placement in {"propose", "selection", "retired", "source"}
+    proposed = placement in {"page_end", "caret", "propose", "selection", "retired", "source"}
     if evidence == "reservation" or (proposed and not build_placement):
         assert kinds.index("reply_context_ready") < kinds.index("result")
         assert "reply_text" not in kinds  # Proposed copy must be validated before display.
@@ -2668,7 +2678,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         prompt = json.loads(wire.calls[0].content)
         fallback = "requested page suggestion is unavailable" if build_placement else "No reviewable change was created"
         assert (fallback in prompt["instructions"]) == (not correction and placement not in {"chat", "split_source"} and not proposed)
-        assert "Private other paragraph" not in str(prompt)
+        if placement in {"page_end", "caret"}:
+            assert proof.insertion_context_format == "page_v1"
+            work = json.loads(prompt["input"][0]["content"])["build_suggestion"]
+            assert work["target"] == placement
+            assert work["page"] == proof.editor.draft_markdown
+            assert len(work["page"]) > 1200 and work["page"].startswith("Alpha.")
+        else:
+            assert "Private other paragraph" not in str(prompt)
         assert ("Alpha." in str(prompt)) == proposed
         # Move to Home before the next Send, including after a missing editor or a placement outage.
         before = len(draft_requests), len(decisions.calls)
