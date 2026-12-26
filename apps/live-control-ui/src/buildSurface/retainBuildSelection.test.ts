@@ -22,6 +22,12 @@ it.each([[5,5],[5,2]])('retains the native selection %i to %i before delayed sel
     document.getSelection()!.collapse(node,1);
     root.dispatchEvent(new FocusEvent('blur'));
     expect(editor.state.selection).toMatchObject({anchor:anchor+1,head:head+1});
+    node.nodeValue='Amber';
+    for(const end of [node,node.parentNode!]){
+      document.getSelection()!.collapse(end,end===node?5:1);
+      root.dispatchEvent(new FocusEvent('blur'));
+      expect(editor.state.selection).toMatchObject({anchor:anchor+1,head:head+1});
+    }
     node.nodeValue='Amber.';
     const child=document.createElement('div');
     child.setAttribute('contenteditable','false');
