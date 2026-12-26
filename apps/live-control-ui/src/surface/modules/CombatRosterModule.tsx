@@ -1,3 +1,4 @@
+import {useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
 import {castSummary,damageBreakdown} from '../../combat/castSummary';
 import {SavedAreaConsequence} from '../../combat/AreaConsequence';
 import {castOffers,castDecision} from '../../combat/combatApi';
@@ -689,6 +690,16 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
 
   useCombatAutosave(visibleDraft, dirty && !!validDraft && !operationsBlocked
     && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter);
+
+  useCombatNoteRefresh(scope?.runScope ? null : visibleRecord,
+    dirty || operationsBlocked || !!availableRecovery || !!pendingSave.current || !!error || worldListLoading,
+    saved=>{
+      if(isManualCombatRecord(saved) || pendingSave.current || resourceLock.current===worldRequestGeneration.current ||
+         recordRef.current!==visibleRecord || draftRef.current!==visibleDraft)return;
+      recordRef.current=saved;draftRef.current=cloneDraft(saved.draft);
+      setRecord(saved);setDraft(draftRef.current);setDefeatUndo(null);
+      setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));
+    },setRecoveryMessage);
 
   async function reloadEncounter() {
     if (!worldId || !visibleRecord) return;

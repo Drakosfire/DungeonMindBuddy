@@ -1,3 +1,4 @@
+import {useCombatNoteRefresh} from './useCombatNoteRefresh';
 import {SavedEffectHistory} from './SavedEffectHistory';
 import {guardLinks,useEffectControls} from './useEffectControls';
 import {createPortal} from "react-dom";
@@ -111,6 +112,13 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
     finally{if(alive.current){setBackground(false);setSaving(false);}}
   }
   useCombatAutosave(draft, dirty && !blocked && !saving && !state.current.pending && !error, () => save(true));
+
+  useCombatNoteRefresh(scope ? null : base, blocked || dirty || saving || !!state.current.pending || !!error, current=>{
+    if(!alive.current || !isManualCombatRecord(current) || state.current.pending ||
+       state.current.base!==base || state.current.draft!==draft)return;
+    state.current={base:current,draft:copy(current.draft),pending:null};
+    setBase(current);setDraft(state.current.draft);onSaved(current);
+  },setMessage);
 
   function recover() {
     if(!recovery)return;
