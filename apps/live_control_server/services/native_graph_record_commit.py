@@ -45,13 +45,15 @@ from . import native_graph_record_prepare as preparation
 from . import native_graph_record_recovery as recovery
 
 
-def try_prepare_change(
+def prepare_change(
     request, bound, principal, store, dispatch, *, receipt_only=False
 ):
-    """None means use the snapshot route. Read errors never permit fallback."""
+    """Prepare a new Graph review against the record authority."""
     repo = graph.native.read_repository()
     if not isinstance(repo, graph.native.GraphReadRepository):
-        return None
+        raise graph.NativeGraphExplorerError(
+            "native_preparation_unavailable", "Graph record storage is unavailable.", 503,
+        )
     space = bound["native_world_id"]
 
     def authorize(connection, selected, revision):
@@ -66,7 +68,9 @@ def try_prepare_change(
             authorize=authorize,
         )
         if head is None:
-            return None
+            raise graph.NativeGraphExplorerError(
+                "native_preparation_unavailable", "Graph record storage is unavailable.", 503,
+            )
         if head.space_id != space:
             raise ValueError("storage selector returned a different World")
         response = preparation.prepare_record_change(

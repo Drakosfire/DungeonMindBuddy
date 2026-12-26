@@ -590,9 +590,7 @@ def _publish_custom_connection(x):
         "target_id": ids["tower"],
         "predicate": "works_at",
     }
-    prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
-    assert prepared.status_code == 200, prepared.text
-    assert prepared.json()["status"] == "prepared"
+    _seed_snapshot_review(x, x.lane.repo, request, committed=True)
     body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
     committed = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
     assert committed.status_code == 200, committed.text
@@ -996,7 +994,68 @@ def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
     )
 
 
-def test_converted_graph_recovery_uses_read_only_postgres(explorer, native_core_dsn, monkeypatch):
+def test_unconverted_graph_owns_no_runtime_writer(explorer):
+    graph = _read(explorer).json()["graph"]
+    before = _snapshot(explorer.lane.repo)
+    operation_id = str(uuid4())
+    result = explorer.client.post("/api/live/native-graph-explorer/prepare", json={
+        **explorer.bound, "expected_revision_id": graph["revision_id"],
+        "operation_id": operation_id, "kind": "create_object",
+        "name": "Unpublished Person", "object_kind": "person",
+    })
+    assert result.status_code == 503
+    assert result.json()["detail"]["code"] == "native_preparation_unavailable"
+    assert _snapshot(explorer.lane.repo) == before
+    assert (explorer.principal.subject, explorer.bound["managed_world_id"], operation_id) not in (
+        InMemoryExplorerStore.rows
+    )
+
+
+def _seed_snapshot_review(explorer, repo, request, *, committed):
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+
+    request_type = {
+        "create_object": service.NativeGraphExplorerCreateRequest,
+        "connect": service.NativeGraphExplorerConnectRequest,
+        "create_and_connect": service.NativeGraphExplorerCreateAndConnectRequest,
+    }[request["kind"]]
+    payload = service._normalize_request(request_type.model_validate(request))
+    operation_id = payload["operation_id"]
+    space = payload["native_world_id"]
+    principal, bound = explorer.principal, explorer.bound
+    prior = payload["expected_revision_id"]
+    now = service._now()
+    domain, profile = service.native.descriptors(repo, space, prior)
+    source_id = service._source_admission_id(operation_id, principal.subject, bound)
+    source = publish_native_text_source_evidence(
+        repository=repo, domain_contract=domain, semantic_profile=profile,
+        request=service._source_request(payload, source_id, created_at=now),
+    )
+    context, access = service.native.access_context(repo, space)
+    receipt = service._source_matches(repo, bound, payload, principal.subject, access, source)
+    runtime = transport.runtime(
+        repo, domain, profile, now=now, operation_id=service._publication_id(operation_id, principal.subject, bound),
+    )
+    plan = runtime.prepare_change(service._intent(
+        payload, receipt["evidence_ref_id"], space, profile, principal_subject=principal.subject,
+        audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    ))
+    transport.verify_prepared_parent(plan, context)
+    store = InMemoryExplorerStore(principal.subject, payload["managed_world_id"])
+    with store.atomic():
+        service._reserve_operation(store, payload, service.canonical_json(payload), bound, None)
+        store.mark_prepared(
+            operation_id, source_admission_id=source_id, source_receipt_json=service.canonical_json(receipt),
+            parent_revision_id=plan.expected_parent_revision_id,
+            prepared_json=transport.canonical(transport.encode_prepared(plan)).decode(), updated_at=now,
+        )
+    if committed:
+        assert runtime.commit_prepared_change(plan, confirmed_by=principal.subject).verification.exact_child_read_back
+
+
+@pytest.mark.parametrize("committed", [True, False])
+def test_converted_graph_recovery_uses_read_only_postgres(explorer, native_core_dsn, monkeypatch, committed):
     from dungeonmind.application.vnext import initialize_empty_knowledge_space
     from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
     from tests.test_record_statement_write import convert_lane
@@ -1020,11 +1079,13 @@ def test_converted_graph_recovery_uses_read_only_postgres(explorer, native_core_
         "name": "Synthetic Person", "object_kind": "person",
     }
     prefix = "/api/live/native-graph-explorer"
-    prepared = x.client.post(prefix + "/prepare", json=request)
-    assert prepared.status_code == 200 and prepared.json()["status"] == "prepared", prepared.text
+    _seed_snapshot_review(x, repo, request, committed=committed)
     body = {"managed_world_id": "managed", "operation_id": operation_id}
-    committed = x.client.post(prefix + "/confirm", json=body)
-    assert committed.status_code == 200 and committed.json()["status"] == "committed", committed.text
+    expected = None
+    if committed:
+        result = x.client.post(prefix + "/operations/read", json=body)
+        assert result.status_code == 200 and result.json()["status"] == "committed", result.text
+        expected = result.json()["created_node_id"]
 
     head = repo.get_head(space)
     convert_lane(repo.record_database, space, head.head_revision_id)
@@ -1038,9 +1099,14 @@ def test_converted_graph_recovery_uses_read_only_postgres(explorer, native_core_
     monkeypatch.setattr(service.native, "repository", no_writer)
     row = InMemoryExplorerStore.rows[(x.principal.subject, "managed", operation_id)]
     row.update(status="unknown", committed_json=None, committed_sha256=None)
-    recovered = x.client.post(prefix + "/operations/read", json=body)
-    assert recovered.status_code == 200 and recovered.json()["status"] == "committed", recovered.text
-    assert recovered.json()["created_node_id"] == committed.json()["created_node_id"]
+    recovered = x.client.post(prefix + "/confirm", json=body)
+    assert recovered.status_code == 200, recovered.text
+    if committed:
+        assert recovered.json()["status"] == "committed"
+        assert recovered.json()["created_node_id"] == expected
+    else:
+        assert recovered.json()["status"] == "rejected"
+        assert recovered.json()["code"] == "stale_revision"
     assert repo.get_head(space) == head
 
 
@@ -1061,8 +1127,7 @@ def test_mutated_native_aggregate_never_becomes_committed_on_recovery(
         "name": "Aggregate integrity",
         "object_kind": "person",
     }
-    prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
-    assert prepared.status_code == 200 and prepared.json()["status"] == "prepared"
+    _seed_snapshot_review(x, x.lane.repo, request, committed=True)
     body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
     committed = x.client.post(
         "/api/live/native-graph-explorer/confirm", json=body, headers=headers
@@ -1421,16 +1486,11 @@ def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):
 
 def test_compact_graph_retains_exact_projection(explorer, monkeypatch):
     ids = _seed_objects(explorer)
-    prepared = _prepare(
-        explorer, "connect", source_id=ids["alice"], target_id=ids["tower"],
-        predicate="located_in",
-    )
-    assert prepared.status_code == 200, prepared.text
-    confirmed = explorer.client.post(
-        "/api/live/native-graph-explorer/confirm",
-        json={"managed_world_id": "managed", "operation_id": prepared.json()["operation_id"]},
-    )
-    assert confirmed.status_code == 200, confirmed.text
+    _seed_snapshot_review(explorer, explorer.lane.repo, {
+        **explorer.bound,
+        "expected_revision_id": _read(explorer).json()["graph"]["revision_id"], "operation_id": str(uuid4()),
+        "kind": "connect", "source_id": ids["alice"], "target_id": ids["tower"], "predicate": "located_in",
+    }, committed=True)
     full = _read(explorer)
     indexed = service._graph_envelope(explorer.bound, explorer.principal)
     compact = explorer.client.post(
