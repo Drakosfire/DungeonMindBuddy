@@ -593,10 +593,17 @@ class TurnContextTraceStore:
                     "WHERE turn_id=%s ORDER BY attempt",
                     (turn_id,),
                 ).fetchall()
+            active, conversation, active_receipt, attempt, status, user, assistant, opening = turn
+            # Read the same verified journal as history. Never persist a receipt in the
+            # captured payload or attach a later successful save to an earlier attempt.
+            document = None
+            if include_exchange and rows and status == "completed":
+                from .document_journal import read_receipts
+
+                document = read_receipts(conn, world_id, conversation, {turn_id: assistant}).get(turn_id)
         with storage_phase("context_trace_decode"):
             traces = [_load_trace(row[0]) for row in rows]
         with storage_phase("context_trace_replay_projection"):
-            active, conversation, active_receipt, attempt, status, user, assistant, opening = turn
             for index, (trace, row) in enumerate(zip(traces, rows, strict=True)):
                 # A receipt-only recovery owns a new attempt, never the original prompt.
                 transferred = opening is not None and opening["attempt"] == trace.attempt
@@ -632,7 +639,10 @@ class TurnContextTraceStore:
                 # An earlier interrupted attempt must not inherit a later retry's reply.
                 answered = trace.attempt == attempt and status == trace.terminal_status == "completed"
                 traces[index] = trace.model_copy(update={
-                    "exchange": TraceExchange(user_text=user, assistant_text=assistant if answered else None)
+                    "exchange": TraceExchange(
+                        user_text=user, assistant_text=assistant if answered else None,
+                        saved_document=document if answered else None,
+                    )
                     if include_exchange else None,
                     "writer_evidence_sequences": _writer_evidence_sequences(trace, execution, next_start),
                     "decision_actions": trace_decision_actions(execution, start=trace.execution_start_sequence, stop=next_start) or None,
