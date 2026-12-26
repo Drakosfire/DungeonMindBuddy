@@ -1,4 +1,5 @@
 """Reviewed adventure Events backed by immutable Build PDF evidence."""
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -23,6 +24,7 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     decode_publication_intent,
     sign_publication_intent,
 )
+from apps.live_control_server.services import record_pdf_evidence as records
 from apps.live_control_server.services.native_pdf_evidence import register_pdf_regions
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_source_identity
 from apps.live_control_server.services.world_container_registry import get_world_container
@@ -87,6 +89,23 @@ def _intent(space_id, draft, evidence_id, *, audience_schema):
     ))
 
 
+def _check_binding(world_id, identity, authorize_write):
+    def check():
+        authorize_write()
+        if resolve_managed_source_identity(world_id) != identity:
+            raise ApplicationStateConflictError("The World binding changed during PDF review.")
+    return check
+
+
+def _require_region(repo, space, draft, evidence_id):
+    evidence = bind_native_pdf_evidence(
+        draft.region, authorized_space_id=space, audience=frozenset(),
+        declared_labels=frozenset(), load=repo.get_native_pdf_source,
+    )
+    if evidence is None or evidence.evidence_ref_id != evidence_id:
+        raise ApplicationStateConflictError("The reviewed PDF region is unavailable.")
+
+
 def prepare(world_id, draft, principal, *, authorize_write):
     if not draft.name.strip() or not draft.description.strip():
         raise ApplicationStateConflictError("Provide the Event name and reviewed text.")
@@ -96,25 +115,37 @@ def prepare(world_id, draft, principal, *, authorize_write):
     space = identity.native_world_id
     repo = native.repository()
     publication_id = _publication_id(draft)
-    if get_prospective_publication(space, publication_id, repository=repo) is not None:
+    check = _check_binding(world_id, identity, authorize_write)
+    head = records.current(repo, space, check)
+    prior = (records.existing(repo, head, publication_id, "event", check) if head is not None
+             else get_prospective_publication(space, publication_id, repository=repo))
+    if prior is not None:
         raise ApplicationStateConflictError("This Event operation is already published. Retry its confirmation.")
     now = datetime.now(UTC)
-    context, access = native.access_context(repo, space)
-    authorize_write()
-    context, _, evidence_ids, _ = register_pdf_regions(
-        repo, space, (draft.region,), context, access, now, authorize_write=authorize_write,
-    )
-    if resolve_managed_source_identity(world_id) != identity:
-        raise ApplicationStateConflictError("The World binding changed during review.")
-    domain, profile = native.descriptors(repo, space, context["revision_id"])
-    prepared = transport.runtime(
-        repo, domain, profile, now=now, operation_id=publication_id,
-    ).prepare_change(_intent(
-        space, draft, evidence_ids[0],
-        audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
-    ))
-    transport.verify_prepared_parent(prepared, context)
-    encoded = transport.encode_prepared(prepared)
+    if head is not None:
+        if get_world_container(world_id).native_graph_binding.status != "active":
+            raise ApplicationStateConflictError("Finish opening the World before PDF review.")
+        head, evidence_ids, regions = records.register(repo, bound, head, (draft.region,), now, check)
+        change = _intent(space, draft, evidence_ids[0],
+                         audience_schema=head.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
+        encoded = records.prepare(repo, head, regions, change, publication_id, now, check)
+    else:
+        context, access = native.access_context(repo, space)
+        authorize_write()
+        context, _, evidence_ids, _ = register_pdf_regions(
+            repo, space, (draft.region,), context, access, now, authorize_write=authorize_write,
+        )
+        if resolve_managed_source_identity(world_id) != identity:
+            raise ApplicationStateConflictError("The World binding changed during review.")
+        domain, profile = native.descriptors(repo, space, context["revision_id"])
+        prepared = transport.runtime(
+            repo, domain, profile, now=now, operation_id=publication_id,
+        ).prepare_change(_intent(
+            space, draft, evidence_ids[0],
+            audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        ))
+        transport.verify_prepared_parent(prepared, context)
+        encoded = transport.encode_prepared(prepared)
     envelope = {
         "purpose": PRODUCER,
         "binding": bound,
@@ -143,7 +174,13 @@ def confirm(world_id, request, principal, *, authorize_write):
     space = bound["native_world_id"]
     repo = native.repository()
     publication_id = _publication_id(draft)
-    prepared = transport.decode_prepared(request.prepared)
+    record = "review" in request.prepared
+    if record:
+        prepared = records.codec.restore_pdf_review(request.prepared["review"])
+        audience = request.prepared["audience"]
+    else:
+        prepared = transport.decode_prepared(request.prepared)
+        audience = request.prepared["schema"] == transport.AUDIENCE_CODEC
     evidence_id = envelope["evidence_id"]
     if (
         prepared.space_id != space
@@ -152,12 +189,44 @@ def confirm(world_id, request, principal, *, authorize_write):
         or prepared.dungeonmind_publication_id != publication_id
         or prepared.prepared_operations != _intent(
             space, draft, evidence_id,
-            audience_schema=request.prepared["schema"] == transport.AUDIENCE_CODEC,
+            audience_schema=audience,
         ).operations
     ):
         raise ApplicationStateConflictError("The prepared change differs from the reviewed Event.")
-    prior = get_prospective_publication(space, publication_id, repository=repo)
-    if prior is None:
+    check = _check_binding(world_id, identity, authorize_write)
+    head = records.current(repo, space, check)
+    if record:
+        if head is None:
+            raise ApplicationStateConflictError("Storage changed during Event review.")
+
+        @contextmanager
+        def first_commit():
+            decode_publication_intent(request.token)
+            with records.guard(bound, check):
+                yield
+
+        verified, replayed = records.commit(
+            repo, prepared, (draft.region,), check, first_commit, principal.subject, client_id="event",
+        )
+        if len(verified.object_results) != 1 or verified.object_results[0].client_op_id != "event":
+            raise ApplicationStateIntegrityError("Unexpected Event publication result.")
+        native.binding(world_id)
+        _require_region(repo, space, draft, evidence_id)
+        check()
+        return {
+            "node_id": verified.object_results[0].durable_object_id,
+            "publication_id": publication_id,
+            "published_revision_id": verified.child_revision_id,
+            "evidence_ref_id": evidence_id,
+            "replayed": replayed,
+        }
+    prior = (records.existing(repo, head, publication_id, "event", check) if head is not None
+             else get_prospective_publication(space, publication_id, repository=repo))
+    if prior is not None:
+        _require_region(repo, space, draft, evidence_id)
+    else:
+        if head is not None:
+            raise ApplicationStateConflictError("Refresh the Event review after storage conversion.")
         decode_publication_intent(request.token)
         context, access = native.access_context(repo, space)
         transport.verify_prepared_parent(prepared, context)
@@ -194,6 +263,8 @@ def confirm(world_id, request, principal, *, authorize_write):
     entities = [entry for entry in result.results if entry.result_kind == "entity"]
     if len(entities) != 1 or entities[0].client_op_id != "event":
         raise ApplicationStateIntegrityError("The reviewed Event publication returned an unexpected result.")
+    _require_region(repo, space, draft, evidence_id)
+    check()
     return {
         "node_id": entities[0].durable_id,
         "publication_id": publication_id,

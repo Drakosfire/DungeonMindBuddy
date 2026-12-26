@@ -47,6 +47,7 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
         "tests/test_plan_jev_harness.py::test_world_finds_saved_page_without_open_document",
         "tests/test_saved_turn_recovery.py",
         "tests/application_state/test_world_discussion_retry.py",
+        "tests/application_state/test_index_world_reader.py",
         "tests/application_state/test_world_reference_identity.py",
         "tests/test_conversation_opening.py::test_shared_dispatch_guard_detects_bypass",
     } <= set(catalog["query-and-answer"]["argv"])

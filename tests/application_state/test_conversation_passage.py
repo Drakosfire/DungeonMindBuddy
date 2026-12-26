@@ -34,6 +34,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "sessions")
     monkeypatch.setattr(agent, "get_world_container", lambda key: SimpleNamespace(world_id=key, name="Test World"))
     monkeypatch.setenv("DUNGEONMIND_HERMES_GRAPH_MODEL", "gpt-6-luna")
+    real_resolver = agent._work_resolver
     for name in ("_work_resolver", "_historical_work_resolver", "_graph_resolver"):
         monkeypatch.setattr(agent, name, lambda *a, **kw: pytest.fail("Unexpected workspace read"))
 
@@ -75,6 +76,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                     vote = "make" if getattr(scenario, "vote", None) == "write_document" else "change"
                 elif name == "requested_work":
                     vote = getattr(scenario, "vote", "preview_revise_passage" if scenario.preview else "revise_passage")
+                elif name == "requested_result":
+                    vote = "use_action"
                 elif name == "source_scope":
                     vote = "exclude"
                 elif name == "operation":
@@ -201,6 +204,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                 app.state.agent_turn_runtime = original
 
         scenario.post, scenario.read, scenario.undo, scenario.discuss = post, read, undo, discuss
+        scenario.stream = app, headers, real_resolver
         yield scenario
         assert read(unrelated).markdown == "Keep the lantern lit."
 
@@ -950,7 +954,7 @@ def test_resume_restored_document(chat, mode):
 
 
 @pytest.mark.parametrize("mode", ["created", "edited", "discussion", "other", "named", "stale",
-                                  "wrong_actor", "later_save", "reversed", "known", "unknown", "archived"])
+                                  "wrong_actor", "later_save", "reversed", "known", "unknown", "nested", "archived"])
 def test_chat_undo_target(chat, mode, monkeypatch):
     from application_state.agent_conversation import document_destination
     monkeypatch.setattr(document_destination, "WORLD_HISTORY_LIMIT", 1)
@@ -960,14 +964,17 @@ def test_chat_undo_target(chat, mode, monkeypatch):
     from application_state.unit_of_work import unit_of_work
 
     chat.vote = "write_document"
-    chat.creation = dict(mode="compose", title="Sundial", kind="lore", session=None, session_literal=None, background_campaigns=[], campaign=None, markdown=OLD)
-    first = chat.post("workspace", "Create Sundial. " + OLD)
+    created_title = "Mirathorn Prep" if mode == "nested" else "Sundial"
+    chat.creation = dict(mode="compose", title=created_title, kind="lore", session=None, session_literal=None, background_campaigns=[], campaign=None, markdown=OLD)
+    first = chat.post("workspace", f"Create {created_title}. " + OLD)
     latest = first
-    if mode != "created":
+    if mode not in ("created", "nested"):
         chat.vote = "edit_document"
         chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="dusk", replacement="dawn")
         latest = chat.post("plan", "Replace dusk with dawn in Mirathorn.", previous=first)
     saved = latest
+    if mode == "nested":
+        latest = chat.discuss(saved, "How would the mood change in Mirathorn Prep?")
     if mode in ("discussion", "other", "stale"):
         latest = chat.discuss(saved, "Why Maelthor?" if mode == "other" else "How would the mood change?")
     if mode == "archived":
@@ -987,7 +994,7 @@ def test_chat_undo_target(chat, mode, monkeypatch):
         target = "named" if title else "previous"
         turn = SimpleNamespace(world_id=WORLD, conversation_id=UUID(first["conversation_id"]),
                                sequence=sequence + 1, user_text=f"Undo {title}." if title else "Undo that.")
-        if mode in ("created", "edited", "discussion", "known"):
+        if mode in ("created", "edited", "discussion", "known", "nested"):
             change = resolve_undo(conn, turn, actor, observed, target=target, title=title)
             assert change.turn_id == UUID(saved["turn_id"])
             assert str(change.after.document_id) == saved["saved_document"]["document_id"]
@@ -2110,3 +2117,188 @@ def test_passage_title_then_excerpt_preview(chat):
     assert chat.read().markdown == OTHER + "\n\n" + NEW
     chat.undo(applied)
     assert chat.read().markdown == original
+
+
+def test_chat_undo_after_nested_title_edit_and_discussion(chat):
+    neighbor = chat.read()
+    title = "Mirathorn Prep"
+    chat.vote = "write_document"
+    chat.creation = dict(mode="compose", title=title, kind="lore", session=None, session_literal=None,
+                         background_campaigns=[], campaign=None, markdown=OLD)
+    created = chat.post("workspace", f"Create {title}. " + OLD)
+    document = created["saved_document"]["document_id"]
+    discussed = chat.discuss(created, f"How could we build tension in {title}?")
+    chat.vote = "edit_document"
+    chat.edit = dict(target="previous", title=title, operation="replace", original="dusk", replacement="dawn")
+    changed = chat.post("build", "Change dusk to dawn in that page.", previous=discussed)
+    assert changed["saved_document"]["document_id"] == document
+    assert chat.read(document).markdown == NEW and chat.read() == neighbor
+    discussed = chat.discuss(changed, f"What would happen next in {title}?")
+    chat.vote = "undo_document"
+    chat.reversal = dict(target="previous", title=None)
+    undone = chat.post("play", "Undo that edit.", previous=discussed)
+    assert undone["document_reversal"]["original"] == changed["turn_id"]
+    assert chat.post(repeat=True)["document_reversal"] == undone["document_reversal"]
+    assert chat.read(document).markdown == OLD and chat.read() == neighbor
+    history = library.read_active_messages(WORLD)["messages"]
+    assert history[-1]["turn_id"] == undone["turn_id"]
+    saved = next(row["saved_document"] for row in history if row["turn_id"] == changed["turn_id"])
+    assert saved["change"]["undo"] == undone["document_reversal"]["inverse"]
+    assert not history[0]["saved_document"]["change"].get("undo")
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+@pytest.mark.parametrize("message,operation", [
+    ("Add an encounter at the end of Encounters in Mirathorn.", "section_end"),
+    ("In Mirathorn, put another scene last under Encounters.", "section_end"),
+    ("Insert a scene at the start of Encounters in Mirathorn.", "section_start"),
+])
+def test_section_boundary_edit(chat, message, operation, tmp_path):
+    from tests.page_fixtures import page_text
+    first = "### First\n\nFog.\n\n"
+    prefix = "# Night\n\n## Encounters\n\n"
+    suffix = "## Notes\n\nKeep."
+    source = prefix + first + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation=operation, section_id="section2",
+                     first_id=None, last_id=None, replacement="### Storm\n\nThunder.")
+    saved = chat.post("workspace", message)
+    assert chat.input["document"]["sections"]["section2"] == ["Night", "Encounters"]
+    assert saved.get("saved_document"), saved["assistant_text"]
+    storm = chat.edit["replacement"] + "\n\n"
+    assert page_text(tmp_path, chat.doc) == prefix + (first + storm if operation == "section_end" else storm + first) + suffix
+    assert chat.post(repeat=True)["turn_id"] == saved["turn_id"]
+    chat.undo(saved)
+    assert page_text(tmp_path, chat.doc) == source
+
+
+def test_section_boundary_followup(chat):
+    source = "## Encounters\n\nFog.\n\n## Notes\n\nKeep."
+    chat.save(source)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="replace", original="Fog", replacement="Rain",
+                     section_id=None)
+    prior = chat.post("workspace", "Replace Fog with Rain in Mirathorn.")
+    assert prior["saved_document"]
+    chat.edit = dict(target="previous", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement="Storm.")
+    result = chat.post("plan", "On that same page, add a storm at the end of Encounters.", previous=prior)
+    assert result.get("saved_document"), result["assistant_text"]
+    assert chat.read().markdown == source.replace("Fog.", "Rain.\n\nStorm.")
+    chat.undo(result)
+    assert chat.read().markdown == source.replace("Fog.", "Rain.")
+
+
+@pytest.mark.parametrize("chat", ["plain"], indirect=True)
+@pytest.mark.parametrize("instruction", ["Move that above the first encounter.", "Put what you just added before Fog."])
+@pytest.mark.parametrize("final", [False, True])
+def test_move_previous_before(chat, instruction, tmp_path, final):
+    from tests.page_fixtures import page_text
+
+    prefix, first, suffix = "## Encounters\n\n", "### Fog\n\nMist.\n\n", "## Notes\n\nKeep."
+    if final:
+        first, suffix = first.rstrip(), ""
+    source = prefix + first + suffix
+    chat.save(source)
+    chat.vote = "edit_document"
+    storm = "### Storm\n\nÉlan’s thunder. 🐦"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement=storm)
+    saved = chat.post("workspace", "In Mirathorn add a storm at the end of Encounters.")
+    assert saved["saved_document"]
+    added = storm + "\n\n"
+    inserted = source + "\n\n" + storm if final else prefix + first + added + suffix
+    assert page_text(tmp_path, chat.doc) == inserted
+    chat.edit.update(operation="move_previous_before", target="previous", section_id="section2", replacement="")
+    moved = chat.post("plan", instruction, previous=saved)
+    assert chat.input["document"]["previous_insertion"] == (storm if final else added)
+    assert moved.get("saved_document"), moved["assistant_text"]
+    assert chat.post(repeat=True)["turn_id"] == moved["turn_id"]
+    assert page_text(tmp_path, chat.doc) == prefix + added + first + suffix
+    chat.undo(moved)
+    assert page_text(tmp_path, chat.doc) == inserted
+    chat.undo(saved)
+    assert page_text(tmp_path, chat.doc) == source
+
+
+@pytest.mark.parametrize("mode", ["selection", "missing", "stale", "unknown_title", "clarify"])
+def test_selected_build_source(chat, mode, tmp_path, monkeypatch):
+    from hashlib import sha256
+    from tests.test_plan_jev_harness import _build_placement_reply
+    from tests.page_fixtures import page_text
+
+    app, headers, resolver = chat.stream
+    monkeypatch.setattr(agent, "_work_resolver", resolver)
+    source = "Alpha. Private other paragraph."
+    page = create_page_fixture(tmp_path, world_id=WORLD, campaign_id=WORLD, title="Source",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
+        require_processing_intent=True, authority_state="draft", visibility_state="internal")
+    saved = save_page(tmp_path, page.document_id, source)
+    if mode == "stale":
+        save_page(tmp_path, page.document_id, "Changed.")
+    target = "## Encounters\n\nFog.\n\n## Notes\n\nKeep."
+    chat.save(target)
+    chat.vote = "edit_document"
+    chat.edit = dict(target="named", title="Mirathorn", operation="section_end", section_id="section1",
+                     first_id=None, last_id=None, replacement="Alpha appears.")
+    key = str(uuid4())
+    payload = dict(schema="dmb_agent_turn_request_v1", client_thread_id=key, turn_id=key,
+        message="Use this as inspiration and add an encounter at the end of Encounters in Mirathorn.",
+        surface=dict(surface_id="build", instance_id="example"), owner_scope=dict(kind="world", world_id=WORLD),
+        origin_work=dict(text_selection=True, work=dict(kind="build", object_id=page.document_id,
+            expected_revision=saved.revision, expected_content_sha256=sha256(source.encode()).hexdigest())),
+        primary_work=None, working_text=None, client_work_state="none",
+        conversation_baseline=dict(expected_active_conversation_id=None, expected_pointer_revision=0, observed_reply_id=None),
+        graph_selection=None, graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
+                                                focus=dict(kind="none", campaign_id=None, session_id=None)))
+    if mode == "unknown_title":
+        payload["message"] = "Use this selection to add another encounter to my prep."
+    if mode == "clarify":
+        chat.edit.update(operation="clarify", section_id=None, replacement="")
+    events = []
+    outcomes = []
+
+    async def channel(scope, receive, send):
+        async def forward(message):
+            await send(message)
+            data = message.get("body", b"")
+            if not data.startswith(b"data: "):
+                return
+            row = json.loads(data[6:])
+            if row["kind"] == "result":
+                outcomes.append(row["response"]["saved_turn"])
+            events.append(row if row["kind"] == "error" else row["kind"])
+            if row.pop("kind") != "draft_requested":
+                return
+            assert row.pop("world_id") == WORLD
+            row.pop("schema")
+            row.update(draft=None, build=_build_placement_reply(row, mode))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=headers["Origin"],
+                                         headers=headers) as client:
+                result = await client.post(f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply", json=row)
+                assert result.status_code == 204, result.text
+        await app(scope, receive, forward)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=channel), base_url=headers["Origin"],
+                                     headers=headers) as client:
+            response = await client.post("/api/live/agent/turn", json=payload, headers={"Prefer":"return=saved-turn",
+                "Accept":"text/event-stream", "X-Buddy-Draft-Stream":"1", "X-Buddy-Reply-Stream":"1",
+                "X-Buddy-Retrieval-Stream":"1"})
+            assert response.status_code == 200, response.text[:300]
+    asyncio.run(run())
+    assert events[-1] == "result", (events, chat.calls)
+    assert events.count("draft_requested") == int(mode not in ("stale", "unknown_title"))
+    assert page_text(tmp_path, page.document_id) == ("Changed." if mode == "stale" else source)
+    if mode in ("clarify", "unknown_title"):
+        assert outcomes[0]["assistant_text"].startswith("Select the passage again")
+        assert not outcomes[0].get("user_question")
+        assert not outcomes[0].get("saved_document")
+    if mode == "selection":
+        assert chat.input["selected_source"] == "Alpha."
+        assert "Private other paragraph" not in str(chat.input)
+        assert chat.read().markdown == target.replace("Fog.", "Fog.\n\nAlpha appears.")
+    else:
+        assert (("writer",) in chat.calls) == (mode == "clarify")
+        assert chat.read().markdown == target

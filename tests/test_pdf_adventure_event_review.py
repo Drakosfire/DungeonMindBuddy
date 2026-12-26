@@ -30,10 +30,14 @@ from tests.test_source_statements import (
 )
 
 
-@pytest.mark.parametrize("reserved", [False, True])
+@pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records"])
 def test_pdf_event_preserves_review_and_reopens_citation(
-    native_core_dsn, application_state_dsn, tmp_path, monkeypatch, reserved,
+    native_core_dsn, application_state_dsn, tmp_path, monkeypatch, lane,
 ):
+    from dungeonmind.application.vnext.materialization import NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA
+
+    reserved = lane == "reserved"
+    record = lane in {"records", "audience-records"}
     token = token_urlsafe(32)
     for key, value in {
         WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: native_core_dsn,
@@ -54,6 +58,7 @@ def test_pdf_event_preserves_review_and_reopens_citation(
             repository=repo, space_id=space, initialization_id="pdf-event-fixture",
             created_at=NOW, domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
+            graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA if lane == "audience-records" else NATIVE_VNEXT_GRAPH_SCHEMA,
         )
         binding = NativeGraphBindingRecord(
             native_world_id=space, status="active", binding_version=1,
@@ -87,6 +92,11 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         draft = {"operation_id": str(uuid4()), "region": region,
                  "name": "Alarm", "description": "The bell calls the villagers."}
         assert client.post(events + "/prepare", json=draft).status_code == 401
+        if record:
+            from tests.test_record_statement_write import convert_lane
+            convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
+            monkeypatch.setattr(native, "access_context", lambda *_: pytest.fail("whole graph access"))
+            monkeypatch.setattr(native._GraphRepository, "get_revision", lambda *_: pytest.fail("snapshot load"))
         before = repo.get_head(space)
         with monkeypatch.context() as without_signing:
             without_signing.delenv("DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY")
@@ -96,7 +106,30 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         assert repo.get_head(space) == before
         wrong = draft | {"region": region | {"content_sha256": "0" * 64}}
         assert client.post(events + "/prepare", json=wrong, headers=auth).status_code == 409
-        for boundary in ("source", "parent"):
+        if record:
+            from dungeonmind.infrastructure.postgres import record_pdf_region
+            with monkeypatch.context() as change:
+                original_bind = record_pdf_region._bind
+                original_authorize = pdf_adventure_events.require_build_pdf_access
+                revoked = False
+
+                def revoke_after_bind(*args):
+                    nonlocal revoked
+                    result = original_bind(*args)
+                    revoked = True
+                    return result
+
+                def authorize_record(request, world_id):
+                    if revoked:
+                        raise pdf_adventure_events.HTTPException(403)
+                    return original_authorize(request, world_id)
+
+                change.setattr(record_pdf_region, "_bind", revoke_after_bind)
+                change.setattr(pdf_adventure_events, "require_build_pdf_access", authorize_record)
+                denied = client.post(events + "/prepare", json=draft, headers=auth)
+                assert denied.status_code == 403, denied.text
+                assert repo.get_head(space) == before
+        for boundary in (() if record else ("source", "parent")):
             with monkeypatch.context() as change:
                 source_reads = 0
                 revoked = False
@@ -135,6 +168,54 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         review = client.post(events + "/prepare", json=draft, headers=auth)
         assert review.status_code == 200, review.text
         packet = review.json()
+        if record:
+            from apps.live_control_server.services import record_pdf_evidence as records
+            from dungeonmind.domain.errors import PersistenceUnavailableError
+
+            for fault, status in ((PermissionError(), 409), (PersistenceUnavailableError("offline"), 503)):
+                with monkeypatch.context() as change:
+                    def fail_read(*args, **kwargs):
+                        raise fault
+                    change.setattr(records, "read_record_preparation", fail_read)
+                    failed = client.post(events + "/prepare", json=draft, headers=auth)
+                    assert failed.status_code == status, failed.text
+            # Another upload changes the authority epoch without changing the graph.
+            stale_head = repo.get_head(space)
+            another = client.post(source, params={"admission_id": str(uuid4())},
+                content=pdf.getvalue(), headers=auth | {
+                    "Content-Type": "application/pdf", "X-Pdf-Created-At": NOW.isoformat(),
+                })
+            assert another.status_code == 200, another.text
+            stale = client.post(events + "/confirm", json=packet, headers=auth)
+            assert stale.status_code == 409, stale.text
+            assert stale.json()["detail"]["code"] == "pdf_review_unpublished"
+            assert repo.get_head(space) == stale_head
+            refreshed = client.post(events + "/prepare", json=draft, headers=auth)
+            assert refreshed.status_code == 200, refreshed.text
+            packet = refreshed.json()
+            from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
+            dispatch = RecordAddCommand.dispatch
+
+            def upload_during_dispatch(*args):
+                from dungeonmind.contracts.vnext.pdf_region import NativePdfSourceAdmissionV1
+                repo.retain_native_pdf_source(NativePdfSourceAdmissionV1(
+                    space_id=space, admission_id=str(uuid4()), created_at=NOW,
+                    content_sha256=sha256(pdf.getvalue()).hexdigest(),
+                    source_classification="dungeonbuddy.source:worldbuilding",
+                    authority="primary", visibility={"kind": "public"},
+                ), pdf.getvalue())
+                return dispatch(*args)
+
+            with monkeypatch.context() as race:
+                race.setattr(RecordAddCommand, "dispatch", upload_during_dispatch)
+                stale = client.post(events + "/confirm", json=packet, headers=auth)
+                assert stale.status_code == 409, stale.text
+                assert stale.json()["detail"]["code"] == "pdf_review_unpublished"
+                assert repo.get_head(space) == stale_head
+            refreshed = client.post(events + "/prepare", json=draft, headers=auth)
+            assert refreshed.status_code == 200, refreshed.text
+            packet = refreshed.json()
         foreign_world = create_world_container(name="Unrelated PDF Event fixture")
         foreign_events = f"/api/live/worlds/{foreign_world.world_id}/pdf-adventure-events"
         foreign = client.post(foreign_events + "/confirm", json=packet, headers=auth)
@@ -161,7 +242,18 @@ def test_pdf_event_preserves_review_and_reopens_citation(
                     raise pdf_adventure_events.HTTPException(403)
                 return original_authorize(request, world_id)
 
-            change.setattr(native, "descriptors", descriptors)
+            if record:
+                from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+                dispatch = RecordAddCommand.dispatch
+
+                def revoke_at_dispatch(*args):
+                    nonlocal revoked
+                    revoked = True
+                    return dispatch(*args)
+
+                change.setattr(RecordAddCommand, "dispatch", revoke_at_dispatch)
+            else:
+                change.setattr(native, "descriptors", descriptors)
             change.setattr(pdf_adventure_events, "require_build_pdf_access", authorize)
             denied = client.post(events + "/confirm", json=packet, headers=auth)
             assert denied.status_code == 403, denied.text
@@ -195,10 +287,26 @@ def test_pdf_event_preserves_review_and_reopens_citation(
                     )
                 assert catalog_owner.get_world(world.world_id).record.native_graph_binding.status == "provisioning"
                 assert repo.get_head(space).head_revision_id == saved_head
+        if record:
+            from dungeonmind.domain.errors import PersistenceUnavailableError
+            with monkeypatch.context() as failure:
+                read = RecordAddCommand.read
+
+                def lost(*args):
+                    value = read(*args)
+                    if value is not None:
+                        raise PersistenceUnavailableError("reply lost")
+                    return value
+
+                failure.setattr(RecordAddCommand, "read", lost)
+                interrupted = client.post(events + "/confirm", json=packet, headers=auth)
+                assert interrupted.status_code == 503, interrupted.text
+                saved_head = repo.get_head(space).head_revision_id
+                assert saved_head != before
         committed = client.post(events + "/confirm", json=packet, headers=auth)
         assert committed.status_code == 200, committed.text
         receipt = committed.json()
-        if reserved:
+        if reserved or record:
             assert receipt["replayed"]
             assert receipt["published_revision_id"] == saved_head
             assert catalog_owner.get_world(world.world_id).record.native_graph_binding.status == "active"
@@ -206,11 +314,26 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         assert retry.status_code == 200, retry.text
         assert retry.json() == receipt | {"replayed": True}
         assert repo.get_head(space).head_revision_id == receipt["published_revision_id"]
+        if record:
+            duplicate = client.post(events + "/prepare", json=draft, headers=auth)
+            assert duplicate.status_code == 409, duplicate.text
         pin = InspectionPin(managed_world_id=world.world_id, native_world_id=space,
             binding_version=1, revision_id=receipt["published_revision_id"])
         principal = NativeGraphPrincipal(subject="local_operator", role="gm", auth_method="local_operator")
-        assertion = next(row for row in catalog(pin, principal)["assertions"]
-            if row["subject_entity_id"] == receipt["node_id"] and row["predicate"] == "dnd5e:summary")
+        if record:
+            from apps.live_control_server.services.native_graph_inspection import read_assertion
+            from apps.live_control_server.services import record_pdf_evidence as records
+
+            head = records.current(repo, space, lambda: None)
+            publication = records.existing(repo, head, receipt["publication_id"], "event", lambda: None)
+            assertion_id = next(item.durable_id for item in publication.prospective_result.results
+                                if item.client_op_id == "event.description")
+            assertion = read_assertion(pin, principal, assertion_id)["assertion"]
+            assert assertion["subject_entity_id"] == receipt["node_id"]
+            assert assertion["predicate"] == "dnd5e:summary"
+        else:
+            assertion = next(row for row in catalog(pin, principal)["assertions"]
+                if row["subject_entity_id"] == receipt["node_id"] and row["predicate"] == "dnd5e:summary")
         assert assertion["metadata"]["claim_mode"] == "dungeonbuddy.claim:plan"
         verified = client.post("/api/live/native-graph-inspection/read", headers=auth, json={
             "scope": pin.model_dump(mode="json"),
@@ -219,6 +342,56 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         })
         assert verified.status_code == 200, verified.text
         assert verified.json()["region"] == packet["draft"]["region"]
+        if not record:
+            from tests.test_record_statement_write import convert_lane
+            convert_lane(repo.record_database, space, receipt["published_revision_id"])
+            recovered = client.post(events + "/confirm", json=packet, headers=auth)
+            assert recovered.status_code == 200, recovered.text
+            assert recovered.json() == receipt | {"replayed": True}
+        if record:
+            from apps.live_control_server.integrations.worldkeeper.record_graph_review import restore_pdf_review
+            witness = restore_pdf_review(packet["prepared"]["review"]).evidence_witnesses[0]
+        else:
+            from apps.live_control_server.integrations.worldkeeper.registry_standing_consumer import decode_prepared
+            witness = decode_prepared(packet["prepared"]).evidence_witnesses[0]
+        def withdraw():
+            repo.withdraw_native_source(
+                space_id=space, source_artifact_id=witness.source_artifact_id,
+                source_revision_id=witness.source_revision_id,
+            )
+
+        if record:
+            withdraw()
+            refused = client.post(events + "/confirm", json=packet, headers=auth)
+        else:
+            service = pdf_adventure_events.service
+            original_read = service.get_prospective_publication
+            for boundary, status in (("owner", 403), ("source", 409)):
+                with monkeypatch.context() as change:
+                    revoked = False
+
+                    def after_read(*args, **kwargs):
+                        nonlocal revoked
+                        saved = original_read(*args, **kwargs)
+                        if boundary == "owner":
+                            revoked = True
+                        else:
+                            withdraw()
+                        return saved
+
+                    def authorize_reply(request, world_id):
+                        if revoked:
+                            raise pdf_adventure_events.HTTPException(403)
+                        return original_authorize(request, world_id)
+
+                    change.setattr(service, "get_prospective_publication", after_read)
+                    change.setattr(pdf_adventure_events, "require_build_pdf_access", authorize_reply)
+                    refused = client.post(events + "/confirm", json=packet, headers=auth)
+                    assert refused.status_code == status, refused.text
+                    assert receipt["node_id"] not in refused.text
+        assert refused.status_code in (409, 503), refused.text
+        assert receipt["node_id"] not in refused.text
+        assert repo.get_head(space).head_revision_id == receipt["published_revision_id"]
         assert b64decode(verified.json()["png_base64"]).startswith(b"\x89PNG\r\n\x1a\n")
 
 

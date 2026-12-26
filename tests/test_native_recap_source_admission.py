@@ -88,9 +88,12 @@ def lane(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
     # One existing fixture-owned disposable database, two explicitly namespaced owners.
     from psycopg.conninfo import conninfo_to_dict
 
-    assert conninfo_to_dict(application_state_dsn)["dbname"].startswith(
-        "dungeonbuddy_app_state_test_"
-    )
+    if not conninfo_to_dict(application_state_dsn)["dbname"].startswith("dungeonbuddy_app_state_test_"):
+        from scripts.ci_app_database import existing_assignment
+
+        # A per-run CI clone must match its active owner receipt and database identity.
+        if conninfo_to_dict(existing_assignment().dsn) != conninfo_to_dict(application_state_dsn):
+            pytest.fail("Recap test requires its own isolated App database")
     monkeypatch.setenv(config.ARTIFACT_DATA_ROOT_ENV, str(tmp_path))
     monkeypatch.setenv(config.MANAGED_WORLD_DATA_ROOT_ENV, str(tmp_path))
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")

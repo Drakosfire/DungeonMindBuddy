@@ -18,8 +18,30 @@ from ..integrations.dungeonmind.native_corpus_source import (
 )
 
 
-def prepare(managed_world_id, principal, *, revision_id=None, repository=None, resolve_identity=None):
+def prepare_retained_sources(managed_world_id, principal, *, revision_id, **options):
+    """Reopen an existing source grant without preparing another graph discovery."""
+    if not revision_id:
+        raise ValueError("Reopening sources requires the settled revision")
+    return prepare(managed_world_id, principal, revision_id=revision_id, retained_catalog=True, **options)
+
+
+def prepare_turn_sources(managed_world_id, principal, *, revision_id, resumed_plan=None, **options):
+    """An older Plan receipt can pin its corpus before the Graph decision."""
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQuerySettledV1
+
+    settled = resumed_plan is not None and any(
+        type(event) is NativePlanGraphQuerySettledV1 for event in resumed_plan.events
+    )
+    opener = prepare_retained_sources if settled else prepare
+    return opener(managed_world_id, principal, revision_id=revision_id, **options)
+
+
+def prepare(managed_world_id, principal, *, revision_id=None, repository=None, resolve_identity=None,
+            retained_catalog=True):
     """Resolve source ownership before optional Graph bootstrap, without body IO.
+
+    Record storage uses evidence membership for both discovery and recovery.
+    Snapshot storage still supplies the parsed revision to graph discovery.
 
     Absence of a head is an explicit unavailable capability. Authorization,
     descriptor, binding and integrity failures are not empty search results.
@@ -35,6 +57,7 @@ def prepare(managed_world_id, principal, *, revision_id=None, repository=None, r
             managed_world_id=managed_world_id, principal=principal,
             revision_id=revision_id, repository=repository,
             resolve_identity=resolve_identity, parsed_cache=parsed_cache,
+            retained_catalog=retained_catalog,
         )
     except NativeSourceHeadUnavailable:
         return None, t.NativeCorpusUnavailableV1(managed_world_id=managed_world_id,
@@ -145,7 +168,7 @@ def prepare_selective_query(managed_world_id, principal, resolve_query, *,
                 prepared = prepare_native_source_context(
                     managed_world_id=managed_world_id, principal=principal, revision_id=revision_id,
                     repository=repository if repository is not None else turn_source_repository(),
-                    resolve_identity=resolve_identity, open_access=open_access,
+                    resolve_identity=resolve_identity, open_access=open_access, retained_catalog=not selective_only,
                 )
         except NativeSourceHeadUnavailable:
             return None

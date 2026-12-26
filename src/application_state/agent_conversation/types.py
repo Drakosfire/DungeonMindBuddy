@@ -948,8 +948,8 @@ class DiscussionOriginWorkV1(StrictModel):
         if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
                 or b"\x00" in self.work.object_id.encode("utf-8")):
             raise ValueError("Expected a saved origin identity")
-        if self.text_selection and self.work.kind != "plan":
-            raise ValueError("A selection overriding card placement requires an Adventure")
+        if self.text_selection and self.work.kind not in ("plan", "build"):
+            raise ValueError("A selection requires a Build or Adventure editor")
         if self.scene_saved and (self.playable_target is None or self.playable_target.kind != "scene"):
             raise ValueError("Saved scene requires a specific Adventure card")
         if self.playable_target is not None and self.work.kind != "plan":
@@ -1002,7 +1002,7 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
-    surface_id: WorldDiscussionOrigin
+    surface_id: WorldDiscussionOrigin | Literal["index"]
     client_work_state: Literal["none", "new_unsaved"]
     primary_work: None = None
     playable_target: None = None
@@ -1029,7 +1029,7 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
             raise ValueError("Pending card identity requires an independent Adventure turn")
         if self.origin_work is not None:
             self.origin_work.validate_origin(self.surface_id)
-        if self.surface_id in {"play", "workspace"} and (self.client_work_state != "none" or self.working_text is not None):
+        if self.surface_id in {"play", "workspace", "index"} and (self.client_work_state != "none" or self.working_text is not None):
             raise ValueError("This World discussion origin cannot carry a draft")
         if self.working_text is not None:
             self.working_text.validate_scope(self.client_work_state)

@@ -1,6 +1,6 @@
 import {castSummary,damageBreakdown} from '../../combat/castSummary';
 import {SavedAreaConsequence} from '../../combat/AreaConsequence';
-import {castDecision} from '../../combat/combatApi';
+import {castOffers,castDecision} from '../../combat/combatApi';
 import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
 import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
@@ -594,6 +594,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const casting:import('../../combat/AttackCast').Casting|undefined=
     !worldId||!visibleRecord||!visibleDraft||scope?.runScope||scope?.onPreparedState?undefined:{
       key:JSON.stringify([worldId,visibleRecord.encounter_id,visibleRecord.revision]),
+      offers:(actor,version)=>castOffers(worldId,visibleRecord.encounter_id,visibleRecord.revision,actor,version),
       inspect:body=>castDecision(worldId,visibleRecord.encounter_id,visibleRecord.revision,{...body,commit:false}),
       async send(body){
         const generation=worldRequestGeneration.current;

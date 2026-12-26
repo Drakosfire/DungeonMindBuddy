@@ -2095,6 +2095,7 @@ def _inspection_entity(request, **fields):
         identity=SimpleNamespace(space_id=pin["native_world_id"], revision_id=pin["revision_id"], entity_id=entity_id),
         entity=SimpleNamespace(entity_id=entity_id),
         found=True,
+        completeness=SimpleNamespace(status="complete"),
         assertions=[{"metadata": {}}],
         **fields,
     )
@@ -2220,8 +2221,7 @@ def test_hosted_entity_read_returns_pdf_reference_without_rendering(hosted, monk
     evidence_id = "pdf-region:fixture"
     request = _inspection_payload(hosted, entity_id)
 
-    def pinned(scope, principal, *, reuse_revision=False):
-        return inspection_service.native.binding(scope.managed_world_id), None, None, scope, None
+    from apps.live_control_server.services import native_graph_record_assertion as record_reader
 
     class FixtureEntityReader:
         def get_complete_entity(self, read, selected_id):
@@ -2234,8 +2234,7 @@ def test_hosted_entity_read_returns_pdf_reference_without_rendering(hosted, monk
     def forbidden_render(*args, **kwargs):
         pytest.fail("Hosted entity inspection must not render PDF evidence")
 
-    monkeypatch.setattr(inspection_service, "_pinned", pinned)
-    monkeypatch.setattr(inspection_service, "EntityReadService", FixtureEntityReader)
+    monkeypatch.setattr(record_reader, "EntityReadService", FixtureEntityReader)
     monkeypatch.setattr(inspection_service, "render_admitted_pdf_evidence", forbidden_render)
 
     response = hosted.client.request("POST", INSPECTION, json=request)
@@ -3349,7 +3348,10 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
         bound = inspection_service.native.binding(scope.managed_world_id)
         return bound, None, None, InspectionPin.model_validate(body["scope"]), None
 
+    from apps.live_control_server.services import native_graph_record_assertion as record_reader
+
     monkeypatch.setattr(core, "EntityReadService", EntityReader)
+    monkeypatch.setattr(record_reader, "EntityReadService", EntityReader)
     monkeypatch.setattr(inspection_service, "EntityReadService", EntityReader)
     monkeypatch.setattr(inspection_service, "_pinned", pinned)
     asset = uuid4()

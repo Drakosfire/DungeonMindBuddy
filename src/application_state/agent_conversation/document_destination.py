@@ -5,7 +5,7 @@ from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError as Conflict
 from .offer_lineage import WORLD_HISTORY_LIMIT
-from .revision_destination import mentioned_pages, named_original
+from .revision_destination import mentioned_pages
 
 
 
@@ -303,7 +303,25 @@ def resolve_undo(conn, turn, actor, observed, *, target, title):
     return _resolve(conn, turn, actor, observed, selector="previous", undo=True, title_hint=title)
 
 
-def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, literal=None):
+def _check_discussion(exchanges, titles, document_id):
+    # Match the complete catalog together so a shorter nested title does
+    # not count as a switch. Separate mentions and duplicate titles still do.
+    for pair in exchanges:
+        for text in pair:
+            if mentioned_pages(text, titles) - {document_id}:
+                raise Conflict("Competing document in discussion")
+
+
+def previous_edit_basis(conn, turn, actor, observed, page):
+    """Only expose the prior version inside an independently verified edit."""
+    change = _resolve(conn, turn, actor, observed, selector="previous", undo=False, prior_change=True)
+    if change is None or change.after != page or change.before is None:
+        return None
+    prior, layout = change.before.history(conn)
+    return prior.markdown if layout is None else None
+
+
+def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, literal=None, prior_change=False):
     from .document_journal import _intervening, _records
     from .document_receipt import Version, prove_restored
 
@@ -325,8 +343,7 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
     # even when the title independently identified this Page.
     if named is not None and selector != "previous":
         return "named", Version.locked(conn, turn.world_id, named), []
-    if not observed or (named is None and any(
-            named_original(turn.user_text, {key: title}) for key, title in titles.items())):
+    if not observed or (named is None and mentions):
         raise Conflict("No unique document")
     saved, history, restored, pins = _recent_save(conn, turn, observed, undo=undo)
     if undo:
@@ -356,18 +373,15 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
         prove_restored(original, restored, _intervening(conn, original, restored))
         previous = restored
     _verify_reads(pins, previous)
-    if len(history) > 1:
-        # Discussion of another page is not authorization to resume this one.
-        for text in (text for pair in history[1:] for text in pair):
-            if any(key != previous.document_id and named_original(text, {key: title})
-                   for key, title in titles.items()):
-                raise Conflict("Competing document in discussion")
+    _check_discussion(history[1:], titles, previous.document_id)
     if named is not None and named != previous.document_id:
         raise Conflict("Named document differs from previous answer")
     if Version.locked(conn, turn.world_id, previous.document_id) != previous:
         raise Conflict("Previous document changed")
     if undo:
         return original
+    if prior_change:
+        return original if reversal is None else None
     return "previous", previous, history
 
 

@@ -10,6 +10,16 @@ from application_state.agent_conversation import types as t
 from application_state.agent_conversation import retained_conversation as retained
 
 
+def _followup(case, previous, message):
+    from application_state.agent_conversation.service import AgentConversationService
+
+    pointer = AgentConversationService().get_world_pointer(case.world)
+    assert pointer.active_conversation_id == previous.conversation_id
+    return case.request | dict(turn_id=str(uuid4()), message=message, conversation_baseline=dict(
+        expected_active_conversation_id=str(previous.conversation_id),
+        expected_pointer_revision=pointer.revision, observed_reply_id=str(previous.turn_id)))
+
+
 def fixture_closure(count=60):
     world, chat = 'retained-world', uuid4()
     basis = t.BuildSourceContextBasisV1(world_id=world, document_id=str(uuid4()),
@@ -658,8 +668,8 @@ def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane
         })
     monkeypatch.setattr(contextual_followup, "build_followup_input", capture)
     monkeypatch.setattr(case.writer, "handle_async_request", respond)
-    response = case.client.post("/api/live/agent/turn", json=case.request | {
-        "turn_id": str(uuid4()), "message": message, "build_authored_references": None})
+    response = case.client.post("/api/live/agent/turn", json=_followup(case, case.turn, message) | {
+        "build_authored_references": None})
     assert len(captures) == 1, response.text
     opening = json.loads(case.decisions.calls[-1].content)
     assert set(opening["questions"]) == {"requested_work", "source_need"}
@@ -801,8 +811,8 @@ def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaim
     assert not offered_revisions(turns, **scope)[turns[3].turn_id].evidence
 
 
-@pytest.mark.parametrize("window,related", [(6, False), (50, False), (6, True), (50, True)])
-def test_offer_keeps_competing_sources_when_first_claim_leaves_window(application_state_dsn, window, related):
+@pytest.mark.parametrize("window,related", [(n, related) for n in (6, 50, 51, 102) for related in (False, True)])
+def test_offer_keeps_competing_sources_when_first_claim_leaves_window(application_state_dsn, window, related, monkeypatch):
     import psycopg
     from psycopg.types.json import Jsonb
     from application_state.agent_conversation import repository
@@ -863,11 +873,28 @@ def test_offer_keeps_competing_sources_when_first_claim_leaves_window(applicatio
                 return self.cur.fetchall()
         rows = repository._include_offer_accounts(NS(cursor=Cursor), current.world_id, current.conversation_id, page)
     assert [row["sequence"] for row in reversed(rows)] == list(range(1, window + 2))
-    opened = project_opening(turns, **scope, limit=window, project=repository._build_dialogue_item)
+    reopened = [turns[row["sequence"] - 1] for row in reversed(rows)]
+    opened = project_opening(reopened, **scope, limit=window, project=repository._build_dialogue_item)
     assert len(opened) == window
     assert opened[0]["turn_id"] == str(turns[1].turn_id)
     assert semantic_pairs(opened)[-1]["proposed_work"]["account_support"] == "multiple cited source revisions"
     assert repository._include_offer_accounts(None, current.world_id, current.conversation_id, page[1:]) == page[1:]
+
+    if window > 50 and not related:
+        from application_state.agent_conversation.dialogue_projection import opening_dialogue
+        from application_state.agent_conversation.revision_objective import verify_focus_locked
+
+        # Only the oldest answer supports this offer. A changed revision at
+        # lock time must still invalidate the objective admitted at opening.
+        turns[1].completion = None
+        _, focus = opening_dialogue(turns, **scope, complete_history=True)
+        assert [ref.turn_id for ref in focus.citations] == [turns[0].turn_id]
+        locked = [reopened[0], reopened[-1]]
+        monkeypatch.setattr(repository, "list_turn_page", lambda conn, **kw: (locked, False))
+        verify_focus_locked(None, current, focus)
+        locked[0].completion.native_body_citations[0].native_source_revision_id = "different"
+        with pytest.raises(ValueError, match="supporting claims"):
+            verify_focus_locked(None, current, focus)
 
 
 @pytest.mark.parametrize("relation,remains_open", [
@@ -988,10 +1015,11 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                               *([title_answer] if title_answer else []),
                               ("What did we just decide?", None)):
         after_save = replay is not None
-        case.writer.revision_relation = "new_topic" if after_save else relation
+        after_empty = message == "What did we just decide?" and relation_at_close == "accept" and originals == 1
+        case.writer.revision_relation = "explain" if after_empty else "new_topic" if after_save else relation
         case.writer.limitations = (["partial_retrieval", "unresolved_conflict"]
                                    if relation == "explain" and not attach else [])
-        data = case.request | {"turn_id": str(uuid4()), "message": message}
+        data = _followup(case, history[-1], message)
         calls = len(case.decisions.calls), len(case.writer.calls)
         case.writer.detail_gaps = []
         clarified = (message, relation) == title_answer
@@ -1024,7 +1052,12 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                                    awaiting="original_page_or_passage")
             assert "revision_source" not in wire["questions"]
         else:
-            if after_save:
+            if after_empty:
+                assert pending == dict(offer=proposal, correction="Actually use a broken oath and keep the ending.",
+                                       awaiting="wording_detail", prior_author_replies=[closing])
+                assert pages.committed_page(documents[0], world_id=case.world).revision.markdown == (
+                    f"Unrelated. 🌿\n\n{originals_text[0]}\n\nFin.")
+            elif after_save:
                 assert pending["status"] == "saved"
             else:
                 assert pending == (proposal if relation else None)
@@ -1113,7 +1146,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                 assert pages.snapshot_page(documents[0], world_id=case.world).markdown == (
                     f"Unrelated. 🌿\n\n{originals_text[0]}\n\nFin.")
                 case.writer.revision_relation = "repeat"
-                repeated = data | {"turn_id": str(uuid4()), "message": "Yes, please go ahead."}
+                repeated = _followup(case, turn, "Yes, please go ahead.")
                 from application_state.errors import ApplicationStateConflictError
                 complete = AgentConversationService.complete_revision_replay
                 denials = []
@@ -1155,7 +1188,9 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                         "unresolved_conflict"]
             assert str(offered) not in json.dumps(wire)
         else:
-            if after_save:
+            if after_empty:
+                assert opening.revision_response.relation == "explain"
+            elif after_save:
                 assert opening.revision_response.relation == "new_topic"
             else:
                 assert opening.revision_response is None
@@ -1173,6 +1208,8 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
     expected = ["explain", relation_at_close]
     if title_answer:
         expected.append(title_answer[1])
+    if after_empty:
+        expected.append("explain")
     if replay:
         expected.extend(("repeat", "new_topic"))
     assert [(row["revision_reply"], row["responding_to"]) for row in replies if "revision_reply" in row] == [
@@ -1195,8 +1232,8 @@ def test_saved_build_offer_support_in_same_and_previous_answer(lane, tmp_path, m
     assert case.turn.completion.saved_source_citations
     case.writer.saved_offer = dict(kind="revision_offer", text="Replace the conversation with a duel?",
         author_quote="a duel", basis_quote="proposes a conversation")
-    response = send(case.client, case.world, case.request | {"turn_id":str(uuid4()),
-        "message":"It should be a duel. Check what the page currently says."}, case.decisions)
+    response = send(case.client, case.world, _followup(
+        case, case.turn, "It should be a duel. Check what the page currently says."), case.decisions)
     assert response.status_code == 200, response.text[:200]
     owner = AgentConversationService()
     turn = owner.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
@@ -1648,7 +1685,7 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
         assert retained.completion.native_body_citations == case.turn.completion.native_body_citations
     original, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Episode original"]
     case.writer.revision_relation = "accept"
-    request = case.request | dict(turn_id=str(uuid4()), message="Do it.")
+    request = _followup(case, case.turn, "Do it.")
     result = case.client.post("/api/live/agent/turn", json=request)
     assert result.status_code == 200, result.text[:300]
     turn = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
@@ -1662,7 +1699,7 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
         if quoted:
             from application_state.agent_conversation.revision_selection import RevisionSelection
             case.writer.revision_relation = "page_title"
-            request = case.request | dict(turn_id=str(uuid4()), message="Use Episode original.")
+            request = _followup(case, turn, "Use Episode original.")
             result = case.client.post("/api/live/agent/turn", json=request)
             assert result.status_code == 200, result.text[:300]
             saved = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
@@ -1798,10 +1835,24 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     before = pages.snapshot_page(str(original.work_object_id), world_id=case.world)
     case.writer.saved_offer = dict(kind="revision_offer", text="Change the original to say B stayed?",
         author_quote="B stayed", basis_quote="retains the qualified description")
+
+    service = AgentConversationService()
+    previous = case.turn
+
+    def followup(message):
+        pointer = service.get_world_pointer(case.world)
+        assert pointer.active_conversation_id == previous.conversation_id
+        return case.request | dict(turn_id=str(uuid4()), message=message, conversation_baseline=dict(
+            expected_active_conversation_id=str(previous.conversation_id), expected_pointer_revision=pointer.revision,
+            observed_reply_id=str(previous.turn_id)))
+
     def send(message):
-        result = case.client.post("/api/live/agent/turn", json=case.request | dict(turn_id=str(uuid4()), message=message))
+        nonlocal previous
+        result = case.client.post("/api/live/agent/turn", json=followup(message))
         assert result.status_code == 200, result.text[:300]
-        return AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+        previous = service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+        return previous
+
     send("B stayed. Offer to correct the original account.")
     if role == "amended":
         case.writer.revision_relation = "amend"
@@ -1832,7 +1883,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
             return verify(*args)
         monkeypatch.setattr(comparison, "verified_request", changed)
     if role == "withdraw_at_entry":
-        result = case.client.post("/api/live/agent/turn", json=case.request | dict(turn_id=str(uuid4()), message="Do it."))
+        result = case.client.post("/api/live/agent/turn", json=followup("Do it."))
         assert result.status_code != 200
         assert len(checks) == 3 and not sent_comparisons()
         assert pages.snapshot_page(str(original.work_object_id), world_id=case.world) == before

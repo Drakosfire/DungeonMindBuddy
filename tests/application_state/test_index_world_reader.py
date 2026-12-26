@@ -1,0 +1,60 @@
+"""The Index reader accepts World records without expanding draft authority."""
+from importlib import import_module
+from uuid import uuid4
+
+import psycopg
+from pydantic import TypeAdapter, ValidationError
+import pytest
+
+from application_state.agent_conversation import types as t
+from application_state.agent_conversation.native_context import WorldDiscussionContextV1
+
+
+def test_index_world_reader_identity_and_draft_scope():
+    intent = t.WorldQuestionIntentV1(
+        world_id="quarry", surface_id="index", surface_instance_id="index-home",
+        client_work_state="none", client_thread_id="conversation", message="Who waits?",
+        graph_request=dict(mode="world", world_id="quarry", focus=dict(kind="none")),
+    )
+    assert t.WorldQuestionIntentV1.model_validate_json(intent.model_dump_json()) == intent
+    context = WorldDiscussionContextV1(origin_surface_id=intent.surface_id, world_id=intent.world_id)
+    assert context.origin_surface_id == "index"
+    assert context.surface_id == "world"
+    with pytest.raises(ValidationError):
+        TypeAdapter(t.WorldDiscussionOrigin).validate_python("index")
+    with pytest.raises(ValidationError, match="cannot carry a draft"):
+        t.WorldQuestionIntentV1.model_validate(dict(intent.model_dump(by_alias=True), client_work_state="new_unsaved"))
+    with pytest.raises(ValidationError, match="another surface"):
+        t.WorldQuestionIntentV1.model_validate(dict(intent.model_dump(by_alias=True), origin_work=dict(
+            work=dict(kind="build", object_id="page", expected_revision=1, expected_content_sha256="a"*64))))
+
+
+def test_index_world_reader_installed_guards(application_state_dsn):
+    owner = import_module("application_state.migrations.versions.20261109_0142_native_storage_json_owner")
+    with psycopg.connect(application_state_dsn) as conn:
+        definition, = conn.execute("SELECT pg_get_functiondef(%s::regprocedure)", (owner._SIGNATURE,)).fetchone()
+    assert """surface_id IN ('play','workspace','index')
+       AND graph_context_execution#>>'{policy,action,intent,client_work_state}'='none'
+       AND graph_context_execution#>'{policy,action,intent,working_text}' IS NULL""" in definition
+    assert "surface_id IN ('workspace','index') AND graph_context_receipt#>>'{work_context,surface_id}'='world'" in definition
+
+
+def test_index_world_reader_reference_history():
+    from apps.live_control_server.models.agent_turn import AgentConversationHistoryTurn
+    from tests.application_state.test_world_reference_identity import choices
+
+    history = AgentConversationHistoryTurn(
+        turn_id=uuid4(), sequence=1, lifecycle_status="completed",
+        user_text="Who waits?", assistant_text="At the pier.",
+        provenance=t.TurnProvenance(
+            world_id="quarry", surface_resolution="resolved", surface_id="index",
+            primary_work=t.HistoricalReference(resolution="absent"),
+            selected_object=t.HistoricalReference(resolution="absent"),
+        ),
+        authored_references=choices(),
+    )
+    assert AgentConversationHistoryTurn.model_validate_json(history.model_dump_json(by_alias=True)) == history
+    changed = history.model_dump(by_alias=True)
+    changed["provenance"]["world_id"] = "elsewhere"
+    with pytest.raises(ValidationError, match="different managed World"):
+        AgentConversationHistoryTurn.model_validate(changed)

@@ -1627,25 +1627,20 @@ def _offer_quote(row):
 
 def _include_offer_accounts(conn, world_id, conversation_id, page):
     """Reopen only clipped, cited answers for offers in this descending opening page."""
-    from .offer_lineage import WORLD_HISTORY_LIMIT
-
     oldest = page[-1]["sequence"]
-    quotes = {}
-    for row in page:
-        quote = _offer_quote(row)
-        start = max(1, row["sequence"] - WORLD_HISTORY_LIMIT)
-        if quote and start < oldest:
-            quotes[quote] = min(start, quotes.get(quote, oldest))
+    # Every row before the page predates every offer in it. Reopen only
+    # exact matching cited replies, regardless of the pagination boundary.
+    quotes = sorted({quote for row in page if (quote := _offer_quote(row))})
     if not quotes:
         return page
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""SELECT {_TURN_READ_COLS} FROM agent.turn
                 WHERE world_id=%s AND conversation_id=%s AND status='completed'
-                  AND sequence >= %s AND sequence < %s
+                  AND sequence < %s
                   AND EXISTS (
-                    SELECT 1 FROM jsonb_each_text(%s::jsonb) q
-                    WHERE sequence >= q.value::bigint AND strpos(assistant_text, q.key) > 0
+                    SELECT 1 FROM unnest(%s::text[]) AS q(quote)
+                    WHERE strpos(assistant_text, q.quote) > 0
                   )
                   AND (completion @? '$.saved_source_citations[0]'
                        OR completion @? '$.answer_segments[*] ? (@.kind == "related_page_claim")'
@@ -1653,7 +1648,7 @@ def _include_offer_accounts(conn, world_id, conversation_id, page):
                        OR completion @? '$.native_assertion_citations[0]'
                        OR completion @? '$.native_clause_citations[0]')
                 ORDER BY sequence DESC""",
-            (world_id, conversation_id, min(quotes.values()), oldest, Jsonb(quotes)),
+            (world_id, conversation_id, oldest, quotes),
         )
         return [*page, *cur.fetchall()]
 
