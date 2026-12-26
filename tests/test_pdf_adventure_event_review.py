@@ -38,8 +38,9 @@ def test_pdf_event_preserves_review_and_reopens_citation(
 
     reserved = lane in {"reserved", "reserved-records", "direct-records"}
     record = lane in {"records", "audience-records", "reserved-records", "direct-records"}
-    if lane == "direct-records":
-        monkeypatch.setenv("DMB_NEW_WORLD_GRAPH_STORAGE", "records")
+    if lane in {"reserved", "reserved-records"}:
+        from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+        monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     token = token_urlsafe(32)
     for key, value in {
         WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: native_core_dsn,
