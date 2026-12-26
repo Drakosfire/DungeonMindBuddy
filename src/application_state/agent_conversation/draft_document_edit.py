@@ -33,7 +33,7 @@ class DraftChange(Closed):
 
 
 def _append(conn, before, markdown):
-    if not markdown.strip() or markdown == before.locked_text(conn):
+    if markdown == before.locked_text(conn):
         raise Conflict("Expected a visible draft edit")
     edit_draft(conn, **before.address.model_dump(), expected_revision=before.revision, markdown=markdown)
     after, saved = before.address.read(conn)
@@ -45,6 +45,9 @@ def _append(conn, before, markdown):
 def apply(conn, before: DraftVersion, *, markdown: str, turn_id: UUID, conversation_id: UUID, actor_key: str):
     if conversation_id != before.address.conversation_id or turn_id == before.address.turn_id or not actor_key:
         raise Conflict("Wrong draft instruction")
+    # A GM may have cleared the draft. Undo must restore those exact bytes.
+    if not markdown.strip():
+        raise Conflict("Expected a visible draft edit")
     return DraftChange(turn_id=turn_id, conversation_id=conversation_id, actor_key=actor_key,
                        before=before, after=_append(conn, before, markdown), inverse=False)
 
