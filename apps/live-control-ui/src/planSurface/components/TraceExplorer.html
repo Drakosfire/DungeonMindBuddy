@@ -474,6 +474,15 @@ function showCardChoice(box,plan,edit){
           previous.parent===target.parent&&plan.previous_card!==edit.position){
   element(box,'p','Move “'+previous.title+'” before')
   element(box,'blockquote',parent.title+' › '+target.title)
+ }else if(bound&&parent?.parent===null&&
+          ((edit.target==='named'&&plan.previous_card===null)||
+           (edit.target==='previous'&&previous&&plan.previous_card===edit.position))&&
+          ((edit.operation==='rename_card'&&edit.replacement===''&&typeof edit.card_title==='string'&&edit.card_title.trim())||
+           (edit.operation==='replace_card_body'&&edit.card_title===''&&typeof edit.replacement==='string'&&edit.replacement.trim()))){
+  element(box,'p',edit.operation==='rename_card'?'Proposed title change':'Proposed body replacement')
+  element(box,'blockquote',parent.title+' › '+target.title)
+  if(edit.operation==='rename_card')element(box,'p','New title · '+edit.card_title)
+  else detail(box,'Proposed text',edit.replacement)
  }else element(box,'p','Card destination unavailable in the recorded outline')
 }
 function showPageChoice(box,doc,edit){

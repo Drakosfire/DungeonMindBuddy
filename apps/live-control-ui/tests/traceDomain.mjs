@@ -193,6 +193,10 @@ try {
  const common={first_id:null,last_id:null,section_id:null,requires_recap:false,campaign:null,session:null,session_literal:null,background_campaigns:[]}
  choice={...common,title:adventure.title,target:'named',operation:'insert_card',destination:'adventure',position:'parent',card_title:'Gate',replacement:'A bell rings.'}
  assert.match(await inspectEdit(),/Adventure · Adventure prep\s+Insert “Gate” at the end of\s+Encounters/)
+ const insert=choice
+ choice={...insert,operation:'rename_card',position:'b',card_title:'Arch',replacement:''}
+ assert.match(await inspectEdit(),/Proposed title change\s+Encounters › Gate\s+New title · Arch/)
+ choice=insert
  adventure.previous_card='b'
  input({adventure})
  assert.match(await inspectEdit(),/Card destination unavailable/)
@@ -206,6 +210,15 @@ try {
  }
  choice.position='b'
  assert.match(await inspectEdit(),/Card destination unavailable/)
+ const move=choice
+ choice={...move,operation:'replace_card_body',replacement:'New prose.'}
+ await page.setViewportSize({width:390,height:844})
+ assert.match(await inspectEdit(),/Proposed body replacement\s+Encounters › Gate/)
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ choice.position='a'
+ assert.match(await inspectEdit(),/Card destination unavailable/)
+ await page.setViewportSize({width:1280,height:720})
+ choice=move
  doc.paragraphs={p:{text:'Same words',heading_path:['Prep','Beats']}}
  input({document:doc})
  choice={...common,title:doc.title,target:'named',operation:'after',paragraph_id:'p',replacement:'A bell rings.'}
