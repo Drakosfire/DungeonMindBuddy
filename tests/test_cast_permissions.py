@@ -244,3 +244,73 @@ def test_tied_origin_requires_valid_printed_attack(line):
     assert [r["name"] for r in c.available(pair, sheet, offers(a))["rows"]] == [
         "Cure Wounds"
     ]
+
+
+def mixed():
+    saved, a, pair, sheet = actor("Healing Word", 284, None)
+    sheet.update(classes="Bard 5 / Fighter 1", abilities={"cha": 18})
+    spans = pair[1].evidence.spans
+    for span in spans:
+        span.text = {
+            "spellSource1": "Bard",
+            "spellCastingClass0": "Bard",
+            "spellSaveDC0": "15",
+            "spellSaveHit1": "--",
+            "spellAtkBonus0": "+7",
+        }.get(span.id, span.text)
+    spans.append(
+        NS(
+            id="classes",
+            page=1,
+            text=sheet["classes"],
+            locator=Widget(field="CLASS  LEVEL", occurrence=1),
+        )
+    )
+    return saved, a, pair, sheet
+
+
+def test_mixed_healing(monkeypatch):
+    setup = mixed()
+    _, a, pair, sheet = setup
+    assert c.available(pair, sheet, offers(a))["rows"] == [
+        {"occurrence": a.occurrence, "name": "Healing Word", "paid": True}
+    ]
+    check_healing(monkeypatch, setup, 4)
+
+
+@pytest.mark.parametrize(
+    "classes",
+    [
+        "Bard 4 / Fighter 2",
+        "Bard 5 / Bard 1",
+        "Bard 5 / Wizard 1",
+        "Bard 3 / Fighter 3",
+        "Bard 5 / Fighter 0",
+        "Bard 5 / Fighter 2",
+    ],
+)
+def test_unverified_pool_or_class(classes):
+    _, a, pair, sheet = mixed()
+    sheet["classes"] = classes
+    pair[1].evidence.spans[-1].text = classes
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+def test_other_actor_sheet_only():
+    _, a, pair, sheet = mixed()
+    sheet["classes"] = "Fighter 2 / Bard 4"
+    spans = pair[1].evidence.spans
+    spans[-1].text = sheet["classes"]
+    spans[:] = [s for s in spans if s.id != "spellSlotHeader3"]
+    assert c.bind(pair, sheet, a)[0]["caps"] == {1: 4, 2: 3}
+    next(s for s in spans if s.id == "ProfBonus").text = "+2"
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+def test_single_class_summary_cannot_hide_mixed_evidence():
+    _, a, pair, sheet = mixed()
+    sheet["classes"] = "Bard 6"
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
