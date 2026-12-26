@@ -1,6 +1,7 @@
 """Read a GM's ordered range of committed recap passages at one App snapshot."""
 
 from collections import Counter
+import json
 from typing import Annotated
 from uuid import UUID
 
@@ -100,6 +101,7 @@ class Coverage(BaseModel):
 class ScopeReview(BaseModel):
     campaigns: list[Coverage]
     excluded_final_recaps: int
+    review_digest: str
 
 
 def list_scope_recaps(world_id: str, *, owner_subject: str | None) -> list[RecapReference]:
@@ -195,4 +197,9 @@ def review_history_scope(world_id: str, scope: HistoryScope, *, owner_subject: s
             campaign=campaign, gaps=_missing(campaign, sessions), recaps=recaps,
             unsequenced_sessions=[session for session, count in sessions.items() if count > 1],
         ))
-    return ScopeReview(campaigns=coverage, excluded_final_recaps=len(omitted))
+    digest = sha256_utf8(json.dumps({
+        "scope": scope.model_dump(mode="json"),
+        "coverage": [item.model_dump(mode="json") for item in coverage],
+        "excluded_final_recaps": len(omitted),
+    }, sort_keys=True, ensure_ascii=False, separators=(",", ":")))
+    return ScopeReview(campaigns=coverage, excluded_final_recaps=len(omitted), review_digest=digest)

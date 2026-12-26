@@ -25,7 +25,7 @@ _DIRECT = {
         scene_template scene_template_cancellation""",
     "content": "connected_page_operation work_object work_revision",
     "ingest": "document_revision_work document_support_work statement_proposal_operation",
-    "loose_ends": "thread decision manual_evidence scene_pin",
+    "loose_ends": "thread decision manual_evidence scene_pin history_scan history_source recap_observations",
     "mechanics_revision": "cancellation operation pdf_portrait purge",
     "media": "graph_depiction map_publication",
     "plan_action": "action",
@@ -97,6 +97,11 @@ def _paths() -> dict[str, str]:
 # These cascades do not include world_id in the foreign key. Check both
 # directions and treat a campaign-only parent as outside the selected World.
 _CASCADE_CONFLICT = """
+    SELECT 1 FROM loose_ends.recap_observations observation
+    JOIN content.work_revision revision USING (work_revision_id)
+    WHERE (observation.world_id = %(world)s OR revision.world_id = %(world)s)
+      AND observation.world_id IS DISTINCT FROM revision.world_id
+    UNION ALL
     SELECT 1 FROM ingest.document_revision_work d
     JOIN content.work_object w ON w.work_object_id = d.source_id
     WHERE (d.world_id = %(world)s OR w.world_id = %(world)s)
@@ -252,6 +257,7 @@ def review_world_content(conn: psycopg.Connection, binding: WorldBinding,
         "sessions": counts["play.run"],
         "encounters": counts["combat.encounter"],
         "loose_ends": counts["loose_ends.thread"],
+        "historical_scans": counts["loose_ends.history_scan"],
         "conversations": counts["agent.conversation"],
         "turns": counts["agent.turn"],
         "images": counts["media.asset"],
