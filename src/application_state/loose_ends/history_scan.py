@@ -95,7 +95,7 @@ def _session(row, order):
     return order[ref["campaign_id"]], ref["session"]
 
 
-def _ground_findings(analysis, indexed, coverage):
+def _ground_findings(analysis, indexed, coverage, *, check_conflicts=True):
     order = _campaign_order(coverage)
     grounded = []
     for finding in analysis.findings:
@@ -118,7 +118,8 @@ def _ground_findings(analysis, indexed, coverage):
             ) for row, item in developments
         )
         has_comparison = isinstance(finding, ReviewedCandidate) and finding.comparison is not None
-        if (kind and not supported) or (finding.status == "conflict" and not developments and not has_comparison):
+        missing_comparison = check_conflicts and finding.status == "conflict" and not developments and not has_comparison
+        if (kind and not supported) or missing_comparison:
             finding = finding.model_copy(update={
                 "status": "uncertain",
                 "explanation": "Review the cited observations. The outcome remains uncertain at the selected cutoff.",
@@ -354,7 +355,9 @@ def _synthesize(cur, world_id, scan, rows, *, infer, authorize):
             for key, (row, observation) in indexed.items()
         ]}
         analysis, usage = infer(HistoricalAnalysis, SYNTHESIS, packet, authorize=authorize)
-        analysis = _ground_findings(analysis, indexed, ScanCoverage.model_validate(scan["coverage"]))
+        analysis = _ground_findings(
+            analysis, indexed, ScanCoverage.model_validate(scan["coverage"]), check_conflicts=False,
+        )
     else:
         analysis, usage = HistoricalAnalysis(findings=[]), {}
     draft = bool(_findings_to_review(analysis))

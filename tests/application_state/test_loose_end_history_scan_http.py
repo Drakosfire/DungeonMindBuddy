@@ -282,6 +282,10 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
                 {"title": f"Possibly contradictory reports about {title}", "status": "uncertain" if n == 1 else "conflict",
                  "explanation": "Check the paired accounts.", "onset": [f"1.{n}"], "developments": [f"2.{n}"]}
                 for n, (title, _, _) in enumerate(descriptions, 1)
+            ] + [
+                {"title": "The gate reports prove sabotage", "status": "conflict",
+                 "explanation": "The reports prove an intentional closure.", "onset": ["1.3", "2.3"],
+                 "developments": []},
             ]), {}
         assert schema is HistoricalLinkReview
         checked.append(packet)
@@ -299,6 +303,8 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
             decisions.append({"finding": n, "supported": True, "comparison": {
                 "subject": title, "first": first, "second": second, "relation": relation, "explanation": explanation,
             }})
+        assert packet["findings"][3]["status"] == "conflict"
+        decisions.append({"finding": 4, "supported": True})
         return HistoricalLinkReview(decisions=decisions), {}
 
     monkeypatch.setattr(loose_ends, "infer_history", infer)
@@ -316,7 +322,10 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
     done = client.post(step, headers=OWNER)
     assert done.status_code == 200, done.text
     findings = done.json()["findings"]
-    assert [finding["status"] for finding in findings] == ["conflict", "uncertain", "uncertain"]
+    assert [finding["status"] for finding in findings] == ["conflict", "uncertain", "uncertain", "uncertain"]
+    assert findings[3]["title"] == earlier[2]
+    assert findings[3]["comparison"] is None
+    assert "proves sabotage" not in done.text and "intentional closure" not in done.text
     for index, (finding, (title, relation, explanation)) in enumerate(zip(findings, descriptions)):
         comparison = finding["comparison"]
         assert finding["title"] == title
