@@ -218,3 +218,30 @@ Before live measurement bind both products, setups, prompts and settings in
 a reviewed registration. Record actual Domain and Action, offered destinations,
 selected identity, editor and journal effects, Play invariants, timing, calls,
 tokens, cost and offline trace packages separately from the saved-state score.
+
+### PAGE-EDIT-3 · Cursor delivery
+
+Keep existing primary and stale scores and the #413 routing comparison frozen.
+Serving 4f6a7aad5d7 reproduced both Change → Propose Build edit routes on
+the disposable signed-in fixture. The split warning, Move, Save and editor
+Undo worked. A direct request still required review. That observation is
+separate from the populated Elderwyld comparison.
+
+Use [CARET_REQUESTS and assess_caret](buddy_benchmark/build_page_edit.py)
+on independent isolated Elderwyld copies. Pin one plain, unformatted paragraph
+ending each copy, with no trailing newline and an interior word. Predeclare
+the UTF-8 split in the original Markdown and independently convert the editor
+position at Send. Preserve all other document bodies and references. Use the
+same text for preview and direct, with no preceding edits. Preview moves to
+a separate final paragraph. Direct inserts the literal inline at the caret
+with no confirmation. In stale_target change the target in another tab after
+Send before resolving placement. Require a conflict before showing an offer
+or saving. Retain the intervening edit through reload and final read.
+
+Observe preview, warning, relocation, confirmation, committed edits, reversals
+and conflicts in order. Include unexpected mutations even if later reversed.
+Bind each event to World, document and original byte location (new location
+after Move). Keep revision and original Send proofs separately. Missing or
+incomplete capture yields null, never an empty successful journal. Register
+before model calls. Report timing, tokens, costs and first divergence per
+variant. These four additional positions carry no historical score credit.
