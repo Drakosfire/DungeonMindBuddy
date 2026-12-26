@@ -2,6 +2,7 @@
 from pydantic import BaseModel, ConfigDict
 
 from application_state.agent_conversation import document_journal, field_command, field_journal
+from application_state.agent_conversation.revision_destination import mentioned_pages
 from application_state.combat_encounters import repository
 from application_state.combat_encounters.authored_field import CombatNote
 from application_state.unit_of_work import checked_unit_of_work
@@ -24,10 +25,20 @@ class Destination(BaseModel):
     participant: str | None
 
 
-def has_evidence(name, turn, exchanges):
-    # A literal is necessary for the named argument, never sufficient to choose it.
-    requests = [turn.user_text, *(pair["earlier_request"] for pair in exchanges)]
-    return bool(name and name.strip() and any(name.strip().casefold() in msg.casefold() for msg in requests))
+def verified_label(items, label, get, turn, exchanges):
+    """Verify a typed name against whole literal evidence, excluding nested matches."""
+    if not label or not label.strip():
+        return None
+    labels = {i: get(item) for i, item in enumerate(items)}
+    matches = [i for i, value in labels.items() if value.strip().casefold() == label.strip().casefold()]
+    if len(matches) != 1:
+        return None
+    index = matches[0]
+    for request in [turn.user_text, *(pair["earlier_request"] for pair in reversed(exchanges))]:
+        present = mentioned_pages(request, labels)
+        if present:
+            return items[index] if index in present else None
+    return None
 
 
 def options(conn, turn, actor, observed, exchanges, surface):
@@ -35,8 +46,9 @@ def options(conn, turn, actor, observed, exchanges, surface):
     previous = previous_offered(conn, turn, actor, observed, exchanges)
     # Skip the extra destination call when no named argument can validate.
     # On Combat retain clarification for missing or unavailable targets.
+    requests = [turn.user_text, *(pair["earlier_request"] for pair in exchanges)]
     available = (previous or (surface.surface_id == "workspace" and surface.instance_id == "admission-combat")
-                 or any(has_evidence(row.draft.title, turn, exchanges) for row in inventory))
+                 or any(row.draft.title.strip().casefold() in msg.casefold() for row in inventory for msg in requests))
     return inventory, previous, available
 
 
@@ -50,23 +62,17 @@ def previous_offered(conn, turn, actor, observed, exchanges):
 
 
 def named(conn, turn, inventory, target, exchanges):
-    names = (target.encounter, target.participant)
-    if not all(has_evidence(name, turn, exchanges) for name in names):
+    pin = verified_label(inventory, target.encounter, lambda item: item.draft.title, turn, exchanges)
+    if pin is None:
         return None
-    def matches(items, label, get):
-        return [item for item in items if get(item).strip().casefold() == label.strip().casefold()]
-    records = matches(inventory, target.encounter, lambda item: item.draft.title)
-    if len(records) != 1:
-        return None
-    pin = records[0]
     record = repository.get_encounter(conn, encounter_id=pin.encounter_id, world_id=turn.world_id)
     if not record or record.revision != pin.revision:
         return None
-    rows = matches(record.draft.entities, target.participant, lambda item: item.name)
-    if len(rows) != 1:
+    row = verified_label(record.draft.entities, target.participant, lambda item: item.name, turn, exchanges)
+    if row is None:
         return None
     address = CombatNote(world_id=turn.world_id, encounter_id=pin.encounter_id,
-                         participant_id=rows[0].id, field="notes")
+                         participant_id=row.id, field="notes")
     version, text = address.read(conn)
     if version.revision != pin.revision:
         return None

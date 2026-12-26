@@ -3143,7 +3143,7 @@ def test_play_field_edit(chat, field, mode):
 
 
 @pytest.mark.parametrize("manual", [False, True])
-@pytest.mark.parametrize("mode", ["edit", "alternate", "duplicate", "missing", "page", "competing_page", "duplicate_title"])
+@pytest.mark.parametrize("mode", ["edit", "alternate", "duplicate", "missing", "page", "competing_page", "duplicate_title", "row_prefix", "title_prefix"])
 def test_combat_field_edit(chat, manual, mode):
     from tests.test_live_combat_encounters import _prepared_note
     from application_state.unit_of_work import unit_of_work
@@ -3172,12 +3172,16 @@ def test_combat_field_edit(chat, manual, mode):
     message, correction = requests("O’Brien’s gate", name)
     if mode == "alternate":
         message = f'Give Guard 2 one more line in their O’Brien’s gate participant notes. “{NOTE}”'
+    if mode == "row_prefix":
+        message = requests("O’Brien’s gate", "Guard 20")[0]
+    if mode == "title_prefix":
+        message = requests("O’Brien’s gatehouse", name)[0]
     chat.destination = dict(destination="combat_note", encounter="O’Brien’s gate",
                             participant="Guard 1" if mode == "missing" else name)
     chat.edit = dict(title="Participant notes", target="named", operation="append",
                      replacement=NOTE, first_id=None, last_id=None)
     first = chat.post("workspace", message)
-    if mode in ("duplicate", "missing", "duplicate_title"):
+    if mode in ("duplicate", "missing", "duplicate_title", "row_prefix", "title_prefix"):
         assert not first.get("saved_document") and current() == before
         assert "document" not in chat.input
         return
