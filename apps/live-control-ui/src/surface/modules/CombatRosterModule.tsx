@@ -1,4 +1,4 @@
-import {openCombatSnapshot,useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
+import {useCombatOpening,useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
 import {castSummary,damageBreakdown} from '../../combat/castSummary';
 import {SavedAreaConsequence} from '../../combat/AreaConsequence';
 import {castOffers,castDecision} from '../../combat/combatApi';
@@ -690,6 +690,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   useCombatAutosave(visibleDraft, dirty && !!validDraft && !operationsBlocked
     && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter);
 
+  const {openCombatSnapshot,invalidated:openingChange}=useCombatOpening(worldId,visibleRecord??manualRecord);
   useCombatNoteRefresh(scope?.runScope ? null : visibleRecord,
     dirty || operationsBlocked || !!availableRecovery || !!pendingSave.current || !!error || worldListLoading,
     saved=>{
@@ -698,7 +699,8 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       recordRef.current=saved;draftRef.current=cloneDraft(saved.draft);
       setRecord(saved);setDraft(draftRef.current);setDefeatUndo(null);
       setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));
-    },setRecoveryMessage);
+    },setRecoveryMessage,openingChange);
+
 
   async function reloadEncounter() {
     if (!worldId || !visibleRecord) return;
@@ -1033,7 +1035,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
               </aside>
             </section>
           ) : !toolbar && !running && customSetup)}
-          {manualRecord?.world_id===worldId&&<ManualCombatEditor onOpenError={resumeLast ? message => {
+          {manualRecord?.world_id===worldId&&<ManualCombatEditor invalidated={openingChange} onOpenError={resumeLast ? message => {
             setManualRecord(null);
             setManualBlocked(false);
             setError(message);

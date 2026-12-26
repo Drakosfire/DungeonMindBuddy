@@ -1,4 +1,4 @@
-import {openCombatSnapshot} from "../../combat/useCombatNoteRefresh";
+import {CombatRecoverySession} from "../../combat/combatRecovery";
 import {combatNoteKey,observeDocumentReceipt} from "../../agentInteraction/documentReceipt";
 import * as playersApi from '../../players/api';
 import {fromFields} from '../../players/importSheet';
@@ -95,6 +95,27 @@ function deferred<T>() {
 describe("CombatRosterModule", () => {
   beforeEach(() => {vi.spyOn(combatApi,'listAcceptedCombatMechanics').mockResolvedValue({choices:[],nextOffset:null});tourReadings.clear();localStorage.clear();Object.defineProperty(navigator,'locks',{configurable:true,value:testCombatLocks()});});
   afterEach(() => vi.restoreAllMocks());
+
+  it.each([false,true])('checks a receipt while recovery is opening (manual=%s)',async manual=>{
+    const initial=manual?{...manualCombatRecord(),world_id:'elderwyld'}:record();
+    const next=structuredClone(initial);
+    next.revision++;
+    next.draft.entities[0].notes='Arrived during recovery';
+    const lock=deferred<void>();
+    const open=vi.spyOn(CombatRecoverySession.prototype,'open').mockImplementationOnce(async()=>{
+      await lock.promise;
+      return {committedMatch:false,recovery:null};
+    });
+    localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    const get=vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValueOnce(initial).mockResolvedValue(next);
+    mount(undefined,true);
+    await waitFor(()=>expect(open).toHaveBeenCalled());
+    observeDocumentReceipt({world:initial.world_id,documentId:combatNoteKey(initial.encounter_id),turn:'edit',undone:false});
+    lock.resolve();
+    expect(await screen.findByDisplayValue('Arrived during recovery')).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
 
   function mockActorDialogs() {
     const prototype = HTMLDialogElement.prototype;
@@ -2248,15 +2269,4 @@ describe("CombatRosterModule", () => {
     expect(button).toHaveAttribute('aria-description',[...conditions,'Slowed'].join(', '));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
-});
-
-it.each([false,true])('checks a receipt during initial GET (manual=%s)',async manual=>{
-  const initial=manual?manualCombatRecord():record();
-  const next={...initial,revision:2};
-  const get=vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValueOnce(initial).mockResolvedValueOnce(next);
-  const opening=openCombatSnapshot(initial.world_id,initial.encounter_id);
-  observeDocumentReceipt({world:initial.world_id,documentId:combatNoteKey(initial.encounter_id),turn:'edit',undone:false});
-  expect(await opening).toBe(next);
-  expect(get).toHaveBeenCalledTimes(2);
-  get.mockRestore();
 });

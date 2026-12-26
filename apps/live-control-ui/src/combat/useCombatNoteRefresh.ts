@@ -1,4 +1,4 @@
-import {useLayoutEffect,useReducer,useRef} from 'react';
+import {useLayoutEffect,useReducer,useRef,useState} from 'react';
 import {combatNoteKey,watchDocumentReceipts} from '../agentInteraction/documentReceipt';
 import type {AnyCombatRecord} from './ManualCombatTypes';
 import {getAnyWorldCombatEncounter} from './combatApi';
@@ -11,7 +11,7 @@ function withoutNotes({draft}:AnyCombatRecord) {
 // A receipt invalidates the encounter revision. Fetch its authoritative
 // value only when clean, and never adopt unrelated roster changes here.
 export function useCombatNoteRefresh(base:AnyCombatRecord|null, blocked:boolean,
-  adopt:(next:AnyCombatRecord)=>void, warn:(message:string)=>void) {
+  adopt:(next:AnyCombatRecord)=>void, warn:(message:string)=>void, invalidated?:AnyCombatRecord) {
   const callbacks=useRef({adopt,warn});
   useLayoutEffect(()=>{callbacks.current={adopt,warn};});
   const pending=useRef(0);
@@ -24,6 +24,9 @@ export function useCombatNoteRefresh(base:AnyCombatRecord|null, blocked:boolean,
       notify();
     });
   },[world,id]);
+  useLayoutEffect(()=>{
+    if(base && invalidated===base){pending.current++;notify();}
+  },[base,invalidated]);
   useLayoutEffect(()=>{
     if(!base || blocked || !pending.current)return;
     const ticket=pending.current;
@@ -45,18 +48,35 @@ export function useCombatNoteRefresh(base:AnyCombatRecord|null, blocked:boolean,
   },[base,blocked,signal]);
 }
 
-// The editor cannot listen until its initial snapshot is available.
-export async function openCombatSnapshot(...args:Parameters<typeof getAnyWorldCombatEncounter>) {
-  const [world,id,run]=args;
-  if(run)return getAnyWorldCombatEncounter(...args);
-  let changed=false;
-  const stop=watchDocumentReceipts(world,combatNoteKey(id),()=>{changed=true;});
-  try {
-    const first=await getAnyWorldCombatEncounter(...args);
-    if(!changed)return first;
-    changed=false;
-    const latest=await getAnyWorldCombatEncounter(...args);
-    if(changed)throw new Error('Notes changed again while opening. Reopen the encounter.');
-    return latest;
-  } finally {stop();}
+// Keep listening during the GET and while recovery acquires its lock.
+// Child layout effects subscribe before this parent hands off the snapshot.
+export function useCombatOpening(world:string|null, mounted:AnyCombatRecord|null) {
+  const [invalidated,setInvalidated]=useState<AnyCombatRecord>();
+  const opening=useRef<{record?:AnyCombatRecord;changed:boolean;stop:()=>void}|null>(null);
+  useLayoutEffect(()=>()=>{opening.current?.stop();opening.current=null;},[world]);
+  useLayoutEffect(()=>{
+    const current=opening.current;
+    if(!mounted || current?.record!==mounted)return;
+    current.stop();
+    opening.current=null;
+    if(current.changed)setInvalidated(mounted);
+  },[mounted]);
+  async function openCombatSnapshot(...args:Parameters<typeof getAnyWorldCombatEncounter>) {
+    const [owner,id,run]=args;
+    opening.current?.stop();
+    opening.current=null;
+    if(run)return getAnyWorldCombatEncounter(...args);
+    const current:NonNullable<(typeof opening)["current"]> = {
+      changed:false,stop:watchDocumentReceipts(owner,combatNoteKey(id),()=>{current.changed=true;})
+    };
+    opening.current=current;
+    try {
+      current.record=await getAnyWorldCombatEncounter(...args);
+      return current.record;
+    } catch(error) {
+      current.stop();
+      throw error;
+    }
+  }
+  return {openCombatSnapshot,invalidated};
 }
