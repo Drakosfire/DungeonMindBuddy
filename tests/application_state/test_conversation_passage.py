@@ -2726,3 +2726,11 @@ def test_create_peer(chat, mode):
         assert chat.read().markdown == source + "\n\n## Encounters\n\n### Storm\n\nThunder."
         chat.undo(reply)
     assert chat.read().markdown == source
+
+
+def test_create_peer_normalized_heading_question():
+    from apps.live_control_server.services.conversation_document_edit import DocumentOutline, _location_prompt
+    text = "## Coast\n\n### Major  Beats\n\n## Plains\n\n### Major\tBeats"
+    outline = DocumentOutline.capture(uuid4(), 1, text)
+    prompt = _location_prompt("Prep", outline, "major beats")
+    assert "Coast" in prompt and "Plains" in prompt and "create" not in prompt

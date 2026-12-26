@@ -250,8 +250,7 @@ def _pending_requests(conn, turn, observed, pairs):
 def _location_prompt(title, outline, name):
     if name and name.strip():
         label = name.strip()
-        paths = [" › ".join(s.path) for s in outline.sections
-                 if s.path[-1].strip().casefold() == label.casefold()]
+        paths = [" › ".join(s.path) for s in outline.matching_headings(label)]
         if not paths:
             return f"“{title}” has no “{label}” section. Should I create it at the end or use another section?"
         if len(paths) > 1 and len(set(paths)) == len(paths):

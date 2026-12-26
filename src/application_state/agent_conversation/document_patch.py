@@ -132,7 +132,6 @@ class SectionInsert(Patch):
         return updated, None
 
 
-
 class NewSection(Patch):
     """Append a peer of the main sections without allowing its body to escape."""
 
@@ -148,9 +147,7 @@ class NewSection(Patch):
                 or sha256(markdown.encode()).hexdigest() != outline.content_sha256):
             raise ValueError("Invalid section creation")
         sections = outline.sections
-        def normalized(text):
-            return " ".join(text.casefold().split())
-        if any(normalized(s.path[-1]) == normalized(name) for s in sections):
+        if outline.matching_headings(name):
             raise ValueError("Section already exists")
         parent = ()
         roots = [s for s in sections if len(s.path) == 1]
