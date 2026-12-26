@@ -351,6 +351,41 @@ Only the two initial writer requests changed across 14 matched calls.
 Both Home follow-ups were byte-identical between arms. No live model
 quality, billing, latency or deployed behavior is established here.
 
+### Full draft insertion quality hold
+
+[OverMind #411](https://github.com/Drakosfire/DungeonOverMind/pull/411)
+at `734afe1c`, completed receipt `fa06b1b815dc3c15d3114b49`. Rebuilt
+the controlled capture from serving branch `9a4e4be5520`. All 14 requests
+matched the reader. Replayed only the four distinct writer requests once
+against GPT-6 Luna fast, low effort, using the same captured Elderwyld page.
+The prompts asked for a warning at the end or cursor. Earlier calls and
+placement were controlled. No hosted mutation or new routing score.
+
+| Target and version | Seconds to first JSON delta / completion | Input / output tokens | List estimate USD |
+| --- | ---: | ---: | ---: |
+| Append serving | 1.423 / 1.781 | 1,039 / 179 | 0.0001934 |
+| Append #9198 | 1.560 / 2.159 | 3,318 / 213 | 0.0004383 |
+| Cursor #9198 | 1.705 / 2.283 | 3,472 / 243 | 0.0004687 |
+| Cursor serving | 1.835 / 2.405 | 939 / 429 | 0.0003084 |
+
+Estimates use Buddy's planner_pricing short-context rates and zero cached
+input. Fast tier and cache writes may change the bill. One observation per
+position cannot establish a latency trend.
+
+Two blind reviewers in opposite presentation orders preferred serving on
+both items. All four replies contained one proposal, no copied paragraph
+and no save claim. The serving append gave a grounded conditional warning.
+The full draft proposal introduced events as already observed. At the cursor
+the full draft moved later information into an earlier scene. The serving
+proposal also invented immediate cues. Neither fit the exact location.
+Applying both cursor outputs to independent in-memory editor copies split
+the same word at the captured position. Both appends preserved the prefix.
+
+Hold #9198 for quality review. Preserve complete context and address the
+difference between recorded events and proposed material. Treat the cursor
+boundary separately from the writer. Do not silently relocate a requested
+insertion. This result does not grade placement history or document edits.
+
 ### Row 17 · Fresh World and legacy Index
 
 At `7ed99ff35fc`, validate fresh World requests with null primary work,
