@@ -35,6 +35,17 @@ def review_key(saved, attempt, actor):
                    str(attempt.cast), actor.conditions])
 
 
+def quote_payload(saved, attempt, spec, grant):
+    return {
+        **grant,
+        "caps": spec["caps"],
+        "slot": attempt.slot,
+        "cast": str(attempt.cast),
+        "actor": attempt.actor,
+        "revision": saved.revision,
+    }
+
+
 def resolve(saved, attempt, spec, grant, rows, blocked):
     actor = rows[attempt.actor]
     affected = caster_check(saved, attempt, actor)
@@ -52,14 +63,7 @@ def resolve(saved, attempt, spec, grant, rows, blocked):
         and type(r.max_hp) is int
         and 0 < r.hp < r.max_hp <= 999999
     ]
-    payload = {
-        **grant,
-        "caps": spec["caps"],
-        "slot": attempt.slot,
-        "cast": str(attempt.cast),
-        "actor": actor.id,
-        "revision": saved.revision,
-    }
+    payload = quote_payload(saved, attempt, spec, grant)
     if not attempt.targets:
         if attempt.answers:
             raise Conflict("Choose a recipient again.")
