@@ -704,3 +704,17 @@ def test_preserved_yaml_authoring_still_requires_exact_save_basis(tmp_path, inte
     with pytest.raises(TiptapMarkdownWriteConflictError):
         commit_tiptap_markdown_write(root=tmp_path, request=request)
     assert page_text(tmp_path, record.document_id).encode("utf-8") == before
+
+
+@pytest.mark.parametrize("old,submitted,ending", [("", "", ""), ("", "\n", "\n"), ("\n", "", "\n")])
+def test_plain_page_ending_prepare_commit_replay(tmp_path, old, submitted, ending):
+    record = _create_world_scoped_source(tmp_path)
+    record = save_page(tmp_path, record.document_id, "Dustwalker." + old)
+    args = dict(document_id=record.document_id, markdown="Dustwalker.\n\nA sparrow calls." + submitted,
+                expected_revision=record.revision)
+    prepared = prepare_tiptap_markdown_write(root=tmp_path, request=TiptapMarkdownWritePrepareRequest(**args))
+    request = TiptapMarkdownWriteCommitRequest(**args, writer_confirm_token=prepared.writer_confirm_token)
+    saved = commit_tiptap_markdown_write(root=tmp_path, request=request)
+    replay = commit_tiptap_markdown_write(root=tmp_path, request=request)
+    assert saved.committed_revision == replay.committed_revision
+    assert page_text(tmp_path, record.document_id) == "Dustwalker.\n\nA sparrow calls." + ending
