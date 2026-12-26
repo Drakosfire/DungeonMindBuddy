@@ -709,6 +709,9 @@ def worldbuilding_review_context(request, principal):
     evidence = _review_support(repo, bound, head, access, admitted, data.source_bytes)
     preview = _reviewable_preview(data)
     _require(native.binding(request.managed_world_id) == bound, "candidate_binding_changed")
+    if head is not None:
+        _require(_world_source(coordinates, root, bound) == admitted, "candidate_admission_mismatch")
+        _require(document.current(repo, bound) == head, "candidate_parent_stale")
     return {
         "schema": "dmb_native_worldbuilding_review_context_v1",
         "binding": bound,

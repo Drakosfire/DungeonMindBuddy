@@ -80,3 +80,18 @@ def test_context_survives_conversion(graph, request, monkeypatch, recap):
             "evidence_ref_id": next(iter(ids)), "start_byte": 0, "end_byte": end, "text": raw[:end].decode(),
         }]
         assert graph.get_head(space) == changed
+
+    else:
+        from tests.page_fixtures import save_page
+
+        preview = review.service._reviewable_preview
+
+        def edit_after_lookup(data):
+            save_page(case.tmp_path, case.record.document_id, "# Later writing before review returns\n")
+            return preview(data)
+
+        monkeypatch.setattr(review.service, "_reviewable_preview", edit_after_lookup)
+        refused = post()
+        assert refused.status_code == 409, refused.text
+        assert "source_support" not in refused.text and case.evidence_id not in refused.text
+        assert graph.get_head(space) == head
