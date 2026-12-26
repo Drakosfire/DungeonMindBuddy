@@ -104,6 +104,10 @@ def _recover_snapshot_publication(repo, work, packet):
     if (prepared.space_id != work.target.native_world_id or prepared.producer != _PRODUCER
             or prepared.prepared_change_id != operation or prepared.dungeonmind_publication_id != operation):
         raise ValueError("Map publication belongs to another region")
+    if tuple(witness.evidence_ref_id for witness in prepared.evidence_witnesses) != (
+        packet["evidence_ref_id"],
+    ):
+        raise ValueError("Map publication evidence differs from its saved review")
 
     space, publication_id = prepared.space_id, prepared.dungeonmind_publication_id
     publication = repo.get_prospective_publication(space, publication_id)

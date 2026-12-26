@@ -142,6 +142,12 @@ def test_map_after_conversion(tmp_path, application_state_dsn, native_core_dsn, 
                 maps.publish_map_label(work)
             assert read_map_publication(work) == ("prepared", parent, damaged)
             assert repo.get_head(world).head_revision_id == published
+            damaged = {**original, "evidence_ref_id": "unrelated"}
+            save(work, "prepared", parent, damaged)
+            with pytest.raises(ValueError, match="evidence differs"):
+                maps.publish_map_label(work)
+            assert read_map_publication(work) == ("prepared", parent, damaged)
+            assert repo.get_head(world).head_revision_id == published
             save(work, "prepared", parent, original)
     maps.publish_map_label(work)
     state, _, packet = read_map_publication(work)
