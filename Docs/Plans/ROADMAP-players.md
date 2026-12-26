@@ -2,6 +2,12 @@
 
 Players owns accepted sheet revisions and grant choices. Combat owns encounter actions. [Combat integration and open gaps](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat)
 
+[H4/H5 actor applicability](../Roadmaps/ROADMAP-combat.md#actor-applicability--delivery-goal)
+requires accepted spell occurrences, class levels, source-specific ability
+choices and printed pool evidence. Keep review explicit. Distinguish a
+missing reading from a missing grant. Test ordinary, species and mixed
+class sources on the pinned revision and reject stale choices on replay.
+
 [Semantic character interpretation](#semantic-character-interpretation) is a delivered Players capability shared with Combat and creature views.
 
 A GM selects Players in the current World, finds a character and reads the
