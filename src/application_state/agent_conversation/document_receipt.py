@@ -130,8 +130,16 @@ def prove_restored(original: Change | PlanChange, current: Version | PlanVersion
     conflict = "Document changed after this operation"
     if original.inverse or (original.before is None and (original.after.revision_n, original.after.object_revision) != (1, 2)):
         raise ApplicationStateConflictError(conflict)
+    prove_edit_chain(original, current, later, successor=_successor)
+
+
+def prove_edit_chain(original, current, later, *, successor):
+    """Each owner proves adjacency. Every subsequent edit must be reversed in order."""
+    conflict = "Document changed after this operation"
+    if original.inverse:
+        raise ApplicationStateConflictError(conflict)
     if original.before is not None:
-        _successor(original.before, original.after)
+        successor(original.before, original.after)
     cursor = original.after
     seen = {original.turn_id}
     stack = []
@@ -139,7 +147,7 @@ def prove_restored(original: Change | PlanChange, current: Version | PlanVersion
         if (change.actor_key != original.actor_key or change.conversation_id != original.conversation_id
                 or change.before != cursor):
             raise ApplicationStateConflictError(conflict)
-        _successor(cursor, change.after)
+        successor(cursor, change.after)
         if change.inverse:
             if not stack or stack[-1].turn_id != change.turn_id:
                 raise ApplicationStateConflictError(conflict)
