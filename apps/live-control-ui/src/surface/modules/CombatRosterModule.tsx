@@ -1,3 +1,4 @@
+import {ArmorProvider,ArmorValue} from '../../combat/DerivedArmor';
 import {useCombatOpening,useCombatNoteRefresh} from '../../combat/useCombatNoteRefresh';
 import {castSummary,damageBreakdown} from '../../combat/castSummary';
 import {SavedAreaConsequence} from '../../combat/AreaConsequence';
@@ -212,8 +213,8 @@ function RosterRow({
         </div>
       </th>
       <td role="cell" className="combat-roster-defense" data-column="AC">
-        <input aria-label={`AC for ${entity.name}`} value={asInput(entity.ac)} disabled={disabled} placeholder="—" maxLength={64}
-          onChange={event => update({ac: manualStatValue(event.target.value)})}/>
+        <ArmorValue entity={entity}><input aria-label={`AC for ${entity.name}`} value={asInput(entity.ac)} disabled={disabled} placeholder="—" maxLength={64}
+          onChange={event => update({ac: manualStatValue(event.target.value)})}/></ArmorValue>
       </td>
       <td role="cell" className="combat-roster-health" data-column="HP">
         <div className="combat-inline-hp">
@@ -1055,6 +1056,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {!showSample && visibleRecord && visibleDraft ? (
             <>
                 {assembly}
+                <ArmorProvider world={casting?worldId:null} id={visibleRecord.encounter_id} revision={visibleRecord.revision} draft={visibleDraft} dirty={dirty}>
                 <CombatRosterWorkspace casting={casting} playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
                   commit={replacingDraft ? undefined : (before,after)=>{
                     if(draftRef.current!==before||!updateDraft(()=>after))return false;
@@ -1108,6 +1110,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           onRemove={() => removeEntity(entity.id)}
                         />
                       )}/>
+                </ArmorProvider>
               {error?.includes("changed since it was opened") ? (
                 <button type="button" disabled={operationsBlocked} onClick={() => void reloadEncounter()}>Reload latest revision</button>
               ) : null}

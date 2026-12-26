@@ -21,7 +21,7 @@ def _terms(spec):
         for route in json.loads(raw)["decision"]["routes"]
         if route["id"] == spec["action"]
         for step in route["steps"]
-        if step["op"] == ("recurring_save" if spec.get("recurring") else "grant_roll_die" if spec.get("roll_grant") else "timed_touch") and step["program"] == spec["program"]
+        if step["op"] == ("derived_ac" if spec.get("derived_ac") else "recurring_save" if spec.get("recurring") else "grant_roll_die" if spec.get("roll_grant") else "timed_touch") and step["program"] == spec["program"]
     ]
     if len(matches) != 1:
         raise Conflict("Unknown saved grant.")

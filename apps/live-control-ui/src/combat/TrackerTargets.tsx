@@ -1,3 +1,4 @@
+import {ArmorValue} from './DerivedArmor';
 import {createContext, type RefObject} from 'react';
 import type {CombatEntity} from './combatTypes';
 
@@ -32,7 +33,7 @@ export function TargetRow({entity:e,mode:m,hidden}:{entity:CombatEntity;mode:Tar
           aria-label={'Target '+e.name} onClick={event=>{event.stopPropagation();pick()}}>
           <span aria-hidden="true">{!eligible?'—':count?'✓':'◎'}</span>
           <small>{e.init??'–'}</small><strong>{e.companion?'↳ ':''}{e.name}</strong>
-          <span>AC {e.ac??'?'}</span><span>HP {e.hp??'?'}/{e.max_hp??'?'}</span>
+          <span>AC <ArmorValue entity={e}/></span><span>HP {e.hp??'?'}/{e.max_hp??'?'}</span>
           <span>{!eligible?'Unavailable':count?m.area?'Selected':'×'+count:full&&m.limit>1?'':'＋'}</span>
         </button>
         {!m.area&&count>0&&m.limit>1&&<button type="button" disabled={m.busy} aria-label={'Remove attack from '+e.name}
