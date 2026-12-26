@@ -593,7 +593,7 @@ def test_domain_without_action_choice_is_a_partial_capture():
         pc._loop_events(record, "What next?", None, True, 2)
 
 
-@pytest.mark.parametrize("version", ["segmented_v1", "make_v2", "change_v3", "document_v4", "placement_v5"])
+@pytest.mark.parametrize("version", ["segmented_v1", "make_v2", "change_v3", "document_v4", "placement_v5", "caret_v6"])
 @pytest.mark.parametrize("domain", ["change", "imagine"])
 def test_action_menu_follows_registered_domain(version, domain):
     from application_state.agent_conversation.jev_retrieval_contract import prepare_decision
@@ -601,7 +601,7 @@ def test_action_menu_follows_registered_domain(version, domain):
 
     parent, _, _ = _domain_pair()
     parent = parent.model_copy(update={"domain_menu": version, "capabilities": ("write_document", "edit_document")})
-    if version == "placement_v5":
+    if version in ("placement_v5", "caret_v6"):
         parent = parent.model_copy(update=dict(saved_origin="build", draft_origin="build", suggestion_origin="build"))
     menu = prepare_decision(parent).questions[0].options
     raw = parent.model_dump_json(by_alias=True)

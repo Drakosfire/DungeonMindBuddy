@@ -1933,6 +1933,22 @@ def test_cursor_menu_preserves_authority_history_and_replay(domain):
 
     old, original, previous, response, before = ballot("document_v4")
     new, revised, current, _, after = ballot("placement_v5")
+    direct, _, direct_wire, _, enabled = ballot("caret_v6")
+    assert current == direct_wire
+    assert direct.digest != new.digest
+    assert enabled.state == after.state and enabled.questions[1:] == after.questions[1:]
+    legacy, active = after.questions[0], enabled.questions[0]
+    assert legacy.options == active.options
+    if domain == "change":
+        assert {k for k in active.options if active.option_descriptions[k] != legacy.option_descriptions[k]} == {
+            "edit_document", "propose_build_edit"}
+        assert "use a Build suggestion instead" in legacy.option_descriptions["edit_document"]
+        assert "saved immediately" in active.option_descriptions["edit_document"]
+        assert "review before saving" in active.option_descriptions["propose_build_edit"]
+    else:
+        assert enabled == after
+    with pytest.raises(ValueError, match="Placement wording"):
+        type(direct).model_validate_json(direct.model_copy(update={"suggestion_origin": "plan"}).model_dump_json())
     assert original.state == revised.state and before.state == after.state
     a, b = original.questions[0], revised.questions[0]
     assert {k for k in a.options if a.option_descriptions[k] != b.option_descriptions[k]} == {"change"}
