@@ -282,6 +282,11 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
+**[H4 · predicates](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-predicates.md)** Start with Slow and Foresight. Test thirteen conditional
+and roll candidates and all wider holds. Next test dependent entities,
+then compound wards. Compare each family against frozen consumers
+and finish with a combined replay. Keep release and H5 unchanged.
+
 **[H4 · control](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-agency-control.md)** Command and Suggestion qualified, followed by seven transfers
 among 197 holds. Three Dominate actions reuse one pair of command
 and reaction owners. Restrictions gate expenditure as well as choice.
