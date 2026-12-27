@@ -1838,6 +1838,18 @@ class AgentConversationService:
             _expect_replayed_turn_baseline(conn, turn_meta.turn_id, conversation_baseline)
             if self.continuation is not None:
                 submitted_intent = self.continuation.frozen_intent(turn, submitted_intent, conn=conn)
+        from .types import WorldQuestionIntentV1
+
+        if (stored_digest and not stored_digest_v2 and type(submitted_intent) is WorldQuestionIntentV1
+                and submitted_intent.surface_id == "index" and submitted_intent.authored_references is None
+                and submitted_intent.origin_work is None and submitted_intent.pending_scene is None
+                and submitted_intent.working_text is None):
+            # Rebuild only the caller identity on an existing pre-transfer receipt.
+            # Index direct Graph writes journaled a graphless request.
+            fields = submitted_intent.model_dump(by_alias=True, exclude={"schema_"})
+            if turn_meta.provenance.direct_graph_write:
+                fields["graph_request"] = {"mode": "none"}
+            submitted_intent = SubmittedTurnIntentV1.model_validate(fields)
         if (stored_digest and not stored_digest_v2 and isinstance(turn, Turn)
                 and turn.provenance.direct_graph_write and isinstance(submitted_intent, GovernedTurnIntent)
                 and submitted_intent.surface_id in ("build", "plan")):
