@@ -461,6 +461,30 @@ write or effect authority. The Action step must retain its own authorized
 menu, scope checks and revision binding. Evaluation of a Domain vote
 alone gives no evidence of delivered work.
 
+### Model-facing action names
+
+Use a verb, scope and object when naming an operation. Describe what the
+model can request, what Buddy returns and where the operation stops.
+Preserve the original authorized menu, including any restrictions on
+combined reads. A more descriptive name grants no additional authority.
+
+The following labels distinguish the Jev Action ballot from the typed
+operation under evaluation in [#9598](https://github.com/Drakosfire/DungeonMindBuddy/pull/9598).
+
+| Jev Action | What the user needs | Boundary |
+|---|---|---|
+| `find`, `list` | Existence, names or counts | `search_corpus_catalog` resolves record kinds and terms. Buddy matches saved titles and statblock names and returns names and counts. |
+| `read_source` | Recorded facts | Read scoped evidence such as passages, prepared rosters or closing reflections. |
+| `read_saved_work` | Current saved content | Bind the original document and saved revision. |
+| `read_current_draft` | Unsaved text or selection | Use only the admitted draft at Send. |
+| `read_saved_work_and_source`, `read_draft_and_source` | Current work and separate evidence | Keep the two sources and their permissions distinct. |
+
+[Experiment #9447](https://github.com/Drakosfire/DungeonMindBuddy/pull/9447)
+also used `search_corpus_catalog` as a Flash ballot label. Preserve that
+distinction when inspecting traces. Keep Jev as the default. A menu rename
+requires versioned replay and comparison of the actual requests, answers,
+latency and cost. Never reclassify a saved decision using a newer menu.
+
 ### Domain to Action replay
 
 The host retains the original Domain provider attempt, decision request,
