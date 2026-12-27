@@ -979,6 +979,19 @@ if __name__ == "__main__":
     unittest.main()
 
 
+def _forbid_guest_genesis_payload(repo, allocation_id, monkeypatch):
+    allocation = repo.get_space_provisioning_receipt(f"native-world-copy:{allocation_id}")
+    assert allocation is not None
+    genesis = (allocation.space_id, allocation.publication_receipt.published_revision_id)
+    for method in ("get_revision", "_read_record_graph"):
+        read = getattr(repo, method)
+
+        def guarded(space, revision, *, read=read):
+            assert (space, revision) != genesis, "Guest copy reopened its genesis payload"
+            return read(space, revision)
+
+        monkeypatch.setattr(repo, method, guarded)
+
 def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, monkeypatch):
     from dataclasses import replace
     from hashlib import sha256
@@ -1066,6 +1079,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     finally:
         visitor.close()
 
+    _forbid_guest_genesis_payload(repo, kwargs["allocation_id"], monkeypatch)
     reopened = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
     try:
         after = reopened.graph()
@@ -1196,6 +1210,7 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
     finally:
         guest.close()
 
+    _forbid_guest_genesis_payload(repo, options["allocation_id"], monkeypatch)
     reopened = NativeGraphDemoService(repo, tmp_path / "guest", **options)
     try:
         assert reopened.confirm(operation)["created_node_id"] == saved_id

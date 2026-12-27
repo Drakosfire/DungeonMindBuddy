@@ -22,7 +22,10 @@ from dungeonmind.application.vnext import (
     publish_native_text_source_evidence,
 )
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+from dungeonmind.application.vnext.errors import (
+    KnowledgeReadContextIntegrityError,
+    KnowledgeStaleParentRevisionError,
+)
 from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
     open_native_text_source_access_context,
@@ -46,6 +49,7 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
+from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.record_world_copy import copy_record_native_world
 from graph_memory.vnext.domain_runtime import (
     GM_LABEL,
@@ -657,14 +661,28 @@ class NativeGraphDemoService:
                 raise ValueError("invalid snapshot binding")
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise DemoError("snapshot_binding_invalid", "The guest World binding is invalid.", 503) from exc
+        from .record_operations import native_database
+
+        database = native_database(self)
         allocation = self._repository.get_space_provisioning_receipt(f"native-world-copy:{self._allocation_id}")
         try:
             if allocation is None:
                 revision, payload, _ = self._read_pinned_payload(revision_id, space_id=space_id)
             else:
-                revision, payload, _ = self._read_pinned_payload(
-                    allocation.publication_receipt.published_revision_id, space_id=allocation.space_id,
-                )
+                target = allocation.space_id
+                genesis = allocation.publication_receipt.published_revision_id
+                revision = None
+                if database is not None:
+                    revision = read_retained_record_metadata_if_active(
+                        database,
+                        space_id=target,
+                        revision_id=genesis,
+                        authorize=lambda _, space, pin: (space, pin) == (target, genesis),
+                    )
+                if revision is None:
+                    revision, _, _ = self._read_pinned_payload(genesis, space_id=target)
+        except KnowledgeReadContextIntegrityError as exc:
+            raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
         except DemoError as exc:
             if exc.code == "native_revision_missing":
                 raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
@@ -694,9 +712,6 @@ class NativeGraphDemoService:
                     or len(evidence) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
                     or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 512 * 1024):
                 raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
-        from .record_operations import native_database
-
-        database = native_database(self)
         selection = dict(
             operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
             created_at=created_at, domain_contract=self._domain, semantic_profile=self._profile,
