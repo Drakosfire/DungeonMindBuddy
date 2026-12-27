@@ -310,7 +310,7 @@ class PlanJevDispatch:
                     if "graph_add" in fields["capabilities"]:
                         fields["graph_domain_wording"] = "v1"
                     if inventory_available(adapter):
-                        fields["inventory_menu"] = "v1"
+                        fields["inventory_menu"] = "v2"
                     if fields.get("authoring_intent") == "request_v2":
                         fields["draft_action_wording"] = "v1"
                     if "edit_document" in fields["capabilities"]:

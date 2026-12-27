@@ -2140,7 +2140,8 @@ def test_draft_action_wording_changes_only_the_change_contrast(domain, inventory
 
 
 @pytest.mark.parametrize("domain", ["remember", "understand", "imagine", "decide", "make", "change", "run"])
-def test_graph_domain_wording_changes_only_domain_descriptions(domain):
+@pytest.mark.parametrize("catalog", [False, True])
+def test_versioned_domain_wording_changes_only_domain_descriptions(domain, catalog):
     from application_state.agent_conversation.domain_link import (
         bind_domain_v1, domain_question, prepare_action_v1,
     )
@@ -2150,18 +2151,21 @@ def test_graph_domain_wording_changes_only_domain_descriptions(domain):
         "domain_menu": "document_v4",
         "capabilities": ("graph_connect", "graph_add", "graph_create_and_connect", "write_document"),
     })
+    if catalog:
+        parent = parent.model_copy(update={"inventory_menu": "v1", "graph_domain_wording": "v1"})
     old = parent.model_dump_json(by_alias=True)
-    assert "graph_domain_wording" not in old
-    current = type(parent).model_validate_json(
-        parent.model_copy(update={"graph_domain_wording": "v1"}).model_dump_json(by_alias=True))
+    if not catalog:
+        assert "graph_domain_wording" not in old
+    update = {"inventory_menu": "v2"} if catalog else {"graph_domain_wording": "v1"}
+    current = type(parent).model_validate_json(parent.model_copy(update=update).model_dump_json(by_alias=True))
     assert current.digest != parent.digest
     assert type(parent).model_validate_json(old).digest == parent.digest
     before, after = domain_question(parent), domain_question(current)
     assert before.state == after.state
     left, right = before.questions[0], after.questions[0]
     assert left.question == right.question and left.options == right.options
-    assert {k for k in left.options if left.option_descriptions[k] != right.option_descriptions[k]} == {
-        "make", "change", "run"}
+    changed = {k for k in left.options if left.option_descriptions[k] != right.option_descriptions[k]}
+    assert changed == ({"remember", "run"} if catalog else {"make", "change", "run"})
 
     def wire(question):
         return json.dumps(dict(model=before.model, state=before.state, questions={
@@ -2179,6 +2183,8 @@ def test_graph_domain_wording_changes_only_domain_descriptions(domain):
         actions.append(prepare_action_v1(action, link))
     assert actions[0] == actions[1]
     assert ("graph_add" in actions[1].questions[0].options) == (domain == "make")
+    if catalog:
+        assert ("find" in actions[1].questions[0].options) == (domain == "remember")
 
 
 @pytest.mark.parametrize("boundary", ["no_add", "reference", "revision", "no_scope"])
