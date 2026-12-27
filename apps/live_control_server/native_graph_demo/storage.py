@@ -134,6 +134,16 @@ class NativeGraphDemoStore:
                 (key, value),
             )
 
+    def optional_metadata(self, key: str, value: str | None = None) -> str | None:
+        """Access derived metadata with SQLite's single-statement rollback."""
+        try:
+            if value is None:
+                return self.get_metadata(key)
+            self.set_metadata(key, value)
+        except sqlite3.Error:
+            return None
+        return None
+
     def operation_count(self) -> int:
         with self._lock:
             row = self._connection.execute(

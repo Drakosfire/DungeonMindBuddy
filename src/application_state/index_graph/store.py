@@ -204,6 +204,18 @@ class IndexGraphStore:
                 (self.session_id, key, value),
             )
 
+    def optional_metadata(self, key: str, value: str | None = None) -> str | None:
+        """Access derived metadata without aborting the required journal transaction."""
+        with self._lock:
+            try:
+                with self._connection.transaction():
+                    if value is None:
+                        return self.get_metadata(key)
+                    self.set_metadata(key, value)
+            except (IndexGraphStoreUnavailable, psycopg.Error):
+                return None
+        return None
+
     def operation_count(self) -> int:
         with self._lock:
             row = self._execute(

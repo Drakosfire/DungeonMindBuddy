@@ -1424,7 +1424,7 @@ class NativeGraphDemoService:
             return
         payload = canonical_json([self._capacity_key(revision_id), asdict(size)])
         digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-        self._store.set_metadata(_GRAPH_SIZE_METADATA, f"{digest}\n{payload}")
+        self._store.optional_metadata(_GRAPH_SIZE_METADATA, f"{digest}\n{payload}")
 
     def _remember_full_graph_size(self, revision_id: str) -> None:
         capacity = self._cached_graph_capacity(revision_id)
@@ -1434,7 +1434,7 @@ class NativeGraphDemoService:
     def _saved_graph_size(self, revision_id: str) -> _GraphSize | None:
         if self._source_snapshot is None:
             return None
-        stored = self._store.get_metadata(_GRAPH_SIZE_METADATA)
+        stored = self._store.optional_metadata(_GRAPH_SIZE_METADATA)
         if stored is None:
             return None
         digest, _, payload = stored.partition("\n")
