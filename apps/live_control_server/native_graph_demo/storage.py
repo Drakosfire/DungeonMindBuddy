@@ -119,11 +119,15 @@ class NativeGraphDemoStore:
                     self._connection.execute("COMMIT")
 
     def get_metadata(self, key: str) -> str | None:
+        return self.get_metadata_values(key).get(key)
+
+    def get_metadata_values(self, *keys: str) -> dict[str, str]:
+        placeholders = ", ".join("?" for _ in keys)
         with self._lock:
-            row = self._connection.execute(
-                "SELECT value FROM demo_metadata WHERE key = ?", (key,)
-            ).fetchone()
-            return None if row is None else str(row["value"])
+            rows = self._connection.execute(
+                f"SELECT key, value FROM demo_metadata WHERE key IN ({placeholders})", keys,
+            ).fetchall()
+            return {row["key"]: str(row["value"]) for row in rows}
 
     def set_metadata(self, key: str, value: str) -> None:
         with self._lock:
