@@ -1182,6 +1182,7 @@ def test_reopen_guest_graph_after_record_publication(
             warm.setattr(reopened._store, "checkpoint", forbid_copy_work)
             with monkeypatch.context() as binding:
                 binding.setattr(repo, "_read_record_graph", forbid_copy_work)
+                binding.setattr(demo, "read_record_head_if_active", forbid_copy_work)
                 reopened.initialize_world_binding()
             after = reopened.graph()
         assert after["world_id"] == before["world_id"]
