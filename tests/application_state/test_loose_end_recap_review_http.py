@@ -527,3 +527,44 @@ def test_no_delivery_correction_suppresses_only_the_superseded_fulfillment():
         "No rope delivered", "Mooring fee paid", "Extra rope cancelled", "Disputed receipt",
     ]
     assert [proof["line"] for proof in findings[0]["evidence"]] == [2]
+
+
+
+def test_shared_ledger_title_does_not_bind_or_suppress_an_independent_fulfillment():
+    lines = [
+        "Both the harbor and the wharf initially reported receiving rope.",
+        "The harbor keeper corrected the account. No rope was left at the harbor.",
+    ]
+    source = {"work_revision_id": uuid4(), "campaign_id": "coast", "session": 3, "markdown": "\n".join(lines)}
+    observations = [Occurrence(kind=kind, statement=line, lines=[number])
+                    for number, (kind, line) in enumerate(zip(("fulfilled", "contradiction"), lines), 1)]
+    earlier = [
+        ({"work_revision_id": uuid4(), "campaign_id": "coast", "session": 1},
+         Occurrence(kind="commitment", statement=statement, lines=[1]), ("commitment", (statement,), ""))
+        for statement in ("Deliver rope to the harbor", "Deliver rope to the wharf")
+    ]
+    threads = [{"thread_id": uuid4(), "title": "Promised rope", "description": description}
+               for description in ("Harbor order", "Wharf order")]
+    analysis = RecapAnalysis.model_validate({
+        "proposals": [_proposal("resolved", "Promised rope", observations=[1], earlier=[2])],
+        "partial_outcomes": [{**_proposal("partial", "Harbor delivery", observations=[1], thread=1, earlier=[1]),
+                              "qualifications": [2]}],
+    })
+
+    def infer(schema, instructions, packet, *, authorize):
+        authorize()
+        assert schema is PartialOutcomeReview
+        return PartialOutcomeReview(decisions=[{
+            "proposal": 1, "outcome": "no_delivery", "title": "No harbor delivery",
+            "explanation": lines[1], "observations": [2],
+        }]), {}
+
+    checked, _ = _checked_partial_outcomes(analysis, source, observations, earlier, threads,
+                                           infer=infer, authorize=lambda: None)
+    changed, resolved = _ground(analysis, source, observations, earlier, threads, {}, set(), checked_outcomes=checked)
+    assert changed["thread_id"] == str(threads[0]["thread_id"])
+    assert resolved["kind"] == "resolved"
+    assert resolved["thread_id"] is None
+    assert {evidence["revision"] for evidence in resolved["evidence"]} == {
+        str(source["work_revision_id"]), str(earlier[1][0]["work_revision_id"]),
+    }

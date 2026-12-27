@@ -292,10 +292,8 @@ def _bind_thread(proposal, threads):
     if proposal.thread is not None:
         return proposal
     title = _key(proposal.title)
-    for index, thread in enumerate(threads, 1):
-        if _key(thread["title"]) == title:
-            return proposal.model_copy(update={"thread": index})
-    return proposal
+    matches = [index for index, thread in enumerate(threads, 1) if _key(thread["title"]) == title]
+    return proposal.model_copy(update={"thread": matches[0]}) if len(matches) == 1 else proposal
 
 
 def _different_threads(first, second):
