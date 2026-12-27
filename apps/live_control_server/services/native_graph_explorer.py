@@ -28,6 +28,7 @@ from dungeonmind.contracts.vnext.native_source import (
     NativeTextSourceAdmissionV1,
     NativeTextSourceOriginV1,
 )
+from dungeonmind.domain.errors import PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import CODEC as RECORD_REVIEW
 from . import native_graph_display as display
@@ -700,16 +701,19 @@ def action_candidates(
 
 def _revalidate_compact_graph(bound, principal, conditional):
     """Revalidate the retained compact response after ordinary Graph admission."""
-    database = getattr(native.read_repository(), "record_database", None)
-    if database is None:
+    repo = native.read_repository()
+    if not native.allows_direct_record_metadata(repo):
         return False
     space = bound["native_world_id"]
-    head = read_record_head_if_active(
-        database,
-        space_id=space,
-        expected_revision_id=None,
-        authorize=lambda _conn, selected, revision: selected == space and revision is None,
-    )
+    try:
+        head = read_record_head_if_active(
+            repo.record_database,
+            space_id=space,
+            expected_revision_id=None,
+            authorize=lambda _conn, selected, revision: selected == space and revision is None,
+        )
+    except PersistenceUnavailableError:
+        return False
     if head is None or head.graph_schema not in (
         NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA,
     ):

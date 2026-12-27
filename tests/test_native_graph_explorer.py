@@ -2033,6 +2033,7 @@ def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypat
     from dataclasses import replace
 
     from application_state.graph_support import GraphSupportGeneration
+    from dungeonmind.domain.errors import PersistenceUnavailableError
     from dungeonmind.infrastructure.postgres.vnext_knowledge import PostgresKnowledgeRevisionRepository
 
     from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
@@ -2077,6 +2078,36 @@ def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypat
     assert unchanged.headers[projection] == headers[projection]
     assert unchanged.headers[proof] == headers[proof]
     exports.assert_not_called()
+
+    with monkeypatch.context() as changed_version:
+        changed_version.setattr(display, "_COMPACT_DISPLAY_VERSION", display._COMPACT_DISPLAY_VERSION + 1)
+        refreshed = explorer.client.post(route, json=body, headers=headers)
+        assert refreshed.status_code == 204
+        assert refreshed.headers[proof] != headers[proof]
+        exports.assert_called_once()
+    exports.reset_mock()
+
+    with monkeypatch.context() as unavailable:
+        probe = Mock(side_effect=PersistenceUnavailableError("synthetic metadata outage"))
+        unavailable.setattr(service, "read_record_head_if_active", probe)
+        assert explorer.client.post(route, json=body, headers=headers).status_code == 204
+        probe.assert_called_once()
+        exports.assert_called_once()
+    exports.reset_mock()
+
+    class CustomReader:
+        def __init__(self, reader):
+            self.reader = reader
+
+        def __getattr__(self, name):
+            return getattr(self.reader, name)
+
+    with monkeypatch.context() as custom:
+        open_reader = service.native.read_repository
+        custom.setattr(service.native, "read_repository", lambda **kwargs: CustomReader(open_reader(**kwargs)))
+        assert explorer.client.post(route, json=body, headers=headers).status_code == 204
+        exports.assert_called_once()
+    exports.reset_mock()
 
     other_digest = "0" * 64
     wrong_pair = explorer.client.post(route, json=body, headers={**headers, projection: other_digest})
