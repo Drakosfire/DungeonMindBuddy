@@ -71,6 +71,12 @@ In **Advanced scan**, choose **Scan selected recaps** after reviewing the scope.
 You can also ask a historical question here. Buddy reads each included saved revision through
 the selected passage, then checks related observations in campaign order.
 The scan shows progress and a provisional observation as recaps are read.
+While a step works, Buddy keeps the connection open and saves the result of
+that step before showing it. Closing the panel or navigating away leaves
+the current step to finish. Reopen the panel and choose **Resume scan** to
+continue with any remaining steps. Timing depends on the number of unread
+recaps and how long the evidence takes to compare. Checking outcomes can
+continue after every recap is marked scanned.
 Resume continues with the next unread recap, synthesis, or review of proposed
 connections. When a finding combines observations, Buddy checks the exact saved
 lines in a separate step before showing the finding. An unsupported connection

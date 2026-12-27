@@ -1,4 +1,4 @@
-import { apiFetch } from "../../api/liveTransport";
+import { apiFetch, isRecord, LiveApiError } from "../../api/liveTransport";
 
 export type CampaignRange = { campaign_id: string; first_session: number; last_session: number };
 export type RecapReference = {
@@ -79,7 +79,24 @@ export function startHistoryScan(worldId: string, scanId: string, scope: History
 }
 
 export function advanceHistoryScan(worldId: string, id: string, signal: AbortSignal) {
+  const streamType = "application/x-ndjson";
   return apiFetch<HistoryScan>(path(worldId) + "scans/" + encodeURIComponent(id) + "/advance", {
-    method: "POST", cache: "no-store", signal,
+    method: "POST", cache: "no-store", signal, headers: { Accept: streamType },
+  }, async (response, assertCurrent) => {
+    if (!response.headers.get("content-type")?.startsWith(streamType)) {
+      throw new Error("The scan connection was interrupted. Resume from saved progress.");
+    }
+    // The server sends blank heartbeat lines, then one JSON outcome after the step commits.
+    const body: unknown = await response.json().catch(() => null);
+    signal.throwIfAborted();
+    assertCurrent();
+    if (isRecord(body) && isRecord(body.error) && typeof body.error.status === "number") {
+      const { detail, status } = body.error;
+      throw new LiveApiError(typeof detail === "string" ? detail : "The historical scan step could not finish.", status);
+    }
+    if (!isRecord(body) || !isRecord(body.scan) || body.scan.scan_id !== id) {
+      throw new Error("The scan connection was interrupted. Resume from saved progress.");
+    }
+    return body.scan as HistoryScan;
   });
 }
