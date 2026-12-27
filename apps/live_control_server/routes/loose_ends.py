@@ -29,6 +29,8 @@ HISTORY_CATALOG_PATH = LOOSE_ENDS_PATH + "/history/catalog"
 HISTORY_REVIEW_PATH = LOOSE_ENDS_PATH + "/history/review"
 HISTORY_LATEST_PATH = LOOSE_ENDS_PATH + "/history/latest"
 HISTORY_SCANS_PATH = LOOSE_ENDS_PATH + "/history/scans"
+HISTORY_SCAN_SUFFIX = "/history/scans/{scan_id}"
+HISTORY_SCAN_PATH = LOOSE_ENDS_PATH + HISTORY_SCAN_SUFFIX
 HISTORY_ADVANCE_SUFFIX = "/history/scans/{scan_id}/advance"
 HISTORY_ADVANCE_PATH = LOOSE_ENDS_PATH + HISTORY_ADVANCE_SUFFIX
 RECAP_REVIEWS_PATH = LOOSE_ENDS_PATH + "/recaps/reviews"
@@ -133,7 +135,7 @@ def change_scene_pin(
     return _call(request, response, world_id, scene_pins.change_pin, surface, work_id, scene_id, body)
 
 
-@router.get("/history/catalog", response_model=list[history_scope.RecapReference])
+@router.get("/history/catalog", response_model=list[history_scope.CatalogRecap])
 def history_catalog(world_id: WorldId, request: Request, response: Response):
     return _call(request, response, world_id, history_scope.list_scope_recaps)
 
@@ -151,6 +153,11 @@ def latest_history(world_id: WorldId, request: Request, response: Response):
 @router.post("/history/scans", response_model=HistoryScan)
 def start_history(world_id: WorldId, body: StartHistoryScan, request: Request, response: Response):
     return _call(request, response, world_id, history_scan.start_history_scan, body, write=True)
+
+
+@router.get(HISTORY_SCAN_SUFFIX, response_model=HistoryScan)
+def read_history(world_id: WorldId, scan_id: UUID, request: Request, response: Response):
+    return _call(request, response, world_id, history_scan.read_history_scan, scan_id)
 
 
 @router.post(HISTORY_ADVANCE_SUFFIX, response_model=HistoryScan)

@@ -2393,3 +2393,18 @@ it.each([false, true])("uses the exact private recap review transport (hosted=%s
       .rejects.toThrow(/exact same-origin/);
   }
 });
+
+it("opens only an exact saved loose ends scan over hosted HTTPS", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const { readHistoryScan } = await import("../adventure/looseEnds/historyScopeApi");
+  const scanId = "11111111-1111-4111-8111-111111111111";
+  const path = `/api/live/worlds/lantern-harbor/loose-ends/history/scans/${scanId}`;
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ scan_id: scanId }));
+  expect(await readHistoryScan("lantern-harbor", scanId, new AbortController().signal)).toEqual({ scan_id: scanId });
+  expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({ credentials: "same-origin", cache: "no-store" }));
+  await expect(api.authenticatedApiFetch(path + "?world=another")).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, {method: "POST"})).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, {method: "GET", body: "{}"})).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledOnce();
+});

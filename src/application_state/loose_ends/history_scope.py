@@ -81,6 +81,16 @@ class RecapReference(BaseModel):
     session: int
 
 
+class CampaignScanReference(BaseModel):
+    scan_id: UUID
+    complete: bool
+
+
+class CatalogRecap(RecapReference):
+    scanned: bool
+    saved_scan: CampaignScanReference | None = None
+
+
 class ScopedRecap(RecapReference):
     included_text: str
     clipped: bool = False
@@ -104,12 +114,37 @@ class ScopeReview(BaseModel):
     review_digest: str
 
 
-def list_scope_recaps(world_id: str, *, owner_subject: str | None) -> list[RecapReference]:
+def list_scope_recaps(world_id: str, *, owner_subject: str | None) -> list[CatalogRecap]:
     with page_read_snapshot() as conn, conn.cursor(row_factory=dict_row) as cur:
         _require_world(cur, world_id, owner_subject)
-        cur.execute("SELECT " + _IDENTITIES + _RECAPS + _AUTHORIZED +
-                    " ORDER BY campaign_id, session, document_id", (world_id,))
-        return [RecapReference.model_validate(row) for row in cur.fetchall()]
+        cur.execute("SELECT " + _IDENTITIES + """, EXISTS (
+            SELECT 1 FROM loose_ends.recap_observations observed
+            WHERE observed.world_id = page.world_id
+              AND observed.work_revision_id = revision.work_revision_id
+              AND observed.included_sha256 = revision.content_sha256
+        ) AS scanned
+        """ + _RECAPS + _AUTHORIZED + " ORDER BY campaign_id, session, document_id", (world_id,))
+        recaps = cur.fetchall()
+        if not recaps:
+            return []
+        cur.execute("""
+            SELECT DISTINCT ON (campaign_id)
+              coverage #>> '{campaigns,0,campaign,campaign_id}' AS campaign_id,
+              scan.scan_id, result IS NOT NULL AS complete
+            FROM loose_ends.history_scan scan
+            JOIN LATERAL (
+                SELECT max((source.reference ->> 'session')::int) AS final_session, count(*) AS recap_count
+                FROM loose_ends.history_source source
+                WHERE source.world_id = scan.world_id AND source.scan_id = scan.scan_id
+            ) admitted ON admitted.final_session IS NOT NULL
+            WHERE scan.world_id = %s AND question = '' AND coverage ->> 'boundary' IS NULL
+              AND jsonb_array_length(coverage -> 'campaigns') = 1
+              AND coverage #>> '{campaigns,0,campaign,first_session}' = '1'
+            ORDER BY campaign_id, admitted.final_session DESC, admitted.recap_count DESC,
+                     scan.created_at DESC, scan.scan_id DESC
+            """, (world_id,))
+        saved = {row["campaign_id"]: CampaignScanReference.model_validate(row) for row in cur.fetchall()}
+        return [CatalogRecap.model_validate(row | {"saved_scan": saved.get(row["campaign_id"])}) for row in recaps]
 
 
 def _read_scope(cur, world_id: str, scope: HistoryScope):
