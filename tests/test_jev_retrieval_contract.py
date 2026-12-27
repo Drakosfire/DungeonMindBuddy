@@ -2162,6 +2162,17 @@ def test_graph_domain_wording_changes_only_domain_descriptions(domain):
         actions.append(prepare_action_v1(action, link))
     assert actions[0] == actions[1]
     assert ("graph_add" in actions[1].questions[0].options) == (domain == "make")
+
+
+@pytest.mark.parametrize("boundary", ["no_add", "reference", "revision", "no_scope"])
+def test_graph_domain_wording_requires_eligible_opening(boundary):
+    source, _, _ = _domain_pair(revision_surface="world" if boundary == "revision" else None)
+    fields = dict(graph_domain_wording="v1", capabilities=("graph_add",))
+    if boundary == "no_add":
+        fields["capabilities"] = ("graph_connect",)
+    if boundary == "reference":
+        fields["reference_kinds"] = ("section",)
+    if boundary == "no_scope":
+        fields["source_scope"] = None
     with pytest.raises(ValueError, match="Graph creation wording"):
-        type(parent).model_validate_json(
-            current.model_copy(update={"capabilities": ("graph_connect",)}).model_dump_json(by_alias=True))
+        type(source).model_validate_json(source.model_copy(update=fields).model_dump_json(by_alias=True))
