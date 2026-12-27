@@ -1875,8 +1875,14 @@ describe("NativeGraphDemo", () => {
     expect(advanceGuestDisplay(
       { ...base, nodes: [{ ...earlier, name_sort_key: undefined }, later] }, operation, receipt,
     )).toBeUndefined();
+    expect(advanceGuestDisplay(
+      { ...base, nodes: [...base.nodes, { id: "entity:third", name: "Ｔ", kind: "person" }] }, operation, receipt,
+    )).toBeUndefined();
     expect(advanceGuestDisplay({ ...base, name_order_version: "python-casefold-v1/17.0.0" }, operation, receipt))
       .toBeUndefined();
+    expect(advanceGuestDisplay(base, operation, {
+      ...receipt, guest_display_patch: { node: { id: node.id, name: node.name, kind: node.kind }, node_position: 1 },
+    })).toBeUndefined();
   });
 
   it("applies just the verified guest relationship to the exact base revision", () => {
