@@ -114,13 +114,18 @@ export function SessionReviewPanel({onSettledField,collapseNotes,runId,worldId,r
    if(value.run_id!==runId || value.world_id!==worldId || next?.status!=="ended" ||
       next.run_id!==runId || next.world_id!==worldId || next.revision<review.revision ||
       (next.revision===review.revision && next.final_thoughts!==text))return fail();
+   // A typed and reverted value is clean. Keep any other tab's recovery copy.
+   try {
+    if(localStorage.getItem(key)===JSON.stringify({revision:review.revision,text}))
+     localStorage.removeItem(key);
+   } catch {return fail();}
    setReview(next);
    setText(next.final_thoughts);
    setChanged(value.source_changed);
    setChecked(notice);
   }).catch(fail);
   return ()=>{active=false;};
- },[refreshing,notice,loaded,saving,error,text,review,runId,worldId]);
+ },[refreshing,notice,loaded,saving,error,text,review,runId,worldId,key]);
  // Publish only coordinates. Never send local review text through the composer.
  useLayoutEffect(()=>{
   if(!onSettledField)return;
