@@ -13,16 +13,16 @@ from apps.live_control_server.services.world_container_registry import (
     create_world_container, get_world_container,
 )
 from tests.test_demo_j1_native_world_source_admission import _admit, _committed_source, native
-from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
+from tests.test_native_recap_source_admission import record_core_dsn as record_core_dsn
 from tests.test_world_graph_binding import LOCAL_TOKEN, _enable_local_auth
 
 
 @pytest.mark.parametrize("selection", [None, "snapshots"])
 def test_open_reserved_world_and_save_first_page(
-    application_state_dsn, native_core_dsn, tmp_path, monkeypatch, selection,
+    application_state_dsn, record_core_dsn, tmp_path, monkeypatch, selection,
 ):
     _enable_local_auth(monkeypatch)
-    monkeypatch.setenv(config.WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV, native_core_dsn)
+    monkeypatch.setenv(config.WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV, record_core_dsn)
     monkeypatch.setenv(config.MANAGED_WORLD_DATA_ROOT_ENV, str(tmp_path))
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")

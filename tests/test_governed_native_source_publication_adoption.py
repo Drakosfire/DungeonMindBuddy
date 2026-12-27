@@ -838,7 +838,7 @@ def sql_repository(application_state_dsn, application_state_database, monkeypatc
             migration_env.setenv("DUNGEONMIND_DATABASE_URL", url)
             cfg = Config()
             cfg.set_main_option("script_location", str(core_root / "migrations"))
-            command.upgrade(cfg, "head")
+            command.upgrade(cfg, "0053_direct_record_retirement")
         assert installed_core_identity()["commit"] == before["commit"]
         database = PostgresDatabase(application_state_dsn)
         yield PostgresNativeSourceEvidenceRepository(database), database

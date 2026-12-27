@@ -15,7 +15,10 @@ from pathlib import Path
 from typing import Any
 
 from apps.live_control_server.native_graph_demo import DemoError, NativeGraphDemoService
-from tests.test_native_recap_source_admission import native_core_dsn  # noqa: F401
+from tests.test_native_recap_source_admission import (
+    native_core_dsn as native_core_dsn,
+    upgrade_core_fixture,
+)
 from apps.live_control_server.native_graph_demo.storage import NativeGraphDemoStore
 from dungeonmind.infrastructure.memory.vnext_sources import (
     InMemoryNativeSourceEvidenceRepository,
@@ -1040,6 +1043,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     finally:
         template.close()
 
+    upgrade_core_fixture("head")
     kwargs = dict(
         allocation_id="guest:record-reopen",
         source_snapshot=(graph["world_id"], native_pin, datetime.now(UTC)),

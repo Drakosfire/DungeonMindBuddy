@@ -17,7 +17,10 @@ from graph_memory.vnext.domain_runtime import (
     dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_world_domain_contract,
 )
 from tests.application_state.test_world_catalog_postgres import _catalog, stamp_dsn
-from tests.test_native_recap_source_admission import native_core_dsn  # noqa: F401
+from tests.test_native_recap_source_admission import (
+    native_core_dsn as native_core_dsn,
+    record_core_dsn as record_core_dsn,
+)
 
 
 @pytest.fixture
@@ -449,7 +452,9 @@ def test_readback_outage_after_pin_retains_app_world_without_redispatch(owned, s
     assert dispatches == [op]
 
 
-def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, native_core_dsn, monkeypatch):
+def test_reserved_graph_activation_releases_both_locks_for_deletion(
+    stamp_dsn, record_core_dsn, monkeypatch,
+):
     from application_state.world_catalog.service import get_world
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
@@ -459,7 +464,7 @@ def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, n
     save_world(reserved, expected_revision=0)
     world = reserved.world_id
     space = reserved.native_graph_binding.native_world_id
-    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(record_core_dsn))
     monkeypatch.setattr(source, "_repository", lambda: repo)
 
     def authorize(target):
@@ -494,7 +499,9 @@ def test_pdf_upload_during_unrelated_world_removal(owned, stamp_dsn, monkeypatch
     assert repo.get_native_pdf_source(space, revision.source_revision_id)[3] == data
 
 
-def test_world_claim_after_genesis_blocks_text_publication(tmp_path, stamp_dsn, native_core_dsn, monkeypatch):
+def test_world_claim_after_genesis_blocks_text_publication(
+    tmp_path, stamp_dsn, record_core_dsn, monkeypatch,
+):
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from tests.application_state.test_purge_journal import _insert
     from apps.live_control_server.services.world_container_registry import create_world_container
@@ -503,7 +510,7 @@ def test_world_claim_after_genesis_blocks_text_publication(tmp_path, stamp_dsn, 
     reserved = create_world_container(name="Publication race", owner_subject="owner")
     world, record = _committed_source(tmp_path, provisioned=True, world=reserved)
     space = world.native_graph_binding.native_world_id
-    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(record_core_dsn))
     monkeypatch.setattr(source, "_repository", lambda: repo)
     publish = source.publish_native_text_source_evidence
     heads = []
