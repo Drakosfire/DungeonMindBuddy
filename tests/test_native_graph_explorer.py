@@ -783,7 +783,7 @@ def test_unconverted_graph_owns_no_runtime_writer(explorer, monkeypatch, native_
     )
 
 
-def _seed_snapshot_review(explorer, repo, request, *, committed):
+def _seed_snapshot_review(explorer, repo, request, *, committed, store=None):
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 
@@ -814,7 +814,8 @@ def _seed_snapshot_review(explorer, repo, request, *, committed):
         audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
     ))
     transport.verify_prepared_parent(plan, context)
-    store = InMemoryExplorerStore(principal.subject, payload["managed_world_id"])
+    if store is None:
+        store = InMemoryExplorerStore(principal.subject, payload["managed_world_id"])
     with store.atomic():
         service._reserve_operation(store, payload, service.canonical_json(payload), bound, None)
         store.mark_prepared(
@@ -823,7 +824,9 @@ def _seed_snapshot_review(explorer, repo, request, *, committed):
             prepared_json=transport.canonical(transport.encode_prepared(plan)).decode(), updated_at=now,
         )
     if committed:
-        assert runtime.commit_prepared_change(plan, confirmed_by=principal.subject).verification.exact_child_read_back
+        result = runtime.commit_prepared_change(plan, confirmed_by=principal.subject)
+        assert result.verification.exact_child_read_back
+        return result
 
 
 @pytest.mark.parametrize("committed", [True, False])

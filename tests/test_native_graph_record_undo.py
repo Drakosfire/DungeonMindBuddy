@@ -166,6 +166,7 @@ def test_undo_snapshot_connection_after_record_edit(
     from dungeonmind.application.vnext import initialize_empty_knowledge_space
     from dungeonmind.infrastructure.postgres import vnext_knowledge, record_support
     from graph_memory.vnext import domain_runtime
+    from tests.test_native_graph_explorer import _seed_snapshot_review
     from tests.test_record_statement_write import convert_lane
 
     native = graph.native
@@ -186,33 +187,41 @@ def test_undo_snapshot_connection_after_record_edit(
         semantic_profile=domain_runtime.dungeonbuddy_dnd5e_manual_profile(), graph_schema=schema,
     )
 
-    def publish(model, **fields):
-        request = model.model_validate(dict(
-            **bound, operation_id=str(uuid4()),
-            expected_revision_id=repo.get_head(space).head_revision_id, **fields,
-        ))
-        key = graph.NativeGraphExplorerOperationRequest(
-            managed_world_id=world, operation_id=request.operation_id,
+    def draft(**fields):
+        return dict(
+            **bound,
+            operation_id=str(uuid4()),
+            expected_revision_id=repo.get_head(space).head_revision_id,
+            **fields,
         )
-        assert graph.prepare(request, principal)["status"] == "prepared"
-        result = graph.confirm(key, principal)
-        assert result["status"] == "committed"
-        return key, result
 
-    def add(name, kind):
-        _, result = publish(
-            graph.NativeGraphExplorerCreateRequest, name=name, object_kind=kind, kind="create_object",
+    def key(request):
+        return graph.NativeGraphExplorerOperationRequest(
+            managed_world_id=world, operation_id=request["operation_id"],
         )
-        return result["created_node_id"]
 
-    target, source = add("Harbor", "location"), add("Mira", "person")
-    operation, link = publish(
-        graph.NativeGraphExplorerConnectRequest, kind="connect",
-        source_id=source, target_id=target, predicate="visited",
+    explorer = SimpleNamespace(principal=principal, bound=bound)
+
+    def seed(**fields):
+        request = draft(**fields)
+        with graph._open_store(principal, world) as store:
+            result = _seed_snapshot_review(explorer, repo, request, committed=True, store=store)
+        return key(request), result
+
+    _, harbor = seed(kind="create_object", name="Harbor", object_kind="location")
+    _, mira = seed(kind="create_object", name="Mira", object_kind="person")
+    target = harbor.object_results[0].durable_object_id
+    source = mira.object_results[0].durable_object_id
+    operation, historic_link = seed(
+        kind="connect", source_id=source, target_id=target, predicate="visited",
     )
     convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
-    add("Newcomer", "person")
-    edge = link["assertion_id"]
+    newcomer = draft(kind="create_object", name="Newcomer", object_kind="person")
+    assert graph.prepare(
+        graph.NativeGraphExplorerCreateRequest.model_validate(newcomer), principal,
+    )["status"] == "prepared"
+    assert graph.confirm(key(newcomer), principal)["status"] == "committed"
+    edge = historic_link.assertion_results[0].durable_assertion_id
     assert graph.confirm(operation, principal)["assertion_id"] == edge
 
     def forbidden(*args, **kwargs):
