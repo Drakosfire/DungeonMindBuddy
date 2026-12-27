@@ -22,6 +22,7 @@ from dungeonmind.application.vnext import (
     publish_native_text_source_evidence,
 )
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
 from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
     open_native_text_source_access_context,
@@ -275,6 +276,8 @@ class NativeGraphDemoService:
         self._store.close()
 
     def prepare(self, request: dict[str, Any]) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             normalized, request_json = self._validate_prepare_request(request)
@@ -298,6 +301,8 @@ class NativeGraphDemoService:
                         "This operation_id is already bound to different input.",
                         409,
                     )
+                if existing["status"] != "rejected" and record_operations.is_record_review(existing):
+                    return record_operations.read_or_confirm(self, existing)
                 if existing["status"] == "unknown":
                     prepared = self._record_prepared(existing)
                     state = self._recover_native_publication(prepared)
@@ -413,6 +418,8 @@ class NativeGraphDemoService:
             )
 
     def confirm(self, operation_id: str) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             operation_id = _parse_uuid(operation_id)
@@ -452,6 +459,8 @@ class NativeGraphDemoService:
                         "error", "This operation was rejected; prepare a fresh review."
                     ),
                 }
+            if record_operations.is_record_review(record):
+                return record_operations.read_or_confirm(self, record, confirm=True)
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)
@@ -478,6 +487,8 @@ class NativeGraphDemoService:
             return self._confirm_record(operation_id, prepared, record)
 
     def operation(self, operation_id: str) -> dict[str, Any]:
+        from . import record_operations
+
         with self._store.atomic():
             self._ensure_initialized()
             operation_id = _parse_uuid(operation_id)
@@ -536,6 +547,8 @@ class NativeGraphDemoService:
                         "error", "This operation was rejected; prepare a fresh review."
                     ),
                 }
+            if record_operations.is_record_review(record):
+                return record_operations.read_or_confirm(self, record)
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)
@@ -1203,6 +1216,13 @@ class NativeGraphDemoService:
                 "The saved operation reservation does not match its reviewed request.",
                 503,
             )
+        from . import record_operations
+
+        database = record_operations.database_for(self)
+        if database is not None:
+            return record_operations.prepare_reserved(
+                self, database, request, reservation, allow_source_admission=allow_source_admission,
+            )
         expected_parent_revision_id = reservation["parent_revision_id"]
         current = self._read_graph()
         source = self._existing_operation_source(request)
@@ -1300,13 +1320,16 @@ class NativeGraphDemoService:
         }
 
     def _intent_for_request(
-        self, request: dict[str, str], *, evidence_ref_id: str, source_revision_id: str
+        self, request: dict[str, str], *, evidence_ref_id: str, source_revision_id: str,
+        graph_schema: str | None = None,
     ) -> tuple[WorldChangeIntent, str]:
         assert self._space_id is not None
-        pinned = self._repository.get_revision(self._space_id, source_revision_id)
-        if pinned is None:
-            raise PersistenceIntegrityError("Guest edit source revision is unavailable")
-        audience_schema = pinned.revision.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
+        if graph_schema is None:
+            pinned = self._repository.get_revision(self._space_id, source_revision_id)
+            if pinned is None:
+                raise PersistenceIntegrityError("Guest edit source revision is unavailable")
+            graph_schema = pinned.revision.graph_schema
+        audience_schema = graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
         metadata = self._metadata((evidence_ref_id,), audience_schema=audience_schema)
         if request["kind"] == "create_object":
             name, kind = request["name"], request["object_kind"]
@@ -1384,35 +1407,42 @@ class NativeGraphDemoService:
     def _admit_operation_source(
         self, request: dict[str, str], *, expected_parent_revision_id: str
     ) -> Any:
-        assert self._space_id is not None
-        body = self._operation_source_body(request)
-        raw = body.encode("utf-8")
-        source_ref = request["operation_id"]
         return publish_native_text_source_evidence(
             repository=self._repository,
-            request=NativeTextSourceAdmissionV1(
-                space_id=self._space_id,
-                admission_id=self._operation_source_id(request),
-                expected_parent_revision_id=expected_parent_revision_id,
-                created_at=_now(),
-                body_text=body,
-                expected_body_sha256=hashlib.sha256(raw).hexdigest(),
-                source_classification="dungeonbuddy.source:worldbuilding",
-                authority="primary",
-                visibility=LabelsAnyVisibility(labels=[GM_LABEL]),
-                origin=None,
-                spans=[
-                    NativeTextEvidenceSpanRequestV1(
-                        client_ref=source_ref,
-                        evidence_role="support",
-                        start_byte=0,
-                        end_byte=len(raw),
-                        expected_slice_sha256=hashlib.sha256(raw).hexdigest(),
-                    )
-                ],
+            request=self._operation_source_request(
+                request, expected_parent_revision_id=expected_parent_revision_id, created_at=_now(),
             ),
             domain_contract=self._domain,
             semantic_profile=self._profile,
+        )
+
+    def _operation_source_request(
+        self, request: dict[str, str], *, expected_parent_revision_id: str, created_at: datetime,
+    ) -> NativeTextSourceAdmissionV1:
+        assert self._space_id is not None
+        body = self._operation_source_body(request)
+        raw = body.encode("utf-8")
+        checksum = hashlib.sha256(raw).hexdigest()
+        return NativeTextSourceAdmissionV1(
+            space_id=self._space_id,
+            admission_id=self._operation_source_id(request),
+            expected_parent_revision_id=expected_parent_revision_id,
+            created_at=created_at,
+            body_text=body,
+            expected_body_sha256=checksum,
+            source_classification="dungeonbuddy.source:worldbuilding",
+            authority="primary",
+            visibility=LabelsAnyVisibility(labels=[GM_LABEL]),
+            origin=None,
+            spans=[
+                NativeTextEvidenceSpanRequestV1(
+                    client_ref=request["operation_id"],
+                    evidence_role="support",
+                    start_byte=0,
+                    end_byte=len(raw),
+                    expected_slice_sha256=checksum,
+                )
+            ],
         )
 
     def _verify_operation_source(self, receipt: Any, request: dict[str, str]) -> None:
@@ -1924,6 +1954,15 @@ class NativeGraphDemoService:
                     "status": "unknown",
                     "message": "Native publication receipts are incomplete; the outcome remains uncertain.",
                 }
+        if not receipts_checked:
+            from . import record_operations
+
+            if record_operations.database_for(self) is not None:
+                message = "The Graph now uses records. Review the current Graph and prepare this change again."
+                self._store.mark_operation_rejected(
+                    operation_id, code="stale_revision", error=message, updated_at=_iso_now(),
+                )
+                return {"operation_id": operation_id, "status": "rejected", "code": "stale_revision", "error": message}
         # A process can die after the native write starts but before its response
         # or local receipt update is observed. Commit the unknown state first so
         # that recovery never treats an attempted publication as merely prepared.
@@ -2243,7 +2282,7 @@ class NativeGraphDemoService:
             )
         if isinstance(exc, OSError):
             return DemoError("native_authority_unavailable", fallback, 503)
-        if isinstance(exc, StaleParentRevisionError):
+        if isinstance(exc, (StaleParentRevisionError, KnowledgeStaleParentRevisionError)):
             return DemoError(
                 "stale_revision",
                 "The native graph changed. Review it and prepare again.",
