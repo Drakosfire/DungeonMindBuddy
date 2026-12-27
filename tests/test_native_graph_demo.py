@@ -993,7 +993,6 @@ def _forbid_guest_genesis_payload(repo, allocation_id, monkeypatch):
         monkeypatch.setattr(repo, method, guarded)
 
 def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, monkeypatch):
-    from contextlib import nullcontext
     from dataclasses import replace
     from hashlib import sha256
 
@@ -1147,6 +1146,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
 
         with monkeypatch.context() as observed:
             observed.setattr(repo, "_read_record_graph", observe)
+            observed.setattr(demo, "open_admitted_native_text", forbid_copy_work)
             assert reopened.node_sources(mara) == sources
             with pytest.raises(DemoError) as missing:
                 reopened.node_sources("ent:missing")
@@ -1160,7 +1160,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         assert reads == [pin]  # A cold worker still verifies the exact display and its cap.
 
         with monkeypatch.context() as unscoped:
-            unscoped.setattr(demo, "open_record_evidence_scope_if_active", lambda *args, **kwargs: nullcontext())
+            unscoped.setattr(demo, "read_record_evidence_excerpts_if_active", lambda *args, **kwargs: None)
             assert reopened.node_sources(mara) == sources
 
         def wrong_space(space_id, revision_id):
@@ -1255,7 +1255,7 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
     tmp_path, native_core_dsn, monkeypatch,
 ):
     import pytest
-    from apps.live_control_server.native_graph_demo import record_operations
+    from apps.live_control_server.native_graph_demo import record_operations, service as demo
     from apps.live_control_server.native_graph_demo.service import GraphCapacityCache
     from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from dungeonmind.application.vnext.world_copy import copy_native_world
@@ -1464,7 +1464,16 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
     try:
         assert reopened.confirm(operation)["created_node_id"] == saved_id
         assert reopened.operation(link_id) == linked
-        assert reopened.node_sources(saved_id)["sources"]
+        with monkeypatch.context() as unscoped:
+            unscoped.setattr(demo, "read_record_evidence_excerpts_if_active", lambda *args, **kwargs: None)
+            authored_sources = reopened.node_sources(saved_id)
+        assert authored_sources["sources"]
+
+        def forbid_body(*args, **kwargs):
+            pytest.fail("record-backed guest excerpts must not request full source bodies")
+
+        monkeypatch.setattr(demo, "open_admitted_native_text", forbid_body)
+        assert reopened.node_sources(saved_id) == authored_sources
         assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
         with db.transaction() as conn:
             assert conn.execute(
