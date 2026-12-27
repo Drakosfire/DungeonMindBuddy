@@ -1,6 +1,7 @@
 """Draft review, exact confirmation and recovery on isolated PostgreSQL records."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
@@ -9,16 +10,17 @@ from dungeonmind.infrastructure.postgres import PostgresDatabase
 from apps.live_control_server.services import native_threat_creation as service
 from tests import test_native_recap_preparation as recap
 from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
-from tests.test_native_threat_creation import confirm, creature, prepare, signing
+from tests.test_native_threat_creation import confirm, make_creature, prepare, signing
 from tests.test_record_statement_write import convert_lane
 
 
 @pytest.fixture
 def snapshot(application_state_dsn, native_core_dsn, tmp_path, monkeypatch):
     repo = service.native._GraphRepository(PostgresDatabase(native_core_dsn))
-    monkeypatch.setattr(recap, "InMemoryNativeSourceEvidenceRepository", lambda: repo)
-    source = recap.lane.__wrapped__(monkeypatch, tmp_path, SimpleNamespace(param=None))
-    case = creature.__wrapped__(SimpleNamespace(getfixturevalue=lambda name: source), monkeypatch)
+    with monkeypatch.context() as seed:
+        seed.setattr(recap, "InMemoryNativeSourceEvidenceRepository", lambda: repo)
+        source = recap.lane.__wrapped__(monkeypatch, tmp_path, SimpleNamespace(param=None))
+    case = make_creature(source, monkeypatch)
     space = case.bound["native_world_id"]
     case.head = lambda: repo.get_head(space).head_revision_id
     return case
@@ -36,6 +38,54 @@ def lane(snapshot, monkeypatch):
     monkeypatch.setattr(type(repo), "get_revision", forbidden)
     monkeypatch.setattr(service.native, "access_context", forbidden)
     return case
+
+
+def historical_review(case, *, committed=False):
+    """Seed a review that the former creature publisher could have persisted."""
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
+    from apps.live_control_server.services.native_pdf_evidence import (
+        register_pdf_regions, register_reviewed_region_text,
+    )
+    from apps.live_control_server.models.native_threat_creation import NativeThreatReview, PrepareNativeThreat
+
+    repo, bound, draft = case.lane.repo, case.bound, case.draft
+    space, draft_id = bound["native_world_id"], draft.draft_id
+    request = PrepareNativeThreat.model_validate(case.request)
+    text = service.body(draft)
+    digest = sha256(text.encode()).hexdigest()
+    origin = NativeTextSourceOriginV1(namespace=service.ORIGIN, object_id=draft_id,
+                                     revision_id=f"draft-version:{draft.version}")
+    source = service._draft_source(bound, draft, f"dmb-threat-source:{draft_id}:{draft.version}:{digest}",
+                                   origin, digest, text, case.head())
+    admitted = publish_native_text_source_evidence(
+        repository=repo, domain_contract=case.lane.domain, semantic_profile=case.lane.profile, request=source,
+    )
+    context, access = service.native.access_context(repo, space)
+    created = datetime.fromisoformat(draft.updated_at)
+    context, access, pdf_ids, regions = register_pdf_regions(repo, space, request.pdf_regions, context, access, created)
+    context, access, stored = register_reviewed_region_text(repo, space, regions, context, access, created)
+    now = datetime.now(UTC)
+    operation = service.publication_id(draft_id)
+    review = NativeThreatReview(
+        world_id=draft.world_id, draft_id=draft_id, draft_version=draft.version, label=draft.name,
+        body_sha256=digest, binding=bound, publication_id=operation,
+        source_evidence_id=admitted.bindings[0].evidence_ref_id, source_artifact_id=admitted.source_artifact_id,
+        source_revision_id=admitted.source_revision_id, pdf_evidence_ids=pdf_ids, pdf_regions=regions,
+        stored_region_evidence_ids=stored, prepared_digest="0" * 64,
+        principal="local_operator", expires_at=now + timedelta(hours=1),
+    )
+    runtime = service.transport.runtime(repo, case.lane.domain, case.lane.profile, now=now, operation_id=operation)
+    prepared = runtime.prepare_change(service.intent(review, audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA))
+    service.transport.verify_prepared_parent(prepared, context)
+    packet = service.transport.encode_prepared(prepared)
+    envelope = service.review_payload(review.model_copy(update={"prepared_digest": service.transport.digest(packet)}))
+    saved = None
+    if committed:
+        runtime.commit_prepared_change(prepared, confirmed_by="local_operator")
+        saved = service.published(bound, draft_id, repo.get_prospective_publication(space, operation), replayed=False)
+    return {"review": envelope, "prepared": packet, "token": signing.sign_publication_intent(envelope)}, saved
 
 
 def test_review_confirm_and_recover_creature(lane, monkeypatch):
@@ -110,12 +160,15 @@ def test_changed_draft_or_signed_review_refuses_first_commit(lane):
 @pytest.mark.parametrize("saved", [True, False])
 def test_confirmation_across_conversion(snapshot, saved):
     c = snapshot
-    packet = prepare(c)
-    if saved:
-        response = confirm(c, packet)
-        assert response.status_code == 200, response.text
-        original = response.json()
+    before = c.head()
+    refused = c.client.post(c.url + "/prepare", json=c.request)
+    assert refused.status_code == 409, refused.text
+    assert c.head() == before
+    packet, original = historical_review(c, committed=saved)
     parent = c.head()
+    refused = confirm(c, packet)
+    assert refused.status_code == 409, refused.text
+    assert c.head() == parent
     convert_lane(c.lane.repo.record_database, c.bound["native_world_id"], parent)
     retry = confirm(c, packet)
     assert c.head() == parent
@@ -275,7 +328,7 @@ def test_converted_pdf_passage_is_reused_without_extraction(snapshot, monkeypatc
     c = snapshot
     _region(c)
     monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: "Extracted text")
-    packet = prepare(c)
+    packet, _ = historical_review(c)
     parent = c.head()
     convert_lane(c.lane.repo.record_database, c.bound["native_world_id"], parent)
 
@@ -327,17 +380,20 @@ def test_pdf_withdrawn_after_committed_readback_hides_result(snapshot, monkeypat
     revision = _region(c)
     space = c.bound["native_world_id"]
     monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: "Armor")
-    if not converted:
+    if converted:
+        packet, saved = historical_review(c, committed=True)
+    else:
         convert_lane(c.lane.repo.record_database, space, c.head())
-    packet = prepare(c)
-    saved = confirm(c, packet)
-    assert saved.status_code == 200, saved.text
+        packet = prepare(c)
+        response = confirm(c, packet)
+        assert response.status_code == 200, response.text
+        saved = response.json()
     child = c.head()
     if converted:
         convert_lane(c.lane.repo.record_database, space, child)
         replay = confirm(c, packet)
         assert replay.status_code == 200, replay.text
-        assert replay.json()["node_id"] == saved.json()["node_id"]
+        assert replay.json()["node_id"] == saved["node_id"]
 
     def withdraw():
         c.lane.repo.withdraw_native_source(
@@ -368,5 +424,5 @@ def test_pdf_withdrawn_after_committed_readback_hides_result(snapshot, monkeypat
 
         monkeypatch.setattr(RecordAddCommand, "read", withdraw_after_readback)
     refused = confirm(c, packet)
-    assert refused.status_code == 409 and saved.json()["node_id"] not in refused.text
+    assert refused.status_code == 409 and saved["node_id"] not in refused.text
     assert c.head() == child
