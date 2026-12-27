@@ -40,9 +40,6 @@ class IndexGraphStoreUnavailable(RuntimeError):
 class IndexGraphStore:
     """Synchronous journal bound to exactly one server-owned session UUID."""
 
-    _locks_guard = threading.Lock()
-    _locks: dict[str, threading.RLock] = {}
-
     def __init__(
         self,
         session_id: str,
@@ -62,7 +59,7 @@ class IndexGraphStore:
             raise ValueError("allocation_id must be a server-owned index graph id")
         self.allocation_id = allocation_id
         self.max_operations = max_operations
-        self._lock = self._process_lock(self.session_id)
+        self._lock = threading.RLock()
         try:
             self._connection = connect()
             self._connection.autocommit = True
@@ -73,11 +70,6 @@ class IndexGraphStore:
             ) from exc
         self._transaction_depth = 0
         self._session_lock_held = False
-
-    @classmethod
-    def _process_lock(cls, session_id: str) -> threading.RLock:
-        with cls._locks_guard:
-            return cls._locks.setdefault(session_id, threading.RLock())
 
     def _advisory_key(self) -> tuple[int, int]:
         digest = hashlib.sha256(self.session_id.encode("ascii")).digest()
