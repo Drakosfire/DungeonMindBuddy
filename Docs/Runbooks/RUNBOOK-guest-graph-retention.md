@@ -36,28 +36,10 @@ following files.
   and `GUEST_GRAPH_DSN`, using the private database network and the two job
   logins. Set connection and lock timeouts. Never commit this file or log either DSN.
 
-When enabling record-backed guest creation, install the reviewed worker script and
-pin its matching image before activating the web writer. The worker can verify
-existing and record-backed completion receipts. Rehearse both on isolated copies.
-
-Before changing writers, inventory interrupted allocations that were converted
-while the old writer was active:
-
-```sql
-SELECT count(*) AS converted_guest_copies_awaiting_completion
-FROM dungeonmind.knowledge_space_provisioning_receipts a
-JOIN dungeonmind.knowledge_graph_storage g USING (space_id)
-WHERE g.record_backed
-  AND a.allocation_id LIKE 'native-world-copy:%'
-  AND NOT EXISTS (
-    SELECT 1 FROM dungeonmind.knowledge_publication_receipts p
-    WHERE p.space_id = a.space_id AND p.publication_id = 'native-copy-complete'
-  );
-```
-
-Reconcile any such allocations before rollout. The existing writer can resume an
-unfinished guest allocation while it still has snapshot storage. Let these copies
-finish before converting them and enforcing record-only registration.
+New PostgreSQL guest Graphs use record storage. The expiry worker verifies both
+historical copy receipts from converted Graphs and current record-backed receipts.
+Rehearse recovery from pre-cutover backups on an isolated restore with the Core and
+Buddy revisions recorded for that archive.
 
 Run `./run.sh` to preview. For the first batch, verify the eligible count and
 cohort digest against an independent inventory. Test an active guest, an expired
