@@ -286,6 +286,23 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Frozen transfer across 259 holds
+
+[Goal and controls](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-held259.md).
+[Verified comparison](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/transfer/README.md) · [Single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+
+**No complete promotions.** All 259 received a native area reader test.
+Six received detailed graph treatments. Incendiary Cloud and Cloudkill
+each passed 18 stationary diagnostic cases. Neither can move or trigger
+a save by sweeping over a stationary actor. The compiler and engine
+stayed frozen. All 79 prior records and 195 earlier cases matched.
+
+The next shared question is how to bind source movement at caster turn
+start and observe crossings. Keep one save per creature per turn across
+all triggers. Preserve direction choice on Incendiary Cloud and slot
+growth on Cloudkill. The host can supply observed crossings. Neither
+diagnostic qualifies for live Cast.
+
 #### H4 · Generic area composition
 
 [Goal and controls](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-area-composition.md) · [Results and reproduction](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/README.md)
@@ -313,7 +330,7 @@ loss or expiry.
 
 #### H4 · Current offline coverage
 
-**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/README.md)
+**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/transfer/README.md)
 
 Use the same catalog for each H4 update. Filter by spell to see 78 complete,
 two partial and 259 held across 339. Other rows identify actions, abilities
