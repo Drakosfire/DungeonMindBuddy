@@ -199,9 +199,22 @@ class IndexGraphStore:
             self._execute(
                 "INSERT INTO application_state.index_graph_bindings(session_id, key, value) "
                 "VALUES (%s::uuid, %s, %s) ON CONFLICT (session_id, key) "
-                "DO UPDATE SET value = EXCLUDED.value",
+                "DO UPDATE SET value = EXCLUDED.value "
+                "WHERE index_graph_bindings.value IS DISTINCT FROM EXCLUDED.value",
                 (self.session_id, key, value),
             )
+
+    def optional_metadata(self, key: str, value: str | None = None) -> str | None:
+        """Access derived metadata without aborting the required journal transaction."""
+        with self._lock:
+            try:
+                with self._connection.transaction():
+                    if value is None:
+                        return self.get_metadata(key)
+                    self.set_metadata(key, value)
+            except (IndexGraphStoreUnavailable, psycopg.Error):
+                return None
+        return None
 
     def operation_count(self) -> int:
         with self._lock:
