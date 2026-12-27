@@ -2820,6 +2820,7 @@ def test_role_correction_uses_selected_gm_turn(monkeypatch, catalog, label, sour
     ("Connect Ash to Briar.", "", False),
     ("Connect Ash to Briar as a rally leader.", "", False),
     ("Connect Ash to Briar as an ex-ally.", "", False),
+    ("Connect Ash to Briar as an ex‑ally.", "", False),
     ("Save that link between Ash and Briar.", "Connect Ally and Briar.", False),
     ("Connect Ash (Ally) to Briar.", "", False),
 ])

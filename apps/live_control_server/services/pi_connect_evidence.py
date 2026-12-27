@@ -223,8 +223,8 @@ def grounded_pair(graph, refs, state, decision, *, catalog=False):
         for spans in mentions.positions.values():
             for start, end in spans:
                 text[start:end] = " " * (end - start)
-        remaining = {"request": "".join(text)}
-        if not any(predicate_supported(form, remaining) for form in forms):
+        remaining = "".join(text)
+        if not any(match for form in forms for match in name_matches(form, remaining)):
             return False
     if key == "request":
         return True
