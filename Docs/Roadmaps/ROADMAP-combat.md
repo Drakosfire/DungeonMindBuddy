@@ -293,7 +293,18 @@ Begin with qualifying hits, then granted actions, then illumination and
 visibility. Revisit combinations after the third transfer. Compare each
 phase against the previous complete 339-spell replay. Keep H5 separate.
 
-[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md) · **84 complete, two partial and 253 held across 339.**
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md) · **89 complete, two partial and 248 held across 339.**
+
+**Illumination under study.** Use Light and Continual Flame to qualify
+independent emitters, observer senses and material pricing. Preserve
+cover, suppression, dispelling and source-specific cleanup separately.
+Freeze both consumers before the light transfer and final combinations.
+
+**Granted actions verified offline.** Dragon’s Breath delegates the action.
+Call Lightning keeps the caster and fixes storm state at creation.
+Spiritual Weapon, Hex and Hunter’s Mark completed through Gold alone
+among 110 candidates. The active source pays once. Later uses spend
+actions. Arcane Sword exposed a dice validator applied to material cost.
 
 **Granted actions under study.** Separate who paid for a cast from
 who can use its action. Qualify Dragon’s Breath and Call Lightning,
@@ -360,8 +371,8 @@ loss or expiry.
 
 **[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 84 complete,
-two partial and 253 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 89 complete,
+two partial and 248 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
