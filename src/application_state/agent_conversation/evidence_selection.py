@@ -76,7 +76,10 @@ def page_catalog(work):
                              for page in work["related_authored_pages"]["pages"])
 
 
-def page_wire(work, saved=None):
+WORLD_PASSAGES = "world_passages_v2"
+
+
+def page_wire(work, saved=None, *, question=None):
     if sessions := work.get("completed_sessions"):
         work = work | {"completed_sessions": sessions | {"format": "session_selection_v1"}}
     related = work.get("related_authored_pages")
@@ -89,12 +92,18 @@ def page_wire(work, saved=None):
         page = dict(original)
         del page["markdown"]
         page["passages"] = choices.get(page["read_id"], {})
+        if question is not None:
+            from .world_passages import passages
+            from .build_related_pages import RECAP_ROLE
+            page["passages"] = passages(question, page["title"], page["passages"],
+                                        recap=page.get("role") == RECAP_ROLE)
         pages.append(page)
-    return work | {"related_authored_pages": related | {"format": PAGE_FORMAT, "pages": pages}}
+    version = PAGE_FORMAT if question is None else WORLD_PASSAGES
+    return work | {"related_authored_pages": related | {"format": version, "pages": pages}}
 
 
 def indexed(work):
-    return work.get("related_authored_pages", {}).get("format") == PAGE_FORMAT
+    return (work.get("related_authored_pages") or {}).get("format") in (PAGE_FORMAT, WORLD_PASSAGES)
 
 
 def bind_page(row, work):

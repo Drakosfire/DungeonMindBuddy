@@ -600,7 +600,7 @@ def test_world_saved_recap_reopens_on_original_revision(application_state_dsn, m
         kind="worldbuilding_source", source_domain="worldbuilding", document_class=None,
         require_processing_intent=True, authority_state="draft", visibility_state="internal")
     saved = save_page(tmp_path, page.document_id,
-        "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+        "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).\n\nAn unrelated ferry departed at dawn.")
     updated = pages.update_page(page.document_id, world_id="managed", expected_revision=saved.revision,
         recap_campaign_id="east", recap_session=31)
     with hosted_discussion(monkeypatch) as boundary:
@@ -625,19 +625,19 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
         idle = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Highway",
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
-        save_page(tmp_path, idle.document_id, "Unused road.")
+        save_page(tmp_path, idle.document_id, "Unused road near Névé.")
     if move in ("second", "third_read", "timeout"):
         remaining = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Meadow",
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
-        save_page(tmp_path, remaining.document_id, "Unused evidence.")
+        save_page(tmp_path, remaining.document_id, "Unused evidence about Névé.")
     for title, text in [("Canals", f"Névé hid the [silver bell](/{destination}?documentId=22222222-2222-4222-8222-222222222222)."),
-                        ("Forest", "The unhelpful first read.")]:
+                        ("Forest", "The unhelpful first read about Névé.")]:
         designated = recap and title == ("Forest" if recap == "first" else "Canals")
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
             kind="worldbuilding_source", source_domain="worldbuilding", document_class=None if designated else "lore",
             require_processing_intent=bool(designated), authority_state="draft", visibility_state="internal")
-        saved = save_page(tmp_path, page.document_id, text)
+        saved = save_page(tmp_path, page.document_id, text + ("\n\nAn unrelated ferry departed at dawn." if recap else ""))
         if designated:
             pages.update_page(page.document_id, world_id="managed", expected_revision=saved.revision,
                               recap_campaign_id="east", recap_session=31)
@@ -1688,8 +1688,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert [x["label"] for x in seen["remaining"]] == ["Canals ledger"]
                     scripted_move = {
                         "Névé hid the silver bell.": "finish",
-                        "Névé hid the silver bell.\n\nTwo accounts disagree about which canal.": "clarify",
-                        "The unhelpful first read.": "read_source",
+                        "Névé hid the silver bell.\nTwo accounts disagree about which canal.": "clarify",
+                        "The unhelpful first read about Névé.": "read_source",
                     }[observed["text"]]
                     assert scripted_move == review_move
                     assert "dialogue_reference" not in output["output"]
@@ -1845,6 +1845,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         page = pages[0]
                     assert page["role"] == "saved_session_recap_v1"
                     assert page["session"] == 31 and page["campaign_group"] == 1
+                    assert "unrelated ferry" not in str(packet)
                     assert "sole account" in page["scope"] and "east" not in json.dumps(page)
                     if len(pages) > 1 and recap != "first":
                         assert pages[0]["role"] == "saved_authored_reference_not_world_or_played_truth"
@@ -4171,8 +4172,8 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
                 return start(self, *args)
         monkeypatch.setattr(EvidenceReview, "start", revoke)
     known = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
-    observed = {"read_source": "The unhelpful first read.",
-                "clarify": known + "\n\nTwo accounts disagree about which canal."}.get(move, known)
+    observed = {"read_source": "The unhelpful first read about Névé.",
+                "clarify": known + " Two accounts disagree about which canal. Other material."}.get(move, known)
     for title, body in [("Canals", observed), ("Canals ledger", known)]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
