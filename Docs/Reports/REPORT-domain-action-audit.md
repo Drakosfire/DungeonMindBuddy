@@ -119,6 +119,48 @@ Graph sends through the shared workspace surface. The catalog previously exclude
 
 [The corrected event checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/8924) require Domain before World dispatch and retain the shared-loop import guard with the existing observation and research types. All 331 selected checks passed on the combined tree. The serving port passed 244 checks.
 
+## Current disposition after Graph integration
+
+Use this section for main [9022dab6873](https://github.com/Drakosfire/DungeonMindBuddy/commit/9022dab6873d1c04b21b54ceec060e4e03632226). The numbered baseline below records earlier failures. Its line numbers are historical. A decision can be correct while its execution fails.
+
+The integrated application tree matched the prospective merge tested on disposable App and Core databases. The selected suite passed 413 cases plus four subtests. Main subsequently advanced the Core and WorldKeeper pins. The separate [Undo fixture repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/9658) passed all 13 Graph Undo checks on the newer dependencies. These are controlled tests. Preserve the independent live scores and signed-in evidence separately.
+
+### Seven domains in retained turns
+
+The [segmented menu](../../src/application_state/agent_conversation/domain_menu.py) intersects available actions with the selected domain. It includes shared discussion and reading options. An offered tool alone establishes neither a read nor a write. These are examples from the candidate arms of [531](https://github.com/Drakosfire/DungeonOverMind/pull/531) and [567](https://github.com/Drakosfire/DungeonOverMind/pull/567), measured on different revisions. Do not pool them.
+
+| Domain | Case and choice | Observed delivery |
+|---|---|---|
+| Remember | 531 R02, read_source | Ten prepared rosters grounded. Check the cited roster separately from plan and played evidence. |
+| Understand | 531 B07, discuss | Answer in chat with no effect. |
+| Imagine | 567 case 5, discuss | Relationship ideas with no new nodes or edges. |
+| Decide | 531 B09, discuss | Accepted chat answer. Reuse in R04 remains weak even when read_source wins. |
+| Make | 567 cases 1–3 and 6–7, graph_add or graph_create_and_connect | Four standalone people across separate copies, plus one person with the specified edge in case 3. |
+| Change | 531 B10, propose_adventure_edit | One reviewable proposal. A02 and A06 stayed in discussion. A proposal is not an applied edit. |
+| Run | 567 case 4, graph_connect | Verified existing source ID and new assertion, exact direction and no new person. |
+
+### Which downstream decisions remain justified?
+
+| Row | Decision and owner | Evidence or limit |
+|---|---|---|
+| 01 | Keep the effect majority check in `conversation_work`. Never promote the runner-up. | Three split-vote checks. In 531 B01 the raw graph_add choice did not authorize creation. |
+| 02 | Keep the effective operation projection in `plan_jev_dispatch`. Independent source permission can survive a declined proposal. | The [contract tests](../../tests/test_jev_retrieval_contract.py) include retained reads and separate suggestion authority. |
+| 03 | Keep typed creation mode in `conversation_document`. Missing input must identify what is missing. | [Session 32 delivery](#composition-and-hosted-verification) distinguishes an open request from a refresh. |
+| 04 | Keep destination evidence tied to the applicable GM discussion. | 19 binding, six stale or false evidence, six competing metadata and seven named recap checks in [passage tests](../../tests/application_state/test_conversation_passage.py). |
+| 05 | Keep edit identity and placement separate. | Repeated paragraph and stale-page check plus four ambiguous Adventure target checks. |
+| 06 | Keep exact receipt and revision checks for Undo. | Three document rechecks and 13 Graph checks. PostgreSQL withdrawal is real. Its test journal is in memory, so this alone cannot prove restart durability. |
+| 07 | Keep the original instruction and pending title binding. | Both original preview Apply and Undo controls passed. See [title replies](#a-page-title-after-a-passage-clarification). |
+| 08 | Fresh creation uses [typed creation bindings](../../apps/live_control_server/services/conversation_graph_write.py) after selection. Historical reconstruction cannot authorize another operation. | 567 cases 2, 6 and 7 first diverged at Domain. The correction cases replay prior dialogue without carrying a pending effect. |
+| 09 | Keep counterpart, GM source and pair verification in [Graph evidence](../../apps/live_control_server/services/pi_connect_evidence.py). | 560 rejected the selected alliance. 567 saved it. Ten noun-evidence and two competing-name checks passed. Literal support cannot establish the intended meaning of every negation. |
+| 10 | Keep Combat resolution on the original saved card and verified sheets. | [Roster suite](../../tests/application_state/test_conversation_roster_commit.py) covers 28 dispatch and 13 no-partial-effect cases plus manual revision readback. |
+| 11 | Keep placement behind the selected proposal. | Eleven Build and eleven Adventure placement checks in the [mounted harness](../../tests/test_plan_jev_harness.py). |
+| 12 | Keep drafts, preview and persistence distinct. | Eight editable drafts, three distinct sets, 16 accent previews and discussion preview without proposal. 531 B02 produced a chat draft. |
+| 13 | Keep the read scope explicit. | Four original-revision recap and nine session evidence checks. Catalog and prepared-roster reads have different evidence. |
+| 14 | Keep gap review within the same action. | Four single-discovery checks. 531 lost three fresh surface answers and seven reuse judgments. Do not infer attention from evidence being present. |
+| 15 | Keep pending answers bound to their original objective. | Retained sheet choice across navigation and rejection of an unrelated receipt passed. Independent fresh questions still require admission. |
+| 16 | Keep recovery on the original attempt and operation. | Four frozen-operation controls, two named Connect recoveries, Add recovery, legacy reclaim and [concurrent key, access and retry tests](../../tests/test_saved_turn_recovery.py). |
+| 17 | Keep specialist entries only for a bound operation or historical replay. | Nine command-delivery checks plus Index and three graphless-prose controls. Signed-in checks by surface remain distinct from these tests. |
+
 ## Downstream register
 
 ### Document authoring today
