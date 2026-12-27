@@ -31,7 +31,7 @@ dependencies = [
     # dependencies used by the DungeonMind-backed World Graph authority.
     "dungeonmind[postgres] @ git+https://github.com/Drakosfire/DungeonMind.git@8561f2f65b65b0ade8b9ceec9e27273294b852ac",
     # WorldKeeper shares this Core pin for dependent changes.
-    "worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@fb6d211cd5d619957aaa6aca3e2e561a903882ac",
+    "worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@79f82963dac9dd8ceae54c0fdcd7e862786e7417",
     # Exact source pin: GenerationEngine #38 adds safe HTTP status/request-ID logs
     # for OpenAI-compatible provider failures; public errors remain generic.
     "generationengine[openai,openrouter,typesafe,fal,vercel] @ git+https://github.com/Drakosfire/GenerationEngine.git@d7e1b9d7ca8bed8fde7ca4f9df6a0a3a574fb129",
