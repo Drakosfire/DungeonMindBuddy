@@ -1,3 +1,4 @@
+import {watchDocumentReceipts,playFieldKey} from "../agentInteraction/documentReceipt";
 import {useSceneNoteRefresh} from "./useSceneNoteRefresh";
 import { latestAdventureRun } from "./adventureRun";
 import { adventureHref, getAppLocationSnapshot, interceptPrimaryNavigationClick, navigatePrimaryAppHref } from "../chrome/appNavigation";
@@ -688,6 +689,7 @@ function PlayRuntimePage() {
   const worldSelectionRef = useRef<{ key: string; serial: number } | null>(null);
   const resumedRunRef = useRef<{
     opening: WorldPlayRunOpening;
+    invalidated: () => boolean;
     href: string;
     generation: number;
   } | null>(null);
@@ -1073,6 +1075,7 @@ function PlayRuntimePage() {
       return;
     }
     if (runQuery == null) {
+      let stopWatching: (()=>void)|undefined;
       const serial = loadSerialRef.current + 1;
       loadSerialRef.current = serial;
       setLoadStatus("loading");
@@ -1096,6 +1099,9 @@ function PlayRuntimePage() {
               setLoadStatus("chooser");
               return;
             }
+            // Cover the interval before the exact-run route subscribes.
+            let stale=false;
+            stopWatching=watchDocumentReceipts(selectedWorldId,playFieldKey(active.run_id,"scene_note"),()=>{stale=true;});
             const opening = await getWorldPlayRunOpening(active.run_id, selectedWorldId);
             const activeRun = opening.run;
             if (loadSerialRef.current !== serial) return;
@@ -1109,7 +1115,7 @@ function PlayRuntimePage() {
               return;
             }
             const href = playHref({ run: activeRun.run_id });
-            resumedRunRef.current = { opening, href, generation: routeIdentityRef.current.generation + 1 };
+            resumedRunRef.current = { opening, invalidated:()=>stale, href, generation: routeIdentityRef.current.generation + 1 };
             replaceToRun(activeRun.run_id, href);
             return;
           }
@@ -1133,7 +1139,7 @@ function PlayRuntimePage() {
           );
         }
       })();
-      return () => { loadSerialRef.current += 1; };
+      return () => { stopWatching?.(); loadSerialRef.current += 1; };
     }
     if (!isCanonicalUuid(runQuery)) {
       loadSerialRef.current += 1;
@@ -1148,7 +1154,8 @@ function PlayRuntimePage() {
       && resumed.opening.run.world_id === selectedWorldId
       && resumed.opening.run.run_id === runQuery
         ? resumed.opening : undefined;
-    void loadExactRun(runQuery, resumedRun);
+    if (resumedRun && resumed?.invalidated()) void loadExactRun(runQuery, undefined, true);
+    else void loadExactRun(runQuery, resumedRun);
     return () => {
       loadSerialRef.current += 1;
       pendingEffectiveContentRef.current?.abort();
