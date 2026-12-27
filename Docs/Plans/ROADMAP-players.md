@@ -1,6 +1,10 @@
 # Players in Buddy
 
-H4 equipment uses accepted, revision-bound weapon rows, proficiencies and selected masteries. Combat supplies hands, ammunition and observed targets. See [Combat](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat). Offline verification only.
+[H4 equipment](https://github.com/Drakosfire/RulesIngestion/blob/b58baec/evals/semantic_lifting/srd_effects/composition/equipment/README.md) verified nine weapon rows and two damaging unarmed strikes
+from two private fixed-layout exports. Pin printed totals, proficiency
+and selected mastery separately. Combat supplies hands, ammunition,
+target observations and turn clocks. Acceptance was replayed in memory.
+Live sheet acceptance and [Combat](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat) remain unchanged.
 
 Players owns accepted sheet revisions and grant choices. Combat owns encounter actions. [Combat integration and open gaps](../Roadmaps/ROADMAP-combat.md#rules-graph-and-combat)
 

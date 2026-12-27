@@ -282,12 +282,14 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
-**[H4 · actor equipment](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-equipment.md)** — Open. Bind accepted weapon occurrences, compile Gold properties,
-share ordinary and granted strikes, then freeze for all 38 weapons.
-Require both sheets, six mastery consequences and parity with both
-prior grants. Record base and mastery outcomes separately in the
-[single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv).
-Offline only.
+**[H4 · actor equipment](https://github.com/Drakosfire/RulesIngestion/blob/b58baec/evals/semantic_lifting/srd_effects/composition/equipment/README.md)** — Verified offline.
+Both level-five sheets yielded nine weapon attacks and two damaging
+unarmed strikes. An actor chooses the weapon for Attack and for either
+immediate grant. Six controls and 32 frozen additions passed base hits.
+Of the 32 additions, 25 also verified the selected mastery. Five Topple
+and two Graze profiles remain partial. Filter the [single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
+by kind weapon. All 339 spell decisions stand. Attack remains partial
+outside the tested choices. No live admission.
 
 **[H4 · direction](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md)** Commander’s Strike passed for two separate owners.
 A fighter replaces an attack and spends a die. The statblock transfers
@@ -457,8 +459,8 @@ loss or expiry.
 
 Use the same catalog for each H4 update. Filter by spell to see 165 complete,
 two partial and 172 held across 339. Other rows identify actions, abilities
-and related rules. Two immediate grants are verified offline. The other
-1,411 nonspell entries remain unassessed. Historical
+and related rules. Two immediate grants and 31 weapon profiles are verified offline.
+Attack and seven weapons are partial. 1,410 entries remain unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
 Wall of Thorns and Wall of Fire now resolve offline. One cast owns
