@@ -78,25 +78,82 @@ export function startHistoryScan(worldId: string, scanId: string, scope: History
   });
 }
 
-export function advanceHistoryScan(worldId: string, id: string, signal: AbortSignal) {
-  const streamType = "application/x-ndjson";
-  return apiFetch<HistoryScan>(path(worldId) + "scans/" + encodeURIComponent(id) + "/advance", {
-    method: "POST", cache: "no-store", signal, headers: { Accept: streamType },
-  }, async (response, assertCurrent) => {
-    if (!response.headers.get("content-type")?.startsWith(streamType)) {
-      throw new Error("The scan connection was interrupted. Resume from saved progress.");
+const historyRunType = "application/vnd.buddy.history-run+json";
+
+type HistoryRun = { scan: HistoryScan; state: "idle" | "running" | "failed"; error: string | null };
+
+function pauseBetweenReads(signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, 2000);
+    function stop() {
+      clearTimeout(timer);
+      reject(signal.reason);
     }
-    // The server sends blank heartbeat lines, then one JSON outcome after the step commits.
-    const body: unknown = await response.json().catch(() => null);
-    signal.throwIfAborted();
-    assertCurrent();
-    if (isRecord(body) && isRecord(body.error) && typeof body.error.status === "number") {
-      const { detail, status } = body.error;
-      throw new LiveApiError(typeof detail === "string" ? detail : "The historical scan step could not finish.", status);
-    }
-    if (!isRecord(body) || !isRecord(body.scan) || body.scan.scan_id !== id) {
-      throw new Error("The scan connection was interrupted. Resume from saved progress.");
-    }
-    return body.scan as HistoryScan;
+    signal.addEventListener("abort", stop, { once: true });
   });
+}
+
+function temporaryLoss(cause: unknown) {
+  return cause instanceof TypeError || cause instanceof LiveApiError && [502, 503, 504].includes(cause.status);
+}
+
+export async function advanceHistoryScan(worldId: string, id: string, signal: AbortSignal,
+  onProgress?: (scan: HistoryScan) => void): Promise<HistoryScan> {
+  const scanPath = path(worldId) + "scans/" + encodeURIComponent(id);
+  function request(method: "GET" | "POST") {
+    return apiFetch<HistoryRun>(scanPath + (method === "POST" ? "/advance" : ""), {
+      method, cache: "no-store", signal, headers: { Accept: historyRunType },
+    }, async (response, assertCurrent) => {
+      const body: unknown = await response.json();
+      signal.throwIfAborted();
+      assertCurrent();
+      const scan = isRecord(body) ? body.scan : undefined;
+      if (!response.headers.get("content-type")?.startsWith(historyRunType) || !isRecord(body)
+          || !isRecord(scan) || scan.scan_id !== id || !isRecord(scan.scope) || !Array.isArray(scan.scope.campaigns)
+          || !isRecord(scan.progress) || !(scan.findings === null || Array.isArray(scan.findings))
+          || (body.state !== "idle" && body.state !== "running" && body.state !== "failed")
+          || !(body.error === null || typeof body.error === "string")) {
+        throw new Error("Could not read the saved scan. Reopen it to resume.");
+      }
+      return body as HistoryRun;
+    });
+  }
+
+  async function readProgress() {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await request("GET");
+      } catch (cause) {
+        signal.throwIfAborted();
+        if (attempt === 2 || !temporaryLoss(cause)) throw cause;
+        await pauseBetweenReads(signal);
+      }
+    }
+  }
+
+  let run: HistoryRun;
+  try {
+    run = await request("POST");
+  } catch (cause) {
+    signal.throwIfAborted();
+    if (!temporaryLoss(cause)) throw cause;
+    // A lost acknowledgement can arrive before the original POST finishes admission.
+    run = await readProgress();
+    for (let check = 0; check < 2 && run.state === "idle" && run.scan.findings === null; check++) {
+      await pauseBetweenReads(signal);
+      run = await readProgress();
+    }
+    if (run.state === "idle" && run.scan.findings === null) throw cause;
+  }
+  while (run.state === "running") {
+    onProgress?.(run.scan);
+    await pauseBetweenReads(signal);
+    run = await readProgress();
+  }
+  if (run.scan.findings !== null) return run.scan;
+  throw new Error(run.error || "The scan paused. Resume from saved progress.");
 }
