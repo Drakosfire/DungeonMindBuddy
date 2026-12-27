@@ -281,6 +281,7 @@ it.each([
   render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}><VerifiedPlanPage /></SelectedWorldProvider>);
   await screen.findByText(/This Adventure is unavailable in the selected World/);
   expect(screen.queryByText("Unverified content")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Toolbox", exact: true })).toBeVisible();
   expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledTimes(1);
 });
 

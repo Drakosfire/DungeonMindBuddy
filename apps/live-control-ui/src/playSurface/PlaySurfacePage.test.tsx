@@ -1392,11 +1392,12 @@ describe("World session-copy projection", () => {
     render(<PlaySurfacePage />);
     await screen.findByTestId("play-workspace-current");
     const toolbar = within(screen.getByTestId("surface-context-host"));
-    for (const name of ["Scene encounter", "Rules Lawyer", "Statblocks", "Prepared tables", "Image Library"]) {
+    for (const name of ["Scene encounter", "Rules Lawyer", "Statblocks", "Prepared tables", "Image Library", "Loose ends"]) {
       expect(toolbar.queryByRole("button", { name, exact: true })).not.toBeInTheDocument();
     }
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
     const tools = within(await screen.findByRole("navigation", { name: "Toolbox tools" }));
+    expect(tools.getByRole("button", { name: "Loose ends" })).toBeVisible();
     await user.click(tools.getByRole("button", { name: "Scene encounter" }));
     expect(tools.getByRole("button", { name: "Scene encounter" })).toHaveAttribute("aria-pressed", "true");
     await user.click(tools.getByRole("button", { name: "Statblocks" }));
@@ -1429,6 +1430,7 @@ describe("World session-copy projection", () => {
       fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Toolbox", exact: true }));
       const tools = within(await screen.findByRole("navigation", { name: "Toolbox tools" }));
       expect(tools.queryByRole("button", { name: "Statblocks" })).not.toBeInTheDocument();
+      expect(tools.queryByRole("button", { name: "Loose ends" })).not.toBeInTheDocument();
       expect(tools.getByRole("button", { name: "Rules Lawyer" })).toBeInTheDocument();
     } finally {
       guest.mockRestore();

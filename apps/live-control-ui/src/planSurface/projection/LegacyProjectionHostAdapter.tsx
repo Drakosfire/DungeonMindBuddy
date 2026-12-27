@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getRecapArtifacts } from "../../api/liveApi";
+import { LOOSE_ENDS_TOOLBOX_ITEM, useLooseEndsToolbox } from "../../adventure/looseEnds/useLooseEndsToolbox";
 import { pushAppHistoryEntry } from "../../chrome/appNavigation";
 import { useAgentInteraction } from "../../agentInteraction/AgentInteractionProvider";
 import {
@@ -125,6 +126,7 @@ export function LegacyProjectionHostAdapter() {
     () => resolveProjectionHostPolicy(projectionSurface, surfaceInteractionPublication),
     [projectionSurface, surfaceInteractionPublication],
   );
+  const { openLedger, ledger } = useLooseEndsToolbox();
 
   const surfaceIdentityRef = useRef<ProjectionSurfaceIdentity | null>(
     policy.kind === "legacy-plan-or-ingest" ? policy.surfaceIdentity : null,
@@ -254,13 +256,14 @@ export function LegacyProjectionHostAdapter() {
   ]);
 
   const navigationItems = useMemo(() => {
+    const worldTools = openLedger ? [LOOSE_ENDS_TOOLBOX_ITEM] : [];
     if (policy.kind === "legacy-plan-or-ingest") {
-      return policy.config.tools.map((tool) => ({ id: tool.id, label: tool.label }));
+      return [...policy.config.tools.map((tool) => ({ id: tool.id, label: tool.label })), ...worldTools];
     }
     if (policy.kind === "native-published") {
       // Nav id = projection descriptor id so ProjectionHost can match active.key
       // without host/type changes (tool id ≠ projection id for Build Find existing).
-      return policy.publication.tools
+      const tools = policy.publication.tools
         .filter(
           (tool) => tool.availability.status === "enabled" && tool.activation.kind === "projection",
         )
@@ -268,9 +271,10 @@ export function LegacyProjectionHostAdapter() {
           id: tool.activation.kind === "projection" ? tool.activation.projectionId : tool.id,
           label: tool.label,
         }));
+      return [...tools, ...worldTools];
     }
     return [];
-  }, [policy]);
+  }, [openLedger, policy]);
 
   const hostLabels = useMemo(() => {
     if (policy.kind === "native-published") {
@@ -310,6 +314,10 @@ export function LegacyProjectionHostAdapter() {
   }) : null;
   const onNavigate = useCallback(
     (itemId: string) => {
+      if (itemId === LOOSE_ENDS_TOOLBOX_ITEM.id) {
+        openLedger?.();
+        return;
+      }
       if (policy.kind === "legacy-plan-or-ingest") {
         void openToolFromNav(itemId);
         return;
@@ -325,7 +333,7 @@ export function LegacyProjectionHostAdapter() {
       }
       openTool(itemId);
     },
-    [openTool, openToolFromNav, policy],
+    [openLedger, openTool, openToolFromNav, policy],
   );
 
   if (policy.kind === "none") {
@@ -380,6 +388,7 @@ export function LegacyProjectionHostAdapter() {
             : "legacy"
         }
       />
+      {ledger}
     </>
   );
 }
