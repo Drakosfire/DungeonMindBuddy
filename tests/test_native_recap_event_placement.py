@@ -7,8 +7,13 @@ import pytest
 
 from tests.test_native_recap_preparation import (
     CAMPAIGN_ID, META, SPACE_ID, PublishKnowledgeRevisionCommand,
-    _source_order_candidate, choice, confirm, confirmation, lane,
+    _source_order_candidate, activate_manual_records, choice, confirm, confirmation,
+    exported_graph,
 )
+from tests.test_native_recap_preparation import description_native_core_dsn as description_native_core_dsn
+from tests.test_native_recap_preparation import lane as lane
+from tests.test_native_recap_preparation import manual_pg as manual_pg
+from tests.test_native_recap_preparation import manual_seed as manual_seed
 
 
 def _declare_campaign(lane, count, *, existing_npc=False, alternate_timeline=False, campaign_id=CAMPAIGN_ID):
@@ -60,14 +65,16 @@ def _select(lane, session=8):
 
 
 @pytest.mark.parametrize("lane", ["source_order"], indirect=True)
-def test_reviewed_placement_commits_to_scoped_campaign(lane):
+def test_reviewed_placement_commits_to_scoped_campaign(manual_seed):
+    lane = manual_seed
     _declare_campaign(lane, 1)
     _select(lane)
+    activate_manual_records(lane)
     packet = confirmation(lane)
     response = confirm(lane, packet)
     assert response.status_code == 200, response.text
-    child = lane.repo.get_revision(SPACE_ID, response.json()["result"]["child_revision_id"])
-    rows = [row for row in child.graph_payload["assertions"]
+    child = exported_graph(lane.repo, response.json()["result"]["child_revision_id"])
+    rows = [row for row in child["assertions"]
             if row["predicate"] == "dungeonbuddy.custom:on_timeline"]
     assert len(rows) == 1
     assert rows[0]["value"]["entity_id"] == "ent:pippa"
@@ -82,11 +89,13 @@ def test_reviewed_placement_commits_to_scoped_campaign(lane):
     (2, 8, "campaign_timeline_requires_unique_identity"),
     (1, 9, "event_placement_requires_source_session"),
 ])
-def test_invalid_placement_preserves_head(lane, count, session, code):
+def test_invalid_placement_preserves_head(manual_seed, count, session, code):
+    lane = manual_seed
     if count:
         _declare_campaign(lane, count)
     _select(lane, session)
     before = lane.repo.get_head(SPACE_ID).head_revision_id
+    activate_manual_records(lane)
     response = lane.post()
     assert response.status_code == 409, response.text
     assert code in response.text
@@ -94,27 +103,31 @@ def test_invalid_placement_preserves_head(lane, count, session, code):
 
 
 @pytest.mark.parametrize("lane", ["source_order"], indirect=True)
-def test_held_placement_does_not_require_campaign_declaration(lane):
+def test_held_placement_does_not_require_campaign_declaration(manual_seed):
+    lane = manual_seed
     _select(lane)
     lane.body["selections"][-1].update(action="defer", metadata=None)
+    activate_manual_records(lane)
     response = lane.post()
     assert response.status_code == 200, response.text
     packet = {key: response.json()[key] for key in ("envelope", "prepared", "token")}
     result = confirm(lane, packet)
     assert result.status_code == 200, result.text
-    child = lane.repo.get_revision(SPACE_ID, result.json()["result"]["child_revision_id"])
+    child = exported_graph(lane.repo, result.json()["result"]["child_revision_id"])
     assert not any(row["predicate"] == "dungeonbuddy.custom:on_timeline"
-                   for row in child.graph_payload["assertions"])
+                   for row in child["assertions"])
 
 
 @pytest.mark.parametrize("lane", ["source_order"], indirect=True)
-def test_placement_cannot_reuse_incompatible_occurrence_identity(lane):
+def test_placement_cannot_reuse_incompatible_occurrence_identity(manual_seed):
+    lane = manual_seed
     _declare_campaign(lane, 1, existing_npc=True)
     _select(lane)
     # Remove precedence so the placement boundary itself owns the refusal.
     lane.body["selections"] = [s for s in lane.body["selections"] if s["kind"] != "edge"]
     lane.body["selections"][0].update(action="use_existing", entity_id="ent:pippa")
     before = lane.repo.get_head(SPACE_ID).head_revision_id
+    activate_manual_records(lane)
     response = lane.post()
     assert response.status_code == 409, response.text
     assert "placement_incompatible_occurrence_identity" in response.text
@@ -122,9 +135,11 @@ def test_placement_cannot_reuse_incompatible_occurrence_identity(lane):
 
 
 @pytest.mark.parametrize("lane", ["source_order"], indirect=True)
-def test_later_review_cannot_place_same_event_again(lane):
+def test_later_review_cannot_place_same_event_again(manual_seed):
+    lane = manual_seed
     _declare_campaign(lane, 1)
     _select(lane)
+    activate_manual_records(lane)
     response = confirm(lane, confirmation(lane))
     assert response.status_code == 200, response.text
     result = response.json()["result"]
@@ -140,7 +155,8 @@ def test_later_review_cannot_place_same_event_again(lane):
 
 
 @pytest.mark.parametrize("lane", ["source_order"], indirect=True)
-def test_placement_refuses_conflicting_classification_in_same_review(lane):
+def test_placement_refuses_conflicting_classification_in_same_review(manual_seed):
+    lane = manual_seed
     _declare_campaign(lane, 1, alternate_timeline=True)
     _select(lane)
     lane.payload["nodes"][1]["node_type"] = "character"
@@ -154,6 +170,7 @@ def test_placement_refuses_conflicting_classification_in_same_review(lane):
         "discussion", action="use_existing", entity_id="ent:pippa", fields=("node_type",),
     )
     before = lane.repo.get_head(SPACE_ID).head_revision_id
+    activate_manual_records(lane)
     response = lane.post()
     assert response.status_code == 409, response.text
     assert "placement_incompatible_occurrence_identity" in response.text
@@ -161,11 +178,13 @@ def test_placement_refuses_conflicting_classification_in_same_review(lane):
 
 
 @pytest.mark.parametrize("lane", ["source_order"], indirect=True)
-def test_generic_review_edge_cannot_publish_a_timeline_placement(lane):
+def test_generic_review_edge_cannot_publish_a_timeline_placement(manual_seed):
+    lane = manual_seed
     _source_order_candidate(lane)
     lane.payload["edges"][0]["relationship_type"] = "on_timeline"
     lane.refresh()
     before = lane.repo.get_head(SPACE_ID).head_revision_id
+    activate_manual_records(lane)
     response = lane.post()
     assert response.status_code == 409, response.text
     assert "timeline_edge_requires_reviewed_placement" in response.text
@@ -191,12 +210,12 @@ def test_timeline_search_discovers_placed_event_relationships(lane, monkeypatch,
 
     _declare_campaign(lane, 1)
     _select(lane)
-    response = confirm(lane, confirmation(lane))
-    assert response.status_code == 200, response.text
-    revision = response.json()["result"]["child_revision_id"]
+    from tests.test_record_manual_confirmation import seed_archived_review
+
+    _, saved = seed_archived_review(lane, committed=True)
+    revision = saved.child_revision_id
     child = lane.repo.get_revision(SPACE_ID, revision)
-    objects = {row["client_op_id"]: row["durable_object_id"]
-               for row in response.json()["result"]["object_results"]}
+    objects = {row.client_op_id: row.durable_object_id for row in saved.object_results}
     arrival = objects["record:0"]
     edge, = [row for row in child.graph_payload["assertions"]
              if row["predicate"] == "dungeonbuddy.custom:precedes"

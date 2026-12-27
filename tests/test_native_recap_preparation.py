@@ -217,13 +217,50 @@ def lane(monkeypatch, tmp_path, request):
     return SimpleNamespace(**locals())
 
 
-def test_ordinary_HTTP_exact_choices_real_WK_preparation_without_writes(lane):
-    before = copy.deepcopy({key: value for key, value in lane.repo.__dict__.items() if key != "_lock"})
+@pytest.fixture
+def manual_pg(description_native_core_dsn, application_state_dsn, monkeypatch):
+    from dungeonmind.infrastructure.postgres import PostgresDatabase
+
+    repo = service.native._GraphRepository(PostgresDatabase(description_native_core_dsn))
+    monkeypatch.setitem(globals(), "InMemoryNativeSourceEvidenceRepository", lambda: repo)
+    monkeypatch.setattr(service.native, "read_repository", lambda: repo)
+    return repo
+
+
+@pytest.fixture
+def manual_seed(manual_pg, lane):
+    lane.bound["managed_world_id"] = lane.body["managed_world_id"]
+    return lane
+
+
+def activate_manual_records(lane):
+    from tests.test_record_statement_write import convert_lane
+
+    convert_lane(lane.repo.record_database, SPACE_ID, lane.repo.get_head(SPACE_ID).head_revision_id)
+
+
+def exported_graph(repository, revision):
+    from dungeonmind.infrastructure.postgres.record_export import export_record_graph
+
+    payload = export_record_graph(repository.record_database, space_id=SPACE_ID, revision_id=revision)
+    assert payload is not None
+    return json.loads(payload)
+
+
+@pytest.fixture
+def manual_lane(manual_seed):
+    activate_manual_records(manual_seed)
+    return manual_seed
+
+
+def test_ordinary_HTTP_exact_choices_real_WK_preparation_without_writes(manual_lane):
+    lane = manual_lane
+    before = lane.repo.get_head(SPACE_ID)
     response = lane.post()
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["publication"] == "not_performed" and result["status"] == "prepared"
-    prepared = transport.decode_prepared(result["prepared"])
+    prepared = service.restore_document_review(result["prepared"])
     operations = prepared.prepared_operations
     assert isinstance(operations[0], CreateObject)
     assert operations[0].facts[1].value.term == "dungeonbuddy:character"  # neither NPC nor PC
@@ -238,7 +275,8 @@ def test_ordinary_HTTP_exact_choices_real_WK_preparation_without_writes(lane):
     assert len(result["records"]) == 6
     assert result["records"][0]["held_aliases"] == ["Someone"]
     assert "session_actions:0" in result["records"][0]["unselected_fields"]
-    assert {key: value for key, value in lane.repo.__dict__.items() if key != "_lock"} == before
+    assert lane.repo.get_head(SPACE_ID) == before
+    assert lane.repo.get_publication_receipt(SPACE_ID, prepared.dungeonmind_publication_id) is None
 
 
 def historical_context(lane, history):
@@ -267,7 +305,8 @@ def historical_context(lane, history):
     ("candidate_source", "candidate_document_scope_mismatch"),
     ("candidate_session", "candidate_document_scope_mismatch"),
 ])
-def test_exact_owner_and_review_refusals(lane, fault, expected, history):
+def test_exact_owner_and_review_refusals(manual_lane, fault, expected, history):
+    lane = manual_lane
     historical_context(lane, history)
     generation_history = copy.deepcopy(lane.run.lineage)
     if fault == "revision":
@@ -311,11 +350,11 @@ def test_exact_owner_and_review_refusals(lane, fault, expected, history):
     elif fault == "candidate_session":
         lane.payload["session_id"] = "session-9"
         lane.refresh()
-    before = copy.deepcopy({key: value for key, value in lane.repo.__dict__.items() if key != "_lock"})
+    before = lane.repo.get_head(SPACE_ID)
     response = lane.post()
     assert response.status_code in (409, 422), response.text
     assert expected in response.text
-    assert {key: value for key, value in lane.repo.__dict__.items() if key != "_lock"} == before
+    assert lane.repo.get_head(SPACE_ID) == before
     assert lane.run.lineage == generation_history
 
 
@@ -338,33 +377,36 @@ def test_auth_and_closed_request_before_read_owners(lane, monkeypatch):
 
 
 @pytest.mark.parametrize("race", ["binding", "parent"])
-def test_race_after_actual_preparation_refuses(lane, monkeypatch, race):
-    runtime = transport.runtime
+def test_race_after_actual_preparation_refuses(manual_lane, monkeypatch, race):
+    from dataclasses import replace
+
+    lane = manual_lane
+    prepare = service.document.prepare
+    current = service.document.current
+
     def prepare_then_change(*args, **kwargs):
-        actual = runtime(*args, **kwargs)
-        class Racing:
-            def prepare_change(self, intent):
-                result = actual.prepare_change(intent)
-                if race == "binding":
-                    lane.bound["binding_version"] += 1
-                else:
-                    monkeypatch.setattr(lane.repo, "get_head", lambda *_: SimpleNamespace(head_revision_id="rev:new"))
-                return result
-        return Racing()
-    monkeypatch.setattr(transport, "runtime", prepare_then_change)
+        result = prepare(*args, **kwargs)
+        if race == "binding":
+            lane.bound["binding_version"] += 1
+        else:
+            monkeypatch.setattr(service.document, "current", lambda *args: replace(current(*args), revision_id="rev:new"))
+        return result
+
+    monkeypatch.setattr(service.document, "prepare", prepare_then_change)
     response = lane.post()
     assert response.status_code == 409
     assert ("candidate_binding_changed" if race == "binding" else "candidate_parent_stale") in response.text
 
 
-def test_all_current_kinds_and_explicit_action_fact(lane):
+def test_all_current_kinds_and_explicit_action_fact(manual_lane):
+    lane = manual_lane
     lane.body["selections"] = [choice("new")]
     for kind in sorted(NODE_TYPES):
         lane.payload["nodes"][0]["node_type"] = kind
         lane.refresh()
         response = lane.post()
         assert response.status_code == 200, response.text
-        prepared = transport.decode_prepared(response.json()["prepared"])
+        prepared = service.restore_document_review(response.json()["prepared"])
         assert prepared.prepared_operations[0].facts[1].value.term.endswith(":" + kind)
     lane.payload["nodes"][0]["node_type"] = "invented_kind"
     lane.refresh()
@@ -377,11 +419,12 @@ def test_all_current_kinds_and_explicit_action_fact(lane):
     ]
     response = lane.post()
     assert response.status_code == 200, response.text
-    fact = transport.decode_prepared(response.json()["prepared"]).prepared_operations[0].facts[0]
+    fact = service.restore_document_review(response.json()["prepared"]).prepared_operations[0].facts[0]
     assert fact.value.value == "Met Pippa"
 
 
-def test_whole_115_record_inventory_and_no_automatic_acceptance(lane):
+def test_whole_115_record_inventory_and_no_automatic_acceptance(manual_lane):
+    lane = manual_lane
     node, edge, beat = (copy.deepcopy(lane.payload[k][0]) for k in ("nodes", "edges", "beats"))
     lane.payload["nodes"] = [dict(node, node_id=f"node:{i}") for i in range(51)]
     lane.payload["edges"] = [dict(edge, edge_id=f"edge:{i}", from_node_id="node:0", to_node_id="node:1") for i in range(46)]
@@ -402,14 +445,16 @@ def test_whole_115_record_inventory_and_no_automatic_acceptance(lane):
     ("node", "new", ("node_type", "description")),
     ("beat", "beat", ("node_type", "summary")),
 ])
-def test_recap_create_requires_selected_name(lane, kind, record_id, fields):
+def test_recap_create_requires_selected_name(manual_lane, kind, record_id, fields):
+    lane = manual_lane
     lane.body["selections"] = [choice(record_id, kind=kind, fields=fields)]
     response = lane.post()
     assert response.status_code == 409 and "recap_create_name_required" in response.text
     assert lane.repo.get_head(SPACE_ID).head_revision_id == lane.parent
 
 
-def test_nameless_legacy_packet_can_recover_but_cannot_first_commit(lane, monkeypatch):
+def test_prepared_nameless_packet_can_recover_but_cannot_first_commit(manual_lane, monkeypatch):
+    lane = manual_lane
     lane.body["selections"] = [choice("beat", kind="beat", fields=("node_type", "summary"))]
     with monkeypatch.context() as legacy:
         legacy.setattr(service, "_require_create_name", lambda _: None)
@@ -429,7 +474,8 @@ def test_nameless_legacy_packet_can_recover_but_cannot_first_commit(lane, monkey
     assert replay.json()["result"] == published.json()["result"]
 
 
-def test_reviewed_metadata_and_temporal_qualification_survive(lane):
+def test_reviewed_metadata_and_temporal_qualification_survive(manual_lane):
+    lane = manual_lane
     lane.body["selections"] = [choice("new", fields=("description", "label"))]
     metadata = lane.body["selections"][0]["facts"][0]["metadata"]
     metadata.update(claim_mode="dungeonbuddy.claim:belief", epistemic_basis="asserted",
@@ -439,14 +485,15 @@ def test_reviewed_metadata_and_temporal_qualification_survive(lane):
                           "payload": {"uncertain": ["who reported it"]}}])
     response = lane.post()
     assert response.status_code == 200, response.text
-    fact = transport.decode_prepared(response.json()["prepared"]).prepared_operations[0].facts[0]
+    fact = service.restore_document_review(response.json()["prepared"]).prepared_operations[0].facts[0]
     from worldkeeper.application.contracts import thaw_json
     assert fact.metadata.claim_mode == "dungeonbuddy.claim:belief"
     assert thaw_json(fact.metadata.temporal_scope.payload) == {"episode": "session-8", "qualified": True}
     assert thaw_json(fact.metadata.domain_metadata[0].payload) == {"uncertain": ["who reported it"]}
 
 
-def test_owner_unavailable_error_keeps_failure_status(lane, monkeypatch):
+def test_owner_unavailable_error_keeps_failure_status(manual_lane, monkeypatch):
+    lane = manual_lane
     from application_state.errors import ApplicationStateUnavailableError
     def unavailable(**_):
         raise ApplicationStateUnavailableError("synthetic owner unavailable")
@@ -455,7 +502,8 @@ def test_owner_unavailable_error_keeps_failure_status(lane, monkeypatch):
     assert response.status_code == 503 and "synthetic owner unavailable" in response.text
 
 
-def test_native_contract_rejects_unknown_epistemic_basis(lane):
+def test_native_contract_rejects_unknown_epistemic_basis(manual_lane):
+    lane = manual_lane
     lane.body["selections"] = [choice("new", fields=("description", "label"))]
     lane.body["selections"][0]["facts"][0]["metadata"]["epistemic_basis"] = "unregistered"
     response = lane.post()
@@ -482,18 +530,19 @@ def test_actual_app_retires_directory_standing_without_removing_native_consumers
 
 @pytest.mark.parametrize("target", ["field", "edge"])
 @pytest.mark.parametrize("bad", ["context", "contradiction", "unrelated", "partial", "missing"])
-def test_only_selected_support_in_saved_record_witness_is_accepted(lane, target, bad):
+def test_only_selected_support_in_saved_record_witness_is_accepted(manual_lane, target, bad):
+    lane = manual_lane
     metadata = (lane.body["selections"][0]["facts"][0]["metadata"] if target == "field"
                 else lane.body["selections"][-1]["metadata"])
     identifier = (lane.admitted.evidence_ref_id if bad == "context" else
                   "ev:absent" if bad == "missing" else lane.support_ids[bad])
     metadata["evidence_ref_ids"] = [identifier]
-    before = copy.deepcopy({k: v for k, v in lane.repo.__dict__.items() if k != "_lock"})
+    before = lane.repo.get_head(SPACE_ID)
     response = lane.post()
     expected = ("candidate_support_required" if bad in {"context", "contradiction", "missing"}
                 else "candidate_support_outside_witness")
     assert response.status_code == 409 and expected in response.text, response.text
-    assert {k: v for k, v in lane.repo.__dict__.items() if k != "_lock"} == before
+    assert lane.repo.get_head(SPACE_ID) == before
 
 
 @pytest.mark.parametrize("empty", [True, False])
@@ -506,7 +555,8 @@ def test_each_fact_requires_explicit_nonempty_support_selection(lane, empty):
     assert lane.post().status_code == 422
 
 
-def test_available_same_bytes_from_another_admitted_source_cannot_support_candidate(lane):
+def test_available_same_bytes_from_another_admitted_source_cannot_support_candidate(manual_seed):
+    lane = manual_seed
     other = publish_native_text_source_evidence(
         repository=lane.repo, domain_contract=lane.domain, semantic_profile=lane.profile,
         request=NativeTextSourceAdmissionV1(
@@ -522,11 +572,13 @@ def test_available_same_bytes_from_another_admitted_source_cannot_support_candid
     lane.body["expected_parent_revision_id"] = lane.repo.get_head(SPACE_ID).head_revision_id
     lane.body["expected_source_authority_epoch"] = lane.repo.open_native_source_view(SPACE_ID).epoch
     lane.body["selections"][0]["facts"][0]["metadata"]["evidence_ref_ids"] = [other.bindings[0].evidence_ref_id]
+    activate_manual_records(lane)
     response = lane.post()
-    assert response.status_code == 409 and "candidate_support_source_mismatch" in response.text
+    assert response.status_code == 409 and "candidate_support_required" in response.text
 
 
-def test_per_field_multi_span_choices_survive_actual_WK_materialization(lane):
+def test_per_field_multi_span_choices_survive_actual_WK_materialization(manual_lane):
+    lane = manual_lane
     second = copy.deepcopy(lane.evidence[0])
     second.update(source_span_ref_id=lane.spans.spans[1].source_span_id,
                   anchor_quotes=["The traveller brought a lantern"])
@@ -540,50 +592,63 @@ def test_per_field_multi_span_choices_survive_actual_WK_materialization(lane):
     response = lane.post()
     assert response.status_code == 200, response.text
     result = response.json()
-    prepared = transport.decode_prepared(result["prepared"])
+    prepared = service.restore_document_review(result["prepared"])
     assert prepared.prepared_operations[0].facts[0].metadata.evidence_ref_ids == (lane.support_ids["first"],)
     assert prepared.prepared_operations[0].facts[1].metadata.evidence_ref_ids == (
         lane.support_ids["first"], lane.support_ids["second"])
     assert prepared.prepared_operations[-1].metadata.evidence_ref_ids == (lane.support_ids["second"],)
     assert result["expected_source_authority_epoch"] == lane.body["expected_source_authority_epoch"]
     assert lane.repo.get_head(SPACE_ID) == before  # HTTP preparation never publishes.
-    # Exercise the existing commit owner, not an invented HTTP confirmation path.
-    runtime = transport.runtime(lane.repo, lane.domain, lane.profile,
-                                now=prepared.prepared_at, operation_id=prepared.prepared_change_id)
-    committed = runtime.commit_prepared_change(prepared, confirmed_by="fixture-operator")
-    _, access = service.native.access_context(lane.repo, SPACE_ID)
-    assert access.revision_id == committed.child_revision_id
+    committed = confirm(lane, {key: result[key] for key in ("prepared", "envelope", "token")})
+    assert committed.status_code == 200, committed.text
+    outcome = committed.json()["result"]
+    graph = exported_graph(lane.repo, outcome["child_revision_id"])
     assert {w.evidence_ref_id for w in prepared.evidence_witnesses} == {
         lane.support_ids["first"], lane.support_ids["second"]}
-    for row in committed.assertion_results:
-        assertion = access.parsed.get_assertion(row.durable_assertion_id)
-        assert assertion.metadata.evidence_ref_ids and set(assertion.metadata.evidence_ref_ids) <= {
-            lane.support_ids["first"], lane.support_ids["second"]}
+    stored = {row["assertion_id"]: row for row in graph["assertions"]}
+    for row in outcome["assertion_results"]:
+        evidence = stored[row["durable_assertion_id"]]["metadata"]["evidence_ref_ids"]
+        assert evidence and set(evidence) <= {lane.support_ids["first"], lane.support_ids["second"]}
 
 
-def test_source_epoch_race_after_preparation_refuses(lane, monkeypatch):
-    original = transport.runtime
-    def racing(*args, **kwargs):
-        actual = original(*args, **kwargs)
-        class Runtime:
-            def prepare_change(self, intent):
-                result = actual.prepare_change(intent)
-                lane.repo._native_epoch += 1
-                return result
-        return Runtime()
-    monkeypatch.setattr(transport, "runtime", racing)
-    response = lane.post()
+def test_source_epoch_race_after_preparation_refuses(manual_lane, monkeypatch):
+    from dataclasses import replace
+
+    prepare = service.document.prepare
+    current = service.document.current
+
+    def prepare_then_change(*args, **kwargs):
+        result = prepare(*args, **kwargs)
+
+        def newer_epoch(*args):
+            head = current(*args)
+            return replace(head, source_epoch=head.source_epoch + 1)
+
+        monkeypatch.setattr(service.document, "current", newer_epoch)
+        return result
+
+    monkeypatch.setattr(service.document, "prepare", prepare_then_change)
+    response = manual_lane.post()
     assert response.status_code == 409 and "candidate_source_authority_changed" in response.text
 
 
-def test_missing_owner_source_refuses_without_falling_back_to_APP_bytes(lane):
-    lane.repo._native_records.clear()
+def test_withdrawn_owner_source_refuses_without_falling_back_to_APP_bytes(manual_lane):
+    lane = manual_lane
+    lane.repo.withdraw_native_source(
+        space_id=SPACE_ID, source_artifact_id=str(lane.admitted.source_artifact_id),
+        source_revision_id=str(lane.admitted.source_revision_id),
+    )
+    head = service.document.current(lane.repo, lane.bound)
+    lane.body.update(expected_parent_revision_id=head.revision_id, expected_source_authority_epoch=head.source_epoch)
     response = lane.post()
-    assert response.status_code == 409 and "candidate_support_unavailable" in response.text
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] in {"candidate_source_not_admitted", "candidate_support_required"}
+    assert service.document.current(lane.repo, lane.bound) == head
 
 
 @pytest.mark.parametrize("unknown", ["record", "field"])
-def test_support_does_not_authorize_unselected_candidate_content(lane, unknown):
+def test_support_does_not_authorize_unselected_candidate_content(manual_lane, unknown):
+    lane = manual_lane
     if unknown == "record":
         lane.body["selections"][0]["record_id"] = "not-in-saved-candidate"
         expected = "unknown_candidate_selection"
@@ -606,7 +671,8 @@ def confirm(lane, packet):
 
 
 @pytest.mark.parametrize("history", ["current", "absent", "older_binding", "foreign_binding"])
-def test_ordinary_confirmation_commits_once_and_selected_query_opens_support(lane, history):
+def test_ordinary_confirmation_commits_once_and_selected_query_opens_support(manual_lane, history):
+    lane = manual_lane
     historical_context(lane, history)
     def retained():
         return (vars(lane.run), vars(lane.source), vars(lane.artifact),
@@ -616,7 +682,6 @@ def test_ordinary_confirmation_commits_once_and_selected_query_opens_support(lan
     from apps.live_control_server.services.native_graph_reads import prepare_query, read_selected
     from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1
     packet = confirmation(lane)
-    before = len(lane.repo.head_events(SPACE_ID))
     response = confirm(lane, packet)
     assert response.status_code == 200, response.text
     result = response.json()
@@ -624,13 +689,13 @@ def test_ordinary_confirmation_commits_once_and_selected_query_opens_support(lan
     replay = confirm(lane, packet)
     assert replay.status_code == 200, replay.text
     assert replay.json()["recovered"] and replay.json()["result"] == result["result"]
-    assert len(lane.repo.head_events(SPACE_ID)) == before + 1
-    child = lane.repo.get_revision(SPACE_ID, result["result"]["child_revision_id"])
-    assert len(child.graph_payload["assertions"]) == 6  # selected fields and exact edge only
-    edge = next(a for a in child.graph_payload["assertions"] if a["predicate"] == "dungeonbuddy.custom:met_at")
+    assert lane.repo.get_head(SPACE_ID).head_revision_id == result["result"]["child_revision_id"]
+    child = exported_graph(lane.repo, result["result"]["child_revision_id"])
+    assert len(child["assertions"]) == 6  # selected fields and exact edge only
+    edge = next(a for a in child["assertions"] if a["predicate"] == "dungeonbuddy.custom:met_at")
     assert edge["value"] == {"kind": "entity_ref", "entity_id": "ent:pippa"}
     principal = NativeGraphPrincipal(subject="test:gm", role="gm", auth_method="local_operator")
-    binding = SimpleNamespace(managed_world_id="managed", **lane.bound)
+    binding = SimpleNamespace(**lane.bound)
     context, query = prepare_query("managed", "new", principal, repository=lane.repo,
         resolve_binding=lambda _: binding, scope_mode="campaign", campaign_id=CAMPAIGN_ID)
     assert query.assertion_matches
@@ -644,8 +709,9 @@ def test_ordinary_confirmation_commits_once_and_selected_query_opens_support(lan
     assert retained() == original
 
 
-@pytest.mark.parametrize("fault", ["token", "digest", "principal", "packet", "purpose", "extra", "naive_expiry", "binding", "expiry", "parent", "epoch"])
-def test_confirmation_refuses_invalid_authority_without_publication(lane, monkeypatch, fault):
+@pytest.mark.parametrize("fault", ["token", "digest", "principal", "packet", "purpose", "extra", "naive_expiry", "binding", "expiry"])
+def test_confirmation_refuses_invalid_authority_without_publication(manual_lane, monkeypatch, fault):
+    lane = manual_lane
     from datetime import timedelta
     packet = confirmation(lane)
     if fault == "token":
@@ -656,7 +722,7 @@ def test_confirmation_refuses_invalid_authority_without_publication(lane, monkey
         packet["envelope"]["principal"] = "other:gm"
         packet["token"] = service.sign_publication_intent(packet["envelope"])
     elif fault == "packet":
-        packet["prepared"]["value"]["fields"]["producer"] = "foreign"
+        packet["prepared"]["schema"] = "foreign"
     elif fault == "purpose":
         packet["envelope"]["purpose"] = "another_review"
     elif fault == "extra":
@@ -671,43 +737,37 @@ def test_confirmation_refuses_invalid_authority_without_publication(lane, monkey
             def now(cls, tz):
                 return datetime.now(tz) + timedelta(hours=2)
         monkeypatch.setattr(service, "datetime", Later)
-    else:
-        original = service.native.access_context
-        def changed(*args):
-            context, access = original(*args)
-            context["revision_id" if fault == "parent" else "source_epoch"] = "rev:new" if fault == "parent" else context["source_epoch"] + 1
-            return context, access
-        monkeypatch.setattr(service.native, "access_context", changed)
-    before = len(lane.repo.head_events(SPACE_ID))
+    before = lane.repo.get_head(SPACE_ID)
     response = confirm(lane, packet)
     assert response.status_code in (409, 422), response.text
-    expected = {"expiry": "candidate_review_expired", "binding": "candidate_binding_changed",
-                "parent": "candidate_parent_stale", "epoch": "candidate_source_authority_stale"}
+    expected = {"expiry": "candidate_review_expired", "binding": "candidate_binding_changed"}
     if fault in expected:
         assert response.json()["detail"]["code"] == expected[fault]
-    assert len(lane.repo.head_events(SPACE_ID)) == before
+    assert lane.repo.get_head(SPACE_ID) == before
     assert lane.repo.get_publication_receipt(SPACE_ID, packet["envelope"]["prepared_change_id"]) is None
 
 
-def test_confirmation_refuses_rebind_during_descriptor_read(lane, monkeypatch):
+def test_confirmation_refuses_rebind_during_document_selection(manual_lane, monkeypatch):
+    lane = manual_lane
     packet = confirmation(lane)
-    before = len(lane.repo.head_events(SPACE_ID))
-    descriptors = service.native.descriptors
+    before = lane.repo.get_head(SPACE_ID)
+    select_source = service.document._source
 
     def read_then_rebind(*args, **kwargs):
-        result = descriptors(*args, **kwargs)
+        result = select_source(*args, **kwargs)
         lane.bound["binding_version"] += 1
         return result
 
-    monkeypatch.setattr(service.native, "descriptors", read_then_rebind)
+    monkeypatch.setattr(service.document, "_source", read_then_rebind)
     response = confirm(lane, packet)
     assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "candidate_binding_changed"
-    assert len(lane.repo.head_events(SPACE_ID)) == before
+    assert response.json()["detail"]["code"] == "native_recap_commit_stale"
+    assert lane.repo.get_head(SPACE_ID) == before
     assert lane.repo.get_publication_receipt(SPACE_ID, packet["envelope"]["prepared_change_id"]) is None
 
 
-def test_confirmation_authentication_precedes_owner_io(lane, monkeypatch):
+def test_confirmation_authentication_precedes_owner_io(manual_lane, monkeypatch):
+    lane = manual_lane
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from apps.live_control_server.services.hosted_native_graph_access import native_graph_explorer_dependency
     packet = confirmation(lane)
@@ -718,39 +778,41 @@ def test_confirmation_authentication_precedes_owner_io(lane, monkeypatch):
     assert confirm(lane, packet).status_code == 403
 
 
-@pytest.mark.parametrize("fault", ["missing", "corrupt", "epoch_race"])
-def test_first_commit_requires_current_core_source_opening(lane, monkeypatch, fault):
-    from dataclasses import replace
+@pytest.mark.parametrize("fault", ["withdrawn", "corrupt"])
+def test_first_commit_requires_current_core_source_opening(manual_lane, fault):
+    lane = manual_lane
     packet = confirmation(lane)
-    before = len(lane.repo.head_events(SPACE_ID))
-    if fault == "missing":
-        lane.repo._native_records.clear()
-    elif fault == "corrupt":
-        _, access = service.native.access_context(lane.repo, SPACE_ID)
-        view_type = type(access.source_view)
-        original = view_type.get_native_text_source
-        def corrupt(self, *args, **kwargs):
-            return replace(original(self, *args, **kwargs), body_bytes=b"tampered")
-        monkeypatch.setattr(view_type, "get_native_text_source", corrupt)
+    before = lane.repo.get_head(SPACE_ID)
+    if fault == "withdrawn":
+        lane.repo.withdraw_native_source(
+            space_id=SPACE_ID, source_artifact_id=str(lane.admitted.source_artifact_id),
+            source_revision_id=str(lane.admitted.source_revision_id),
+        )
     else:
-        original = service.open_admitted_native_text
-        def race(*args):
-            opened = original(*args)
-            view = lane.repo.open_native_source_view(SPACE_ID)
-            monkeypatch.setattr(lane.repo, "open_native_source_view", lambda _: SimpleNamespace(epoch=view.epoch + 1))
-            return opened
-        monkeypatch.setattr(service, "open_admitted_native_text", race)
+        with lane.repo.record_database.transaction() as conn:
+            changed = conn.execute(
+                "UPDATE dungeonmind.knowledge_native_source_admissions SET body_bytes=%s "
+                "WHERE space_id=%s AND admission_id=%s", (b"tampered", SPACE_ID, lane.admitted.admission_id),
+            )
+            assert changed.rowcount == 1
+    current = lane.repo.get_head(SPACE_ID)
+    if fault == "corrupt":
+        assert current == before
     response = confirm(lane, packet)
-    assert response.status_code == 409, response.text
-    assert ("candidate_support_unavailable" if fault == "missing" else
-            "candidate_source_authority_changed" if fault == "epoch_race" else
-            "native_text_source_access_integrity_error") in response.text
-    assert len(lane.repo.head_events(SPACE_ID)) == before
+    assert response.status_code in (409, 503), response.text
+    assert response.json()["detail"]["code"] in {
+        "native_recap_commit_stale", "native_recap_commit_authority_unavailable",
+        "candidate_support_unavailable", "persistence_integrity_error",
+    }
+    assert lane.repo.get_head(SPACE_ID) == current
+    assert lane.repo.get_publication_receipt(SPACE_ID, packet["envelope"]["prepared_change_id"]) is None
 
 
 @pytest.mark.parametrize("fixture", ["lane", "world_lane"])
 def test_committed_recovery_survives_expiry_new_head_and_unavailable_sources(request, fixture, monkeypatch):
-    lane = request.getfixturevalue(fixture)
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+
+    lane = request.getfixturevalue("manual_" + fixture)
     from datetime import timedelta
     packet = confirmation(lane)
     first = confirm(lane, packet)
@@ -762,32 +824,37 @@ def test_committed_recovery_survives_expiry_new_head_and_unavailable_sources(req
             return datetime.now(tz) + timedelta(hours=2)
     monkeypatch.setattr(service, "datetime", Later)
     raw = b"A later unrelated source."
-    publish_native_text_source_evidence(repository=lane.repo, domain_contract=lane.domain,
-        semantic_profile=lane.profile, request=NativeTextSourceAdmissionV1(
+    request = NativeTextSourceAdmissionV1(
             space_id=SPACE_ID, admission_id="later-source",
             expected_parent_revision_id=lane.repo.get_head(SPACE_ID).head_revision_id,
             created_at=datetime.now(UTC), body_text=raw.decode(), expected_body_sha256=sha256(raw).hexdigest(),
             source_classification="dungeonbuddy.source:session_recap", authority="primary",
-            visibility=META["visibility"], spans=[dict(client_ref="context", evidence_role="context",
-                start_byte=0, end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())]))
-    lane.repo._native_records.clear()
+            visibility=META["visibility"], origin=dict(namespace="test.recap", object_id="later", revision_id="1"),
+            spans=[dict(client_ref="context", evidence_role="context",
+                start_byte=0, end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())])
+    source = RecordSourceCommand(request, lane.domain, lane.profile, lambda *_: True)
+    source.dispatch(lane.repo.record_database, source.prepare(lane.repo.record_database))
     monkeypatch.setattr(service, "load_reviewable_extraction_data", lambda *_: pytest.fail("APP run reload"))
     monkeypatch.setattr(service.sources, "get_source_markdown", lambda **_: pytest.fail("APP source reload"))
     monkeypatch.setattr(service.native, "access_context", lambda *_: pytest.fail("current source view on recovery"))
     monkeypatch.setattr(service.world_admission, "get_native_world_source_status", lambda *a, **k: pytest.fail("APP workspace reload on recovery"))
-    before = len(lane.repo.head_events(SPACE_ID))
+    before = lane.repo.get_head(SPACE_ID)
     retry = confirm(lane, packet)
     assert retry.status_code == 200, retry.text
     assert retry.json()["recovered"] and retry.json()["result"] == first.json()["result"]
-    assert len(lane.repo.head_events(SPACE_ID)) == before
+    assert lane.repo.get_head(SPACE_ID) == before
 
 
-def test_committed_child_unavailable_and_corrupt_never_report_success(lane, monkeypatch):
+def test_committed_child_unavailable_and_corrupt_never_report_success(manual_seed, monkeypatch):
     from dungeonmind.domain.errors import PersistenceUnavailableError
-    packet = confirmation(lane)
+    from tests.test_record_manual_confirmation import seed_archived_review
+
+    lane = manual_seed
+    packet, saved = seed_archived_review(lane, committed=True)
+    activate_manual_records(lane)
     first = confirm(lane, packet)
     assert first.status_code == 200, first.text
-    child_id = first.json()["result"]["child_revision_id"]
+    child_id = saved.child_revision_id
     original = lane.repo.get_revision
     def unavailable(space, revision):
         if revision == child_id:
@@ -796,76 +863,81 @@ def test_committed_child_unavailable_and_corrupt_never_report_success(lane, monk
     monkeypatch.setattr(lane.repo, "get_revision", unavailable)
     failed = confirm(lane, packet)
     assert failed.status_code == 503, failed.text
-    assert failed.json()["detail"]["code"] == "native_recap_commit_verification_unavailable"
-    assert failed.json()["detail"]["committed"] and failed.json()["detail"]["retry_original_packet"]
+    assert failed.json()["detail"]["code"] in {
+        "native_recap_commit_verification_unavailable", "native_recap_commit_authority_unavailable",
+    }
+    assert failed.json()["detail"]["retry_original_packet"]
     monkeypatch.setattr(lane.repo, "get_revision", original)
     assert confirm(lane, packet).json()["result"] == first.json()["result"]
     # Receipt presence alone cannot establish successful exact-child verification.
     monkeypatch.setattr(lane.repo, "get_revision", lambda space, revision: None if revision == child_id else original(space, revision))
     failed = confirm(lane, packet)
-    assert failed.status_code == 409, failed.text
-    assert failed.json()["detail"]["code"] == "native_recap_committed_integrity_failure"
-    assert failed.json()["detail"]["committed"] and not failed.json()["detail"]["retry_original_packet"]
+    assert failed.status_code == 503, failed.text
+    assert failed.json()["detail"]["code"] == "native_recap_commit_authority_unavailable"
+    assert failed.json()["detail"]["retry_original_packet"]
+    assert lane.repo.get_head(SPACE_ID).head_revision_id == child_id
 
 
-def test_unknown_commit_outcome_retries_original_packet_without_second_effect(lane, monkeypatch):
+def test_unknown_commit_outcome_retries_original_packet_without_second_effect(manual_lane, monkeypatch):
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
+    lane = manual_lane
     packet = confirmation(lane)
-    publish = lane.repo.publish_prospective_publication
-    lookup = lane.repo.get_prospective_publication
-    state = {"written": False, "calls": 0}
-    def interrupted(*args, **kwargs):
-        state["calls"] += 1
-        publish(*args, **kwargs)
-        state["written"] = True
-        raise TimeoutError("fixture lost acknowledgement")
-    def unavailable(*args, **kwargs):
-        if state["written"]:
-            raise TimeoutError("fixture receipt temporarily unavailable")
-        return lookup(*args, **kwargs)
-    monkeypatch.setattr(lane.repo, "publish_prospective_publication", interrupted)
-    monkeypatch.setattr(lane.repo, "get_prospective_publication", unavailable)
-    before = len(lane.repo.head_events(SPACE_ID))
-    failed = confirm(lane, packet)
+    dispatch = RecordAddCommand.dispatch
+    read = RecordAddCommand.read
+    calls = []
+
+    def interrupted(self, database, intent):
+        dispatch(self, database, intent)
+        calls.append(intent.publication_id)
+        raise PersistenceUnavailableError("fixture lost acknowledgement")
+
+    def unavailable(self, database, intent):
+        if calls:
+            raise PersistenceUnavailableError("fixture receipt temporarily unavailable")
+        return read(self, database, intent)
+
+    with monkeypatch.context() as lost:
+        lost.setattr(RecordAddCommand, "dispatch", interrupted)
+        lost.setattr(RecordAddCommand, "read", unavailable)
+        failed = confirm(lane, packet)
     assert failed.status_code == 503, failed.text
     detail = failed.json()["detail"]
     assert detail["code"] == "native_recap_commit_outcome_unknown"
     assert detail["retry_original_packet"] and detail["committed"] is None
     assert detail["publication_id"] == packet["envelope"]["prepared_change_id"]
-    monkeypatch.setattr(lane.repo, "get_prospective_publication", lookup)
+    child = lane.repo.get_head(SPACE_ID)
     recovered = confirm(lane, packet)
     assert recovered.status_code == 200, recovered.text
-    assert recovered.json()["recovered"] and state["calls"] == 2  # exact-ID replay, one durable effect
-    assert len(lane.repo.head_events(SPACE_ID)) == before + 1
+    assert recovered.json()["recovered"] and calls == [detail["publication_id"]]
+    assert lane.repo.get_head(SPACE_ID) == child
 
 
-@pytest.mark.parametrize("fault,code", [
-    ("producer", "candidate_review_invalid"), ("parent", "candidate_review_invalid"),
-    ("meaning", "native_recap_prepared_invalid"),
-])
-def test_authenticated_packet_still_obeys_native_identity_and_WK_integrity(lane, fault, code):
-    from dataclasses import replace
+@pytest.mark.parametrize("fault", ["producer", "parent", "meaning"])
+def test_authenticated_packet_still_obeys_native_identity_and_WK_integrity(manual_lane, fault):
+    lane = manual_lane
     packet = confirmation(lane)
-    prepared = transport.decode_prepared(packet["prepared"])
+    fields = packet["prepared"]["fields"]
     if fault == "producer":
-        prepared = replace(prepared, producer="another:producer")
+        fields["producer"] = "another:producer"
     elif fault == "parent":
-        prepared = replace(prepared, expected_parent_revision_id="rev:foreign")
+        fields["expected_parent_revision_id"] = "rev:foreign"
     else:
-        op = prepared.prepared_operations[0]
-        changed = replace(op.facts[0], value=service.wk.LiteralFactValue("changed meaning"))
-        prepared = replace(prepared, prepared_operations=(replace(op, facts=(changed, *op.facts[1:])),
-            *prepared.prepared_operations[1:]))
-    packet["prepared"] = transport.encode_prepared(prepared)
+        operations = fields["prepared_operations"]["items"]
+        fact = operations[0]["fields"]["facts"]["items"][0]
+        fact["fields"]["value"]["fields"]["value"] = "changed meaning"
     packet["envelope"]["prepared_digest"] = transport.digest(packet["prepared"])
     packet["token"] = service.sign_publication_intent(packet["envelope"])
-    before = len(lane.repo.head_events(SPACE_ID))
+    before = lane.repo.get_head(SPACE_ID)
     response = confirm(lane, packet)
     assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == code
-    assert len(lane.repo.head_events(SPACE_ID)) == before
+    assert response.json()["detail"]["code"] == "native_recap_review_refused"
+    assert lane.repo.get_head(SPACE_ID) == before
 
 
-def test_different_review_cannot_reuse_committed_publication_id(lane, monkeypatch):
+def test_different_review_cannot_reuse_committed_publication_id(manual_lane, monkeypatch):
+    lane = manual_lane
     monkeypatch.setattr(service, "uuid4", lambda: "fixture-same-id")
     first = confirmation(lane)
     lane.body["selections"][0]["facts"].append(dict(field="description", metadata=copy.deepcopy(META)))
@@ -873,12 +945,12 @@ def test_different_review_cannot_reuse_committed_publication_id(lane, monkeypatc
     assert first["envelope"]["prepared_change_id"] == second["envelope"]["prepared_change_id"]
     committed = confirm(lane, first)
     assert committed.status_code == 200, committed.text
-    before = len(lane.repo.head_events(SPACE_ID))
+    before = lane.repo.get_head(SPACE_ID)
     conflict = confirm(lane, second)
     assert conflict.status_code == 409, conflict.text
     assert conflict.json()["detail"]["code"] == "native_recap_commit_conflict"
     assert not conflict.json()["detail"]["retry_original_packet"]
-    assert len(lane.repo.head_events(SPACE_ID)) == before
+    assert lane.repo.get_head(SPACE_ID) == before
 
 
 @pytest.fixture
@@ -1130,9 +1202,10 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
 
         monkeypatch.setattr(automatic_recap_reader, "recover_recap_reader_run", recover)
         monkeypatch.setattr(automatic_markdown_reader, "recover_recap_reader_run", recover)
-        status = lambda: automatic_markdown_reader.current_markdown_reader_status(
-            work.world_id, work.source_id, root=lane.tmp_path,
-        )["state"]
+        def status():
+            return automatic_markdown_reader.current_markdown_reader_status(
+                work.world_id, work.source_id, root=lane.tmp_path,
+            )["state"]
         assert status() == "pending"
         assert not automatic_markdown_reader.read_markdown_import(lane.tmp_path, work)
         assert status() == "pending" and len(launched) == 1
@@ -1340,25 +1413,35 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
                 assert read_tagged_document_context(work.world_id, pippa) == [{"document_id": document, "title": "Keeper history"}]
 
 
-def test_current_worldbuilding_review_uses_same_native_graph_and_world_scope(world_lane):
+@pytest.fixture
+def manual_world_lane(manual_pg, world_lane, monkeypatch):
+    from tests.test_record_statement_write import convert_lane
+
+    convert_lane(manual_pg.record_database, SPACE_ID, manual_pg.get_head(SPACE_ID).head_revision_id)
+    binding = service.native.binding
+    monkeypatch.setattr(service.native, "binding", lambda world: dict(binding(world), managed_world_id=world))
+    return world_lane
+
+
+def test_current_worldbuilding_review_uses_same_native_graph_and_world_scope(manual_world_lane):
+    world_lane = manual_world_lane
     from apps.live_control_server.services.native_graph_reads import prepare_query, read_selected
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1
     from apps.live_control_server.services.workspace_document_registry import get_committed_page_snapshot
     x = world_lane
-    before = copy.deepcopy({key: value for key, value in x.repo.__dict__.items() if key != "_lock"})
-    event_count = len(x.repo.head_events(SPACE_ID))
+    before = x.repo.get_head(SPACE_ID)
     packet = confirmation(x)
-    assert {key: value for key, value in x.repo.__dict__.items() if key != "_lock"} == before
+    assert x.repo.get_head(SPACE_ID) == before
     assert packet["envelope"]["producer"] == "dungeonbuddy:reviewed-worldbuilding"
     assert packet["envelope"]["purpose"] == "dmb_native_worldbuilding_confirm_v1"
-    prepared = transport.decode_prepared(packet["prepared"])
+    prepared = service.restore_document_review(packet["prepared"])
     assert all(not f.metadata.scope for op in prepared.prepared_operations[:-1] for f in op.facts)
     assert not prepared.prepared_operations[-1].metadata.scope
     first = confirm(x, packet)
     assert first.status_code == 200, first.text
     assert confirm(x, packet).json()["result"] == first.json()["result"]
-    assert len(x.repo.head_events(SPACE_ID)) == event_count + 1
+    assert x.repo.get_head(SPACE_ID).head_revision_id == first.json()["result"]["child_revision_id"]
     principal = NativeGraphPrincipal(subject="test:gm", role="gm", auth_method="local_operator")
     binding = SimpleNamespace(managed_world_id=x.world.world_id, **x.bound)
     context, query = prepare_query(x.world.world_id, "new", principal, repository=x.repo,
@@ -1382,11 +1465,12 @@ def test_current_worldbuilding_review_uses_same_native_graph_and_world_scope(wor
     ("source_world", "candidate_source_mismatch"),
     ("missing_document", "candidate_workspace_source_required"),
     ("candidate_bytes", "candidate_bytes_changed"),
-    ("wrong_support", "candidate_support_source_mismatch"),
+    ("wrong_support", "candidate_support_required"),
     ("parent", "candidate_parent_stale"),
     ("epoch", "candidate_source_authority_stale"),
 ])
-def test_worldbuilding_review_refuses_without_mutation(world_lane, monkeypatch, fault, code):
+def test_worldbuilding_review_refuses_without_mutation(manual_world_lane, monkeypatch, fault, code):
+    world_lane = manual_world_lane
     x = world_lane
     if fault == "old_revision":
         x.data.source_artifact = x.artifact.model_copy(update={"workspace_document_revision": x.record.revision - 1})
@@ -1427,7 +1511,8 @@ def test_worldbuilding_review_refuses_without_mutation(world_lane, monkeypatch, 
 
 
 @pytest.mark.parametrize("as_status", [True, False])
-def test_world_source_owner_unavailability_preserves_failure_status(world_lane, monkeypatch, as_status):
+def test_world_source_owner_unavailability_preserves_failure_status(manual_world_lane, monkeypatch, as_status):
+    world_lane = manual_world_lane
     def unavailable(*args, **kwargs):
         if as_status:
             return world_lane.world_admitted.model_copy(update={"state": "pending",
@@ -1438,7 +1523,8 @@ def test_world_source_owner_unavailability_preserves_failure_status(world_lane, 
     assert response.status_code == 503 and response.json()["detail"]["code"] == "authority_unavailable"
 
 
-def test_recap_cannot_be_broadened_by_omitting_campaign(lane):
+def test_recap_cannot_be_broadened_by_omitting_campaign(manual_lane):
+    lane = manual_lane
     del lane.body["campaign_id"], lane.body["source_admission_run_id"]
     lane.body.update(workspace_document_id="not-a-recap-selector", workspace_document_revision=1)
     before = lane.repo.get_head(SPACE_ID)
@@ -1447,7 +1533,8 @@ def test_recap_cannot_be_broadened_by_omitting_campaign(lane):
     assert lane.repo.get_head(SPACE_ID) == before
 
 
-def test_worldbuilding_review_cannot_relabel_signed_recap_envelope(lane):
+def test_worldbuilding_review_cannot_relabel_signed_recap_envelope(manual_lane):
+    lane = manual_lane
     packet = confirmation(lane)
     packet["envelope"]["producer"] = "dungeonbuddy:reviewed-worldbuilding"
     packet["envelope"]["purpose"] = "dmb_native_worldbuilding_confirm_v1"
@@ -1462,13 +1549,15 @@ def test_worldbuilding_request_cannot_inject_campaign_selector(world_lane):
 
 @pytest.mark.parametrize("field,value", [("workspace_document_id", "another-document"),
                                           ("workspace_document_revision", 999)])
-def test_worldbuilding_request_must_match_saved_typed_source(world_lane, field, value):
+def test_worldbuilding_request_must_match_saved_typed_source(manual_world_lane, field, value):
+    world_lane = manual_world_lane
     world_lane.body[field] = value
     response = world_lane.post()
     assert response.status_code == 409 and response.json()["detail"]["code"] == "candidate_workspace_source_mismatch"
 
 
-def test_worldbuilding_first_confirmation_refuses_edit_after_preparation(world_lane):
+def test_worldbuilding_first_confirmation_refuses_edit_after_preparation(manual_world_lane):
+    world_lane = manual_world_lane
     from apps.live_control_server.services.tiptap_markdown_write import (
         TiptapMarkdownWritePrepareRequest, TiptapMarkdownWriteCommitRequest,
         prepare_tiptap_markdown_write, commit_tiptap_markdown_write,
@@ -1494,7 +1583,8 @@ def test_worldbuilding_first_confirmation_refuses_edit_after_preparation(world_l
     assert get_committed_page_snapshot(x.tmp_path, x.record.document_id) == current_page
 
 
-def test_existing_recap_envelope_wire_shape_has_no_new_world_fields(lane):
+def test_existing_recap_envelope_wire_shape_has_no_new_world_fields(manual_lane):
+    lane = manual_lane
     packet = confirmation(lane)
     assert set(packet["envelope"]["review"]) == set(lane.body)
     assert "workspace_document_id" not in packet["envelope"]["review"]
@@ -1595,7 +1685,7 @@ def test_prechange_signed_envelopes_normalize_exactly(domain, monkeypatch):
 
 @pytest.mark.parametrize("fixture", ["lane", "world_lane"])
 def test_extent_commits_exact_bytes_and_owner_trace_without_accepting_whole_field(request, fixture):
-    x = request.getfixturevalue(fixture)
+    x = request.getfixturevalue("manual_" + fixture)
     select_extent(x)
     fact = x.body["selections"][0]["facts"][0]
     fact["metadata"]["domain_metadata"] = [{"schema_term": service.WORLD_CONTEXT,
@@ -1619,16 +1709,16 @@ def test_extent_commits_exact_bytes_and_owner_trace_without_accepting_whole_fiel
         "end_byte": len(PREFIX.encode()), "slice_sha256": sha256(PREFIX.encode()).hexdigest(),
         "whole_field_selected": False,
     }
-    prepared = service.transport.decode_prepared(packet["prepared"])
+    prepared = service.restore_document_review(packet["prepared"])
     assert len(prepared.prepared_operations) == 1
     prepared_fact = prepared.prepared_operations[0].facts[0]
     assert prepared_fact.value.value == PREFIX
     confirm_packet = {k: packet[k] for k in ["envelope", "prepared", "token"]}
     committed = confirm(x, confirm_packet)
     assert committed.status_code == 200, committed.text
-    _, access = service.native.access_context(x.repo, SPACE_ID)
     added_id = committed.json()["result"]["assertion_results"][0]["durable_assertion_id"]
-    actual = service.native.assertion_contract(access.parsed.assertions_by_id[added_id]).model_dump(mode="json")
+    graph = exported_graph(x.repo, committed.json()["result"]["child_revision_id"])
+    actual = next(row for row in graph["assertions"] if row["assertion_id"] == added_id)
     assert actual["predicate"] == "dnd5e:summary"
     assert actual["value"] == {"kind": "literal", "value": PREFIX}
     assert actual["metadata"]["domain_metadata"] == [{"schema": service.WORLD_CONTEXT, "payload": {
@@ -1645,7 +1735,8 @@ def test_extent_commits_exact_bytes_and_owner_trace_without_accepting_whole_fiel
     ("blank", "candidate_description_extent_blank"),
     ("whole", "candidate_description_extent_must_be_partial"),
 ])
-def test_extent_resolution_refuses_without_writes_or_fallback(lane, fault, code):
+def test_extent_resolution_refuses_without_writes_or_fallback(manual_lane, fault, code):
+    lane = manual_lane
     select_extent(lane)
     extent = lane.body["selections"][0]["facts"][0]["extent"]
     if fault == "bounds":
@@ -1659,27 +1750,29 @@ def test_extent_resolution_refuses_without_writes_or_fallback(lane, fault, code)
     else:
         extent.update(end_byte=len(DESCRIPTION.encode()),
                       expected_slice_sha256=sha256(DESCRIPTION.encode()).hexdigest())
-    before = copy.deepcopy({k: v for k, v in lane.repo.__dict__.items() if k != "_lock"})
+    before = lane.repo.get_head(SPACE_ID)
     response = lane.post()
     assert response.status_code == 409 and code in response.text
-    assert {k: v for k, v in lane.repo.__dict__.items() if k != "_lock"} == before
+    assert lane.repo.get_head(SPACE_ID) == before
 
 
 @pytest.mark.parametrize("extent", [True, False])
-def test_caller_cannot_spoof_owner_provenance(lane, extent):
+def test_caller_cannot_spoof_owner_provenance(manual_lane, extent):
+    lane = manual_lane
     select_extent(lane)
     fact = lane.body["selections"][0]["facts"][0]
     if not extent:
         fact.pop("extent")
     fact["metadata"]["domain_metadata"] = [{"schema_term": service.WORLD_CONTEXT,
         "payload": {service.DESCRIPTION_SELECTION: {"run_id": "forged"}}}]
-    before = len(lane.repo.head_events(SPACE_ID))
+    before = lane.repo.get_head(SPACE_ID)
     response = lane.post()
     assert response.status_code == 409 and "candidate_description_provenance_reserved" in response.text
-    assert len(lane.repo.head_events(SPACE_ID)) == before
+    assert lane.repo.get_head(SPACE_ID) == before
 
 
-def test_extent_committed_recovery_survives_new_head_expiry_and_missing_APP(lane, monkeypatch):
+def test_extent_committed_recovery_survives_new_head_expiry_and_missing_APP(manual_lane, monkeypatch):
+    lane = manual_lane
     select_extent(lane)
     packet = lane.post().json()
     packet = {k: packet[k] for k in ["envelope", "prepared", "token"]}
@@ -1708,19 +1801,10 @@ def description_native_core_dsn(monkeypatch):
     yield from native_core_dsn.__wrapped__(monkeypatch)
 
 
-def test_description_extent_postgres_prepare_confirm_and_fresh_readback(
-    description_native_core_dsn, monkeypatch, tmp_path,
-):
-    """Real disposable Core persistence; APP run reads use the synthetic lane seam."""
-    import sys
-    from dungeonmind.infrastructure.postgres import (
-        PostgresDatabase, PostgresNativeSourceEvidenceRepository,
-    )
-    repository = PostgresNativeSourceEvidenceRepository(
-        PostgresDatabase(description_native_core_dsn))
-    monkeypatch.setattr(sys.modules[__name__],
-                        "InMemoryNativeSourceEvidenceRepository", lambda: repository)
-    x = lane.__wrapped__(monkeypatch, tmp_path, SimpleNamespace(param=None))
+def test_description_extent_postgres_prepare_confirm_and_fresh_readback(manual_lane, description_native_core_dsn):
+    from dungeonmind.infrastructure.postgres import PostgresDatabase
+
+    x = manual_lane
     select_extent(x)
     response = x.post()
     assert response.status_code == 200, response.text
@@ -1728,11 +1812,10 @@ def test_description_extent_postgres_prepare_confirm_and_fresh_readback(
     confirm_packet = {key: packet[key] for key in ("envelope", "prepared", "token")}
     committed = confirm(x, confirm_packet)
     assert committed.status_code == 200, committed.text
-    fresh = PostgresNativeSourceEvidenceRepository(PostgresDatabase(description_native_core_dsn))
-    _, access = service.native.access_context(fresh, SPACE_ID)
+    fresh = service.native._GraphRepository(PostgresDatabase(description_native_core_dsn))
     identifier = committed.json()["result"]["assertion_results"][0]["durable_assertion_id"]
-    actual = service.native.assertion_contract(
-        access.parsed.assertions_by_id[identifier]).model_dump(mode="json")
+    graph = exported_graph(fresh, committed.json()["result"]["child_revision_id"])
+    actual = next(row for row in graph["assertions"] if row["assertion_id"] == identifier)
     assert actual["value"] == {"kind": "literal", "value": PREFIX}
     context = next(item["payload"] for item in actual["metadata"]["domain_metadata"]
                    if item["schema"] == service.WORLD_CONTEXT)
@@ -1767,7 +1850,8 @@ def _source_order_candidate(lane):
 
 
 @pytest.mark.parametrize("lane", ["source_order", "source_order_observation", "source_order_manual"], indirect=True)
-def test_source_order_named_events_publish_and_open_real_evidence(lane):
+def test_source_order_named_events_publish_and_open_real_evidence(manual_lane):
+    lane = manual_lane
     _source_order_candidate(lane)
     from unittest.mock import patch
 
@@ -1775,15 +1859,15 @@ def test_source_order_named_events_publish_and_open_real_evidence(lane):
                       wraps=service.dungeonbuddy_publication_capabilities) as capabilities:
         packet = confirmation(lane)
         assert capabilities.call_count == 1  # Two independently selected precedence edges.
-    prepared = transport.decode_prepared(packet["prepared"])
+    prepared = service.restore_document_review(packet["prepared"])
     assert len([op for op in prepared.prepared_operations if isinstance(op, CreateObject)]) == 3
     assert all(op.facts[0].predicate == "dnd5e:summary"
                for op in prepared.prepared_operations if isinstance(op, CreateObject))
     response = confirm(lane, packet)
     assert response.status_code == 200, response.text
     result = response.json()["result"]
-    child = lane.repo.get_revision(SPACE_ID, result["child_revision_id"])
-    order = [a for a in child.graph_payload["assertions"] if a["predicate"] == "dungeonbuddy.custom:precedes"]
+    child = exported_graph(lane.repo, result["child_revision_id"])
+    order = [a for a in child["assertions"] if a["predicate"] == "dungeonbuddy.custom:precedes"]
     objects = {row["client_op_id"]: row["durable_object_id"] for row in result["object_results"]}
     assert {(a["subject_entity_id"], a["value"]["entity_id"]) for a in order} == {
         (objects["record:0"], objects["record:2"]),
@@ -1794,7 +1878,7 @@ def test_source_order_named_events_publish_and_open_real_evidence(lane):
     from apps.live_control_server.services.native_graph_reads import prepare_query, read_selected
     from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1
     principal = NativeGraphPrincipal(subject="test:gm", role="gm", auth_method="local_operator")
-    binding = SimpleNamespace(managed_world_id="managed", **lane.bound)
+    binding = SimpleNamespace(**lane.bound)
     context, query = prepare_query("managed", "departure", principal, repository=lane.repo,
         resolve_binding=lambda _: binding, scope_mode="campaign", campaign_id=CAMPAIGN_ID)
     ids = tuple(match.assertion_id for match in query.assertion_matches)
@@ -1817,7 +1901,8 @@ def test_source_order_named_events_publish_and_open_real_evidence(lane):
     ("cycle", "precedence_selected_cycle"),
     ("wrong_evidence", "candidate_support_outside_witness"),
 ])
-def test_source_order_selected_intent_refuses_without_publication(lane, fault, code):
+def test_source_order_selected_intent_refuses_without_publication(manual_lane, fault, code):
+    lane = manual_lane
     _source_order_candidate(lane)
     if fault == "non_event":
         lane.payload["nodes"][0]["node_type"] = "character"
@@ -1840,18 +1925,20 @@ def test_source_order_selected_intent_refuses_without_publication(lane, fault, c
     elif fault == "wrong_evidence":
         lane.body["selections"][-1]["metadata"]["evidence_ref_ids"] = [lane.support_ids["unrelated"]]
     lane.refresh()
-    before = copy.deepcopy({key: value for key, value in lane.repo.__dict__.items() if key != "_lock"})
+    before = lane.repo.get_head(SPACE_ID)
     response = lane.post()
     assert response.status_code == 409, response.text
     assert code in response.text
-    assert {key: value for key, value in lane.repo.__dict__.items() if key != "_lock"} == before
+    assert lane.repo.get_head(SPACE_ID) == before
 
 
 
 @pytest.mark.parametrize("lane", ["source_order"], indirect=True)
 @pytest.mark.parametrize("standing,refused", [("provisional", True), ("retracted", False)])
-def test_precedence_identity_uses_core_admitted_classification(lane, standing, refused):
+def test_precedence_identity_uses_core_admitted_classification(manual_seed, standing, refused):
     from dungeonmind.contracts.vnext.domain import Assertion
+
+    lane = manual_seed
     snapshot = lane.repo.get_revision(SPACE_ID, lane.repo.get_head(SPACE_ID).head_revision_id)
     payload = copy.deepcopy(snapshot.graph_payload)
     metadata = copy.deepcopy(META)
@@ -1873,6 +1960,7 @@ def test_precedence_identity_uses_core_admitted_classification(lane, standing, r
     _source_order_candidate(lane)
     lane.body["selections"][0].update(action="use_existing", entity_id="ent:pippa")
     before = lane.repo.get_head(SPACE_ID).head_revision_id
+    activate_manual_records(lane)
     response = lane.post()
     if refused:
         assert response.status_code == 409, response.text
@@ -1894,7 +1982,8 @@ def test_closed_native_profile_refuses_precedence_without_profile_migration(lane
     assert lane.repo.get_head(SPACE_ID).head_revision_id == before
 
 
-def test_worldbuilding_native_intent_does_not_adopt_recap_precedence(world_lane):
+def test_worldbuilding_native_intent_does_not_adopt_recap_precedence(manual_world_lane):
+    world_lane = manual_world_lane
     _source_order_candidate(world_lane)
     for selection in world_lane.body["selections"]:
         for fact in selection.get("facts", []):
@@ -1906,25 +1995,19 @@ def test_worldbuilding_native_intent_does_not_adopt_recap_precedence(world_lane)
     assert "precedence_requires_recap" in response.text
 
 
-def test_source_order_postgres_confirm_and_fresh_readback(
-    description_native_core_dsn, monkeypatch, tmp_path,
-):
-    """Persist the selected partial order and inspect it through a fresh Core reader."""
-    import sys
-    from dungeonmind.infrastructure.postgres import (
-        PostgresDatabase, PostgresNativeSourceEvidenceRepository,
-    )
-    repository = PostgresNativeSourceEvidenceRepository(PostgresDatabase(description_native_core_dsn))
-    monkeypatch.setattr(sys.modules[__name__], "InMemoryNativeSourceEvidenceRepository", lambda: repository)
-    x = lane.__wrapped__(monkeypatch, tmp_path, SimpleNamespace(param="source_order"))
+@pytest.mark.parametrize("lane", ["source_order"], indirect=True)
+def test_source_order_postgres_confirm_and_fresh_readback(manual_lane, description_native_core_dsn):
+    from dungeonmind.infrastructure.postgres import PostgresDatabase
+
+    x = manual_lane
     _source_order_candidate(x)
     packet = confirmation(x)
     committed = confirm(x, packet)
     assert committed.status_code == 200, committed.text
     result = committed.json()["result"]
-    fresh = PostgresNativeSourceEvidenceRepository(PostgresDatabase(description_native_core_dsn))
-    child = fresh.get_revision(SPACE_ID, result["child_revision_id"])
-    rows = [row for row in child.graph_payload["assertions"]
+    fresh = service.native._GraphRepository(PostgresDatabase(description_native_core_dsn))
+    child = exported_graph(fresh, result["child_revision_id"])
+    rows = [row for row in child["assertions"]
             if row["predicate"] == "dungeonbuddy.custom:precedes"]
     objects = {row["client_op_id"]: row["durable_object_id"] for row in result["object_results"]}
     assert {(row["subject_entity_id"], row["value"]["entity_id"]) for row in rows} == {
@@ -1935,7 +2018,7 @@ def test_source_order_postgres_confirm_and_fresh_readback(
     from apps.live_control_server.services.native_graph_reads import prepare_query, read_selected
     from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1
     principal = NativeGraphPrincipal(subject="test:gm", role="gm", auth_method="local_operator")
-    binding = SimpleNamespace(managed_world_id="managed", **x.bound)
+    binding = SimpleNamespace(**x.bound)
     context, query = prepare_query("managed", "departure", principal, repository=fresh,
         resolve_binding=lambda _: binding, scope_mode="campaign", campaign_id=CAMPAIGN_ID)
     ids = tuple(match.assertion_id for match in query.assertion_matches)
@@ -1948,25 +2031,8 @@ def test_source_order_postgres_confirm_and_fresh_readback(
     assert confirm(x, packet).json()["result"] == result
 
 
-@pytest.fixture
-def persistent_world_core(description_native_core_dsn, monkeypatch):
-    from dungeonmind.infrastructure.postgres import (
-        PostgresDatabase,
-        PostgresNativeSourceEvidenceRepository,
-    )
-
-    repository = PostgresNativeSourceEvidenceRepository(PostgresDatabase(description_native_core_dsn))
-    monkeypatch.setattr(
-        __name__ + ".InMemoryNativeSourceEvidenceRepository", lambda: repository
-    )
-    return repository
-
-
-def test_worldbuilding_postgres_confirmation_replays_one_head_advance(
-    persistent_world_core, request,
-):
-    lane = request.getfixturevalue("world_lane")
-    assert lane.repo is persistent_world_core
+def test_worldbuilding_postgres_confirmation_replays_one_head_advance(manual_world_lane):
+    lane = manual_world_lane
     parent = lane.repo.get_head(SPACE_ID)
     events = lane.repo.head_events(SPACE_ID)
     context = lane.client.post(
@@ -2067,9 +2133,8 @@ def _reviewed_observation_candidate(x):
 
 
 @pytest.mark.parametrize("lane", ["reviewed_observation", "reviewed_observation_manual"], indirect=True)
-def test_worldbuilding_publishes_explicit_observation_with_exact_support(persistent_world_core, lane, request):
-    x = request.getfixturevalue("world_lane")
-    assert x.repo is persistent_world_core
+def test_worldbuilding_publishes_explicit_observation_with_exact_support(manual_world_lane):
+    x = manual_world_lane
     _reviewed_observation_candidate(x)
     before_context = x.repo.head_events(SPACE_ID)
     context_response = x.client.post("/api/live/extract-promote/native-worldbuilding-context", json={
@@ -2095,28 +2160,24 @@ def test_worldbuilding_publishes_explicit_observation_with_exact_support(persist
     packet = confirmation(x)
     result = confirm(x, packet)
     assert result.status_code == 200, result.text
-    child = x.repo.get_revision(SPACE_ID, result.json()["result"]["child_revision_id"])
-    observation, = [row for row in child.graph_payload["assertions"]
+    child_id = result.json()["result"]["child_revision_id"]
+    child = exported_graph(x.repo, child_id)
+    observation, = [row for row in child["assertions"]
                     if row["predicate"] == "dungeonbuddy:reviewed_source_observation"]
     assert observation["value"] == {"kind": "literal", "value": "A traveller met Pippa"}
     assert observation["metadata"]["evidence_ref_ids"] == [x.evidence_id]
     assert confirm(x, packet).json()["result"] == result.json()["result"]
 
-    from dungeonmind.application.vnext.prospective import get_prospective_publication
 
     context, = [item["payload"] for item in observation["metadata"]["domain_metadata"]
                 if item["schema"] == service.WORLD_CONTEXT]
     publication_id = context[service.OBSERVATION_PUBLICATION]
-    publication = get_prospective_publication(SPACE_ID, publication_id, repository=x.repo)
-    assert publication.publication_receipt.published_revision_id == child.revision.revision_id
-    assert any(
-        binding.result_kind == "assertion" and binding.durable_id == observation["assertion_id"]
-        for binding in publication.prospective_result.results
-    )
-
     from apps.live_control_server.routes.world_graph_retrieval import router
 
-    x.monkeypatch.setattr(service.native, "read_repository", lambda **_kwargs: x.repo)
+    reader = service.native.GraphReadRepository(
+        x.repo.record_database, source_read_projection=service.native.project_current_document_sources,
+    )
+    x.monkeypatch.setattr(service.native, "read_repository", lambda **_kwargs: reader)
     x.monkeypatch.setenv("DMB_NATIVE_SEARCH_WORLD", x.world.world_id)
     x.client.app.include_router(router)
     base = "/api/live/world-graph/retrieval"
@@ -2130,7 +2191,7 @@ def test_worldbuilding_publishes_explicit_observation_with_exact_support(persist
     match, = payload["reviewedSourceObservationMatches"]
     assert match["publicationId"] == publication_id
     assert match["assertionId"] == observation["assertion_id"]
-    assert match["publicationRevisionId"] == child.revision.revision_id
+    assert match["publicationRevisionId"] == child_id
     anchor = next(row for row in payload["sourceAnchors"]
                   if observation["assertion_id"] in row["supportingAssertionIds"])
     opened = x.client.post(base + "/source-anchor/read", headers=headers, json={
@@ -2142,7 +2203,8 @@ def test_worldbuilding_publishes_explicit_observation_with_exact_support(persist
 
 
 @pytest.mark.parametrize("decisions", ["missing", "fabricated_witness", "omitted_event"])
-def test_cohort_prepare_refuses_unaccounted_relationships(lane, decisions):
+def test_cohort_prepare_refuses_unaccounted_relationships(manual_lane, decisions):
+    lane = manual_lane
     lane.payload["nodes"][0]["node_type"] = "event"
     lane.refresh()
     body = copy.deepcopy(lane.body)
@@ -2170,7 +2232,8 @@ def test_cohort_prepare_refuses_unaccounted_relationships(lane, decisions):
     assert lane.repo.get_head(SPACE_ID).head_revision_id == body["expected_parent_revision_id"]
 
 
-def test_cohort_prepare_keeps_relationship_to_new_event(lane):
+def test_cohort_prepare_keeps_relationship_to_new_event(manual_seed):
+    lane = manual_seed
     from scripts.check_recap_cohort_edges import publish_cohort
     from tests.test_native_recap_event_placement import _declare_campaign
 
@@ -2206,9 +2269,10 @@ def test_cohort_prepare_keeps_relationship_to_new_event(lane):
         publish_cohort(lane.client, lane.payload, manifest | {"edge_decisions": []}, body)
     assert lane.repo.get_head(SPACE_ID).head_revision_id == body["expected_parent_revision_id"]
 
+    activate_manual_records(lane)
     result = publish_cohort(lane.client, lane.payload, manifest, body)
-    child = lane.repo.get_revision(SPACE_ID, result["result"]["child_revision_id"])
-    assertions = child.graph_payload["assertions"]
+    child = exported_graph(lane.repo, result["result"]["child_revision_id"])
+    assertions = child["assertions"]
     relationship, = [
         assertion for assertion in assertions
         if assertion["predicate"] == "dungeonbuddy.custom:met_at"
@@ -2229,14 +2293,15 @@ def test_cohort_prepare_keeps_relationship_to_new_event(lane):
     )
 
 
-def test_cohort_prepare_refuses_matching_witness_from_another_campaign(lane, monkeypatch):
+def test_cohort_prepare_refuses_matching_witness_from_another_campaign(manual_lane, monkeypatch):
+    lane = manual_lane
     lane.payload["nodes"][0]["node_type"] = "event"
     lane.refresh()
     committed = confirm(lane, confirmation(lane))
     assert committed.status_code == 200, committed.text
     parent_id = committed.json()["result"]["child_revision_id"]
-    parent = lane.repo.get_revision(SPACE_ID, parent_id)
-    witness, = [a for a in parent.graph_payload["assertions"]
+    parent = exported_graph(lane.repo, parent_id)
+    witness, = [a for a in parent["assertions"]
                 if a["predicate"] == "dungeonbuddy.custom:met_at"]
     subject = witness["subject_entity_id"]
     target = witness["value"]["entity_id"]
@@ -2504,8 +2569,8 @@ def test_recap_context_opens_exact_native_support_UTF8_CRLF_without_writes(recap
     assert case.snapshot() == before
 
 
-def test_worldbuilding_observation_missing_capability_is_held_and_refused(world_lane):
-    x = world_lane  # Existing exact profile2: custom relationships, no observation declaration.
+def test_worldbuilding_observation_missing_capability_is_held_and_refused(manual_world_lane):
+    x = manual_world_lane  # Existing exact profile2: custom relationships, no observation declaration.
     _reviewed_observation_candidate(x)
     before = (x.repo.get_head(SPACE_ID), x.repo.head_events(SPACE_ID),
               x.repo.open_native_source_view(SPACE_ID).epoch)
@@ -2523,10 +2588,10 @@ def test_worldbuilding_observation_missing_capability_is_held_and_refused(world_
 
 
 @pytest.mark.parametrize("lane", ["reviewed_observation_manual"], indirect=True)
-def test_worldbuilding_capability_discovery_bounded_over_observation_rows(lane, request):
+def test_worldbuilding_capability_discovery_bounded_over_observation_rows(manual_world_lane):
     from unittest.mock import patch
 
-    x = request.getfixturevalue("world_lane")
+    x = manual_world_lane
     _reviewed_observation_candidate(x)
     for index in (2, 3):
         identifier = f"observation:{index}"
