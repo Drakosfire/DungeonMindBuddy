@@ -4,6 +4,7 @@ export type CampaignRange = { campaign_id: string; first_session: number; last_s
 export type RecapReference = {
   campaign_id: string; session: number; document_id: string; work_revision_id: string; revision_n: number; title: string;
 };
+export type CatalogRecap = RecapReference & { scanned: boolean; saved_scan?: { scan_id: string; complete: boolean } | null };
 export type ScopedRecap = RecapReference & { included_text: string; clipped: boolean };
 export type HistoryScope = {
   campaigns: CampaignRange[];
@@ -25,7 +26,7 @@ function path(worldId: string) {
 }
 
 export function listRecapReferences(worldId: string, signal: AbortSignal) {
-  return apiFetch<RecapReference[]>(path(worldId) + "catalog", { signal, cache: "no-store" });
+  return apiFetch<CatalogRecap[]>(path(worldId) + "catalog", { signal, cache: "no-store" });
 }
 
 export function reviewHistoryScope(worldId: string, scope: HistoryScope, signal: AbortSignal) {
@@ -63,6 +64,10 @@ export type HistoryScan = {
 
 export function latestHistoryScan(worldId: string, signal: AbortSignal) {
   return apiFetch<HistoryScan | null>(path(worldId) + "latest", { signal, cache: "no-store" });
+}
+
+export function readHistoryScan(worldId: string, scanId: string, signal: AbortSignal) {
+  return apiFetch<HistoryScan>(path(worldId) + "scans/" + encodeURIComponent(scanId), { signal, cache: "no-store" });
 }
 
 export function startHistoryScan(worldId: string, scanId: string, scope: HistoryScope,
