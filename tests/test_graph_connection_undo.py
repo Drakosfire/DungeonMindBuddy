@@ -12,7 +12,7 @@ from tests.test_native_graph_explorer import (
     transport,
 )
 from tests.test_native_recap_preparation import (
-    description_native_core_dsn, persistent_world_core,  # noqa: F401
+    description_native_core_dsn, manual_pg,  # noqa: F401
 )
 
 
@@ -102,7 +102,7 @@ def test_withdraw_connection_after_lost_ack_does_not_replay_commit(explorer, mon
 
 
 def test_withdraw_connection_postgres_rollback_and_recovery(
-    persistent_world_core, description_native_core_dsn, request, monkeypatch,
+    manual_pg, description_native_core_dsn, request, monkeypatch,
 ):
     native = service.native
     explorer = request.getfixturevalue("graph")
@@ -113,20 +113,20 @@ def test_withdraw_connection_postgres_rollback_and_recovery(
         managed_world_id="managed", operation_id=payload["operation_id"])
     admission = service._source_admission_id(payload["operation_id"], explorer.principal.subject, explorer.bound)
     space = explorer.bound["native_world_id"]
-    source = persistent_world_core.get_native_source_admission_receipt(space, admission)
+    source = manual_pg.get_native_source_admission_receipt(space, admission)
     with pytest.raises(native.ConnectionHeadChanged):
         native.withdraw_support(source, expected_head=payload["expected_revision_id"], authorize=lambda: None)
     with pytest.raises(PermissionError):
         native.withdraw_support(source, expected_head=committed["graph"]["graph"]["revision_id"],
                  authorize=Mock(side_effect=PermissionError))
-    assert service._connection_support_status(persistent_world_core, space, source) == "active"
+    assert service._connection_support_status(manual_pg, space, source) == "active"
 
     def undo():
         return service.withdraw_connection(identity, explorer.principal, source_id=ids["alice"],
                                            assertion_id=committed["assertion_id"])
 
     assert undo() == undo()
-    assert service._connection_support_status(persistent_world_core, space, source) == "retracted"
+    assert service._connection_support_status(manual_pg, space, source) == "retracted"
     assert not service._existing_edge(payload, _read(explorer).json())
 
 
