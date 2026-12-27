@@ -113,6 +113,34 @@ Adventure Prep R03 failed during evidence review. The provider sent explicit com
 
 The saved frame bounds persistence without measuring the commit clock. Prices use gateway costs and Luna rate estimates with trace usage where stream tails were incomplete. Private traces cover 156 answers with 729 matching request bodies and 669 byte-matched responses. Preserve the interrupted exchange separately.
 
+### Session selection after the delivery repair
+
+[GenerationEngine #49](https://github.com/Drakosfire/GenerationEngine/pull/49) accepts explicit commentary before one validated tool call. The original failure passed offline replay. Buddy served it through [#9593](https://github.com/Drakosfire/DungeonMindBuddy/pull/9593). Signed-in Home reopened the saved answer and preparation passage in a test World. This did not demonstrate that the hosted reply included commentary.
+
+**Hold [#9597](https://github.com/Drakosfire/DungeonMindBuddy/pull/9597).** [Registration #525](https://github.com/Drakosfire/DungeonOverMind/pull/525) compared isolated Elderwyld copies from serving 1afafd52fa2 and port 02c4bcb726e. Both had the decoder fix. The subsequent Graph refresh is outside the pair. Independent readers graded opposite orders. Disagreement and missing evidence received no credit. All 158 Sends ran once. Receipt 3b5ae0e30120813c318684d7 remains separate from #517 and #518.
+
+| Measure | Serving | Port |
+|---|---:|---:|
+| Agreement | 58/79 | 62/79 |
+| Creative and contrast | 19/20 | 18/20 |
+| Plan, roster, played, reuse (each /10) | 10, 3, 10, 3 | 10, 10, 10, 2 |
+| Fresh recall and controls | 7/12 | 5/12 |
+| Attribution | 3/4 | 4/4 |
+| Implicit creativity | 3/3 | 3/3 |
+| Visible median / p95, ms | 2891 / 4874 | 2680 / 4575 |
+| Saved frame median / p95, ms | 3485 / 5641 | 3198 / 5406 |
+| Completed display median / p95, ms | 3830 / 5864 | 3364 / 5845 |
+| Roster visible median / p95, ms | 2799.5 / 2937 | 2416.5 / 2704 |
+| Roster saved frame median / p95, ms | 3389.5 / 3709 | 2702.5 / 2988 |
+| Calls, input and output tokens | 376, 1336104, 264672 | 366, 1298802, 256714 |
+| Estimated USD | 0.113688 | 0.115788 |
+
+All roster positions used Remember → read_source. Seven controls rejected the roster twice. Home, Adventure Prep and Combat Tracker included it. The port included it first on all ten (0.95–0.99), with the actual roster in the writer and cited in the answer. On fresh recall the port lost Build, Adventure Prep and Players. Jev excluded session notes twice on each and the writer lacked the played fact. Adventure Run gained a pass. Test roster wording alone while retaining serving descriptions of play and plans. Require preserved fresh recall, attribution and played corrections.
+
+Both arms returned chat drafts and a plan proposal at B02 and B10. A10 omitted settled constraints despite receiving the messages. Creative answers already diverged on identical A01 requests. The Adventure Prep correction completed without commentary. Chromium lost the Combat Tracker R04 trace fetch after delivery on a network change. Its saved frame and usage remain. Four candidate SQL and reload checks are missing. Immediate and reloaded strings matched on 70/79 and 68/75 observed positions. Citation loading explains some differences. Private exports covered 157 turns and 737 matched requests. Only 682 responses matched byte for byte. Saved-frame time bounds persistence. Costs include gateway charges and estimated writer usage.
+
+**Catalog work stays independent.** [#9598](https://github.com/Drakosfire/DungeonMindBuddy/pull/9598) preserves Jev Find and List, binds only records and terms and returns names and counts locally. Right Action and mounted delivery evidence must distinguish routing from actual results. A name match cannot establish participation.
+
 ## Delivery order
 
 Deliver serially against current main. Keep each behavioral change independently reviewable. Reuse [Right Action](../../evals/right-action-coverage.md) and the existing populated Elderwyld copies. Preserve recorded failures and report historical comparisons separately from fresh controls.
