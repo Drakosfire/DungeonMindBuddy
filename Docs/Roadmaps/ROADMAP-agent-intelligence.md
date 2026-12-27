@@ -2,9 +2,11 @@
 
 **Delivery goal · Make Domain → Action authoritative across Buddy.** Jev determines the kind of help and the requested action. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
 
+**Current work · [Finish Domain → Action, starting with Remember](#remember-and-the-prepared-roster).** The two decisions and segmented menus are live. Downstream migration remains open. Preserve the [contract](../Design/DESIGN-domain-action-contract.md) and reconcile the [17 audit findings](../Reports/REPORT-domain-action-audit.md#original-findings-and-verification-requirements) against current behavior.
+
 **Shipped · [Shared document targeting](#shared-document-targeting).** See the [delivery record](../Reports/REPORT-shared-document-targeting.md) for production checks, Elderwyld comparisons and scope limits.
 
-Start with the [architectural contract](../Design/DESIGN-domain-action-contract.md) and [downstream audit](../Reports/REPORT-domain-action-audit.md). The two-call opening is live. Downstream migration remains open. Before this migration the Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. That case now routes to discussion at Action.
+Before this migration the Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. That case now routes to discussion at Action.
 
 **Passage discovery.** [Visible titles and tied Domain votes](../Reports/REPORT-domain-action-audit.md#formatted-titles-and-tied-domain-votes) shipped. Two signed-in paths previewed the correction without saving. [Original passage discovery and editor refresh](../Reports/REPORT-domain-action-audit.md#original-passage-on-a-plain-build-page) shipped and passed signed-in Apply and Undo. The controlled HTTP test `test_passage_search_clarification` distinguishes incomplete discovery from an empty search. A title-only answer in Build carries the previous Home correction and original paragraph into a preview without saving. [Typed page-title continuation](../Reports/REPORT-domain-action-audit.md#a-page-title-after-a-passage-clarification) shipped in #9164. Signed-in Home → Build preserved the action through a title-only answer, excerpt selection, preview, Apply and Undo. Verified #9170 removed the single-excerpt preview choice. [Recovery and draft ownership](../Reports/REPORT-domain-action-audit.md#undo-and-build-draft-ownership) now cover an uncertain Undo response and typing during Build startup. The cause of the original response interruption is unknown.
 
@@ -28,16 +30,30 @@ Start with the [architectural contract](../Design/DESIGN-domain-action-contract.
 
 **Combat preparation.** [The signed-in comparison](../Reports/REPORT-domain-action-audit.md#combat-preparation-with-no-saved-sheets) verified two card passages by ID, no speculative reinforcement and no redundant count question after #8964. With no saved sheets the path now takes three provider calls. [Signed-in preparation](../Reports/REPORT-domain-action-audit.md#combat-preparation-with-a-saved-sheet) created, reused and updated the same linked encounter, retaining a manual note after reload. [Reduction with two manual edits](../Reports/REPORT-domain-action-audit.md#reducing-a-linked-roster-with-manual-edits) explained the conflict and preserved the roster. Ambiguous sheets and cross-surface follow-up remain open.
 
+## Remember and the prepared roster
+
+**First acceptance journey.** Ask which enemies were prepared for the encounter and how many of each. From every existing Elderwyld R02 origin, Buddy should read the authorized preparation record and cite the exact composition. A catalog of available creatures cannot answer who was placed in an encounter. Keep the plan, prepared roster and events during play distinct. Use a recap for what happened when it supplies that evidence. Never infer participation from preparation.
+
+[Comparison 488](https://github.com/Drakosfire/DungeonOverMind/pull/488) used isolated Elderwyld copies with reconstructed sessions and no saved statblock inventory. All 30 R02 positions chose Remember. The first observed divergence was Action across nine entry surfaces and a cross-surface case. Production chose read_source ten times. Both B8 builds chose search_inventory ten times. An empty catalog answered the wrong question. Inspect the three production misses separately before treating routing as sufficient.
+
+| Historical build | R02 | Fresh recall | Attribution | Overall | Completion median / p95 | Estimated USD |
+| --- | --- | --- | --- | --- | --- | --- |
+| Production 0a31d12ae58 | 7/10 | 5/12 | 4/4 | 56/79 | 3.837 / 5.344 s | 0.11611 |
+| B8 b08e289909a | 0/10 | 12/12 | 4/4 | 55/79 | 3.834 / 6.873 s | 0.27616 |
+| Scoped B8 cd050f3d7d6 | 0/10 | 12/12 | 2/4 | 55/79 | 4.376 / 7.346 s | 0.07587 |
+
+Timing and cost cover each full 79-turn build. These historical whole-build results do not isolate a model or naming effect. Keep the hold. [Draft #9447](https://github.com/Drakosfire/DungeonMindBuddy/pull/9447) proposes search_corpus_catalog. Verify the renamed menu independently against current main and serving Buddy. Jev owns Domain and Action by default. Flash remains an experiment.
+
 ## Delivery order
 
-Deliver serially against main. Keep each behavior change independently reviewable with its tests and evidence. Reuse the existing harness and populated Elderwyld copies. Preserve historical traces and measure the serving version before each change.
+Deliver serially against current main. Keep each behavioral change independently reviewable. Reuse [Right Action](../../evals/right-action-coverage.md) and the existing populated Elderwyld copies. Preserve recorded failures and report historical comparisons separately from fresh controls.
 
-1. **Establish the decision boundary.** Record both votes, effective action, open instruction and first divergence. Reuse Right Action and the two Session 32 follow-ups. The same notes after a refresh must stay in chat and after an outstanding creation instruction must produce a populated recap. Require correct routing and correct effects independently.
-2. **Migrate document creation.** Once the contrast passes at Action, remove the writer's duplicate intent election. Keep content selection, editable defaults, evidence, access, real ambiguity handling and receipt verification. Close audit rows 01–04 for creation.
-3. **Migrate editing and Undo.** Complete 4D and 4E below. Verify corrections, proposals, direct edits, passage targeting and reversal across surfaces. Close rows 05–07 and the applicable parts of 11–17.
-4. **Migrate the remaining capabilities individually.** Cover Graph, combat preparation, drafts, previews, evidence gathering and specialist entry paths. For each, reconcile the shared resolver and pending flow, demonstrate both action and restraint, and close the remaining audit rows with trace evidence.
+1. **Remember.** Reconstruct all ten R02 paths from the original turns. Compare actual menus, selected action, typed arguments, executed reads, evidence reaching the writer, citations and reopened reply. Distinguish catalog counts and names from facts inside records. Buddy executes typed catalog queries and presents deterministic results. Keep evidence scoped to authorized passages. Target 10/10 grounded roster answers, retain 12/12 fresh recall and recover 4/4 attribution. Report every loss separately. No prompt-specific routing.
+2. **Close downstream conflicts.** Recheck rows 01–07 against shipped creation, editing and Undo. Preserve the Session 32 refresh versus open creation contrast. Check Graph and Combat rows 08–10 including ambiguous sheets and cross-page follow-ups. Resolve rows 11–17 across proposals, drafts, previews, read scope, pending instructions, recovery and specialist entry paths. Retain justified safeguards with proof. A later component may resolve arguments, access or missing information but cannot silently elect a different intent.
+3. **Verify all seven domains.** For Remember, Understand, Imagine, Decide, Make, Change and Run, record offered and effective actions, correct execution and restraint. Link each audit disposition to code, an existing case and a replayable private Trace Explorer export. Keep compound planning deferred.
+4. **Ship and verify.** Compare with serving Buddy using matched histories, settings and World snapshots. Report first divergence, independent answer grades, unintended effects, first visible and durable latency (median and p95), calls, input/output tokens and cost including pricing gaps. Keep routing scores separate from delivered outcomes. Verify signed-in on isolated data including reload and appropriate Undo.
 
-**Done** when every conflict is removed or resolved with a documented boundary and verified behavior. Publish comparable quality, effects, first useful response, total latency, tokens and available cost. Ship reviewed changes and verify signed-in production, including saved and reopened results and appropriate Undo. Update the audit with each release. A routing gain cannot excuse a wrong durable change.
+**Done** when each conflict is removed or justified with tested boundaries, the audit reflects the shipped behavior and the user-visible journeys pass. Record unresolved regressions and explicit release decisions. A faster wrong answer or a better aggregate cannot erase a failed action.
 
 ## Shared document targeting
 

@@ -1,9 +1,14 @@
 """The signed-in GM's private Adventure ledger."""
 
+import asyncio
+import json
+import logging
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Body, HTTPException, Path, Request, Response
+from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from application_state.errors import ApplicationStateError
 from application_state.loose_ends import history_scan, history_scope, opportunities, recap_review, scene_pins, service
@@ -42,14 +47,23 @@ RECAP_DECISION_PATH = LOOSE_ENDS_PATH + RECAP_DECISION_SUFFIX
 router = APIRouter(prefix=LOOSE_ENDS_PATH, tags=["loose ends"])
 
 WorldId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,62}$")]
+_HISTORY_STREAM = "application/x-ndjson"
+_HISTORY_HEARTBEAT_SECONDS = 10
+_history_steps: set[asyncio.Task] = set()
+logger = logging.getLogger(__name__)
 
 
-def _call(request, response, world_id, operation, *args, write=False, model_work=False):
+def _checked_principal(request, world_id):
     principal = loose_ends_principal(request, world_id, authorize_local=enforce_native_graph_gm)
     if principal.role != "gm":
         raise HTTPException(403, "Loose ends are private to the GM")
     if request.query_params:
         raise HTTPException(422, "Unexpected loose ends selector")
+    return principal
+
+
+def _call(request, response, world_id, operation, *args, write=False, model_work=False):
+    principal = _checked_principal(request, world_id)
     hosted = isinstance(principal, HostedOwnerGraphPrincipal)
     identity = {"owner_subject": principal.dms_subject if hosted else None}
     if write:
@@ -160,9 +174,43 @@ def read_history(world_id: WorldId, scan_id: UUID, request: Request, response: R
     return _call(request, response, world_id, history_scan.read_history_scan, scan_id)
 
 
+async def _history_step_events(request: Request, world_id: str, scan_id: UUID):
+    async def advance():
+        try:
+            scan = await run_in_threadpool(
+                _call, request, Response(), world_id, history_scan.advance_history_scan, scan_id, model_work=True,
+            )
+            return {"scan": scan.model_dump(mode="json")}
+        except HTTPException as exc:
+            return {"error": {"status": exc.status_code, "detail": exc.detail}}
+        except Exception:
+            logger.exception("Historical scan step failed")
+            return {"error": {"status": 500, "detail": "The historical scan step could not finish."}}
+
+    # The active step owns its database transaction even if the browser leaves.
+    # A resumed scan reads that checkpoint or sees the existing concurrent-operation check.
+    step = asyncio.create_task(advance())
+    _history_steps.add(step)
+    step.add_done_callback(_history_steps.discard)
+    yield "\n"
+    while not step.done():
+        done, _ = await asyncio.wait((step,), timeout=_HISTORY_HEARTBEAT_SECONDS)
+        if not done:
+            yield "\n"
+    yield json.dumps(step.result(), ensure_ascii=False) + "\n"
+
+
 @router.post(HISTORY_ADVANCE_SUFFIX, response_model=HistoryScan)
-def advance_history(world_id: WorldId, scan_id: UUID, request: Request, response: Response):
-    return _call(request, response, world_id, history_scan.advance_history_scan, scan_id, model_work=True)
+async def advance_history(world_id: WorldId, scan_id: UUID, request: Request, response: Response):
+    if request.headers.get("accept") == _HISTORY_STREAM:
+        await run_in_threadpool(_checked_principal, request, world_id)
+        return StreamingResponse(
+            _history_step_events(request, world_id, scan_id), media_type=_HISTORY_STREAM,
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+    return await run_in_threadpool(
+        _call, request, response, world_id, history_scan.advance_history_scan, scan_id, model_work=True,
+    )
 
 
 @router.get("/recaps/reviews", response_model=Inbox)
