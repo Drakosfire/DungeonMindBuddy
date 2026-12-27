@@ -692,6 +692,11 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter);
 
   const {openCombatSnapshot,invalidated:openingChange}=useCombatOpening(worldId,visibleRecord??manualRecord);
+  // Adventure can load the template before this editor subscribes. Recheck
+  // only that opening snapshot through the clean-draft refresh guard.
+  const preparedOpening = scope?.runScope ? undefined : scope?.initialRecord;
+  const invalidated = preparedOpening && (preparedOpening === visibleRecord || preparedOpening === manualRecord)
+    ? preparedOpening : openingChange;
   useCombatNoteRefresh(scope?.runScope ? null : visibleRecord,
     dirty || operationsBlocked || !!availableRecovery || !!pendingSave.current || !!error || worldListLoading,
     saved=>{
@@ -700,7 +705,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       recordRef.current=saved;draftRef.current=cloneDraft(saved.draft);
       setRecord(saved);setDraft(draftRef.current);setDefeatUndo(null);
       setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));
-    },setRecoveryMessage,openingChange);
+    },setRecoveryMessage,invalidated);
 
 
   async function reloadEncounter() {
@@ -1036,7 +1041,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
               </aside>
             </section>
           ) : !toolbar && !running && customSetup)}
-          {manualRecord?.world_id===worldId&&<ManualCombatEditor invalidated={openingChange} onOpenError={resumeLast ? message => {
+          {manualRecord?.world_id===worldId&&<ManualCombatEditor invalidated={invalidated} onOpenError={resumeLast ? message => {
             setManualRecord(null);
             setManualBlocked(false);
             setError(message);

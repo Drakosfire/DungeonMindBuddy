@@ -25,7 +25,7 @@ export function useCombatNoteRefresh(base:AnyCombatRecord|null, blocked:boolean,
     });
   },[world,id]);
   useLayoutEffect(()=>{
-    if(base && invalidated===base){pending.current++;notify();}
+    if(base && invalidated===base)pending.current++;
   },[base,invalidated]);
   useLayoutEffect(()=>{
     if(!base || blocked || !pending.current)return;
@@ -45,7 +45,7 @@ export function useCombatNoteRefresh(base:AnyCombatRecord|null, blocked:boolean,
       else callbacks.current.warn(stale);
     },()=>{if(take())callbacks.current.warn(stale);});
     return ()=>{active=false;};
-  },[base,blocked,signal]);
+  },[base,blocked,signal,invalidated]);
 }
 
 // Keep listening during the GET and while recovery acquires its lock.
