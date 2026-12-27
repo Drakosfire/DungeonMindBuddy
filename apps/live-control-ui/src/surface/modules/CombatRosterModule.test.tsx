@@ -117,6 +117,19 @@ describe("CombatRosterModule", () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
+  it.each([false,true])("rechecks a delayed Adventure template after subscribing (manual=%s)",async manual=>{
+    vi.spyOn(selectedWorld,"useSelectedWorld").mockReturnValue({kind:"managed",worldId:"elderwyld",name:"Elderwyld",documentId:null});
+    const initial=manual?{...manualCombatRecord(),world_id:"elderwyld"}:record();
+    const next=structuredClone(initial);
+    next.revision++;
+    next.draft.entities[0].notes="Edited while opening";
+    const get=vi.spyOn(combatApi,"getAnyWorldCombatEncounter").mockResolvedValue(next);
+    observeDocumentReceipt({world:initial.world_id,documentId:combatNoteKey(initial.encounter_id),turn:"earlier",undone:true});
+    render(<CombatRosterModule scope={{worldId:initial.world_id,encounterId:initial.encounter_id,label:"Prepared",initialRecord:initial}}/>);
+    expect(await screen.findByDisplayValue("Edited while opening")).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   function mockActorDialogs() {
     const prototype = HTMLDialogElement.prototype;
     const showModal = Object.getOwnPropertyDescriptor(prototype, "showModal");
