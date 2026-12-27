@@ -172,6 +172,46 @@ def test_archived_page_confirmation_across_conversion(snapshot, monkeypatch, com
         assert result.status_code == 200, result.text
 
 
+def test_interrupted_archived_page_cannot_move_to_replacement_graph(snapshot, monkeypatch):
+    from dataclasses import replace
+
+    from application_state.content.connected_pages import locked_operation
+    from application_state.world_catalog.service import get_world
+    from tests.application_state.world_catalog_fixtures import store_world
+
+    c = snapshot
+    previous_space = c.bound["native_world_id"]
+    root = c.repo.get_revision(previous_space, c.head())
+    prepare_archived_page(c, monkeypatch, committed=False)
+    with locked_operation(c.request["operation_id"]) as journal:
+        interrupted = journal.read()
+        interrupted.update(phase="saved", prepared=None)
+        journal.save(interrupted)
+    previous_head = c.head()
+    convert_lane(c.repo.record_database, previous_space, previous_head)
+    replacement = "space:replacement-page-graph"
+    fresh = c.repo.publish_revision(PublishKnowledgeRevisionCommand(
+        space_id=replacement, operation_ids=["fixture-replacement"], created_at=root.revision.created_at,
+        graph_schema=root.revision.graph_schema, graph_payload=root.graph_payload,
+        domain_contract_ref=root.revision.domain_contract_ref, semantic_profile_ref=root.revision.semantic_profile_ref,
+    ))
+    replacement_head = fresh.revision.revision_id
+    convert_lane(c.repo.record_database, replacement, replacement_head)
+    c.bound.update(native_world_id=replacement, binding_version=2)
+    c.native_binding = replace(c.native_binding, native_world_id=replacement, binding_version=2)
+    world = get_world(c.record.world_id).record
+    store_world(world.model_copy(update={"native_graph_binding": {
+        "native_world_id": replacement, "binding_version": 2, "status": "active",
+        "validated_at": "2026-10-14T00:00:00Z", "validated_head_revision_id": replacement_head,
+    }}))
+    refused = c.client.post("/api/live/connected-pages/prepare", json=c.request)
+    assert refused.status_code == 409 and "World binding changed" in refused.text
+    assert c.repo.get_head(previous_space).head_revision_id == previous_head
+    assert c.repo.get_head(replacement).head_revision_id == replacement_head
+    with locked_operation(c.request["operation_id"]) as journal:
+        assert journal.read() == interrupted
+
+
 def test_campaign_identity_survives_conversion(snapshot):
     from datetime import UTC, datetime
     from apps.live_control_server.services import connected_page_authoring as owner

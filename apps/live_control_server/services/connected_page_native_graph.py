@@ -225,12 +225,14 @@ def prepare(root, state, intent, principal, declarations, *, authorize=None):
     bound = native.binding(intent.world_id)
     packet = state['graph_request']
     prior = state['prepared']
+    if packet is not None:
+        require(packet['schema'] == PURPOSE and packet['binding'] == bound,
+                'The retained page review or World binding changed')
     head = document.current(repo, bound)
     require(head is not None, "Convert the World to records before connecting a page")
     if prior:
         require(prior['envelope']['principal'] == principal.subject,
                 'The connection review belongs to a different operator')
-        require(packet['binding'] == bound, 'The reviewed World binding changed')
         if "document" in prior["native_prepared"]:
             signed = decode_publication_intent(prior["confirm_token"], allow_expired_recovery=True)
             require(signed == prior["envelope"] and signed["prepared_digest"] == transport.digest(prior["native_prepared"])
