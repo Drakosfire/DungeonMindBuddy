@@ -121,7 +121,22 @@ Graph sends through the shared workspace surface. The catalog previously exclude
 
 ## Current disposition after Graph integration
 
-Use this section for main [9022dab6873](https://github.com/Drakosfire/DungeonMindBuddy/commit/9022dab6873d1c04b21b54ceec060e4e03632226). The numbered baseline below records earlier failures. Its line numbers are historical. A decision can be correct while its execution fails.
+### Main and serving after catalog delivery
+
+Reviewed main `e81ee77a90d`, serving `05ebeb7e873` and the [593](https://github.com/Drakosfire/DungeonOverMind/pull/593) comparison against `a2bbffca6e3`. Keep the numbered decisions below. These updates supersede their earlier measurements where applicable.
+
+| Rows | Current evidence | Decision |
+|---|---|---|
+| 01–02, 08 | Identical Domain and Action requests in the two [597](https://github.com/Drakosfire/DungeonOverMind/pull/597) B01 traces. Make won twice. Graph Add scored 40% and 51%. The same Action calls favored development in chat at 78% and 79%. Only the latter attempted a Graph operation. It failed at binding without a write. | The first difference affecting delivery was the Action majority. The result vote checks proposals only. The Make description overrides the general Graph description when document creation is offered. Check that distinction against named creation and creative discussion. A global result veto would also block recorded editable drafts. |
+| 03–07 | The catalog release did not replace document resolution, selection, placement or Undo. The separate [delivery record](REPORT-shared-document-targeting.md) and the evidence below remain applicable to their tested builds. | Keep typed targets, observed discussion and receipt checks. The 593 schedule does not retest every edit or inverse. |
+| 09–10 | Keep the 567 direction and identity guards. In 593 all 20 prepared-roster questions reached Remember → read_source, admitted the roster and cited its exact contents. Both builds passed all ten played corrections. | Distinguish source roles before interpreting a response. Catalog names never establish roster membership. A roster cannot establish played events. |
+| 11–12 | 593 B02 produced editable chat drafts and B10 produced an authoring suggestion on both arms. | Opening a draft, changing a document and applying a suggestion require distinct evidence. Neither attachment establishes a committed page edit. |
+| 13–14 | [Catalog delivery](../Roadmaps/ROADMAP-agent-intelligence.md#catalog-routing-and-ambiguous-references) and [recap scope](../Roadmaps/ROADMAP-agent-intelligence.md#world-recap-evidence-after-catalog-delivery) exercise different actions. For 593 R04, main’s same-session comparison predicate matched 9/10 serving and 8/10 candidate writer frames. Neither supplied the [#8511 instruction](https://github.com/Drakosfire/DungeonMindBuddy/pull/8511). | The serving branch differs from main. Check the effect of that instruction separately before changing retrieval again. No inferred benefit or credit for unsent wording. Preserve the [earlier advice hold](../../evals/think_with_me/campaign-session-options.md). |
+| 15–17 | [#9682](https://github.com/Drakosfire/DungeonMindBuddy/pull/9682) restored the Domain frame in fresh Pi tests and bound replay to its original World, key and baseline. 69 controlled checks passed including corrupted frames, cancellation and lost acknowledgement. | Keep pending answers and completed retries on the recorded path. These tests exercise worker and host controls, not provider quality or hosted recovery. |
+
+### Earlier integration evidence
+
+This evidence covers main [9022dab6873](https://github.com/Drakosfire/DungeonMindBuddy/commit/9022dab6873d1c04b21b54ceec060e4e03632226). The numbered baseline below records earlier failures. Its line numbers are historical. A decision can be correct while its execution fails.
 
 The integrated application tree matched the prospective merge tested on disposable App and Core databases. The selected suite passed 413 cases plus four subtests. Main subsequently advanced the Core and WorldKeeper pins. The separate [Undo fixture repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/9658) passed all 13 Graph Undo checks on the newer dependencies. These are controlled tests. Preserve the independent live scores and signed-in evidence separately.
 
