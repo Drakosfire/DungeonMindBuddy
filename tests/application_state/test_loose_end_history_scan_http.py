@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import httpx
 import psycopg
+import pytest
 from psycopg.rows import dict_row
 
 from application_state.content import pages
@@ -301,7 +302,10 @@ def test_each_campaign_can_reopen_its_saved_scan(application_state_dsn, monkeypa
     assert client.get(coast_path, headers=OWNER).json()["findings"] == []
 
 
-def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payoff(application_state_dsn, monkeypatch):
+@pytest.mark.parametrize("invalid_evidence", [None, "repair", "comparison"])
+def test_history_rejects_unsupported_links_and_preserves_independent_findings(
+    application_state_dsn, monkeypatch, invalid_evidence,
+):
     _seed(application_state_dsn)
     client = _client(monkeypatch)
     world = "lantern-reach"
@@ -343,7 +347,7 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
             "2.1": [delivery], "2.2": [speech],
         }
         checks.append(packet)
-        kept = ["2.1", "1.1"] if len(checks) == 2 else ["2.1"]
+        kept = ["2.1", "1.1"] if invalid_evidence == "repair" else ["2.1"]
         links = [
             {"finding": 1, "supported": False},
             {"finding": 2, "supported": False, "repair": {
@@ -355,6 +359,13 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
                 "onset": ["1.3", "1.4"], "developments": [],
             }},
         ]
+        if invalid_evidence == "comparison":
+            links[1]["comparison"] = {
+                "subject": "Lantern delivery",
+                "first": {"observation": "1.2", "claim": lantern},
+                "second": {"observation": "1.1", "claim": shelter},
+                "relation": "incompatible", "explanation": "An unsupported comparison.",
+            }
         return HistoricalLinkReview(decisions=links if len(checks) > 1 else links[:1]), {"provider": "synthetic"}
 
     monkeypatch.setattr(loose_ends, "infer_history", infer)
@@ -376,7 +387,6 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
         in_progress = client.post(step, headers=OWNER)
         assert in_progress.status_code == 200 and in_progress.json()["findings"] is None
     assert client.post(step, headers=OWNER).status_code == 409
-    assert client.post(step, headers=OWNER).status_code == 409
 
     client.close()
     client = _client(monkeypatch)
@@ -389,15 +399,24 @@ def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payo
     assert [line["excerpt"] for line in isolated["evidence"]] == [shelter]
     assert isolated["later_evidence"] == []
     assert "activate the shelter" not in done.text
-    assert fulfilled["status"] == "fulfilled"
-    assert fulfilled["explanation"] == delivery
     assert "judging the parade" not in done.text
-    assert [line["excerpt"] for line in fulfilled["later_evidence"]] == [delivery]
+    assert "An unsupported comparison." not in done.text
+    assert [line["excerpt"] for line in fulfilled["evidence"]] == [lantern]
+    if invalid_evidence is None:
+        assert fulfilled["status"] == "fulfilled"
+        assert fulfilled["explanation"] == delivery
+        assert [line["excerpt"] for line in fulfilled["later_evidence"]] == [delivery]
+    else:
+        assert fulfilled["title"] == lantern
+        assert fulfilled["status"] == "uncertain"
+        assert fulfilled["later_evidence"] == []
+        assert fulfilled["comparison"] is None
     assert bridge_work["status"] == "open"
     assert [line["excerpt"] for line in bridge_work["evidence"]] == [bridge, equipment]
     assert bridge_work["later_evidence"] == []
     assert client.post(step, headers=OWNER).json() == done.json()
-    assert len(checks) == 3
+    assert len(checks) == 2
+    assert client.get(HISTORY + "/latest", headers=OWNER).json() == done.json()
 
 
 def test_history_compares_incompatible_uncertain_and_compatible_accounts(application_state_dsn, monkeypatch):
@@ -439,6 +458,8 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
                 {"title": "The gate reports prove sabotage", "status": "conflict",
                  "explanation": "The reports prove an intentional closure.", "onset": ["1.3", "2.3"],
                  "developments": []},
+                {"title": "The courier had two incompatible aliases", "status": "uncertain",
+                 "explanation": "The two names describe the same courier.", "onset": ["1.2"], "developments": ["2.2"]},
             ]), {}
         assert schema is HistoricalLinkReview
         checked.append(packet)
@@ -449,15 +470,19 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
         for n, (title, relation, explanation) in enumerate(descriptions, 1):
             first = {"observation": f"1.{n}", "claim": earlier[n - 1]}
             second = {"observation": f"2.{n}", "claim": later[n - 1]}
-            if len(checked) == 1:
-                second["observation"] = first["observation"]
-            elif n == 3:
+            if n == 3:
                 first, second = second, first
             decisions.append({"finding": n, "supported": True, "comparison": {
                 "subject": title, "first": first, "second": second, "relation": relation, "explanation": explanation,
             }})
         assert packet["findings"][3]["status"] == "conflict"
         decisions.append({"finding": 4, "supported": True})
+        decisions.append({"finding": 5, "supported": True, "comparison": {
+            "subject": "The courier had two incompatible aliases", "relation": "incompatible",
+            "first": {"observation": "1.2", "claim": "The courier used the name Fen."},
+            "second": {"observation": "1.2", "claim": "The same text gives a different name."},
+            "explanation": "The proposed comparison cites the same observation twice.",
+        }})
         return HistoricalLinkReview(decisions=decisions), {}
 
     monkeypatch.setattr(loose_ends, "infer_history", infer)
@@ -470,8 +495,6 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
     step = f"{HISTORY}/scans/{scan_id}/advance"
     for _ in range(3):
         assert client.post(step, headers=OWNER).json()["findings"] is None
-    assert client.post(step, headers=OWNER).status_code == 409
-
     done = client.post(step, headers=OWNER)
     assert done.status_code == 200, done.text
     findings = done.json()["findings"]
@@ -479,6 +502,8 @@ def test_history_compares_incompatible_uncertain_and_compatible_accounts(applica
     assert findings[3]["title"] == earlier[2]
     assert findings[3]["comparison"] is None
     assert "proves sabotage" not in done.text and "intentional closure" not in done.text
+    assert "The courier had two incompatible aliases" not in done.text
+    assert len(checked) == 1
     for index, (finding, (title, relation, explanation)) in enumerate(zip(findings, descriptions)):
         comparison = finding["comparison"]
         assert finding["title"] == title
