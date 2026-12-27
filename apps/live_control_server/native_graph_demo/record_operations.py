@@ -40,11 +40,16 @@ from .storage import canonical_json
 _SCHEMA = "dmb_native_demo_record_review_v1"
 
 
-def database_for(service: NativeGraphDemoService) -> PostgresDatabase | None:
+def native_database(service: NativeGraphDemoService) -> PostgresDatabase | None:
     db = getattr(service._repository, "record_database", None)
     if db is None:
         db = getattr(service._repository, "_database", None)
-    if not isinstance(db, PostgresDatabase):
+    return db if isinstance(db, PostgresDatabase) else None
+
+
+def database_for(service: NativeGraphDemoService) -> PostgresDatabase | None:
+    db = native_database(service)
+    if db is None:
         return None
     with db.transaction() as conn:
         if conn.execute(

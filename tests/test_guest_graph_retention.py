@@ -84,29 +84,37 @@ def test_fails_closed_before_dispatch(case):
         cleanup.locked_guest(conn, SID)
 
 
-def test_direct_session_requires_its_own_allocation_and_completed_copy():
+def test_direct_session_requires_its_own_allocation_and_completed_copy(monkeypatch):
     conn = App()
     conn.catalog = conn.owner = []
     guest, _ = cleanup.locked_guest(conn, SID)
     assert guest == replace(GUEST, managed=False)
     repo = SimpleNamespace(
         get_space_provisioning_receipt=lambda key: SimpleNamespace(space_id="copy"),
-        get_publication_receipt=lambda space, key: SimpleNamespace(published_revision_id="wrong"),
     )
+    db = object()
+    verified = []
+
+    def verify_completion(database, *, space_id, expected_revision_id):
+        verified.append((database, space_id, expected_revision_id))
+        return False
+
+    monkeypatch.setattr(cleanup, "read_native_copy_completion", verify_completion)
     with pytest.raises(cleanup.Refused, match="copy"):
-        cleanup.verify_copy(repo, guest)
+        cleanup.verify_copy(repo, db, guest)
+    assert verified == [(db, "copy", "seed")]
     repo.get_space_provisioning_receipt = lambda key: SimpleNamespace(space_id="other")
     with pytest.raises(cleanup.Refused, match="allocation"):
-        cleanup.verify_copy(repo, guest)
+        cleanup.verify_copy(repo, db, guest)
 
 
 def test_receipt_recovers_after_lost_confirmation_without_redeleting(monkeypatch):
+    monkeypatch.setattr(cleanup, "read_native_copy_completion", lambda *a, **kw: True)
     app = App()
     confirmations = []
     repo = SimpleNamespace(
         get_head=lambda _: SimpleNamespace(head_revision_id="head"),
         get_space_provisioning_receipt=lambda _: SimpleNamespace(space_id="copy") if not confirmations else None,
-        get_publication_receipt=lambda *_: SimpleNamespace(published_revision_id="seed"),
     )
 
     class Service:

@@ -15,6 +15,7 @@ from application_state.world_catalog.purge_saved_work import _remove_sessions
 from dungeonmind.contracts.vnext.deletion import DeletionRequest
 from dungeonmind.domain.canonical import canonical_sha256
 from dungeonmind.infrastructure.postgres import PostgresDatabase
+from dungeonmind.infrastructure.postgres.record_world_copy import read_native_copy_completion
 from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
 from dungeonmind.infrastructure.postgres.vnext_knowledge import PostgresKnowledgeRevisionRepository
 
@@ -126,11 +127,13 @@ def locked_guest(conn, sid):
     return guest, json.loads(bindings[JOURNAL]) if JOURNAL in bindings else None
 
 
-def verify_copy(repo, guest):
+def verify_copy(repo, db, guest):
     copy = repo.get_space_provisioning_receipt("native-world-copy:" + guest.allocation)
     require(copy and copy.space_id == guest.space, "allocation")
-    completed = repo.get_publication_receipt(guest.space, "native-copy-complete")
-    require(completed and completed.published_revision_id == guest.genesis, "copy")
+    require(
+        read_native_copy_completion(db, space_id=guest.space, expected_revision_id=guest.genesis),
+        "copy",
+    )
 
 
 def authority(db, request, digest=None):
@@ -214,7 +217,7 @@ def clean_one(conn, db, sid, apply):
     with conn.transaction():
         guest, saved = locked_guest(conn, sid)
         if saved is None:
-            verify_copy(repo, guest)
+            verify_copy(repo, db, guest)
             request = guest.request(repo.get_head(guest.space).head_revision_id)
             service, _ = authority(db, request)
             preview = service.preview(request=request.wire())
@@ -236,7 +239,7 @@ def clean_one(conn, db, sid, apply):
         service, args = authority(db, request, saved["digest"])
         receipt = service.receipt(**args)
         if receipt is None:
-            verify_copy(repo, current)
+            verify_copy(repo, db, current)
         if not apply:
             if receipt is None:
                 preview = service.preview(request=request.wire())

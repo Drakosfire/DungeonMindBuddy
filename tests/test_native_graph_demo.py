@@ -991,6 +991,35 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
 
     db = PostgresDatabase(native_core_dsn)
     repo = PostgresNativeSourceEvidenceRepository(db)
+    def admit(service, space, parent, admission_id):
+        body = b"A new note stays in this guest's Graph."
+        digest = sha256(body).hexdigest()
+        command = RecordSourceCommand(
+            request=NativeTextSourceAdmissionV1(
+                space_id=space,
+                admission_id=admission_id,
+                expected_parent_revision_id=parent,
+                created_at=datetime.now(UTC),
+                body_text=body.decode(),
+                expected_body_sha256=digest,
+                source_classification="dungeonbuddy.source:worldbuilding",
+                authority="primary",
+                visibility={"kind": "labels_any", "labels": [GM_LABEL]},
+                spans=[dict(
+                    client_ref="note", evidence_role="support", start_byte=0, end_byte=len(body),
+                    expected_slice_sha256=digest,
+                )],
+            ),
+            domain_contract=service._domain,
+            semantic_profile=service._profile,
+            authorize=lambda _, request: request.space_id == space,
+        )
+        intent = command.prepare(db)
+        command.dispatch(db, intent)
+        receipt = command.read(db, intent)
+        assert receipt is not None
+        return receipt
+
     template = NativeGraphDemoService(repo, tmp_path / "template")
     try:
         graph = template.graph()
@@ -1004,12 +1033,16 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             gm_label=GM_LABEL,
             player_label=PLAYER_LABEL,
         )
+        convert_lane(db, graph["world_id"], pin.published_revision_id)
+        native_pin = admit(
+            template, graph["world_id"], pin.published_revision_id, "template:record-source",
+        ).publication_receipt.published_revision_id
     finally:
         template.close()
 
     kwargs = dict(
         allocation_id="guest:record-reopen",
-        source_snapshot=(graph["world_id"], pin.published_revision_id, datetime.now(UTC)),
+        source_snapshot=(graph["world_id"], native_pin, datetime.now(UTC)),
         require_audience_snapshot=True,
     )
     visitor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
@@ -1018,34 +1051,14 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         mara = next(node["id"] for node in before["nodes"] if node["name"] == "Mara")
         sources = visitor.node_sources(mara)
         space = before["world_id"]
-        convert_lane(db, space, before["revision_id"])
+        with db.transaction() as conn:
+            assert conn.execute(
+                """SELECT bool_and(record_backed AND graph_payload IS NULL) AS complete
+                   FROM dungeonmind.knowledge_revisions WHERE space_id=%s""",
+                (space,),
+            ).fetchone()["complete"]
 
-        body = b"A new note stays in this guest's Graph."
-        digest = sha256(body).hexdigest()
-        command = RecordSourceCommand(
-            request=NativeTextSourceAdmissionV1(
-                space_id=space,
-                admission_id="guest:record-source",
-                expected_parent_revision_id=before["revision_id"],
-                created_at=datetime.now(UTC),
-                body_text=body.decode(),
-                expected_body_sha256=digest,
-                source_classification="dungeonbuddy.source:worldbuilding",
-                authority="primary",
-                visibility={"kind": "labels_any", "labels": [GM_LABEL]},
-                spans=[dict(
-                    client_ref="note", evidence_role="support", start_byte=0, end_byte=len(body),
-                    expected_slice_sha256=digest,
-                )],
-            ),
-            domain_contract=visitor._domain,
-            semantic_profile=visitor._profile,
-            authorize=lambda _, request: request.space_id == space,
-        )
-        intent = command.prepare(db)
-        command.dispatch(db, intent)
-        receipt = command.read(db, intent)
-        assert receipt is not None
+        receipt = admit(visitor, space, before["revision_id"], "guest:record-source")
     finally:
         visitor.close()
 
@@ -1057,7 +1070,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         assert after["nodes"] == before["nodes"]
         assert after["edges"] == before["edges"]
         assert reopened.node_sources(mara) == sources
-        assert repo.get_head(graph["world_id"]).head_revision_id == pin.published_revision_id
+        assert repo.get_head(graph["world_id"]).head_revision_id == native_pin
 
         read = repo._read_record_graph
         reads = 0
@@ -1090,6 +1103,8 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
 ):
     import pytest
     from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+    from dungeonmind.application.vnext.world_copy import copy_native_world
+    from graph_memory.vnext.domain_runtime import GM_LABEL
     from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
     from tests.test_record_statement_write import convert_lane
 
@@ -1103,6 +1118,16 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
     options = dict(
         allocation_id="guest:record-edits",
         source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+    )
+    copy_native_world(
+        repository=repo,
+        operation_id=options["allocation_id"],
+        source_space_id=source["world_id"],
+        source_revision_id=source["revision_id"],
+        created_at=options["source_snapshot"][2],
+        domain_contract=template._domain,
+        semantic_profile=template._profile,
+        audience_labels=[GM_LABEL],
     )
     guest = NativeGraphDemoService(repo, tmp_path / "guest", **options)
     try:
@@ -1185,6 +1210,8 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
 
 def test_conversion_after_an_interrupted_legacy_guest_source(tmp_path, native_core_dsn, monkeypatch):
     import pytest
+    from dungeonmind.application.vnext.world_copy import copy_native_world
+    from graph_memory.vnext.domain_runtime import GM_LABEL
     from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
     from tests.test_record_statement_write import convert_lane
 
@@ -1198,6 +1225,16 @@ def test_conversion_after_an_interrupted_legacy_guest_source(tmp_path, native_co
     options = dict(
         allocation_id="guest:already-admitted",
         source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+    )
+    copy_native_world(
+        repository=repo,
+        operation_id=options["allocation_id"],
+        source_space_id=source["world_id"],
+        source_revision_id=source["revision_id"],
+        created_at=options["source_snapshot"][2],
+        domain_contract=template._domain,
+        semantic_profile=template._profile,
+        audience_labels=[GM_LABEL],
     )
     guest = NativeGraphDemoService(repo, tmp_path / "guest", **options)
     try:
