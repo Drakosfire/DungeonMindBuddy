@@ -9,6 +9,7 @@ import * as explorer from "./graphNodeExplorerModel";
 import * as presentation from "./nativeGraphPresentation";
 import * as projection from "../localWorld/worldGraphCanvas/graphProjection";
 import { NativeGraphDemo, type NativeGraphDemoProps } from "./NativeGraphDemo";
+import { advanceGuestDisplay } from "./graphDisplay";
 import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi, type NativePrepareRequest, type OperationLookupResult, type PrepareResult } from "./nativeGraphDemoApi";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
 import { SurfaceContextHost, SurfaceContextProvider } from "../surfaceInteraction/contextHost";
@@ -1823,6 +1824,53 @@ describe("NativeGraphDemo", () => {
     expect(api.readGraph).toHaveBeenCalledTimes(1);
     expect(api.readChange).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Saved. The current graph is ready.")).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("applies a matching guest node without a second graph read (matching node %s)", async match => {
+    const user = userEvent.setup();
+    const api = makeApi({
+      readGraph: vi.fn().mockResolvedValueOnce(graph).mockResolvedValueOnce(createdGraph),
+      confirmChange: vi.fn(async operation => ({
+        ...savedCreate(operation), world_id: graph.world_id,
+        guest_display_patch: { node: { id: "entity:mira", name: match ? "Mira" : "Different", kind: "person" }, node_position: 2 },
+      })),
+    });
+    render(<NativeGraphDemo api={api} mode="playground" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Prepare object" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm in DungeonMind" }));
+    expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mira, person" })).toBeVisible();
+    expect(api.readGraph).toHaveBeenCalledTimes(match ? 1 : 2);
+  });
+
+  it("uses the server's guest node position across case-fold table versions", () => {
+    const base = { ...graph, nodes: [{ id: "entity:omega", name: "Ω", kind: "person" }] };
+    const operation = { kind: "create_object", expected_revision_id: graph.revision_id,
+      operation_id: "unicode-create", object_kind: "person", name: "Ɤ" } as const;
+    const node = { id: "entity:mira", name: operation.name, kind: "person" };
+    const receipt = { ...savedCreate(operation), world_id: base.world_id, guest_display_patch: { node, node_position: 1 } };
+    expect(advanceGuestDisplay(base, operation, receipt)?.nodes).toEqual([...base.nodes, node]);
+    expect(advanceGuestDisplay(base, operation, { ...receipt, guest_display_patch: { node, node_position: 2 } })).toBeUndefined();
+  });
+
+  it("applies just the verified guest relationship to the exact base revision", () => {
+    const operation = { kind: "connect", operation_id: "connect", expected_revision_id: graph.revision_id,
+      source_id: "entity:mara", target_id: "entity:inn", predicate: "visits" } as const;
+    const edge = { id: "assertion:000", source_id: operation.source_id, target_id: operation.target_id, predicate: operation.predicate };
+    const receipt = {
+      status: "verified_change", operation_id: operation.operation_id, world_id: graph.world_id,
+      change: { kind: "connect", expected_revision_id: graph.revision_id, committed_revision_id: "revision-003",
+        verified_revision_id: "revision-003", assertion_id: edge.id },
+      guest_display_patch: { edge },
+    } as const;
+    const next = advanceGuestDisplay(graph, operation, receipt);
+    expect(next).toMatchObject({ revision_id: "revision-003", graph_sha256: null, edges: [edge, ...graph.edges] });
+    expect(next?.nodes).toBe(graph.nodes);
+    expect(advanceGuestDisplay({ ...graph, revision_id: "other-revision" }, operation, receipt)).toBeUndefined();
+    expect(advanceGuestDisplay(graph, operation, {
+      ...receipt, guest_display_patch: { edge: { ...edge, target_id: "entity:tomas" } },
+    })).toBeUndefined();
   });
 
   it.each(["failed", "stale", "current"])("retains a verified save across a %s replacement read", async outcome => {

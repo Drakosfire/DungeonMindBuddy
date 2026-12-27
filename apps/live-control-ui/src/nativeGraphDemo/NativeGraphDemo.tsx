@@ -3,6 +3,7 @@ import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { downloadBlob } from "../shared/downloadBlob";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
+import { advanceGuestDisplay } from "./graphDisplay";
 import type {
   LocalObjectId,
   LocalRelationshipId,
@@ -953,8 +954,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       || (receipt.world_id !== undefined && receipt.world_id !== current.world_id)) {
       throw new Error("The graph operation changed.");
     }
-    if (receipt.display?.base === current && receipt.change && ownsOperation(owner, operation.operation_id)) {
-      const next = receipt.display.next;
+    const next = receipt.display?.base === current ? receipt.display.next : advanceGuestDisplay(current, operation, receipt);
+    if (next && receipt.change && ownsOperation(owner, operation.operation_id)) {
       const nodeId = "created_node_id" in receipt.change ? receipt.change.created_node_id : null;
       installServerGraph(next);
       setLoading(false);

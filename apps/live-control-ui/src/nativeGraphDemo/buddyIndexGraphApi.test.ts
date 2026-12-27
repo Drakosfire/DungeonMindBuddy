@@ -116,6 +116,7 @@ describe("Buddy index graph API", () => {
         kind: "create_object", created_node_id: "entity:mira", expected_revision_id: graph.revision_id,
         committed_revision_id: "revision-3", verified_revision_id: "revision-3",
       },
+      display_patch: { node: { id: "entity:mira", name: "Mira", kind: "person" }, node_position: 0 },
     };
     let reply: unknown = receipt;
     const fetcher = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
@@ -127,7 +128,8 @@ describe("Buddy index graph API", () => {
     const api = createBuddyIndexGraphApi({ fetcher });
     await api.readGraph();
 
-    const expected = { status: "verified_change", operation_id: operation.operation_id, world_id: graph.world_id, change: receipt.change };
+    const expected = { status: "verified_change", operation_id: operation.operation_id, world_id: graph.world_id,
+      change: receipt.change, guest_display_patch: receipt.display_patch };
     await expect(api.confirmChange!(operation)).resolves.toEqual(expected);
     await expect(api.readChange!(operation)).resolves.toEqual(expected);
     expect(fetcher.mock.calls.slice(2).map(([path]) => path)).toEqual([
