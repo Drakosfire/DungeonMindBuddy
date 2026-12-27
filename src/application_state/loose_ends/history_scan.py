@@ -219,6 +219,12 @@ def latest_history_scan(world_id: str, *, owner_subject: str | None) -> HistoryS
         return _readback(cur, world_id, scan, _sources(cur, world_id, scan["scan_id"])) if scan else None
 
 
+def read_history_scan(world_id: str, scan_id: UUID, *, owner_subject: str | None) -> HistoryScan:
+    with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+        _require_world(cur, world_id, owner_subject)
+        return _readback(cur, world_id, _scan(cur, world_id, scan_id), _sources(cur, world_id, scan_id))
+
+
 def _request_stamp(request: StartHistoryScan) -> str:
     return sha256_utf8(request.model_dump_json(exclude={"scan_id"}))
 
@@ -244,7 +250,7 @@ def start_history_scan(world_id: str, request: StartHistoryScan, *, owner_subjec
         review = review_history_scope(world_id, request.scope, owner_subject=owner_subject)
         recaps = [recap for campaign in review.campaigns for recap in campaign.recaps]
         if request.review_digest != review.review_digest:
-            raise ApplicationStateConflictError("The reviewed recap scope changed. Review coverage again.")
+            raise ApplicationStateConflictError("The selected recaps changed. Check the saved recaps again before scanning.")
         recipe = extraction_recipe()
         cutoff = request.scope.cutoff
         boundary = next((recap for recap in recaps if cutoff and recap.document_id == cutoff.document_id), None)

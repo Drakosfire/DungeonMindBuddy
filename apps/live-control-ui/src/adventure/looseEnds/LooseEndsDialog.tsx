@@ -181,7 +181,7 @@ export default function LooseEndsDialog({ worldId, worldName, onClose }: {
     </header>
     <nav className="loose-ends-view" aria-label="Loose ends views">
       <button type="button" aria-pressed={view === "ledger"} onClick={() => setView("ledger")}>Ledger</button>
-      <button type="button" aria-pressed={view === "coverage"} onClick={() => setView("coverage")}>Recap coverage</button>
+      <button type="button" aria-pressed={view === "coverage"} onClick={() => setView("coverage")}>Find loose ends</button>
       <button type="button" aria-pressed={view === "opportunities"} onClick={() => setView("opportunities")}>Opportunities</button>
       <button type="button" aria-pressed={view === "recaps"} onClick={() => setView("recaps")}>Recap review</button>
     </nav>
