@@ -288,9 +288,10 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 #### H4 · Composable combat mechanics
 
-**[H4 · illusions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-interaction-illusions.md)** Bind discovery to observer and source with Minor Illusion and Silent
-Image. Test all holds, then separately test the saved split-header
-evidence and competing observations under the same freeze.
+**[H4 · illusions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-interaction-illusions.md)** Minor Illusion and Silent Image passed. Disguise Self, Hallucinatory
+Terrain and Major Image transferred among 225 remaining spells.
+Discovery belongs to each observer and source. Arcanist’s Magic Aura
+still requires its split header at this comparison.
 
 **[H4 · detection](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-interaction-detection.md)** Detect Magic and Locate Object passed. Seven of 234 other spells
 transferred using existing evidence and frozen consumers. The host
@@ -308,7 +309,7 @@ Verified qualifying hits, granted actions and illumination in sequence.
 After each phase we froze the consumers, tested transfer and repeated
 the 339-spell audit. The final pass revisited every hold.
 
-[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/interaction/README.md) · **110 complete, two partial and 227 held across 339.**
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/interaction/README.md) · **115 complete, two partial and 222 held across 339.**
 
 **Final convergence verified offline.** Revisited all 242 holds with
 the compiler and RulesEngine frozen. Arcane Sword reused a priced
@@ -392,8 +393,8 @@ loss or expiry.
 
 **[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/interaction/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 110 complete,
-two partial and 227 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 115 complete,
+two partial and 222 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
