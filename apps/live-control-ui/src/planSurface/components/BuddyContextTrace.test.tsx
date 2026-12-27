@@ -644,3 +644,15 @@ it('copies a historical save and its subsequent Undo from the resolved export', 
   expect(text).toContain('"work_revision_id": "r1"')
   expect(buddyTraceText(t)).not.toContain('## Saved document')
 })
+
+it('exports the Play field location and revision change',()=>{
+  const t=trace([])
+  const saved_document={kind:'play_field' as const,turn_id:t.turn_id,run_id:'run-a',field:'scene_note' as const,
+    scene_id:'scene:gate',run_revision:2,review_revision:0,change:{before:'Notes 1',after:'Notes 2'}}
+  const text=buddyTraceText(t,{schema:'buddy_trace_export_v1',trace:{...t,
+    exchange:{user_text:'Add',assistant_text:'Updated',saved_document}},
+    calls:[],prompts:{},historical_passages:[],gaps:[]})
+  expect(text).toContain('## Saved Play field')
+  expect(text).toContain('run-a · scene:gate')
+  expect(text).toContain('Notes 1 → Notes 2')
+})

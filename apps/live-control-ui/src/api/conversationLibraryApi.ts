@@ -57,6 +57,18 @@ export function isDocumentReversal(value:unknown, turn:Record<string,unknown>): 
 }
 
 export function isSavedDocument(value: unknown, turn: Record<string, unknown>): value is import('./types').SavedDocumentLink {
+  if (exactObject(value, ['kind','turn_id','run_id','field','scene_id','run_revision','review_revision','change'])) {
+    const play = value as Record<string,unknown>;
+    const owner = turn.provenance as Record<string,unknown> | undefined;
+    return owner?.capability_reply === true && owner.direct_graph_write == null && owner.graph_write_root_turn_id == null
+      && !['graph_write_receipt','saved_passage','prepared_roster','user_question','document_reversal'].some(k=>k in turn)
+      && play.kind === 'play_field' && uuid(play.turn_id) && play.turn_id === turn.turn_id && uuid(play.run_id)
+      && typeof play.run_revision === 'number' && Number.isSafeInteger(play.run_revision) && play.run_revision > 0
+      && typeof play.review_revision === 'number' && Number.isSafeInteger(play.review_revision) && play.review_revision >= 0
+      && isChange(play.change) && !!play.change.before
+      && (play.field === 'scene_note' ? typeof play.scene_id === 'string' && /^scene:[a-z0-9][a-z0-9._-]{0,127}$/.test(play.scene_id)
+          : play.field === 'closing_reflections' && play.scene_id === null && play.review_revision >= 2);
+  }
   if (exactObject(value, ['kind','turn_id','producer_turn_id','draft_number','revision','change'])) {
     const draft = value as Record<string,unknown>;
     const owner = turn.provenance as Record<string,unknown> | undefined;

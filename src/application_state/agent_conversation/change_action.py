@@ -14,7 +14,7 @@ DRAFT_DESCRIPTION = (" Also use for changing an existing numbered chat draft in 
                      "the previous edit in that draft. Keep the change in the requested destination.")
 
 
-def describe_change(action, *, placement=False, direct_caret=False, draft_action=False, drafts=False):
+def describe_change(action, *, placement=False, direct_caret=False, draft_action=False, drafts=False, play_fields=False):
     work, *rest = action.questions
     if "edit_document" not in work.options:
         return action
@@ -55,6 +55,12 @@ def describe_change(action, *, placement=False, direct_caret=False, draft_action
         )
     elif drafts:
         descriptions["edit_document"] += DRAFT_DESCRIPTION
+    if play_fields:
+        descriptions["edit_document"] += (
+            " Also use for a direct request to append or correct saved scene notes or closing reflections, "
+            "including a follow-up to the last such edit. Editing session text does not advance play. "
+            "Discuss ideas for later without saving."
+        )
     revised = work.model_copy(update={
         "question": INSTRUCTIONS,
         "option_descriptions": {

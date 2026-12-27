@@ -715,6 +715,7 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
                                 allowed_operations=("discover_more", "finish_retrieval"))
         assert local.parent.source_scope is None
         assert local.parent.draft_action_wording == "v1"
+    assert dispatch.parent.play_field_wording == ("v1" if followup and "edit_document" in menu else None)
     both = {"edit_document", "revise_passage"}.issubset(menu)
     assert dispatch.parent.document_read == ("named_v2" if both else None)
 

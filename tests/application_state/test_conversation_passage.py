@@ -112,8 +112,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
         if kwargs.get("name") == "undo_document":
             return validate(scenario.reversal)[0]
         if kwargs.get("name") == "edit_document":
-            if "chat_drafts" in state:
-                scenario.offered = state["chat_drafts"]
+            if "chat_drafts" in state or "play_fields" in state:
+                scenario.offered = state.get("play_fields", state.get("chat_drafts"))
+                scenario.draft_choices = set(state.get("chat_drafts", {}))
                 return validate(dict(destination=scenario.destination))[0]
             if "adventure" in state:
                 scenario.operations = kwargs["schema"]["properties"]["operation"]["enum"]
@@ -3114,3 +3115,119 @@ def test_adventure_card_writer_ambiguous(chat, mode):
     reply = chat.post("workspace", question)
     assert not reply.get("saved_document")
     assert service.snapshot_plan(key) == before and chat.read().markdown == OLD
+
+
+@pytest.mark.parametrize("field", ["scene_note", "closing_reflections"])
+@pytest.mark.parametrize("mode", ["edit", "stale", "page", "competing"])
+def test_play_field_edit(chat, field, mode):
+    from application_state.content import service
+    from application_state.play.authored_field import PlayField, replace_field
+    from application_state.play.service import create_world_play_run
+    from application_state.play.session_review import commit_review, ReviewCommand
+    from application_state.unit_of_work import unit_of_work
+    from tests.application_state.session_encounter_helpers import session_request
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+    NOTE = "Ask who stayed behind."
+    CORRECTION = "Ask who stayed at the gate."
+    REQUESTS = {
+        "scene_note": (
+            f'Append “{NOTE}” on a new line in the current scene notes for Immediate aftermath. Leave the adventure alone.',
+            f'Change that last line to “{CORRECTION}” in the same notes.',
+        ),
+        "closing_reflections": (
+            f'Append “{NOTE}” on a new line to the closing reflections for this ended session. Leave the recap alone.',
+            f'Change that last line to “{CORRECTION}” in those same reflections.',
+        ),
+    }
+
+    scene = field == "scene_note"
+    plan = service.create_world_plan(title="Harbor Prep", world_id=WORLD)
+    key = str(plan.work_object_id)
+    plan, rev = service.commit_plan(key, V2_SOURCE_MARKDOWN.replace("The Gate", "Immediate aftermath"),
+        expected_world_id=WORLD, expected_revision=plan.object_revision)
+    run = uuid4()
+    request = session_request(world_id=WORLD, playable_artifact_id=plan.work_object_id,
+        expected_playable_revision=rev.revision_n, expected_playable_content_sha256=rev.content_sha256)
+    create_world_play_run(world_id=WORLD, run_id=run, request=request)
+    address = PlayField(world_id=WORLD, run_id=run, field=field, scene_id="scene:gate" if scene else None)
+    original = NOTE+" Earlier."
+    if scene:
+        with unit_of_work() as conn:
+            replace_field(conn, address.read(conn)[0], text=original, command_id=uuid4())
+    else:
+        commit_review(world_id=WORLD, run_id=str(run), command_id=str(uuid4()), request=ReviewCommand(
+            action="end", expected_revision=0, expected_run_revision=1,
+            expected_content_sha256=rev.content_sha256, final_thoughts=original))
+
+    def current():
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    before = current()
+    chat.play_origin = dict(work=dict(kind="run", object_id=str(run), expected_revision=before[0].run_revision,
+        play_content_basis=dict(edition_revision=0, content_sha256=before[0].content_sha256)),
+        play_target=dict(beat_id="beat:arrival", scene_id="scene:gate"),
+        play_field=dict(field=field, review_revision=before[0].review_revision + (mode=="stale")))
+    chat.vote = "edit_document"
+    chat.destination = "current_play"
+    title = "Scene notes" if scene else "Closing reflections"
+    chat.edit = dict(title=title, target="named", operation="append", replacement=NOTE, first_id=None, last_id=None)
+    if mode == "page":
+        chat.destination = "document"
+        chat.edit = dict(title="Mirathorn", target="named", operation="replace", original="dusk", replacement="dawn")
+        chat.post("play", "Replace dusk with dawn in Mirathorn.")
+        assert chat.read().markdown == NEW and current() == before
+        return
+    previous = None
+    if mode == "competing":
+        chat.vote = "editable_chat_drafts"
+        previous = chat.discuss(None, "Give me two editable drafts.")
+        chat.vote = "edit_document"
+        scope = dict(world_id=WORLD, conversation_id=UUID(previous["conversation_id"]),
+                     turn_id=UUID(previous["turn_id"]), draft_number=2)
+        drafts = AgentConversationService()
+        untouched = drafts.open_conversation_draft(**scope)
+    first = chat.post("play", REQUESTS[field][0], previous=previous)
+    assert "saved scene notes or closing reflections" in chat.menu["edit_document"]
+    assert chat.offered == {"current_play":field}
+    if mode == "stale":
+        assert not first.get("saved_document") and current() == before and "document" not in chat.input
+        return
+    assert chat.input["document"]["current_scene_title"] == ("Immediate aftermath" if scene else None)
+    assert first["saved_document"]["field"] == field
+    assert chat.exported_document(first) == first["saved_document"]
+    assert current()[1] == original+"\n"+NOTE
+    chat.destination = "previous_play"
+    def correct():
+        anchors = chat.input["document"]["anchors"]
+        first = max(int(i) for i, word in anchors.items() if word == "Ask")
+        return dict(title=title, target="previous", operation="replace", replacement=CORRECTION,
+                    first_id=first, last_id=len(anchors))
+    chat.edit = correct
+    if mode == "competing":
+        other = uuid4()
+        create_world_play_run(world_id=WORLD, run_id=other, request=request)
+        if not scene:
+            commit_review(world_id=WORLD, run_id=str(other), command_id=str(uuid4()), request=ReviewCommand(
+                action="end", expected_revision=0, expected_run_revision=1,
+                expected_content_sha256=rev.content_sha256, final_thoughts="Other session"))
+        sibling = address.model_copy(update={"run_id":other})
+        with unit_of_work() as conn:
+            protected = sibling.read(conn)
+        chat.play_origin["work"].update(object_id=str(other), expected_revision=1)
+    second = chat.post("play" if mode=="competing" else "workspace", REQUESTS[field][1], previous=first)
+    if mode == "competing":
+        assert chat.offered == {"current_play":field, "previous_play":field}
+        assert chat.draft_choices == {"answer1_draft1", "answer1_draft2"}
+        assert drafts.open_conversation_draft(**scope) == untouched
+        with unit_of_work() as conn:
+            assert sibling.read(conn) == protected
+    else:
+        assert chat.offered == {"previous_play":field}
+    assert "saved scene notes or closing reflections" in chat.menu["edit_document"]
+    assert current()[1] == original+"\n"+CORRECTION
+    assert chat.post(repeat=True)["saved_document"] == second["saved_document"]
+    chat.undo(second)
+    assert current()[1] == original+"\n"+NOTE
+    chat.undo(first)
+    assert current()[1] == original and chat.read().markdown == OLD

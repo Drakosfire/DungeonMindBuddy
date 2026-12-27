@@ -312,6 +312,11 @@ class PlanJevDispatch:
                         fields["inventory_menu"] = "v1"
                     if fields.get("authoring_intent") == "request_v2":
                         fields["draft_action_wording"] = "v1"
+                    origin = getattr(adapter.request, "origin_work", None)
+                    if "edit_document" in fields["capabilities"] and (
+                            getattr(origin, "play_field", None) or
+                            (fields["dialogue"] and adapter.request.surface.surface_id != "play")):
+                        fields["play_field_wording"] = "v1"
                     if {"edit_document", "revise_passage"}.issubset(fields["capabilities"]):
                         if not fields["dialogue"]:
                             fields["authoring_intent"] = "initial_destination_v1"

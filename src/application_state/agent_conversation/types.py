@@ -930,9 +930,15 @@ class WorkingText(StrictModel):
 WorldDiscussionOrigin = Literal["build", "plan", "play", "workspace"]
 
 
+class PlayFieldOrigin(StrictModel):
+    field: Literal["scene_note", "closing_reflections"]
+    review_revision: int = Field(strict=True, ge=0)
+
+
 class DiscussionOriginWorkV1(StrictModel):
     """Caller-supplied saved identity. No evidence, permission or editing authority."""
 
+    play_field: PlayFieldOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
     scene_saved: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     text_selection: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -946,6 +952,13 @@ class DiscussionOriginWorkV1(StrictModel):
         if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
                 or b"\x00" in self.work.object_id.encode("utf-8")):
             raise ValueError("Expected a saved origin identity")
+        if self.play_field is not None:
+            if self.work.kind != "run" or self.play_target is None:
+                raise ValueError("Play field requires a saved Run")
+            if self.play_field.field == "scene_note" and not self.play_target.scene_id:
+                raise ValueError("Scene notes require a current scene")
+            if self.play_field.field == "closing_reflections" and not self.play_field.review_revision:
+                raise ValueError("Closing reflections require a saved review")
         if self.text_selection and self.work.kind not in ("plan", "build"):
             raise ValueError("A selection requires a Build or Adventure editor")
         if self.scene_saved and (self.playable_target is None or self.playable_target.kind != "scene"):
