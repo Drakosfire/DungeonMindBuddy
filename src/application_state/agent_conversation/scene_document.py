@@ -56,7 +56,7 @@ def insertion(conn, saved):
     card = next((c for c in outline(current) if c.identity == saved.plan_scene_id), None)
     if not card or not card.parent:
         raise Conflict("Missing previous card")
-    lines = current[card.start:card.end].split("\n")
+    lines = current[card.start:card.end].replace("\r\n", "\n").split("\n")
     result = SceneInsertion(original, card.parent, uuid5(saved.turn_id, "adventure-card"),
                             lines[1].removeprefix("### "), "\n".join(lines[3:]))
     if result.scene != card.identity or result.render() != current:
