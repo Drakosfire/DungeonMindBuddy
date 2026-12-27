@@ -282,11 +282,14 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
-**[H4 · direction](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md)** Qualify two same-name actions with different sources.
-Bind nonspell costs, replace an attack, offer a recipient Reaction,
-then compose a weapon and scoped hit contributions. Freeze for
-a second source that uses a Bonus Action and grants Advantage.
-Require unchanged spell decisions and traces. Offline only.
+**[H4 · direction](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md)** Commander’s Strike passed for two separate owners.
+A fighter replaces an attack and spends a die. The statblock transfers
+through Gold alone with a Bonus Action and Advantage. The recipient
+owns the optional Reaction and strike. Keep the interrupted turn for
+once-per-turn contributions. All 339 spell decisions are unchanged.
+The two nonspell roots settled 28 cases and refused 47. Host facts
+and supported weapon profiles remain required. H5 stays separate.
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/direction/README.md)
 
 **[H4 · enclosures](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-enclosures.md)** Magic Circle and Private Sanctum qualified. Forcecage
 transferred among 175 other holds. Under the same freeze two Gold
@@ -447,7 +450,8 @@ loss or expiry.
 
 Use the same catalog for each H4 update. Filter by spell to see 165 complete,
 two partial and 172 held across 339. Other rows identify actions, abilities
-and related rules. Their standalone execution is unassessed. Historical
+and related rules. Two immediate grants are verified offline. The other
+1,411 nonspell entries remain unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
 Wall of Thorns and Wall of Fire now resolve offline. One cast owns
