@@ -98,7 +98,7 @@ export function HistoryDiscovery({ worldId, active, campaigns = [], advanced, re
       if (task.current === controller) {
         task.current = null;
         setBusy(false);
-        onScanSettled?.();
+        if (advance) onScanSettled?.();
       }
     }
   }
@@ -132,7 +132,7 @@ export function HistoryDiscovery({ worldId, active, campaigns = [], advanced, re
     {campaigns.map(([campaignId, recaps]) => {
       const scanned = recaps.filter(recap => recap.scanned).length;
       const needsScan = scanned < recaps.length;
-      const saved = recaps[0].latest_scan;
+      const saved = recaps[0].saved_scan;
       const savedLabel = saved?.complete ? "View findings" : "Resume scan";
       return <section className="loose-ends-section" key={campaignId} aria-label={`${campaignId} recaps`}>
         <h4>{campaignId}</h4>

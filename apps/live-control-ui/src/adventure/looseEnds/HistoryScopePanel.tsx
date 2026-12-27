@@ -199,8 +199,8 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     {catalogError && <p role="alert">{catalogError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
     {!catalog && !catalogError && <p role="status">Loading saved recaps…</p>}
     {catalog?.length === 0 && <p>No saved recaps in this World.</p>}
-    <HistoryDiscovery worldId={worldId} active={active} campaigns={[...groups]} advanced={advanced}
+    {catalog && <HistoryDiscovery worldId={worldId} active={active} campaigns={[...groups]} advanced={advanced}
       onScanFailed={() => setReview(undefined)} onScanSettled={() => setRefresh(value => value + 1)}
-      reviewed={review && {scope: review.scope, digest: review.result.review_digest}} />
+      reviewed={review && {scope: review.scope, digest: review.result.review_digest}} />}
   </section>;
 }

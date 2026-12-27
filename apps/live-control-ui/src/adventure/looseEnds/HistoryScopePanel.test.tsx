@@ -56,9 +56,9 @@ it("checks saved scans before offering a one-click scan for the campaign with un
 
 it("reopens findings and resumes an earlier campaign even when every recap was scanned", async () => {
   const coast = {campaign_id: "coast", session: 1, document_id: "voyage", work_revision_id: "rev-1",
-    revision_n: 1, title: "First voyage", scanned: true, latest_scan: {scan_id: "coast-scan", complete: false}};
+    revision_n: 1, title: "First voyage", scanned: true, saved_scan: {scan_id: "coast-scan", complete: false}};
   const river = { ...coast, campaign_id: "river", document_id: "barge", work_revision_id: "rev-2",
-    title: "Barge trip", latest_scan: {scan_id: "river-scan", complete: true} };
+    title: "Barge trip", saved_scan: {scan_id: "river-scan", complete: true} };
   vi.mocked(listRecapReferences).mockResolvedValue([coast, river]);
   const scan = {
     scan_id: "river-scan", question: "", created_at: "2026-12-26T00:00:00Z", findings: [],
@@ -82,16 +82,24 @@ it("reopens findings and resumes an earlier campaign even when every recap was s
 it("clears recap titles and scan status after a denied catalog refresh", async () => {
   vi.mocked(listRecapReferences).mockResolvedValueOnce([{campaign_id: "coast", session: 1,
     document_id: "voyage", work_revision_id: "rev-1", revision_n: 1, title: "Private voyage", scanned: true,
-    latest_scan: {scan_id: "coast-scan", complete: true}}]).mockRejectedValueOnce(new Error("Catalog denied."));
-  vi.mocked(readHistoryScan).mockRejectedValueOnce(new Error("Scan denied."));
+    saved_scan: {scan_id: "coast-scan", complete: false}}]).mockRejectedValueOnce(new Error("Catalog denied."));
+  const scan = {scan_id: "coast-scan", question: "", created_at: "2026-12-26T00:00:00Z", findings: null,
+    scope: {campaigns: [], boundary: null, excluded_final_recaps: 0},
+    progress: {read: 1, total: 1, reused: 0, next_source: null, preview: null}};
+  vi.mocked(readHistoryScan).mockResolvedValue(scan);
+  vi.mocked(advanceHistoryScan).mockResolvedValue({...scan, findings: [{
+    title: "Private findings", status: "open", explanation: "A promise remained open.",
+    evidence: [], later_evidence: [],
+  }]});
   render(<HistoryScopePanel worldId="demo" active />);
   fireEvent.click(await screen.findByText("Saved recaps", {exact: true}));
   const campaign = within(screen.getByRole("region", {name: "coast recaps"}));
   expect(campaign.getByText(/Private voyage/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", {name: "View findings for coast"}));
+  fireEvent.click(screen.getByRole("button", {name: "Resume scan for coast"}));
   expect(await screen.findByText("Catalog denied.")).toBeVisible();
   expect(screen.queryByText(/Private voyage/)).not.toBeInTheDocument();
   expect(screen.queryByText("1 of 1 scanned")).not.toBeInTheDocument();
+  expect(screen.queryByText("Private findings")).not.toBeInTheDocument();
 });
 
 it("preserves an explicit passage cutoff as the GM reorders campaigns", async () => {

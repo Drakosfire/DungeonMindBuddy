@@ -170,6 +170,7 @@ def test_each_campaign_can_reopen_its_saved_scan(application_state_dsn, monkeypa
     client = _client(monkeypatch)
     world = "lantern-reach"
     _save(world, "coast", 1, "First voyage", "The harbor bell rang.")
+    _save(world, "coast", 2, "Second voyage", "The harbor went quiet.")
     _save(world, "river", 1, "Barge trip", "The barge arrived.")
 
     def infer(schema, instructions, packet, *, authorize):
@@ -180,27 +181,32 @@ def test_each_campaign_can_reopen_its_saved_scan(application_state_dsn, monkeypa
         return HistoricalAnalysis(findings=[]), {}
 
     monkeypatch.setattr(loose_ends, "infer_history", infer)
-    scans = {}
-    for campaign in ("coast", "river"):
-        scope = {"campaigns": [{"campaign_id": campaign, "first_session": 1, "last_session": 1}], "cutoff": None}
+    def start_scan(campaign, last_session):
+        scope = {"campaigns": [{"campaign_id": campaign, "first_session": 1, "last_session": last_session}], "cutoff": None}
         review = client.post(HISTORY + "/review", headers=OWNER, json=scope)
         scan_id = str(uuid4())
         start = client.post(HISTORY + "/scans", headers=OWNER, json={
             "scan_id": scan_id, "scope": scope, "review_digest": review.json()["review_digest"],
         })
         assert start.status_code == 200, start.text
-        scans[campaign] = scan_id
-        assert client.post(f"{HISTORY}/scans/{scan_id}/advance", headers=OWNER).status_code == 200
+        return scan_id
+
+    scans = {campaign: start_scan(campaign, end) for campaign, end in (("coast", 2), ("river", 1))}
+    coast_path = f"{HISTORY}/scans/{scans['coast']}"
+    for _ in range(2):
+        assert client.post(coast_path + "/advance", headers=OWNER).status_code == 200
 
     river_step = f"{HISTORY}/scans/{scans['river']}/advance"
+    assert client.post(river_step, headers=OWNER).status_code == 200
     assert client.post(river_step, headers=OWNER).json()["findings"] == []
+    short = start_scan("coast", 1)
+    assert client.post(f"{HISTORY}/scans/{short}/advance", headers=OWNER).json()["findings"] == []
     catalog = client.get(HISTORY + "/catalog", headers=OWNER).json()
-    assert {item["campaign_id"]: item["latest_scan"] for item in catalog} == {
+    assert {item["campaign_id"]: item["saved_scan"] for item in catalog} == {
         "coast": {"scan_id": scans["coast"], "complete": False},
         "river": {"scan_id": scans["river"], "complete": True},
     }
     assert all(item["scanned"] for item in catalog)
-    coast_path = f"{HISTORY}/scans/{scans['coast']}"
     coast = client.get(coast_path, headers=OWNER)
     assert coast.status_code == 200 and coast.json()["findings"] is None
     denied = {"Origin": OWNER["Origin"], "X-Test-Subject": "player"}

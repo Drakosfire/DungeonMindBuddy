@@ -4,7 +4,7 @@ export type CampaignRange = { campaign_id: string; first_session: number; last_s
 export type RecapReference = {
   campaign_id: string; session: number; document_id: string; work_revision_id: string; revision_n: number; title: string;
 };
-export type CatalogRecap = RecapReference & { scanned: boolean; latest_scan?: { scan_id: string; complete: boolean } | null };
+export type CatalogRecap = RecapReference & { scanned: boolean; saved_scan?: { scan_id: string; complete: boolean } | null };
 export type ScopedRecap = RecapReference & { included_text: string; clipped: boolean };
 export type HistoryScope = {
   campaigns: CampaignRange[];

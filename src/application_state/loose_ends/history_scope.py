@@ -88,7 +88,7 @@ class CampaignScanReference(BaseModel):
 
 class CatalogRecap(RecapReference):
     scanned: bool
-    latest_scan: CampaignScanReference | None = None
+    saved_scan: CampaignScanReference | None = None
 
 
 class ScopedRecap(RecapReference):
@@ -135,10 +135,11 @@ def list_scope_recaps(world_id: str, *, owner_subject: str | None) -> list[Catal
             WHERE world_id = %s AND question = '' AND coverage ->> 'boundary' IS NULL
               AND jsonb_array_length(coverage -> 'campaigns') = 1
               AND coverage #>> '{campaigns,0,campaign,first_session}' = '1'
-            ORDER BY campaign_id, created_at DESC, scan_id DESC
+            ORDER BY campaign_id, (coverage #>> '{campaigns,0,campaign,last_session}')::int DESC,
+                     created_at DESC, scan_id DESC
             """, (world_id,))
-        latest = {row["campaign_id"]: CampaignScanReference.model_validate(row) for row in cur.fetchall()}
-        return [CatalogRecap.model_validate(row | {"latest_scan": latest.get(row["campaign_id"])}) for row in recaps]
+        saved = {row["campaign_id"]: CampaignScanReference.model_validate(row) for row in cur.fetchall()}
+        return [CatalogRecap.model_validate(row | {"saved_scan": saved.get(row["campaign_id"])}) for row in recaps]
 
 
 def _read_scope(cur, world_id: str, scope: HistoryScope):

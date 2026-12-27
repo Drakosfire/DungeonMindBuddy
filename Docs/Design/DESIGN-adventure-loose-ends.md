@@ -47,7 +47,7 @@ revisions. A changed recap or a recap scanned only through an earlier passage
 shows **Needs scan**. Choose **Scan recaps** to look for loose ends in a campaign
 with unread revisions. Buddy reuses compatible reads of earlier recaps when
 checking for later outcomes. Use **View findings** or **Resume scan** on the
-campaign to return to its latest scan. Opening the tab only checks scan status.
+campaign to return to its widest saved scan. Opening the tab only checks scan status.
 
 Use **Advanced scan** to choose your own ranges, check campaigns together in
 play order, or stop at a passage. Enter a campaign ID to review a range without
