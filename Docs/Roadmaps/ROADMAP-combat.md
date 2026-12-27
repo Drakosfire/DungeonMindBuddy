@@ -286,6 +286,17 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Composable combat mechanics
+
+[Goal and registration](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-linked-effects.md).
+Begin with qualifying hits, then granted actions, then illumination and
+visibility. Revisit combinations after the third transfer. Compare each
+phase against the previous complete 339-spell replay. Keep H5 separate.
+
+**Hit subscriptions under study.** Bind Divine Favor and Divine Smite
+to the actual hit. Reuse existing timing, payment and damage policies.
+Freeze both consumers before testing the remaining dependent owners.
+
 #### H4 · Moving area sources and observed crossings
 
 [Goal and qualification](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-source-motion.md).
