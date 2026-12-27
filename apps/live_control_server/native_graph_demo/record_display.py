@@ -14,8 +14,7 @@ from dungeonmind.infrastructure.postgres.record_copy_link import (
 )
 from pydantic import BaseModel
 
-from . import service as demo
-from .service import NativeGraphDemoService, _GraphCapacity
+from .service import NativeGraphDemoService, _GraphCapacity, _GraphSize
 
 
 def _added_bytes(rows: Sequence[BaseModel], count: int) -> int:
@@ -34,16 +33,22 @@ def committed_display_patch(
     source_intent: RecordPublicationIntent,
     saved: dict[str, Any],
     change: dict[str, str],
+    *,
+    remember_size: bool,
 ) -> dict[str, dict[str, str] | int] | None:
     cache = service._capacity_cache
-    if service._source_snapshot is None or cache is None or service._space_id is None:
+    if service._source_snapshot is None or service._space_id is None:
         return None
-    base = cache.get(service._capacity_key(change["expected_revision_id"]))
+    base_revision = change["expected_revision_id"]
+    base_display = service._cached_graph_capacity(base_revision)
+    if base_display is None and not remember_size:
+        return None
+    base = base_display.size if base_display is not None else service._saved_graph_size(base_revision)
     if base is None:
         return None
 
     pin = CopiedRecordAppendSelection(
-        service._allocation_id, service._space_id, change["expected_revision_id"], source_intent,
+        service._allocation_id, service._space_id, base_revision, source_intent,
         RecordPublicationIntent(
             service._space_id, saved["publication_id"], saved["record_command_sha256"], saved["record_header_sha256"],
         ),
@@ -60,8 +65,8 @@ def committed_display_patch(
     if source_key[0] != "evidence":
         return None
 
-    patch: dict[str, dict[str, str] | int]
-    node_order = base.node_order
+    patch: dict[str, dict[str, str] | int] | None = None
+    node_order = base_display.node_order if base_display is not None else None
     edges = base.edges
     if change["kind"] == "create_object":
         node_id = change["created_node_id"]
@@ -69,13 +74,14 @@ def committed_display_patch(
         expected.add(("entities", node_id))
         if len(expected) != 3 or edit.current.keys() != expected:
             return None
-        sort_key = request["name"].casefold(), node_id
-        position = bisect_left(node_order, sort_key)
-        node_order = node_order[:position] + (sort_key,) + node_order[position:]
-        patch = {
-            "node": {"id": node_id, "name": request["name"], "kind": request["object_kind"]},
-            "node_position": position,
-        }
+        if node_order is not None:
+            sort_key = request["name"].casefold(), node_id
+            position = bisect_left(node_order, sort_key)
+            node_order = node_order[:position] + (sort_key,) + node_order[position:]
+            patch = {
+                "node": {"id": node_id, "name": request["name"], "kind": request["object_kind"]},
+                "node_position": position,
+            }
     else:
         edge_id = change["assertion_id"]
         if edit.current.keys() != {("assertions", edge_id)}:
@@ -90,15 +96,16 @@ def committed_display_patch(
          "aliases": [], "evidence": [source.current[source_key]]},
         edit.revision.graph_schema,
     )
-    capacity = _GraphCapacity(
-        node_order, edges, base.assertions + len(assertions), base.evidence + len(evidence),
+    size = _GraphSize(
+        base.nodes + len(entities), edges, base.assertions + len(assertions), base.evidence + len(evidence),
         base.payload_bytes + _added_bytes(entities, base.nodes)
         + _added_bytes(assertions, base.assertions) + _added_bytes(evidence, base.evidence),
     )
-    if (capacity.nodes > service._max_nodes or capacity.edges > service._max_edges
-            or capacity.assertions > service._max_nodes * 2 + service._max_edges
-            or capacity.evidence > demo.MAX_JOURNAL_OPERATIONS + len(demo._SEED_LINES)
-            or capacity.payload_bytes > demo._MAX_GRAPH_BYTES):
+    if not service._fits_graph_size(size):
         return None
-    cache.remember(service._capacity_key(change["committed_revision_id"]), capacity)
+    child_revision = change["committed_revision_id"]
+    if remember_size:
+        service._remember_graph_size(child_revision, size)
+    if cache is not None and node_order is not None:
+        cache.remember(service._capacity_key(child_revision), _GraphCapacity(node_order, size))
     return patch
