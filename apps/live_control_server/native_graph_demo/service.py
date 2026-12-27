@@ -54,6 +54,11 @@ from dungeonmind.domain.errors import (
     StaleParentRevisionError,
 )
 from dungeonmind.infrastructure.postgres import PostgresNativeSourceEvidenceRepository
+from dungeonmind.infrastructure.postgres.record_copy_link import (
+    CopiedRecordNode,
+    CopiedRecordNodeSelection,
+    read_current_copied_record_node,
+)
 from dungeonmind.infrastructure.postgres.record_first_publication import (
     InitialPublication,
     PostgresFirstPublicationRepository,
@@ -287,21 +292,29 @@ class NativeGraphDemoService:
         """Open source spans associated with a node in this session's current graph."""
         with self._store.atomic(), ExitStack() as source_scope:
             self._ensure_initialized()
-            graph, payload = self._read_graph_with_payload()
-            if node_id not in {node["id"] for node in graph["nodes"]}:
+            selected = self._read_current_copy_node(node_id)
+            if selected is None:
+                graph, payload = self._read_graph_with_payload()
+                revision_id = graph["revision_id"]
+                names = {node["id"]: node["name"] for node in graph["nodes"]}
+                linked = []
+                for assertion in payload["assertions"]:
+                    value = assertion.get("value", {})
+                    if assertion.get("subject_entity_id") == node_id or (
+                        value.get("kind") == "entity_ref" and value.get("entity_id") == node_id
+                    ):
+                        linked.append(assertion)
+            else:
+                revision_id, node = selected
+                names = node.names
+                linked = [claim.model_dump(mode="json") for claim in node.claims]
+            if node_id not in names:
                 raise DemoError("node_not_found", "This graph node is unavailable.", 404)
-            linked = []
-            for assertion in payload["assertions"]:
-                value = assertion.get("value", {})
-                if assertion.get("subject_entity_id") == node_id or (
-                    value.get("kind") == "entity_ref" and value.get("entity_id") == node_id
-                ):
-                    linked.append(assertion)
             refs = [ref for assertion in linked for ref in assertion["metadata"].get("evidence_ref_ids", [])]
             selected_refs = tuple(dict.fromkeys(refs))
             if len(refs) > 512 or len(selected_refs) > 128:
                 raise DemoError("source_limit_reached", "This node has too many source associations to open at once.", 413)
-            space_id, revision_id = self._space_id, graph["revision_id"]
+            space_id = self._space_id
             assert space_id is not None
             context = None
             if isinstance(self._repository, PostgresNativeSourceEvidenceRepository):
@@ -317,8 +330,6 @@ class NativeGraphDemoService:
                     revision_id=revision_id, domain_contract=self._domain,
                     audience_labels=[GM_LABEL],
                 )
-            evidence = {item["evidence_ref_id"]: item for item in payload["evidence"]}
-            names = {node["id"]: node["name"] for node in graph["nodes"]}
             excerpts = []
             cached = {}
             total_bytes = 0
@@ -334,18 +345,46 @@ class NativeGraphDemoService:
                     for ref in metadata.get("evidence_ref_ids", []):
                         if ref not in cached:
                             opened = open_admitted_native_text(scoped, ref)
+                            evidence = scoped.parsed.get_evidence(ref)
                             if (opened.status != "available" or opened.body_text is None
-                                    or opened.span_start_byte is None or opened.span_end_byte is None):
+                                    or opened.span_start_byte is None or opened.span_end_byte is None
+                                    or evidence is None):
                                 raise PersistenceIntegrityError("node source evidence unavailable")
                             raw = opened.body_text.encode("utf-8")[opened.span_start_byte:opened.span_end_byte]
-                            cached[ref] = (raw.decode("utf-8"), len(raw))
-                        span, size = cached[ref]
+                            cached[ref] = (raw.decode("utf-8"), len(raw), evidence.evidence_role)
+                        span, size, role = cached[ref]
                         total_bytes += size + len(claim.encode("utf-8")) + len(qualification.encode("utf-8"))
                         if total_bytes > 2 * 1024 * 1024:
                             raise DemoError("source_limit_reached", "This node's source excerpts are too large to open at once.", 413)
-                        excerpts.append({"text": span, "role": evidence[ref]["evidence_role"],
+                        excerpts.append({"text": span, "role": role,
                                          "claim": claim, "qualification": qualification})
             return {"sources": excerpts}
+
+    def _read_current_copy_node(self, node_id: str) -> tuple[str, CopiedRecordNode] | None:
+        if (
+            self._source_snapshot is None or self._capacity_cache is None
+            or not isinstance(self._repository, PostgresNativeSourceEvidenceRepository)
+        ):
+            return None
+        space_id = self._space_id
+        assert space_id is not None
+        try:
+            head = self._repository.get_head(space_id)
+            if head is None or self._capacity_cache.get(self._capacity_key(head.head_revision_id)) is None:
+                return None
+            pin = CopiedRecordNodeSelection(
+                self._allocation_id, space_id, head.head_revision_id, node_id, "dnd5e:name",
+            )
+            selected = read_current_copied_record_node(
+                self._repository._database, selection=pin, authorize=lambda _, candidate: candidate == pin,
+            )
+        except (PermissionError, PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+            raise DemoError(
+                "native_authority_unavailable",
+                "The native DungeonMind graph could not be read.",
+                503,
+            ) from exc
+        return (pin.revision_id, selected) if selected is not None else None
 
     def close(self) -> None:
         """Release the local durable operation journal connection."""

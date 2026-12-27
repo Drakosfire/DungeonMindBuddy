@@ -1113,6 +1113,9 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
                 with pytest.raises(DemoError, match="demo read cap") as error:
                     visitor.prepare({**request, "expected_revision_id": pin})
                 assert (error.value.code, error.value.status) == ("native_graph_limit_failure", 503)
+            with pytest.raises(DemoError, match="demo read cap") as error:
+                visitor.node_sources(mara)
+            assert (error.value.code, error.value.status) == ("native_graph_limit_failure", 503)
             assert visitor._store.get_reservation(request["operation_id"]) is None
             assert repo.get_native_source_admission_receipt(
                 space, visitor._operation_source_id(request),
@@ -1149,8 +1152,16 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         with monkeypatch.context() as observed:
             observed.setattr(repo, "_read_record_graph", observe)
             assert reopened.node_sources(mara) == sources
+            with pytest.raises(DemoError) as missing:
+                reopened.node_sources("ent:missing")
+            assert (missing.value.code, missing.value.status) == ("node_not_found", 404)
+        assert reads == []  # The worker already verified the current display revision.
         pin = (space, after["revision_id"])
-        assert reads == [pin]  # Core opens the evidence from selected intervals.
+        with monkeypatch.context() as cold:
+            cold.setattr(reopened, "_capacity_cache", demo.GraphCapacityCache())
+            cold.setattr(repo, "_read_record_graph", observe)
+            assert reopened.node_sources(mara) == sources
+        assert reads == [pin]  # A cold worker still verifies the exact display and its cap.
 
         with monkeypatch.context() as unscoped:
             unscoped.setattr(demo, "open_record_evidence_scope_if_active", lambda *args, **kwargs: nullcontext())
@@ -1162,6 +1173,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             return replace(actual, revision=foreign)
 
         with monkeypatch.context() as corrupt:
+            corrupt.setattr(reopened, "_capacity_cache", demo.GraphCapacityCache())
             corrupt.setattr(repo, "_read_record_graph", wrong_space)
             with pytest.raises(DemoError, match="exact readback"):
                 reopened.node_sources(mara)
