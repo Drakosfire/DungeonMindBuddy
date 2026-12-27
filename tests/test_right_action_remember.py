@@ -124,3 +124,48 @@ def test_catalog_binding_keeps_history_and_rechecks_access(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(inventory.lookup(adapter, dialogue, "find", []))
     assert exc.value.status_code == 403
+
+
+@pytest.mark.parametrize("action,question,earlier,terms", [
+    ("find", "Is there a page for Thrinn?", False, ["Thrinn"]),
+    ("find", "Find Thrinn in my page titles.", False, ["Thrinn"]),
+    ("find", "Is there a page for her?", True, ["Thrinn"]),
+    ("list", "List all saved page titles.", False, []),
+])
+def test_catalog_argument_transport(monkeypatch, action, question, earlier, terms):
+    import asyncio
+    import json
+    from types import SimpleNamespace as NS
+    import httpx
+    from apps.live_control_server.services import world_inventory as inventory
+
+    writer = dict(provider="openai", api_mode="responses", model="gpt-6-luna")
+    adapter = NS(request=NS(owner_scope=NS(kind="world", world_id="one"), graph_request=NS(world_id="one"),
+                            message=question),
+                 native_principal=NS(role="gm", auth_method="hosted_owner", managed_world_id="one"),
+                 authorize_saved_context=lambda _: None, root=None, context_capture=None,
+                 fence=NS(trace=None, renewer=NS(renew_now=lambda: None)), budget={"providerRoles": {"writer": writer}})
+    dialogue = [dict(role="user", content="Who is Thrinn?"), dict(role="assistant", content="A traveler.")] if earlier else []
+    calls = []
+
+    async def answer(self, req):
+        body = json.loads(req.content)
+        state = json.loads(body["input"][0]["content"])
+        assert state == dict(action=action, user_utterance=question, completed_exchanges=[
+            dict(earlier_request="Who is Thrinn?", earlier_reply="A traveler.")] if earlier else [])
+        assert body["model"] == writer["model"] and b"Unrelated" not in req.content
+        args = json.dumps(dict(records="pages", terms=terms))
+        return httpx.Response(200, request=req, json=dict(
+            id="resp_arguments", object="response", created_at=1, status="completed",
+            model=body["model"], service_tier="fast",
+            output=[dict(type="message", id="msg_arguments", role="assistant", status="completed",
+                         content=[dict(type="output_text", text=args, annotations=[])])],
+            usage=dict(input_tokens=120, output_tokens=12, total_tokens=132)))
+
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
+    monkeypatch.setattr(inventory, "_pages", lambda *_: ("Thrinn", "Unrelated"))
+    monkeypatch.setattr(inventory, "_sheets", lambda *_: pytest.fail("Unrequested read"))
+    result = asyncio.run(inventory.lookup(adapter, dialogue, action, calls))
+    assert len(calls) == 1 and calls[0]["status"] == "ok"
+    assert result.results["pages"].names == (("Thrinn",) if terms else ("Thrinn", "Unrelated"))

@@ -132,11 +132,18 @@ Next separate the fresh legacy command path in `agent_turn_service.py:7880–788
 This pass checks what data crosses the provider boundary after action selection.
 File names below are in `apps/live_control_server/services/`.
 
-* **Find and List** — `world_inventory.snapshot` collects both catalogs and
-  `src/application_state/agent_conversation/native_writer.py` forwards both.
-  Move scope and search terms into typed arguments. Buddy should filter and
-  count locally, returning names only when requested. Check the Thrinn
-  provider requests with unrelated Elderwyld records present.
+* **Find and List** — Historical turns can replay the snapshot supplied to
+  the original writer. For fresh World turns, Jev selects Find or List.
+  The admitted writer gets the selected action, original question and prior
+  exchanges. The only fields it binds in `search_corpus_catalog` are
+  `records` (pages, statblocks or both) and literal `terms`. Buddy checks
+  access, reads the requested catalogs and renders counts and matching names
+  together. An empty Find asks for the missing name. An unfiltered List
+  returns all authorized names in scope. Names visible in prior replies can
+  recur in dialogue. The host adds no catalog to the resolver request.
+  Reading a prepared roster or played event still requires source evidence.
+  Keep historical readers and use a compatible reader after a local result
+  is saved. Check the Thrinn request against populated Elderwyld separately.
 * **Prepare combat** — `roster_selection.py` builds a name map from all
   entries and sends it with the card words to resolve groups. Separate
   group extraction from local sheet lookup next. Preserve ambiguous aliases
