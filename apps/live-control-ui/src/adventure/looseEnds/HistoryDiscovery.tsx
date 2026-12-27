@@ -81,8 +81,10 @@ export function HistoryDiscovery({ worldId, active, campaigns = [], advanced, re
       if (controller.signal.aborted) return;
       setScan(outcome);
       startAttempt.current = null;
-      while (advance && outcome.findings === null && !controller.signal.aborted) {
-        outcome = await advanceHistoryScan(worldId, outcome.scan_id, controller.signal);
+      if (advance && outcome.findings === null && !controller.signal.aborted) {
+        outcome = await advanceHistoryScan(worldId, outcome.scan_id, controller.signal, progress => {
+          if (!controller.signal.aborted) setScan(progress);
+        });
         if (!controller.signal.aborted) setScan(outcome);
       }
     } catch (cause) {
@@ -170,7 +172,7 @@ export function HistoryDiscovery({ worldId, active, campaigns = [], advanced, re
       <p role="status">
         Read {scan.progress.read} of {scan.progress.total} admitted recaps.
         {scan.progress.reused > 0 && ` Reused ${scan.progress.reused} saved recap reads.`}
-        {busy && (scan.progress.next_source ? ` Reading ${scan.progress.next_source.title}…` : " Checking outcomes and conflicts. This can take a few minutes.")}
+        {busy && (scan.progress.next_source ? ` Reading ${scan.progress.next_source.title}…` : " Checking outcomes and conflicts. You can leave this view while Buddy works.")}
       </p>
       {scan.progress.preview && <aside>
         <h5>Provisional observation</h5><p>{scan.progress.preview.statement}</p>

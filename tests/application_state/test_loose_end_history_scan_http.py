@@ -19,31 +19,37 @@ from tests.application_state.test_loose_ends_http import ORIGIN, OWNER, WORLD, _
 HISTORY = WORLD + "/history"
 
 
-def test_slow_history_synthesis_sends_heartbeats_and_saves_before_the_terminal_frame(application_state_dsn, monkeypatch):
+def test_background_history_scan_finishes_after_the_client_leaves(application_state_dsn, monkeypatch):
     _seed(application_state_dsn)
     client = _client(monkeypatch)
     _save("lantern-reach", "coast", 1, "Wharf", "Neri promised to return the lantern.")
+    _save("lantern-reach", "coast", 2, "Homecoming", "Neri returned the lantern.")
     entered, release = Event(), Event()
-    monkeypatch.setattr(loose_ends, "_HISTORY_HEARTBEAT_SECONDS", 0.02)
+    stages = []
 
     def infer(schema, instructions, packet, *, authorize):
         authorize()
+        stages.append(schema)
         if schema is RecapObservations:
+            statement = packet["lines"][0]["text"]
             return RecapObservations(observations=[{
-                "kind": "commitment", "statement": packet["lines"][0]["text"], "lines": [1],
+                "kind": "commitment" if "promised" in statement else "fulfilled",
+                "statement": statement, "lines": [1],
             }]), {}
+        if schema is HistoricalLinkReview:
+            return HistoricalLinkReview(decisions=[{"finding": 1, "supported": True}]), {}
         assert schema is HistoricalAnalysis
         assert packet["question"] == ""
         entered.set()
-        assert release.wait(8), "synthesis never saw a live progress read"
+        assert release.wait(8), "the run did not acknowledge while synthesis was blocked"
         return HistoricalAnalysis(findings=[{
-            "title": "Return the lantern", "status": "open", "explanation": "The recap records a promise.",
-            "onset": ["1.1"], "developments": [],
+            "title": "Return the lantern", "status": "fulfilled",
+            "explanation": "The lantern was returned.", "onset": ["1.1"], "developments": ["2.1"],
         }]), {}
 
     monkeypatch.setattr(loose_ends, "infer_history", infer)
     scan_id = str(uuid4())
-    scope = {"campaigns": [{"campaign_id": "coast", "first_session": 1, "last_session": 1}], "cutoff": None}
+    scope = {"campaigns": [{"campaign_id": "coast", "first_session": 1, "last_session": 2}], "cutoff": None}
     review = client.post(HISTORY + "/review", headers=OWNER, json=scope).json()
     collection = HISTORY + "/scans"
     exact = f"{collection}/{scan_id}"
@@ -52,47 +58,45 @@ def test_slow_history_synthesis_sends_heartbeats_and_saves_before_the_terminal_f
         "scan_id": scan_id, "scope": scope, "review_digest": review["review_digest"],
     })
     assert start.status_code == 200, start.text
-    assert client.post(advance, headers=OWNER).json()["progress"]["read"] == 1
-    stream_headers = {**OWNER, "Accept": "application/x-ndjson"}
-    assert client.post(advance, headers={**stream_headers, "X-Test-Subject": "player"}).status_code == 403
+    run_headers = {**OWNER, "Accept": "application/vnd.buddy.history-run+json"}
+    assert client.post(advance, headers={**run_headers, "X-Test-Subject": "player"}).status_code == 403
     assert not entered.is_set()
 
     async def exercise():
-        heartbeat = asyncio.Event()
-        heartbeats = 0
-
-        async def app(scope, receive, send):
-            async def observe(message):
-                nonlocal heartbeats
-                await send(message)
-                if (scope["path"] == advance and message["type"] == "http.response.body"
-                        and message.get("body") == b"\n" and entered.is_set()):
-                    heartbeats += 1
-                    if heartbeats == 2:
-                        heartbeat.set()
-
-            await client.app(scope, receive, observe)
-
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN) as browser:
-            pending = asyncio.create_task(browser.post(advance, headers=stream_headers))
-            try:
-                await asyncio.wait_for(heartbeat.wait(), timeout=5)
-                assert not pending.done()
-                current = await browser.get(exact, headers=OWNER)
-                assert current.status_code == 200
-                assert current.json()["findings"] is None
-            finally:
-                release.set()
-            finished = await pending
-            assert finished.status_code == 200, finished.text
-            assert finished.headers["cache-control"] == "no-store"
-            assert finished.headers["x-accel-buffering"] == "no"
-            assert finished.headers["content-type"].startswith("application/x-ndjson")
-            saved = await browser.get(exact, headers=OWNER)
-            assert saved.json() == finished.json()["scan"]
-            assert saved.json()["findings"][0]["evidence"][0]["excerpt"] == "Neri promised to return the lantern."
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=client.app), base_url=ORIGIN) as browser:
+                first = await asyncio.wait_for(browser.post(advance, headers=run_headers), timeout=4)
+                assert first.status_code == 200 and first.json()["state"] == "running", first.text
+                assert first.headers["cache-control"] == "no-store"
+                assert await asyncio.to_thread(entered.wait, 5)
+                duplicate = await browser.post(advance, headers=run_headers)
+                assert duplicate.status_code == 200 and duplicate.json()["state"] == "running"
+                progress = await browser.get(exact, headers=run_headers)
+                assert progress.status_code == 200
+                assert progress.json()["scan"]["progress"]["read"] == 2
+                assert progress.json()["scan"]["findings"] is None
+            # Close the first client while the provider is held. Opening a new page
+            # does not issue another advance request to finish the saved scan.
+        finally:
+            release.set()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=client.app), base_url=ORIGIN) as reopened:
+            async with asyncio.timeout(5):
+                while True:
+                    saved = await reopened.get(exact, headers=run_headers)
+                    assert saved.status_code == 200
+                    assert saved.json()["state"] != "failed", saved.text
+                    if saved.json()["scan"]["findings"] is not None:
+                        break
+                    await asyncio.sleep(0.02)
+            assert saved.json()["state"] == "idle"
+            finding, = saved.json()["scan"]["findings"]
+            assert finding["status"] == "fulfilled"
+            assert finding["evidence"][0]["excerpt"] == "Neri promised to return the lantern."
+            assert finding["later_evidence"][0]["excerpt"] == "Neri returned the lantern."
+            assert (await reopened.get(WORLD + "/recaps/reviews", headers=OWNER)).json()["enabled"] is False
 
     asyncio.run(exercise())
+    assert stages == [RecapObservations, RecapObservations, HistoricalAnalysis, HistoricalLinkReview]
 
 
 def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(application_state_dsn, monkeypatch):

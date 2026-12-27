@@ -75,7 +75,7 @@ it("reopens findings and resumes an earlier campaign even when every recap was s
   fireEvent.click(await screen.findByRole("button", {name: "Resume scan for coast"}));
   expect(await screen.findByRole("heading", {name: "Scan results"})).toBeVisible();
   expect(readHistoryScan).toHaveBeenCalledWith("demo", "coast-scan", expect.any(AbortSignal));
-  expect(advanceHistoryScan).toHaveBeenCalledWith("demo", "coast-scan", expect.any(AbortSignal));
+  expect(advanceHistoryScan).toHaveBeenCalledWith("demo", "coast-scan", expect.any(AbortSignal), expect.any(Function));
   expect(startHistoryScan).not.toHaveBeenCalled();
 });
 
