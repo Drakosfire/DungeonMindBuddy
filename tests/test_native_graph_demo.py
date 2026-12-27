@@ -1190,6 +1190,13 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         assert reopened.node_sources(mara) == sources
         assert repo.get_head(graph["world_id"]).head_revision_id == native_pin
 
+        def forbid_graph_encoding(*args, **kwargs):
+            pytest.fail("Buddy re-encoded DungeonMind's canonical record export")
+
+        with monkeypatch.context() as exported:
+            exported.setattr(demo, "canonical_graph_json", forbid_graph_encoding)
+            assert reopened.graph() == after
+
         read = repo._read_record_graph
         reads = []
 
@@ -1227,9 +1234,23 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             with pytest.raises(DemoError, match="exact readback"):
                 reopened.node_sources(mara)
 
+            corrupt.setattr(repo, "_read_record_graph", lambda space_id, _: read(
+                space_id, before["revision_id"],
+            ))
+            with pytest.raises(DemoError, match="exact readback"):
+                reopened.graph()
+
             corrupt.setattr(repo, "_read_record_graph", lambda space, revision: replace(
                 read(space, revision), graph_payload_sha256="0" * 64,
             ))
+            with pytest.raises(DemoError, match="exact readback"):
+                reopened.graph()
+
+            def changed_wire(space_id, revision_id):
+                actual = read(space_id, revision_id)
+                return replace(actual, _payload_json=f"{actual._payload_json} ")
+
+            corrupt.setattr(repo, "_read_record_graph", changed_wire)
             with pytest.raises(DemoError, match="exact readback"):
                 reopened.graph()
         with reopened._store.atomic():

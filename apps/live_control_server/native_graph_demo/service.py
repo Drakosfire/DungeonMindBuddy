@@ -1841,18 +1841,13 @@ class NativeGraphDemoService:
                 503,
             )
         if isinstance(stored, RecordGraphRead):
-            payload = json.loads(stored._payload_json)
+            # Core already serialized this verified export canonically.
+            canonical_bytes = stored._payload_json.encode("utf-8")
             revision_digest = stored.graph_payload_sha256
         else:
             payload = stored.graph_payload
+            canonical_bytes = canonical_graph_json(payload).encode("utf-8")
             revision_digest = stored.revision.graph_payload_sha256
-        if not isinstance(payload, dict):
-            raise DemoError(
-                "native_graph_integrity_failure",
-                "The native revision payload is malformed.",
-                503,
-            )
-        canonical_bytes = canonical_graph_json(payload).encode("utf-8")
         digest = hashlib.sha256(canonical_bytes).hexdigest()
         if (
             (stored.revision.space_id, stored.revision.revision_id) != (space_id, revision_id)
@@ -1862,6 +1857,14 @@ class NativeGraphDemoService:
             raise DemoError(
                 "native_revision_integrity_failure",
                 "The native graph failed exact readback verification.",
+                503,
+            )
+        if isinstance(stored, RecordGraphRead):
+            payload = json.loads(stored._payload_json)
+        if not isinstance(payload, dict):
+            raise DemoError(
+                "native_graph_integrity_failure",
+                "The native revision payload is malformed.",
                 503,
             )
         return stored.revision, payload, digest, len(canonical_bytes)
