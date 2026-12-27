@@ -22,6 +22,7 @@ class Card:
     parent: str | None
     start: int
     end: int
+    heading: int
 
 
 def outline(source: str) -> tuple[Card, ...]:
@@ -53,18 +54,18 @@ def outline(source: str) -> tuple[Card, ...]:
                 raise ValueError("Unmarked card boundary")
             continue
         if marker.kind in ("beat", "scene", "choice"):
-            roots.append((marker.id, codec._heading_text(tokens, block), offsets[marker.line]))
+            roots.append((marker.id, codec._heading_text(tokens, block), offsets[marker.line], offsets[block.start]))
     expected = {b.beat_id for b in plan.beats} | parents.keys()
-    if not expected or {key for key, _, _ in roots if not key.startswith("choice:")} != expected:
+    if not expected or {key for key, _, _, _ in roots if not key.startswith("choice:")} != expected:
         raise ValueError("Expected matching v2 cards")
     cards = []
     end = beat_end = len(source)
-    for key, title, start in reversed(roots):
+    for key, title, start, heading in reversed(roots):
         if key.startswith("choice:"):
             end = start
             continue
         parent = parents.get(key)
-        cards.append(Card(key, title, parent, start, end if parent else beat_end))
+        cards.append(Card(key, title, parent, start, end if parent else beat_end, heading))
         if not parent:
             beat_end = start
         end = start
@@ -132,3 +133,39 @@ class SceneInsertion:
         if current != self.render():
             raise ValueError("The Adventure changed since insertion")
         return self.render(before=sibling)
+
+
+def replace_field(source: str, scene: str, *, title: bool, value: str) -> str:
+    """Only splice the chosen scene heading or prose, never an adjacent choice."""
+    cards = outline(source)
+    card = next((c for c in cards if c.identity == scene and c.parent), None)
+    if not card or not value.strip() or "dmb-playable-element:" in value:
+        raise ValueError("Expected an existing scene and visible content")
+    block = source[card.heading:card.end]
+    line = block.splitlines(keepends=True)[0]
+    ending = line[len(line.rstrip("\r\n")):]
+    if title:
+        if len(value.splitlines()) != 1 or value != value.strip():
+            raise ValueError("Expected a single title")
+        updated = "### " + value + block[len(line.rstrip("\r\n")):]
+    else:
+        newline = ending or ("\r\n" if "\r\n" in source else "\n")
+        raw = block[len(line):]
+        prose = newline.join(value.strip().splitlines())
+        if raw.strip():
+            first = len(raw) - len(raw.lstrip("\r\n"))
+            updated = line + raw[:first] + prose + raw[len(raw.rstrip("\r\n")):]
+        else:
+            updated = line.rstrip("\r\n") + newline * 2 + prose + ending + raw
+    result = source[:card.heading] + updated + source[card.end:]
+    if result == source or membership(result) != membership(source):
+        raise ValueError("Expected one field change with unchanged playable structure")
+    new = next(c for c in outline(result) if c.identity == scene)
+    if (new.start != card.start or new.end != card.end + len(result) - len(source)
+            or new.title != (value if title else card.title)):
+        raise ValueError("Changed card boundary or unexpected title")
+    if not title:
+        target = codec.PlayableTarget("scene", scene)
+        if codec.resolve_playable_body_target(result, target).target_body_markdown != codec._normal_body(value):
+            raise ValueError("Body did not survive the playable codec")
+    return result

@@ -325,3 +325,30 @@ it('holds Pass side between actors until a pending check is adjudicated',async()
   fireEvent.click(screen.getByText('Pass side'));
   expect(screen.getByLabelText('Active side')).toHaveValue('river');
 });
+
+import {combatNoteKey,observeDocumentReceipt} from '../agentInteraction/documentReceipt';
+
+it('refreshes saved notes and Undo, ignoring a read overtaken by typing',async()=>{
+  const {record,saved}=await open();
+  const notes=screen.getByLabelText('Notes for Crew') as HTMLTextAreaElement;
+  const notify=(turn:string,undone=false)=>act(()=>observeDocumentReceipt({
+    world:record.world_id,documentId:combatNoteKey(record.encounter_id),turn,undone
+  }));
+  const next=structuredClone(record);
+  next.revision++;
+  next.draft.entities[0].notes='Saved';
+  const get=vi.spyOn(api,'getAnyWorldCombatEncounter').mockResolvedValueOnce(next)
+    .mockResolvedValueOnce({...record,revision:3});
+  notify('one');
+  await waitFor(()=>expect(notes.value).toBe('Saved'));
+  notify('one',true);
+  await waitFor(()=>expect(saved).toHaveBeenCalledTimes(2));
+  expect(notes.value).toBe(record.draft.entities[0].notes);
+  let resolve!:(r:ManualCombatRecord)=>void;
+  get.mockReturnValueOnce(new Promise(r=>{resolve=r;}));
+  notify('two');
+  fireEvent.change(notes,{target:{value:'Typing'}});
+  await act(async()=>resolve({...next,revision:4}));
+  expect(notes.value).toBe('Typing');
+  expect(saved).toHaveBeenCalledTimes(2);
+});

@@ -16,6 +16,8 @@ def test_world_question_retry(uncertain, application_state_dsn, monkeypatch, tmp
     if surface == "plan":
         origin = dict(work=dict(kind="plan", object_id="original", expected_revision=8,
                                 expected_revision_n=5, expected_content_sha256="b" * 64))
+    if surface == "play":
+        origin = _play_origin()
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
                       saved_origin=origin, retry_probe=partial(check_retry, uncertain=uncertain,
                           monkeypatch=monkeypatch, dsn=application_state_dsn))
@@ -130,3 +132,31 @@ def roundtrip(dsn):
 
 def test_empty_world_retry_migration_roundtrip(application_state_dsn):
     roundtrip(application_state_dsn)
+
+def _play_origin():
+    return dict(work=dict(kind="run", object_id=str(uuid4()), expected_revision=2,
+                          play_content_basis=dict(edition_revision=0, content_sha256="a"*64)),
+                play_target=dict(beat_id="beat:dawn", scene_id="scene:one", inspected_scene_id="scene:two"),
+                play_field=dict(field="scene_note", review_revision=0))
+
+
+def test_play_field_origin():
+    from application_state.agent_conversation.types import DiscussionOriginWorkV1
+
+    origin = _play_origin()
+    def check():
+        value = DiscussionOriginWorkV1.model_validate(origin)
+        value.validate_origin("play")
+        return value.model_dump(mode="json")
+
+    assert check()["play_field"] == origin["play_field"]
+    origin["play_target"]["scene_id"] = None
+    with pytest.raises(ValueError, match="current scene"):
+        check()
+    origin["play_field"]["field"] = "closing_reflections"
+    with pytest.raises(ValueError, match="saved review"):
+        check()
+    origin["play_field"]["review_revision"] = 2
+    assert check()["play_field"] == origin["play_field"]
+    del origin["play_field"]
+    assert "play_field" not in check()

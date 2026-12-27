@@ -29,7 +29,7 @@ from .dialogue_projection import DialogueProposal
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
 from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
-from .action_change import DocumentReversal, MarkerScene, SavedDocument, SavedDraftEdit, SavedLooseEnd
+from .action_change import DocumentReversal, MarkerScene, SavedDocument, SavedDraftEdit, SavedLooseEnd, SavedPlayEdit, SavedCombatEdit
 from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
@@ -930,9 +930,15 @@ class WorkingText(StrictModel):
 WorldDiscussionOrigin = Literal["build", "plan", "play", "workspace"]
 
 
+class PlayFieldOrigin(StrictModel):
+    field: Literal["scene_note", "closing_reflections"]
+    review_revision: int = Field(strict=True, ge=0)
+
+
 class DiscussionOriginWorkV1(StrictModel):
     """Caller-supplied saved identity. No evidence, permission or editing authority."""
 
+    play_field: PlayFieldOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
     scene_saved: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     text_selection: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -946,6 +952,13 @@ class DiscussionOriginWorkV1(StrictModel):
         if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
                 or b"\x00" in self.work.object_id.encode("utf-8")):
             raise ValueError("Expected a saved origin identity")
+        if self.play_field is not None:
+            if self.work.kind != "run" or self.play_target is None:
+                raise ValueError("Play field requires a saved Run")
+            if self.play_field.field == "scene_note" and not self.play_target.scene_id:
+                raise ValueError("Scene notes require a current scene")
+            if self.play_field.field == "closing_reflections" and not self.play_field.review_revision:
+                raise ValueError("Closing reflections require a saved review")
         if self.text_selection and self.work.kind not in ("plan", "build"):
             raise ValueError("A selection requires a Build or Adventure editor")
         if self.scene_saved and (self.playable_target is None or self.playable_target.kind != "scene"):
@@ -7463,7 +7476,7 @@ class Turn(StrictModel):
     assistant_text: str | None
     prepared_roster: PreparedRoster | None = Field(default=None, exclude_if=lambda value: value is None)
     document_reversal: DocumentReversal | None = Field(default=None, exclude_if=lambda value: value is None)
-    saved_document: SavedDocument | SavedDraftEdit | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_document: SavedDocument | SavedDraftEdit | SavedPlayEdit | SavedCombatEdit | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_loose_end: SavedLooseEnd | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)

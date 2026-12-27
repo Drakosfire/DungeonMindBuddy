@@ -1,3 +1,4 @@
+import {observeDocumentReceipt,playFieldKey} from "../agentInteraction/documentReceipt";
 import * as evidenceApi from "./review/sessionEvidenceApi";
 import {StrictMode,useSyncExternalStore} from 'react';
 import {TourNavigationRegistry,TourNavigationProvider,TourNavigationActions,useTourNavigationOwner,type NavigationScope} from '../guidedTour/Navigation';
@@ -639,6 +640,20 @@ describe("Play selected-World admission", () => {
     expect(getPlayRun).not.toHaveBeenCalled();
     expect(putWorldPlayActiveRun).toHaveBeenCalledWith("world-b", runId);
     expect(putPlayActiveRun).not.toHaveBeenCalled();
+  });
+
+  it("discards a stale active opening when a scene edit lands during resume",async()=>{
+    window.history.replaceState({}, "", "/play?world=world-b");
+    mockReadyWorldRuns();
+    vi.mocked(getWorldPlayActiveRun).mockResolvedValue(worldActiveRun());
+    vi.mocked(getWorldPlayRun).mockImplementationOnce(async()=>{
+      observeDocumentReceipt({world:"world-b",documentId:playFieldKey(runId,"scene_note"),turn:"edit",undone:false});
+      return worldRun();
+    });
+    render(<PlaySurfacePage/>);
+    expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
+    expect(getWorldPlayRunOpening).toHaveBeenCalledTimes(2);
+    expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
   });
 
   it("reenters the exact World Run through the scoped active pointer and validates its detail", async () => {
