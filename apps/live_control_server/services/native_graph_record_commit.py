@@ -26,7 +26,6 @@ from dungeonmind.infrastructure.postgres.record_object import (
 )
 from fastapi import HTTPException
 from worldkeeper.application.commit import PreparedChangeStale, WorldChangeCommitter
-from worldkeeper.integrations.dungeonmind import compile_prepared_change_to_dungeonmind
 from worldkeeper.integrations.dungeonmind.record_commit import (
     DungeonMindRecordCommitAuthority,
     RecordLinkRefused,
@@ -133,20 +132,13 @@ def _link_admission(payload, review, context, bound, principal):
 
 
 def _writer(database, source, review, bound, principal, *, link_admission=None):
-    # Only authorize the exact contribution compiled from the reopened review.
-    plan = compile_prepared_change_to_dungeonmind(review)
-    expected = plan.prospective_contribution.model_dump_json()
-
     def authorize(connection, contribution):
         graph._require_gm(principal)
         graph._assert_binding(bound, principal)
-        return (
-            contribution.space_id == bound["native_world_id"]
-            and contribution.model_dump_json() == expected
-        )
+        return contribution.space_id == bound["native_world_id"]
 
     return DungeonMindRecordCommitAuthority(
-        database, source, authorize, link_admission=link_admission
+        database, source, authorize, link_admission=link_admission, expected_review=review,
     )
 
 

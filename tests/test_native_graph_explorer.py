@@ -422,8 +422,15 @@ def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(
     assert _read(x).json()["graph"]["nodes"] == []
 
     body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
+    from apps.live_control_server.services import native_graph_record_commit
+    from worldkeeper.integrations.dungeonmind import record_commit as keeper_commit
+
+    compile_plan = Mock(wraps=keeper_commit.compile_prepared_change_to_dungeonmind)
+    monkeypatch.setattr(keeper_commit, "compile_prepared_change_to_dungeonmind", compile_plan)
+    monkeypatch.setattr(native_graph_record_commit, "compile_prepared_change_to_dungeonmind", compile_plan, raising=False)
     confirmed = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
     assert confirmed.status_code == 200, confirmed.text
+    compile_plan.assert_called_once()
     first = confirmed.json()
     assert first["status"] == "committed"
     created_id = first["created_node_id"]
