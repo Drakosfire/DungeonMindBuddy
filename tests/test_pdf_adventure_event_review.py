@@ -374,16 +374,17 @@ def test_pdf_event_preserves_review_and_reopens_citation(
                 assert repo.get_head(space).head_revision_id == saved_head
         if not reserved:
             from dungeonmind.domain.errors import PersistenceUnavailableError
+            from dungeonmind.infrastructure.postgres import record_add
             with monkeypatch.context() as failure:
-                read = RecordAddCommand.read
+                read = record_add.read_record_append
 
-                def lost(*args):
-                    value = read(*args)
+                def lost(database, **kwargs):
+                    value = read(database, **kwargs)
                     if value is not None:
                         raise PersistenceUnavailableError("reply lost")
                     return value
 
-                failure.setattr(RecordAddCommand, "read", lost)
+                failure.setattr(record_add, "read_record_append", lost)
                 interrupted = client.post(events + "/confirm", json=packet, headers=auth)
                 assert interrupted.status_code == 503, interrupted.text
                 saved_head = repo.get_head(space).head_revision_id
