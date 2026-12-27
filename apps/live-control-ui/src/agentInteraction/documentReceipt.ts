@@ -1,6 +1,10 @@
 // Never pass content into the editor. A matching receipt only requests a
 // guarded snapshot read from the mounted Build owner.
 type Notice = {world:string; documentId:string; turn:string; undone:boolean; runRevision?:number};
+function revisionHint({undone,runRevision}:Pick<Notice,"undone"|"runRevision">) {
+  return !undone && typeof runRevision==="number" && Number.isSafeInteger(runRevision) && runRevision>0
+    ? {runRevision} : {};
+}
 const notices = new EventTarget();
 
 function channelName(world:string, documentId:string) {
@@ -13,7 +17,7 @@ export function observeDocumentReceipt(detail:Notice) {
   // when the sender has no mounted Build viewer of its own.
   try {
     const channel = new BroadcastChannel(channelName(detail.world,detail.documentId));
-    try { channel.postMessage({turn:detail.turn, undone:detail.undone}); }
+    try { channel.postMessage({turn:detail.turn, undone:detail.undone,...revisionHint(detail)}); }
     finally { channel.close(); }
   } catch { /* Local delivery still works without cross-tab support. */ }
 }
@@ -26,7 +30,8 @@ export function watchDocumentReceipts(world:string, documentId:string, refresh:(
     const previous = seen.get(receipt.turn);
     if (previous === true || previous === receipt.undone) return;
     seen.set(receipt.turn,receipt.undone);
-    if (!receipt.undone && receipt.runRevision !== undefined) refresh(world,documentId,receipt.runRevision);
+    const {runRevision}=revisionHint(receipt);
+    if (runRevision !== undefined) refresh(world,documentId,runRevision);
     else refresh(world,documentId);
   }
   let peer: BroadcastChannel | undefined;
@@ -34,7 +39,7 @@ export function watchDocumentReceipts(world:string, documentId:string, refresh:(
     peer = new BroadcastChannel(channelName(world,documentId));
     peer.onmessage = ({data}) => {
       if (typeof data?.turn !== "string" || !data.turn || typeof data.undone !== "boolean") return;
-      changed(new CustomEvent("change",{detail:{world,documentId,turn:data.turn,undone:data.undone}}));
+      changed(new CustomEvent("change",{detail:{world,documentId,turn:data.turn,undone:data.undone,...revisionHint(data)}}));
     };
   } catch { /* The next open reads durable state. */ }
   notices.addEventListener("change",changed);
