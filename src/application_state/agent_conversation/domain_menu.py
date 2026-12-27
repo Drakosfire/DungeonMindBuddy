@@ -4,10 +4,10 @@ _READ = frozenset("""
     read_current_draft read_draft_and_source inspect_relationship
 """.split())
 _EXTRA = {
-    "remember": "",
+    "remember": "loose_end_opportunities",
     "understand": "how_to_connect",
-    "imagine": "editable_chat_drafts",
-    "decide": "how_to_connect preview_document",
+    "imagine": "editable_chat_drafts loose_end_opportunities",
+    "decide": "how_to_connect preview_document loose_end_opportunities",
     "make": """editable_chat_drafts write_document graph_add graph_create_and_connect
                prepare_combat preview_prepare_combat""",
     "change": """editable_chat_drafts play_edit edit_document undo_document preview_document

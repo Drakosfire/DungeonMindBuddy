@@ -1,3 +1,4 @@
+import { SceneLooseEndPins } from "../../adventure/looseEnds/SceneLooseEndPins";
 import { AdventureTransport, useWorkspacePrimaryNavigation } from "../../chrome/WorkspacePrimaryNavigation";
 import { SurfaceNavbarIconButton } from "../../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { RailResizeHandle } from "../../shared/RailResizeHandle";
@@ -17,7 +18,7 @@ import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour'
 import { SurfaceCardLayout } from "../../shared/SurfaceCardLayout";
 import { ContentsToggle } from "../../shared/Contents";
 import { CardSceneNavigation } from "../../shared/CardSceneNavigation";
-import { useCallback, useEffect, useId, useImperativeHandle, useMemo, type Ref, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, type Ref, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import {
   LiveApiError,
@@ -235,13 +236,14 @@ type PlaySceneContext = {
 
 type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
   contextRailId: string;
+  privateCues?: ReactNode;
   partyContext?: PlaySceneContext;
   planReferences?: WorldContextReference[];
   sceneContextTarget?: (target: HTMLDivElement | null) => void;
   planContextTarget?: (target: HTMLDivElement | null) => void;
 };
 
-function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
+function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, planContextTarget, sceneContextTarget, privateCues, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const content = props.scene.bodyContent;
   const prose = useMemo(() => sceneProse(props.scene), [props.scene]);
@@ -271,6 +273,7 @@ function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, 
           className="world-context-panel__controls-slot" />}>
         {partyContext && <PartyLocations {...partyContext} references={roster} startingReferences={references} onOpen={activateNode} />}
       </WorldContextPanel> : null}
+      {privateCues}
       {!hasPlanContext && !hasSceneContext && (
         <aside className="world-context-panel play-context-empty" aria-label="Scene context">
           <h3>Scene context</h3>
@@ -281,13 +284,13 @@ function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, 
   </div>;
 }
 
-function PlaySceneCard({ contextRailId, partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
+function PlaySceneCard({ contextRailId, partyContext, planReferences, planContextTarget, sceneContextTarget, privateCues, ...props }: ContextSceneCardProps) {
   const { worldId, documentId, sceneId } = props.identity;
   if (!worldId) return <SceneCard {...props} />;
   return <WorldPlanGraphReferenceActivationProvider
     worldId={worldId} ownerKey={JSON.stringify([documentId, sceneId, props.rollRunId])} editor={null} enabled
   >
-    <WorldReferenceSceneCard {...props} contextRailId={contextRailId} partyContext={partyContext} planReferences={planReferences} planContextTarget={planContextTarget} sceneContextTarget={sceneContextTarget} />
+    <WorldReferenceSceneCard {...props} contextRailId={contextRailId} partyContext={partyContext} planReferences={planReferences} planContextTarget={planContextTarget} sceneContextTarget={sceneContextTarget} privateCues={privateCues} />
   </WorldPlanGraphReferenceActivationProvider>;
 }
 
@@ -1245,6 +1248,9 @@ export function PlayCurrentMomentCockpit({
                 planReferences={planReferences}
                 planContextTarget={onPlanContextTarget}
                 sceneContextTarget={onSceneContextTarget}
+                privateCues={worldOwnedRun && <SceneLooseEndPins worldId={run.world_id} surface="run"
+                  workId={run.run_id} sceneId={currentScene.id}
+                  sourceRevision={deck.effectiveContent?.edition_revision_id ?? run.playable_work_revision_id} />}
                 identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
                 bodyTarget={onSceneBodyTarget}
@@ -1334,6 +1340,9 @@ export function PlayCurrentMomentCockpit({
                 planReferences={planReferences}
                 planContextTarget={onPlanContextTarget}
                 sceneContextTarget={onSceneContextTarget}
+                privateCues={worldOwnedRun && <SceneLooseEndPins worldId={run.world_id} surface="run"
+                  workId={run.run_id} sceneId={inspectedScene.id}
+                  sourceRevision={deck.effectiveContent?.edition_revision_id ?? run.playable_work_revision_id} />}
                 identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
                 bodyTarget={onSceneBodyTarget}

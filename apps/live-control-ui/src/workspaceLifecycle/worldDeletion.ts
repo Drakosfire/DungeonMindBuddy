@@ -9,7 +9,7 @@ export const retainedLabels = {
 export const impactLabels = {
   ...retainedLabels, pages: "Pages", adventures: "Adventures", runbooks: "Runbooks",
   saved_versions: "Saved versions", sessions: "Sessions", encounters: "Encounters",
-  conversations: "Conversations", turns: "Turns", images: "Images", source_artifacts: "Source artifacts",
+  loose_ends: "Loose ends", historical_scans: "Historical scans", conversations: "Conversations", turns: "Turns", images: "Images", source_artifacts: "Source artifacts",
   saved_statblocks: "Saved statblocks", statblock_files: "Statblock files",
 };
 

@@ -28,6 +28,24 @@ class VerifiedChange(Closed):
         return self
 
 
+class SavedLooseEnd(Closed):
+    turn_id: UUID
+    effect_id: UUID
+    action: Literal["pin", "track"]
+    title: str
+    playable_id: UUID | None
+    scene_id: MarkerScene | None
+    change: VerifiedChange
+
+    @model_validator(mode="after")
+    def require_target(self):
+        if (self.effect_id != self.turn_id or not self.title.strip()
+                or (self.action == "pin") != (self.playable_id is not None and self.scene_id is not None)
+                or (self.playable_id is None) != (self.scene_id is None)):
+            raise ValueError("The Loose Ends effect must match its turn and selected target")
+        return self
+
+
 class DocumentReversal(Closed):
     turn_id: UUID
     original: UUID
