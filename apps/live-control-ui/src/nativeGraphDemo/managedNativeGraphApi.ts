@@ -1,4 +1,4 @@
-import { advanceDisplay, openDisplay } from "./managedGraphDisplay";
+import { advanceDisplay, openDisplay } from "./graphDisplay";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
 import { sameInspectionPin, type InspectionPin, type NativeGraphChronology, type NativeGraphEntity } from "../api/nativeGraphInspection";

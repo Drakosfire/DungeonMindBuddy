@@ -214,12 +214,19 @@ ConnectNames = tuple[str | None, str | None]
 
 @dataclass(frozen=True, slots=True)
 class _GraphCapacity:
-    nodes: int
+    node_order: tuple[tuple[str, str], ...]
     edges: int
+    assertions: int
+    evidence: int
+    payload_bytes: int
+
+    @property
+    def nodes(self) -> int:
+        return len(self.node_order)
 
 
 class GraphCapacityCache:
-    """Keep scalar capacity results from fully verified guest Graph displays."""
+    """Keep capacity and node sort keys from verified guest Graph displays."""
 
     def __init__(self) -> None:
         self._entries: OrderedDict[_GraphCapacityKey, _GraphCapacity] = OrderedDict()
@@ -1908,7 +1915,7 @@ class NativeGraphDemoService:
                     if isinstance(term, str):
                         kinds_by_id[entity_id] = object_kinds.get(term, term)
 
-            nodes: list[dict[str, str]] = []
+            ordered_nodes: list[tuple[tuple[str, str], dict[str, str]]] = []
             node_ids: set[str] = set()
             for entity in entities:
                 if not isinstance(entity, dict):
@@ -1933,7 +1940,8 @@ class NativeGraphDemoService:
                         503,
                     )
                 node_ids.add(entity_id)
-                nodes.append({"id": entity_id, "name": name, "kind": kind})
+                node = {"id": entity_id, "name": name, "kind": kind}
+                ordered_nodes.append(((name.casefold(), entity_id), node))
             edges: list[dict[str, str]] = []
             for assertion, value in relationships:
                 source_id = assertion.get("subject_entity_id")
@@ -1963,13 +1971,13 @@ class NativeGraphDemoService:
                     "The native graph exceeds the demo relationship cap.",
                     503,
                 )
-            nodes.sort(key=lambda item: (item["name"].casefold(), item["id"]))
+            ordered_nodes.sort(key=lambda item: item[0])
             edges.sort(key=lambda item: item["id"])
             graph = {
                 "world_id": self._space_id,
                 "revision_id": head.head_revision_id,
                 "graph_sha256": digest,
-                "nodes": nodes,
+                "nodes": [node for _, node in ordered_nodes],
                 "edges": edges,
                 "storage": self._storage_label,
                 "capabilities": {
@@ -1985,7 +1993,9 @@ class NativeGraphDemoService:
             }
             if self._capacity_cache is not None and isinstance(revision, RecordRevision):
                 self._capacity_cache.remember(
-                    self._capacity_key(revision.revision_id), _GraphCapacity(len(nodes), len(edges)),
+                    self._capacity_key(revision.revision_id),
+                    _GraphCapacity(tuple(key for key, _ in ordered_nodes), len(edges),
+                                   len(assertions), len(evidence), payload_size),
                 )
             return graph, payload
         except DemoError:

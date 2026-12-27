@@ -139,6 +139,7 @@ export type VerifiedGraphChange = {
   readonly operation_id: string;
   /** Guest receipt scope, checked against the Graph owned by the current view. */
   readonly world_id?: string;
+  readonly guest_display_patch?: unknown;
   /** Null confirms the save without permitting display of its results. */
   readonly change: null | ({
     readonly expected_revision_id: string;
@@ -378,7 +379,8 @@ export function createNativeGraphDemoApi(options: {
       const receipt = parseVerifiedGraphChange(value, operation);
       if (!nonEmptyString(value.world_id) || !receipt?.change
         || receipt.change.verified_revision_id !== receipt.change.committed_revision_id) throw invalidResponse();
-      return { ...receipt, world_id: value.world_id };
+      return value.display_patch === undefined ? { ...receipt, world_id: value.world_id }
+        : { ...receipt, world_id: value.world_id, guest_display_patch: value.display_patch };
     }
     return parse(value, operation.operation_id);
   }
