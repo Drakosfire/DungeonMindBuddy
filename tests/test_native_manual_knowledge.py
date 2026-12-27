@@ -121,6 +121,9 @@ def manual_case(application_state_dsn, monkeypatch, tmp_path, request):
     )
     saved = get_committed_page_snapshot(tmp_path, record.document_id)
     text = saved.markdown
+    from tests.historical_saved_page import install_historical_page_writer
+
+    install_historical_page_writer(monkeypatch)
     monkeypatch.setattr(admission, "_repository", lambda: repo)
     if mode == "admission-support":
         # Compatibility fixture: a valid public admission with SUPPORT, not a

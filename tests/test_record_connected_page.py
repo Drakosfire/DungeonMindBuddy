@@ -148,6 +148,9 @@ def prepare_archived_page(c, monkeypatch, *, committed):
         return graph._review(principal, c.bound, intent, state, graph.transport.encode_prepared(prepared), now)
 
     with monkeypatch.context() as archived:
+        from tests.historical_saved_page import install_historical_page_writer
+
+        install_historical_page_writer(archived)
         archived.setattr(graph, "validate_identities", lambda *_: c.bound)
         archived.setattr(graph, "prepare", seed)
         return prepare(c)
