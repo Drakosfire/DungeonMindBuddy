@@ -312,6 +312,8 @@ class PlanJevDispatch:
                         fields["inventory_menu"] = "v1"
                     if fields.get("authoring_intent") == "request_v2":
                         fields["draft_action_wording"] = "v1"
+                    if "edit_document" in fields["capabilities"]:
+                        fields["combat_note_wording"] = "v1"
                     origin = getattr(adapter.request, "origin_work", None)
                     if "edit_document" in fields["capabilities"] and (
                             getattr(origin, "play_field", None) or

@@ -1645,6 +1645,14 @@ def test_domain_history_only_permits_a_linked_action_after_an_acknowledged_vote(
             check_domain_history([auth, sent, received, action.model_copy(update={"domain_step": link})], "world")
 
 
+class CombatArgumentOwnership(unittest.TestCase):
+    def test_combat_note_destination_has_typed_coordinates(self):
+        from apps.live_control_server.services.conversation_combat_edit import Destination
+        self.assertEqual(set(Destination.model_fields), {"destination", "encounter", "participant"})
+        with self.assertRaises(ValueError):
+            Destination(destination="combat_note", encounter="Watch", participant="Guard", hp=8)
+
+
 @pytest.mark.parametrize("follow", [False, True])
 def test_document_preview_is_a_versioned_read_without_effect(follow):
     from application_state.agent_conversation import jev_retrieval_contract as c
@@ -1957,7 +1965,7 @@ def test_draft_action_wording_changes_only_the_change_contrast(domain, inventory
         type(current).model_validate_json(current.model_copy(update={"capabilities": ("write_document",)}).model_dump_json())
 
 
-@pytest.mark.parametrize("domain", ["change", "make", "run"])
+@pytest.mark.parametrize("domain", ["remember", "understand", "imagine", "decide", "make", "change", "run"])
 def test_play_field_criteria_preserve_domain_and_archived_action(domain):
     from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
     from application_state.agent_conversation.help_domain import prepare_domain_v1
@@ -1980,6 +1988,25 @@ def test_play_field_criteria_preserve_domain_and_archived_action(domain):
         action = restored.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
         return prepare_action_v1(action, link)
     old, new = replay(base), replay(current)
+    for archived in (base, current):
+        assert "combat_note_wording" not in archived.model_dump()
+        updated = archived.model_copy(update={"combat_note_wording": "v1"})
+        assert updated.digest != archived.digest
+        left, right = replay(archived), replay(updated)
+        assert left.state == right.state and left.questions[1:] == right.questions[1:]
+        before_work, after_work = left.questions[0], right.questions[0]
+        assert before_work.options == after_work.options
+        if domain == "change":
+            descriptions = before_work.option_descriptions
+            revised = after_work.option_descriptions
+            assert {key for key in descriptions if descriptions[key] != revised[key]} == {"edit_document"}
+            assert "prepared encounter" not in descriptions["edit_document"]
+            assert revised["edit_document"].startswith(descriptions["edit_document"])
+            assert "named prepared encounter" in revised["edit_document"]
+        else:
+            assert before_work == after_work
+        with pytest.raises(ValueError, match="Participant note wording"):
+            type(updated).model_validate_json(updated.model_copy(update={"capabilities": ("write_document",)}).model_dump_json())
     assert old.state == new.state and old.questions[1:] == new.questions[1:]
     before, after = old.questions[0], new.questions[0]
     assert before.options == after.options

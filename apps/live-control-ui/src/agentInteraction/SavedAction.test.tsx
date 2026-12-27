@@ -171,3 +171,45 @@ it("drops the first field snapshot on Undo of the second edit and reopens restor
   fireEvent.click(screen.getByRole("button",{name:"Show change"}));
   expect(await screen.findByText("Original")).toBeVisible();
 });
+
+import * as combatApi from "../combat/combatApi";
+import type {SavedCombatEdit} from "../api/types";
+const note:SavedCombatEdit={kind:"combat_note",turn_id:"turn",encounter_id:"encounter",
+  participant_id:"east",field:"notes",revision:2,change};
+
+it.each(["match","missing","duplicate","stale","foreign","empty","literal"])("reads the exact Combat note on demand (%s)",async mode=>{
+  const row={id:"east",name:"Guard",notes:mode==="empty"?"":mode==="literal"?"Empty":"Check the seal"};
+  const record={encounter_id:"encounter",world_id:mode==="foreign"?"other":"world",revision:mode==="stale"?1:3,
+    draft:{title:"West gate",entities:[{id:"west",name:"Guard",notes:"Sibling"},
+      ...(mode==="missing"?[]:mode==="duplicate"?[row,row]:[row])]}};
+  const read=vi.spyOn(combatApi,"getAnyWorldCombatEncounter")
+    .mockResolvedValue(record as unknown as Awaited<ReturnType<typeof combatApi.getAnyWorldCombatEncounter>>);
+  render(<SavedAction world="world" conversation="chat" turn="turn" documentLink={note} summary={null}/>);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Show change"}));
+  if(mode==="empty"){
+    expect(await screen.findByText("No saved text.")).toBeVisible();
+  }else if(mode==="literal"){
+    expect(await screen.findByText("Empty")).toBeVisible();
+    expect(screen.queryByText("No saved text.")).toBeNull();
+  }else if(mode==="match"){
+    expect(await screen.findByText("Check the seal")).toBeVisible();
+    expect(screen.getByText("West gate · Guard")).toBeVisible();
+    expect(screen.getByText(/latest saved text at revision 3/)).toBeVisible();
+  }else{
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+    expect(screen.queryByText("Check the seal")).toBeNull();
+  }
+  expect(read).toHaveBeenCalledWith("world","encounter");
+  expect(screen.queryByText("Sibling")).toBeNull();
+});
+
+it.each([true,false])("recovers Undo only for the same Combat participant (%s)",async same=>{
+  vi.spyOn(api,"undoSavedAction").mockRejectedValue(new Error("lost"));
+  vi.spyOn(api,"readActiveConversationMessages").mockResolvedValue({world_id:"world",conversation_id:"chat",
+    messages:[{turn_id:"turn",status:"completed",saved_document:{...note,participant_id:same?"east":"west",
+      change:{...change,undo:{operation_id:"inverse",receipt:"42"}}}}]} as api.ActiveConversationMessages);
+  render(<SavedAction world="world" conversation="chat" turn="turn" summary={null} documentLink={note}/>);
+  fireEvent.click(screen.getByRole("button",{name:"Undo"}));
+  expect(await screen.findByText(same?"Undone":"Check Undo")).toBeVisible();
+});

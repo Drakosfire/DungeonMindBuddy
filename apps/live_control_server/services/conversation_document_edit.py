@@ -432,7 +432,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     observed = decision.question_turn if decision is not None else adapter.request._admission.observed_reply_id
     actor = actor_key(adapter.native_principal.subject)
 
-    if decision is None and ((observed and context["completed_exchanges"]) or (origin and origin.work.kind == "run")):
+    if decision is None:
         from .conversation_draft_edit import prepare
         draft = await prepare(adapter, turn, actor, observed, context, action, selected)
         if draft is not None:

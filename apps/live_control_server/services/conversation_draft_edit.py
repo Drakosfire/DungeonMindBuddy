@@ -49,11 +49,14 @@ def offers(conn, turn, observed, exchanges):
 
 async def prepare(adapter, turn, actor, observed, context, action, selected):
     from . import conversation_document_edit as editor, conversation_play_edit as play
+    from . import conversation_combat_edit as combat
     owner._authorize(adapter, turn.world_id)
     with checked_unit_of_work() as conn:
+        inventory, previous, roster = combat.options(
+            conn, turn, actor, observed, context["completed_exchanges"], adapter.request.surface)
         available = offers(conn, turn, observed, context["completed_exchanges"]) if observed else None
         fields = play.offers(conn, adapter.request, turn, actor, observed, context["completed_exchanges"])
-    if not available and not fields:
+    if not available and not fields and not roster:
         return None
     admitted, menu, choices = available or ((), {}, {})
     keys = ["document", "unclear", *choices, *fields]
@@ -64,7 +67,24 @@ async def prepare(adapter, turn, actor, observed, context, action, selected):
         options["play_fields"] = fields
     writer = adapter.budget["providerRoles"]["writer"]
 
+    properties = dict(destination=dict(type="string", enum=keys))
+    if roster:
+        keys.append("combat_note")
+        if previous:
+            keys.append("previous_combat")
+        options["combat_notes"] = {"previous_edit": previous}
+        properties.update(encounter=dict(type=["string", "null"]), participant=dict(type=["string", "null"]))
+
     def choose(raw):
+        if roster:
+            target = combat.Destination.model_validate(raw)
+            if target.destination not in keys:
+                raise ValueError("Unknown edit destination")
+            if target.destination == "combat_note":
+                return target, {}
+            if target.encounter is not None or target.participant is not None:
+                return "unclear", {}
+            return (target if target.destination == "previous_combat" else target.destination), {}
         if set(raw) != {"destination"} or raw["destination"] not in keys:
             raise ValueError("Unknown edit destination")
         return raw["destination"], {}
@@ -79,10 +99,14 @@ async def prepare(adapter, turn, actor, observed, context, action, selected):
         (" Choose a play_fields key only for the corresponding saved session field. "
          "Use previous_play for a correction of the last session edit even after navigation. "
          "Use current_play only for this session's offered field. Use unclear for an unavailable field, "
-         "a different session or scene, or an inspected card rather than the current scene." if fields else ""),
+         "a different session or scene, or an inspected card rather than the current scene." if fields else "") + (combat.INSTRUCTIONS if roster else ""),
         document_writer=writer, name="edit_document", effort="low", validate=choose,
-        schema=dict(type="object", properties=dict(destination=dict(type="string", enum=keys)),
-                    required=["destination"], additionalProperties=False))
+        schema=dict(type="object", properties=properties,
+                    required=list(properties), additionalProperties=False))
+    if isinstance(handle, combat.Destination):
+        return await combat.prepare(adapter, turn, actor, observed, context, action, selected, inventory, handle)
+    if handle == "unclear" and roster:
+        return "Which saved item should I edit? For participant notes, include the encounter and participant names.", None
     if handle == "document":
         return None
     if handle in fields:

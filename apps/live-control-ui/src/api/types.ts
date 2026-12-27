@@ -1781,7 +1781,17 @@ export interface SavedPlayEdit {
   change:VerifiedChange;
 }
 
-export type SavedDocumentLink = SavedPlayEdit | SavedDraftEdit | SavedPageLink;
+export interface SavedCombatEdit {
+  kind:"combat_note";
+  turn_id:string;
+  encounter_id:string;
+  participant_id:string;
+  field:"notes";
+  revision:number;
+  change:SavedPlayEdit["change"];
+}
+
+export type SavedDocumentLink = SavedCombatEdit | SavedPlayEdit | SavedDraftEdit | SavedPageLink;
 
 export interface SavedPageLink {
   plan_scene_id?: string;
