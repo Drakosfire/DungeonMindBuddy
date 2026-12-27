@@ -20,7 +20,6 @@ from apps.live_control_server.routes import agent, native_graph_inspection, pdf_
 from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
 from apps.live_control_server.services.world_container_registry import create_world_container
 from apps.live_control_server.models.native_graph_inspection import InspectionPin
-from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_source_statements import (
     NOW,
     dungeonbuddy_dnd5e_custom_predicate_profile,
@@ -62,9 +61,17 @@ def _legacy_event_review(world_id, space, repo, draft):
     return {"draft": event.model_dump(mode="json"), "prepared": encoded, "token": token}, runtime, change
 
 
+@pytest.fixture
+def pdf_core_dsn(monkeypatch, lane):
+    from tests.test_native_recap_source_admission import CORE_RECOVERY_REVISION, native_core_database
+
+    revision = "head" if lane == "direct-records" else CORE_RECOVERY_REVISION
+    yield from native_core_database(monkeypatch, revision)
+
+
 @pytest.mark.parametrize("lane", ["snapshot", "reserved", "records", "audience-records", "reserved-records", "direct-records"])
 def test_pdf_event_preserves_review_and_reopens_citation(
-    native_core_dsn, application_state_dsn, tmp_path, monkeypatch, lane,
+    pdf_core_dsn, application_state_dsn, tmp_path, monkeypatch, lane,
 ):
     from dungeonmind.application.vnext.materialization import NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA
 
@@ -74,7 +81,7 @@ def test_pdf_event_preserves_review_and_reopens_citation(
         monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     token = token_urlsafe(32)
     for key, value in {
-        WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: native_core_dsn,
+        WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV: pdf_core_dsn,
         "DMB_MANAGED_WORLD_DATA_ROOT": str(tmp_path),
         "DMB_DEPLOYMENT_ENVIRONMENT": "local",
         "DMB_AUTH_MODE": "local_operator",

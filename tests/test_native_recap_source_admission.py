@@ -39,10 +39,30 @@ from apps.live_control_server.integrations.dungeonmind.native_recap_source_admis
 
 TOKEN = "synthetic-operator-credential-for-recap-boundary-tests"
 NOW = datetime(2026, 10, 30, tzinfo=UTC)
+CORE_RECOVERY_REVISION = "0053_direct_record_retirement"
 
 
-@pytest.fixture
-def native_core_dsn(monkeypatch):
+def core_fixture_target(migrations, revision):
+    if revision == CORE_RECOVERY_REVISION and not (
+        migrations / "versions" / f"{CORE_RECOVERY_REVISION}.py"
+    ).is_file():
+        return "head"
+    return revision
+
+
+def upgrade_core_fixture(revision):
+    import dungeonmind
+
+    core_root = Path(
+        os.environ.get("DMB_NATIVE_RECAP_TEST_CORE_ROOT", Path(dungeonmind.__file__).resolve().parent.parent)
+    )
+    migrations = core_root / "migrations"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(migrations))
+    command.upgrade(cfg, core_fixture_target(migrations, revision))
+
+
+def native_core_database(monkeypatch, revision):
     import psycopg
     from psycopg import sql
 
@@ -62,16 +82,8 @@ def native_core_dsn(monkeypatch):
                      password=params.get("password"), host=params["host"],
                      port=int(params.get("port", "5432")), database=name).render_as_string(hide_password=False)
     try:
-        import dungeonmind
-
         monkeypatch.setenv("DUNGEONMIND_DATABASE_URL", dsn)
-        cfg = Config()
-        cfg.set_main_option(
-            "script_location",
-            str(Path(os.environ.get("DMB_NATIVE_RECAP_TEST_CORE_ROOT",
-                                    str(Path(dungeonmind.__file__).resolve().parent.parent))) / "migrations"),
-        )
-        command.upgrade(cfg, "head")
+        upgrade_core_fixture(revision)
         yield dsn
     finally:
         with psycopg.connect(admin, autocommit=True) as conn:
@@ -81,6 +93,16 @@ def native_core_dsn(monkeypatch):
             )
             conn.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
         print("NATIVE_FIXTURE_DROPPED", name)
+
+
+@pytest.fixture
+def native_core_dsn(monkeypatch):
+    yield from native_core_database(monkeypatch, CORE_RECOVERY_REVISION)
+
+
+@pytest.fixture
+def record_core_dsn(monkeypatch):
+    yield from native_core_database(monkeypatch, "head")
 
 
 @pytest.fixture

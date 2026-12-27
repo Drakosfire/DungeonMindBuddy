@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
-from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
+from tests.test_native_recap_source_admission import record_core_dsn as record_core_dsn
 from tests.test_native_manual_knowledge import manual_case as manual_case
 import pytest
 from pypdf import PdfWriter
@@ -778,14 +778,16 @@ def test_graph_open_refuses_world_removal_before_native_access(hosted, monkeypat
 
 
 @pytest.fixture
-def record_graph_repo(native_core_dsn):
+def record_graph_repo(record_core_dsn):
     from dungeonmind.infrastructure.postgres import PostgresNativeSourceEvidenceRepository
     from dungeonmind.infrastructure.postgres.database import PostgresDatabase
 
-    return PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+    return PostgresNativeSourceEvidenceRepository(PostgresDatabase(record_core_dsn))
 
 
-def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, application_state_dsn, record_graph_repo, native_core_dsn):
+def test_owner_can_open_reserved_empty_graph_and_retry(
+    hosted, monkeypatch, application_state_dsn, record_graph_repo, record_core_dsn,
+):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
 
@@ -796,7 +798,7 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, appl
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = record_graph_repo
     monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
-    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", native_core_dsn)
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", record_core_dsn)
     monkeypatch.setattr(explorer_service.native, "read_repository", _REAL_NATIVE_READ_REPOSITORY)
 
     def check_exclusion():
