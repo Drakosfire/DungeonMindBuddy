@@ -921,8 +921,7 @@ class PlanJevDispatch:
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
                     if selected_fields["world_action"] in ("find", "list"):
-                        from .world_inventory import snapshot
-                        selected_fields["inventory"] = snapshot(self.adapter)
+                        selected_fields["inventory"] = "local_v1"
                     event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
                 event_type, kind = t.PlanJevRetrievalSelectionV1, 'plan_jev_retrieval_selected_v1'
