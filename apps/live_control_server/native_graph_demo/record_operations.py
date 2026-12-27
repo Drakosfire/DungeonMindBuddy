@@ -289,6 +289,7 @@ def _saved_result(result):
 
 def read_or_confirm(
     service: NativeGraphDemoService, record: dict[str, Any], *, confirm: bool = False,
+    record_receipt_only: bool = False,
 ) -> dict[str, Any]:
     operation_id = record["operation_id"]
     db = database_for(service)
@@ -318,8 +319,25 @@ def read_or_confirm(
             service._store.mark_operation_committed(
                 operation_id, committed_json=canonical_json(saved), updated_at=_iso_now(),
             )
-        response = {"operation_id": operation_id, "status": "committed", "graph": service._read_graph()}
-        service._add_created_node_id(response, prepared, record["request"], saved)
+        request = record["request"]
+        response: dict[str, Any] = {"operation_id": operation_id, "status": "committed"}
+        if record_receipt_only:
+            change = {
+                "kind": request["kind"],
+                "expected_revision_id": request["expected_revision_id"],
+                "committed_revision_id": saved["child_revision_id"],
+                "verified_revision_id": saved["child_revision_id"],
+            }
+            if request["kind"] == "connect":
+                # The record commit verifier matches this one relationship to
+                # the prepared operation before returning its result.
+                (assertion,) = saved["assertions"]
+                change["assertion_id"] = assertion["id"]
+            service._add_created_node_id(change, prepared, request, saved)
+            response.update(schema="dmb_guest_graph_change_v1", world_id=service._space_id, change=change)
+        else:
+            response["graph"] = service._read_graph()
+            service._add_created_node_id(response, prepared, request, saved)
         return response
     except PreparedChangeStale:
         message = "The graph changed after review. Review the current graph and prepare a new operation."

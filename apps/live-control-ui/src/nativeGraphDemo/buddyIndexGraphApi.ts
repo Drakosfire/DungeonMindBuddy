@@ -123,5 +123,5 @@ export function createBuddyIndexGraphApi(options: { readonly fetcher?: FetchLike
     return body.sources;
   }
 
-  return Object.assign(createNativeGraphDemoApi({ transport }), { reset, readSources });
+  return Object.assign(createNativeGraphDemoApi({ transport, guestReceipts: true }), { reset, readSources });
 }
