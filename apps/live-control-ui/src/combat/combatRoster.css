@@ -573,3 +573,18 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 .companion-dialog form input[name=name] {flex:1;min-width:8rem}
 .companion-dialog form button {margin-inline-start:auto}
 .companion-dialog select {max-width:85%}
+
+.combat-roster-defense .derived-armor {
+  padding:.12rem .18rem; white-space:nowrap; font:inherit;
+  background:transparent; color:var(--ui-text-primary);
+  border:0; border-bottom:1px dotted currentColor; cursor:pointer;
+}
+.combat-roster-defense .armor-detail {
+  width:min(19rem,calc(100vw - 2rem)); text-align:left; white-space:normal;
+  padding:.85rem; color:var(--ui-text-primary); background:var(--ui-background-app);
+  border:1px solid var(--ui-border-subtle); border-radius:var(--ui-radius-md);
+}
+.armor-detail::backdrop { background:rgb(0 0 0 / 55%); }
+.armor-detail > button { float:right; }
+.armor-detail label,.armor-detail > div { display:block; margin-top:.5rem; }
+.combat-roster-table .armor-detail input:not([type=checkbox]) { width:5rem; }

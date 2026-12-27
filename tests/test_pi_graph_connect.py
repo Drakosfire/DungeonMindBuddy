@@ -15,6 +15,8 @@ from tests.test_plan_jev_dispatch import plan_adapter  # noqa: F401
 from tests.test_agent_build_governed_graph import build_case  # noqa: F401
 from tests.test_agent_turn_service import _pinned_plan_request
 from tests.test_native_graph_explorer import explorer, recap_lane, _seed_objects, _read  # noqa: F401
+from tests.test_native_graph_explorer import _converted_explorer_repo, _create_test_object
+from tests.test_native_graph_explorer import native_core_dsn as native_core_dsn
 
 SAVE = "Elira Vale is allied with the Northern Watch. Save that relationship."
 
@@ -154,9 +156,20 @@ def test_shared_opening_split_vote_never_creates_another_effect(share, expected)
     assert conversation_work("graph_connect", None) == "discuss"
 
 
-def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypatch):
+def _seed_record_pair(explorer, monkeypatch, native_core_dsn, *, person, location):
+    _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    return {
+        "alice": _create_test_object(explorer, person, "person"),
+        "tower": _create_test_object(explorer, location, "location"),
+    }
+
+
+def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypatch, native_core_dsn):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     prior = "Please give me a short overview of the political situation across all three coastal provinces."
     request = connect.ConnectRequest(SAVE, (
         dict(role="user", content=prior), dict(role="assistant", content="The provinces are at peace."),
@@ -169,9 +182,12 @@ def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypa
 
 
 @pytest.mark.parametrize("choice", ["graph_connect", "clarify"])
-def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
+def test_named_pi_connect_and_recover(explorer, monkeypatch, choice, native_core_dsn):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    ids = _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     before = _read(explorer).json()["graph"]
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
     wire, calls, renewed = Wire(choice), [], []
@@ -204,9 +220,14 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     assert _read(explorer).json()["graph"] == after
 
 
-def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, monkeypatch):
+def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(
+    explorer, monkeypatch, native_core_dsn,
+):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     events, confirmations, wire = [], [], Wire()
     def uncertain(identity, principal, *, receipt_only):
         assert receipt_only
@@ -227,10 +248,10 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
 
 
 @pytest.mark.parametrize("fact", ["b_patron_of", "inverted", "none", "missing"])
-def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
+def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact, native_core_dsn):
     """Exercise the effect boundary directly. Discovery is a separate browser gate."""
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Zara", location="Harbor")
+    ids = _seed_record_pair(explorer, monkeypatch, native_core_dsn, person="Zara", location="Harbor")
     message = "Add a connection between Harbor and Zara that Zara is Harbor’s patron."
     if fact == "missing":
         message = "Connect Zara to Missing Watch as harbor."
@@ -352,7 +373,10 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
 
 @pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "preview_apply", "preview_dismiss", "preview_changed", "preview_reverse", "preview_loss", "question_loss", "restart", "receipt", "lost_cancel", "click", "cross_click", "workspace_click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
-def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario, application_state_database, application_state_dsn):
+def test_question_and_objective_share_transaction(
+    explorer, world_chat, monkeypatch, scenario, application_state_database, application_state_dsn,
+    native_core_dsn,
+):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from hashlib import sha256
@@ -365,7 +389,12 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
 
     session = world_chat
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    if scenario in {"hint", "rebind_hint"}:
+        ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    else:
+        ids = _seed_record_pair(
+            explorer, monkeypatch, native_core_dsn, person="Elira Vale", location="Northern Watch",
+        )
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
     monkeypatch.setattr(graph, "_require_access", lambda actor, world: None)
     monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": session.world})
@@ -837,13 +866,9 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         monkeypatch.setattr(connect, "classify_continuation", lambda *a: pytest.fail("Reopened choice"))
     rejected = scenario in {"rejected_before", "rejected_during"}
     if hidden:
-        # Verify the true receipt, then withhold the assertion from the current projection.
-        original_edge = graph._existing_edge
+        from apps.live_control_server.services import native_graph_record_commit as record_commit
 
-        def visibility(*args, **kwargs):
-            return False if kwargs.get("assertion_id") else original_edge(*args, **kwargs)
-
-        monkeypatch.setattr(graph, "_existing_edge", visibility)
+        monkeypatch.setattr(record_commit, "read_admitted_link_strings", lambda *args, **kwargs: None)
         if scenario == "lost_hidden":
             from tests.test_saved_turn_recovery import _status
             confirm = graph.confirm
@@ -1036,7 +1061,9 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     (SAVE, "clarify", "clarify"),
     (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "clarify"),
 ])
-def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monkeypatch, message, choice, expected):
+def test_turn_service_records_pi_result_once(
+    surface, explorer, world_chat, monkeypatch, message, choice, expected, native_core_dsn,
+):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.routes import agent
@@ -1049,12 +1076,14 @@ def test_turn_service_records_pi_result_once(surface, explorer, world_chat, monk
         return dict(action="missing_relationship")
     monkeypatch.setattr(facts, "interpret", missing)
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Old Mill" if message == COMPOUND else "Northern Watch")
+    ids = _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Old Mill" if message == COMPOUND else "Northern Watch",
+    )
     if expected == "hidden":
-        from apps.live_control_server.services import conversation_graph_write as graph_write
-        original = graph_write.committed_reply
-        monkeypatch.setattr(graph_write, "committed_reply",
-                            lambda result, tool: original(dict(result, assertion_id=None), tool))
+        from apps.live_control_server.services import native_graph_record_commit as record_commit
+
+        monkeypatch.setattr(record_commit, "read_admitted_connected_strings", lambda *args, **kwargs: None)
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
 
     def access(actor, world):
@@ -1219,14 +1248,20 @@ def graph_attempts(chat, turn_id):
 
 
 @pytest.mark.parametrize("switched, invalid", [(False, None), (True, None), (False, "mixed"), (False, "forged"), (False, "withdrawn")])
-def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid, application_state_dsn):
+def test_unrelated_saved_prep_replay(
+    explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid, application_state_dsn,
+    native_core_dsn,
+):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from apps.live_control_server.services.agent_turn_service import execute_agent_turn
 
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    ids = _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
     from dataclasses import replace
     a = plan_adapter
@@ -1399,12 +1434,17 @@ def test_short_exact_name_competing_with_full_name_never_dispatches(explorer, mo
 
 
 @pytest.mark.parametrize("boundary", ["absent", "checkpoint", "uncertain", "committed"])
-def test_recover_connect_uses_only_the_frozen_operation(explorer, monkeypatch, boundary, application_state_dsn):
+def test_recover_connect_uses_only_the_frozen_operation(
+    explorer, monkeypatch, boundary, application_state_dsn, native_core_dsn,
+):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
 
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    ids = _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
     identity = chat._identity("managed", turn["turn_id"], step=connect.ConnectRequest.step)
     context = dict(trace=None, transport=Wire(), calls=[], renew=lambda: None)
@@ -1445,7 +1485,7 @@ def test_recover_connect_uses_only_the_frozen_operation(explorer, monkeypatch, b
         return
     if boundary == "uncertain":
         with monkeypatch.context() as patch:
-            patch.setattr(graph, "_publication_state", lambda *_: ("uncertain", None))
+            patch.setattr(graph, "operation", lambda *args, **kwargs: {"status": "unknown"})
             with pytest.raises(chat.GraphWriteUnverified):
                 chat.execute(recovery, **turn, **context)
     reply = chat.execute(recovery, **turn, **context)
@@ -1457,10 +1497,15 @@ def test_recover_connect_uses_only_the_frozen_operation(explorer, monkeypatch, b
 
 
 @pytest.mark.parametrize("operation", ["connect", "add", "atomic"])
-def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypatch, operation):
+def test_explicit_retry_resumes_only_the_admitted_preparation(
+    explorer, monkeypatch, operation, native_core_dsn,
+):
     from tests.test_native_graph_explorer import InMemoryExplorerStore
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     wire = Wire("add_person" if operation == "add" else "graph_connect")
     events = []
     context = dict(trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
@@ -1563,14 +1608,19 @@ def test_loaded_build_catalog_does_not_decide_world_access(mode):
 
 
 @pytest.mark.parametrize("loaded", [False, True, "new_after_question"])
-def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, build_case, monkeypatch, tmp_path, loaded):
+def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(
+    explorer, build_case, monkeypatch, tmp_path, loaded, native_core_dsn,
+):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from tests.test_agent_build_governed_graph import execute
 
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
     source, request, bootstrap = build_case
     monkeypatch.setattr(graph, "_require_access", lambda *_: None)
@@ -1636,9 +1686,12 @@ def test_no_partial_add(message):
     assert not isinstance(command(message), connect.AddRequest)
 
 
-def test_add_recovery_and_duplicate_name(explorer, monkeypatch):
+def test_add_recovery_and_duplicate_name(explorer, monkeypatch, native_core_dsn):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     request = command(ADD)
     wire = Wire("add_person")
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
@@ -1691,9 +1744,12 @@ def test_add_hints_are_scoped_to_matching_kinds(explorer):
     "Create a person named Corvin Vale and connect it to Elira Vale as sibling of.",
     'Create a person named "Corvin Vale" and connect from "Elira Vale" to it as sibling_of.',
 ])
-def test_atomic_direction_and_receipts(explorer, monkeypatch, message):
+def test_atomic_direction_and_receipts(explorer, monkeypatch, message, native_core_dsn):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    ids = _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Northern Watch",
+    )
     before = _read(explorer).json()["graph"]
     request = command(message)
     wire = Wire("graph_create_and_connect")
@@ -1793,9 +1849,14 @@ def test_previous_quoted_save_recovers_root_without_dispatch(monkeypatch):
 
 
 @pytest.mark.parametrize("interruption", ["none", "first", "second", "stale", "binding", "denied"])
-def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, interruption):
+def test_pi_graph_connect_composes_only_unfinished_work(
+    explorer, monkeypatch, interruption, native_core_dsn,
+):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    ids = _seed_record_pair(
+        explorer, monkeypatch, native_core_dsn,
+        person="Elira Vale", location="Old Mill",
+    )
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
     wire, events, confirms = Wire("graph_create_and_connect"), [], []
     context = dict(trace=None, calls=[], transport=wire, renew=lambda: None, observe=events.append)
@@ -1888,10 +1949,10 @@ def test_compound_contrasts_never_dispatch_a_partial_request(explorer, monkeypat
 
 @pytest.mark.parametrize("step", [1, 2])
 @pytest.mark.parametrize("phase", ["prepare", "confirm"])
-def test_compound_resume_before_publication(explorer, monkeypatch, phase, step):
+def test_compound_resume_before_publication(explorer, monkeypatch, phase, step, native_core_dsn):
     from tests.test_native_graph_explorer import InMemoryExplorerStore as Store
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    _seed_record_pair(explorer, monkeypatch, native_core_dsn, person="Elira Vale", location="Old Mill")
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
     root = chat._identity("managed", turn["turn_id"])
     key = root.operation_id if step == 1 else connect.dependent_id(root)
@@ -1923,7 +1984,7 @@ def test_compound_resume_before_publication(explorer, monkeypatch, phase, step):
         identity = root.model_copy(update=dict(operation_id=key))
         assert "recovery_action" not in graph.operation(identity, explorer.principal)
         with monkeypatch.context() as patch:
-            patch.setattr(graph, "_publication_state", lambda *_: ("uncertain", None))
+            patch.setattr(graph, "operation", lambda *args, **kwargs: {"status": "unknown"})
             state = graph.operation(identity, explorer.principal, resume=True)
             assert state["status"] == "unknown" and "recovery_action" not in state
     monkeypatch.setattr(graph, "action_candidates", lambda *_: pytest.fail("rebound endpoints"))
@@ -1935,9 +1996,9 @@ def test_compound_resume_before_publication(explorer, monkeypatch, phase, step):
     assert len(_read(explorer).json()["graph"]["edges"]) == 2
 
 
-def test_hidden_initial_commit_reports_unverified_second_link(explorer, monkeypatch):
+def test_hidden_initial_commit_reports_unverified_second_link(explorer, monkeypatch, native_core_dsn):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    _seed_record_pair(explorer, monkeypatch, native_core_dsn, person="Elira Vale", location="Old Mill")
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
     wire = Wire("graph_create_and_connect")
     context = dict(trace=None, calls=[], transport=wire, renew=lambda: None)

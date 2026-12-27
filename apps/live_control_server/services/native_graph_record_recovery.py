@@ -62,7 +62,7 @@ def _reservation(record, identity, principal, bound):
     graph._assert_binding(bound, principal)
     payload = record["request"]
     model = {
-        "create_object": graph.NativeGraphExplorerCreateRequest,
+        "create_object": graph.saved_create_model(payload),
         "connect": graph.NativeGraphExplorerConnectRequest,
         "create_and_connect": graph.NativeGraphExplorerCreateAndConnectRequest,
     }.get(payload["kind"])

@@ -232,6 +232,18 @@ server entry points, provider constructors, native generation calls, private
 exports and saved-context checks by owner. It detects moved, missing or extra
 sites and imported aliases. It cannot establish runtime control flow.
 
+The GM's **Analyze reviewed recaps** action in Adventure starts a saved
+Loose Ends job. Its [guarded inference operation](../../apps/live_control_server/services/loose_end_history_model.py)
+performs one structured read or synthesis step against the reviewed source
+scope. The job owns progress and historical findings. Pi owns conversational
+execution.
+
+When Pi selects Adventure opportunities in conversation, the registered
+[Loose Ends action](../../apps/live_control_server/services/conversation_loose_ends.py)
+uses the turn's approved writer and records both scoped calls on that
+attempt. The GM's next turn can select a typed offer. Its receipt and
+private effect commit together.
+
 The World conversation runtime job complements that inventory. It builds the
 ordinary worker and exercises the mounted host with synthetic providers and
 disposable App data. test_local_observer_parity compares the exact Jev and

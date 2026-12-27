@@ -280,6 +280,7 @@ class AgentTurnRequest(BaseModel):
     client_thread_id: str = Field(min_length=1, max_length=128)
     turn_id: str = Field(min_length=1, max_length=128)
     _admission: ConversationAdmission | None = PrivateAttr(default=None)
+    _loose_end_choices: bool = PrivateAttr(default=False)
     conversation_baseline: ConversationBaseline | None = Field(default=None, exclude=True)
     continuation: TurnContinuationReference | None = Field(default=None, exclude=True)
     surface: AgentTurnSurface

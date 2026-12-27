@@ -162,6 +162,7 @@ def configure_opening(trace, fields):
     fields["presentation"] = run.profile.opening
     if not run.profile.opening.optional_lookup:
         del fields["source_scope"]
+        fields.pop("inventory_menu", None)
 
 
 def stage_settings(trace):

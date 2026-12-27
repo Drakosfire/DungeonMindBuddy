@@ -1,5 +1,6 @@
 import { AppChrome } from "../chrome/AppChrome";
 import { deferredComponent } from "../ui/deferredComponent";
+import { LooseEndsLauncher } from "./looseEnds/LooseEndsLauncher";
 
 const PrepWorkspace = deferredComponent(
   () => import("../planSurface/PlanSurfacePage").then(module => ({ default: module.PlanWorkspace })),
@@ -22,6 +23,6 @@ export function AdventureWorkspace({ route, admitted }: { route: keyof typeof ad
     workspaceLayout={route === "plan" ? "bounded" : "content"}
   >
     {!admitted ? <main className="app-status" role="status">Verifying page selection…</main>
-      : <Mode />}
+      : <><Mode /><LooseEndsLauncher /></>}
   </AppChrome>;
 }

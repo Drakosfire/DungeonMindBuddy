@@ -66,4 +66,5 @@ jobs:
             tests/test_plan_jev_harness.py::test_world_discussion_with_failed_offer \
             tests/test_plan_jev_harness.py::test_world_draft_opening \
             tests/application_state/test_conversation_passage.py::test_direct_from_anywhere \
+            tests/application_state/test_conversation_loose_ends.py::test_buddy_suggests_then_applies_only_an_explicit_private_choice \
             tests/application_state/test_scene_roster_postgres.py::test_conversation_revocation_during_card_selection_returns_no_command

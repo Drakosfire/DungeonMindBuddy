@@ -2706,6 +2706,7 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
     if timing is not None:
         timing.mark("route_entry")
     streamed = request.headers.get("accept") == "text/event-stream"
+    body._loose_end_choices = request.headers.get("x-buddy-loose-ends") == "1"
     if streamed:
         with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
             # Release before handing off to the worker, which authorizes again.

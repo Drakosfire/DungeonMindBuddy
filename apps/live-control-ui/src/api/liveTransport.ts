@@ -238,9 +238,21 @@ function isGraphDepictionBody(body: ReturnType<typeof requestBodyRecord>) {
 
 const playersPath = /^\/api\/live\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/players(\/source|\/extract)?$/;
 
+const looseEndsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?$/;
+
+const looseEndScenePinsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/scene-pins\/(?:prep|run)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/scene%3A[a-z0-9][a-z0-9._-]{0,127}(?:\/(ideas)(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?)?$/;
+
+const looseEndOpportunitiesPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/opportunities$/;
+
+const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/history\/(catalog|review|latest|scans|scans\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/advance)$/;
+
+const looseEndRecapReviewPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/recaps\/(reviews|setting|reviews\/[1-9][0-9]*\/retry|reviews\/[1-9][0-9]*\/versions\/[1-9][0-9]*\/suggestions\/[1-9][0-9]*)$/;
+
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
-  if (playersPath.test(pathname)) return true;
+  if (playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)
+      || looseEndHistoryPath.test(path) || looseEndOpportunitiesPath.test(path)
+      || looseEndRecapReviewPath.test(path)) return true;
   if (mediaImportPath.test(path)) return body instanceof Blob;
   if (graphDepictionsPath.test(path)) return isGraphDepictionBody(requestBodyRecord(body));
   if (/^\/api\/live\/graph-authoring\/(?:native-manual|native-profile-transition)\/(?:context|prepare|confirm)$/.test(path)) {
@@ -400,11 +412,63 @@ function isHostedRecapAdmission(body: Record<string, unknown> | null): boolean {
       && (resume.command_sha256 === null || typeof resume.command_sha256 === "string"));
 }
 
+function isRecapReviewRequest(path: string, init?: RequestInit): boolean {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const recapReview = looseEndRecapReviewPath.exec(path);
+  if (!recapReview) return false;
+  const operation = recapReview[1];
+  const exact = (record: Record<string, unknown>, keys: string[]) =>
+    Object.keys(record).length === keys.length && keys.every(key => Object.hasOwn(record, key));
+  if (operation === "reviews") return method === "GET" && init?.body == null;
+  if (method !== "POST") return false;
+  const body = requestBodyRecord(init?.body);
+  if (operation === "setting") return !!body && exact(body, ["enabled"]) && typeof body.enabled === "boolean";
+  if (operation.endsWith("/retry")) return init?.body == null;
+  if (!body || typeof body.reason !== "string") return false;
+  if (body.action === "dismiss") return exact(body, ["action", "reason"]);
+  if (body.action === "link") return exact(body, ["action", "thread_id", "version", "reason"])
+    && typeof body.thread_id === "string" && typeof body.version === "number";
+  return body.action === "track" && exact(body, ["action", "title", "description", "actors", "scope_label", "reason"])
+    && [body.title, body.description, body.actors, body.scope_label].every(value => typeof value === "string");
+}
+
 function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const method = (init?.method ?? "GET").toUpperCase();
   const [base] = path.split("?", 1);
   if (base === "/api/live/workspace-documents/pages/cited-recap") {
     return method === "GET" && init?.body == null && /^\?world_id=[a-z0-9_-]+&source=srev%3A[a-f0-9]{64}&digest=[a-f0-9]{64}$/.test(path.slice(base.length));
+  }
+  if (looseEndRecapReviewPath.test(path)) return isRecapReviewRequest(path, init);
+  const looseEndHistory = looseEndHistoryPath.exec(path);
+  if (looseEndHistory) {
+    const operation = looseEndHistory[1];
+    if (operation === "catalog" || operation === "latest") return method === "GET" && init?.body == null;
+    if (operation.endsWith("/advance")) return method === "POST" && init?.body == null;
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && (operation === "review" ? Array.isArray(body?.campaigns)
+      : typeof body?.review_digest === "string" && typeof body.scan_id === "string");
+  }
+  if (looseEndOpportunitiesPath.test(path)) {
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && typeof body?.focus === "string"
+      && (body.scene === null || isRecord(body.scene));
+  }
+  const scenePins = looseEndScenePinsPath.exec(path);
+  if (scenePins) {
+    if (scenePins[2]) return method === "DELETE" && init?.body == null;
+    if (scenePins[1]) {
+      const body = requestBodyRecord(init?.body);
+      return method === "GET" && init?.body == null
+        || method === "POST" && typeof body?.cue_id === "string"
+          && typeof body.title === "string" && typeof body.cue === "string";
+    }
+    return method === "GET" && init?.body == null
+      || method === "POST" && typeof requestBodyRecord(init?.body)?.pinned === "boolean";
+  }
+  const looseEnds = looseEndsPath.exec(path);
+  if (looseEnds) {
+    return method === "GET" && init?.body == null
+      || method === "POST" && !looseEnds[1] && typeof requestBodyRecord(init?.body)?.action === "string";
   }
   const players = playersPath.exec(base);
   if (players) {
@@ -1355,6 +1419,10 @@ function apiRequestTarget(
   const pageUrl = typeof window === "undefined" ? undefined : window.location.href;
   let normalizedPath = path;
   try { normalizedPath = decodeURIComponent(new URL(path, pageUrl).pathname); } catch { /* Not an admitted hosted URL. */ }
+  const recapReviewFamily = /^\/api\/live\/worlds\/[^/]+\/loose-ends\/recaps(?:\/|$)/.test(normalizedPath);
+  if (recapReviewFamily && !isRecapReviewRequest(path, init)) {
+    throw new LiveApiError("Recap review requires an exact same-origin route and request.", 0);
+  }
   const manualNativeFamily = normalizedPath.startsWith("/api/live/graph-authoring/native-manual")
     || normalizedPath.startsWith("/api/live/graph-authoring/native-profile-transition");
   if (manualNativeFamily && ((init?.method ?? "GET").toUpperCase() !== "POST"

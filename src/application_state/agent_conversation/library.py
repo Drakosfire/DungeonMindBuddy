@@ -513,6 +513,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             )
             if link:
                 message["saved_passage"] = link.model_dump(mode="json")
+            if row.get("saved_loose_end"):
+                message["saved_loose_end"] = row["saved_loose_end"].model_dump(mode="json")
             if include_suggestions and row["status"] == "completed":
                 from .surface_action_catalog import ACCENT_PREVIEWS, BUILD_SUGGESTIONS
                 # A closed review also loses its link. Only an unbound writer fell back to chat.
