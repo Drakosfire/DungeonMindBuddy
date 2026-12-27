@@ -226,3 +226,29 @@ def test_existing_adventure_ids_round_trip_in_journal_and_history():
                     "scene:a:b", "scene:" + "x" * 129):
             with pytest.raises(ValueError):
                 model(**row, plan_scene_id=bad)
+
+
+@pytest.mark.parametrize("prefix", ["\n", "  \n", "\r\n", "---\ntitle: Côte\n---\n\n"])
+def test_first_paragraph_after_front_matter_preserves_source_spans(prefix):
+    from application_state.agent_conversation.document_move import InsertedBlocks
+    from uuid import uuid4
+    from application_state.content.document_outline import DocumentOutline
+    from application_state.content.markdown_source_blocks import source_block_spans
+    from application_state.agent_conversation.document_patch import ParagraphInsert
+
+    body = "Écho.\n\n## Notes\n\nÉcho."
+    source = prefix + body
+    assert source_block_spans("\n" + body)[0] == (0, len("\nÉcho.\n\n".encode()))
+    outline = DocumentOutline.capture(uuid4(), 7, source)
+    first, second = outline.paragraph_offers(source, "Insert before Écho.").values()
+    assert first.path == () and second.path == ("Notes",)
+    assert first.start == len(prefix.encode())
+    assert first.end == len((prefix + "Écho.\n\n").encode())
+    for side, boundary in (("before", first.start), ("after", first.end)):
+        patch = ParagraphInsert(target="named", title="Test", operation=side, original=first.text,
+                                replacement="Clue.", outline=outline, boundary=boundary)
+        updated, _ = patch.apply(source, None)
+        raw = source.encode()
+        assert updated.encode() == raw[:boundary] + b"Clue.\n\n" + raw[boundary:]
+        current = DocumentOutline.capture(uuid4(), 8, updated)
+        assert InsertedBlocks.identify(current, source, updated) is not None

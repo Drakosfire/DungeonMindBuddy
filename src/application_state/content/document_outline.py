@@ -86,7 +86,8 @@ class DocumentOutline:
         prefix = leading_yaml(markdown)
         base = len(prefix.encode())
         protected = set()
-        blocks, offsets, tokens = _partition(markdown[len(prefix):], protected_lines=protected)
+        blocks, offsets, tokens = _partition(
+            markdown[len(prefix):], protected_lines=protected, keep_leading_gap=True)
         ends = dict(blocks)
         result = {}
         sections = iter(self.sections)
