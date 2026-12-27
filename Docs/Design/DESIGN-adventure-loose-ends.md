@@ -39,15 +39,22 @@ covers both surfaces and verifies that a card with the same ID in another
 Adventure has its own cues. The permanent deletion preview counts the
 Adventure's cues and requires another review after a cue changes.
 
-## Recap coverage
+## Find loose ends in saved recaps
 
-In the ledger, open **Recap coverage**. Add the campaigns in play order and
-select each session range. Enter a campaign ID to review a range without any
-saved recaps. Choose a recap in the final session and paste its last exact
+In the ledger, open **Find loose ends**. Each campaign shows how many current
+saved recaps have been fully scanned. Expand **Saved recaps** to check individual
+revisions. A changed recap or a recap scanned only through an earlier passage
+shows **Needs scan**. Choose **Scan recaps** to look for loose ends in a campaign
+with unread revisions. Buddy reuses compatible reads of earlier recaps when
+checking for later outcomes. Opening the tab only checks scan status.
+
+Use **Advanced scan** to choose your own ranges, check campaigns together in
+play order, or stop at a passage. Enter a campaign ID to review a range without
+any saved recaps. Choose a recap in the final session and paste its last exact
 passage to end the review there. The passage must occur once in the selected
 saved revision. If the order changes the final session, choose a passage in
-the new final session or select its full session explicitly. Review coverage to see the included recap excerpts,
-sessions without a saved recap, and sessions with more than one account whose
+the new final session or select its full session explicitly. **Review selected
+recaps** shows included excerpts, sessions without a saved recap, and sessions with more than one account whose
 relative order is unknown. When a passage sets the cutoff, other accounts of
 its session stay outside the review until their relative order is established.
 
@@ -59,8 +66,8 @@ and exclusion of drafts, standalone planning pages and text beyond the cutoff.
 
 ## Historical discovery
 
-After reviewing coverage, choose **Analyze reviewed recaps** and optionally
-ask a historical question. Buddy reads each included saved revision through
+In **Advanced scan**, choose **Scan selected recaps** after reviewing the scope.
+You can also ask a historical question here. Buddy reads each included saved revision through
 the selected passage, then checks related observations in campaign order.
 The scan shows progress and a provisional observation as recaps are read.
 Resume continues with the next unread recap, synthesis, or review of proposed
@@ -76,8 +83,8 @@ or leaves doubt about their connection. Where the accounts may describe
 different people or moments, Buddy leaves the distinction open for the GM.
 
 An analysis uses the reviewed revisions and cutoff. Buddy verifies the source
-scope when processing and before reopening the result. If a recap has changed
-or been withdrawn, review coverage again. Historical findings are saved
+scope when processing and before reopening the result. Review an advanced
+scope again if a recap changes or is withdrawn. Historical findings are saved
 separately from the ledger. GM decisions use the ledger controls.
 
 ## Contextual opportunities
@@ -159,7 +166,7 @@ to verify the automatic worker and the narrow Adventure workflow.
 ## Delivery
 
 Manual tracking and private card cues establish Buddy's GM workflow.
-Recap coverage establishes the ordered, cutoff-bound source scope.
+The scan establishes the ordered, cutoff-bound source scope.
 Historical discovery uses its revision-pinned evidence. Contextual opportunities use that evidence and the
 scene in view. Saved recap reconciliation reuses the historical evidence
 pipeline and presents changes for GM review.

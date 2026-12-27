@@ -114,6 +114,14 @@ def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(
     assert client.post(step, headers=OWNER).json() == finished.json()
     assert len(called) == 4
     assert client.get(WORLD, headers=OWNER).json() == []
+    catalog = client.get(HISTORY + "/catalog", headers=OWNER)
+    assert catalog.status_code == 200, catalog.text
+    assert {row["title"]: row["scanned"] for row in catalog.json()} == {
+        "Renamed Quay": True,
+        "Market": False,
+        "Unsequenced note": False,
+        "Following day": False,
+    }
 
     repeat = {**create, "scan_id": str(uuid4()), "question": "Check cached evidence"}
     kept = client.post(start, headers=OWNER, json=repeat).json()
@@ -146,6 +154,15 @@ def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(
     reversed_finding, = reverse_result.json()["findings"]
     assert reversed_finding["status"] == "uncertain"
     assert reversed_finding["later_evidence"] == []
+
+    document_id = str(quay.page.work_object_id)
+    basis = pages.snapshot_page(document_id, world_id=world)
+    _, revised = pages.commit_page(document_id, "Revised porter account.", world_id=world,
+                                   expected_revision=basis.page.object_revision,
+                                   expected_working_copy_revision=basis.working_copy_revision)
+    recap = next(row for row in client.get(HISTORY + "/catalog", headers=OWNER).json() if row["document_id"] == document_id)
+    assert recap["work_revision_id"] == str(revised.work_revision_id)
+    assert not recap["scanned"]
 
 
 def test_history_check_rejects_a_false_cross_campaign_link_and_keeps_a_real_payoff(application_state_dsn, monkeypatch):

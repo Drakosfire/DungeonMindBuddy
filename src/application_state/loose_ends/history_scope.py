@@ -81,6 +81,10 @@ class RecapReference(BaseModel):
     session: int
 
 
+class CatalogRecap(RecapReference):
+    scanned: bool
+
+
 class ScopedRecap(RecapReference):
     included_text: str
     clipped: bool = False
@@ -104,12 +108,17 @@ class ScopeReview(BaseModel):
     review_digest: str
 
 
-def list_scope_recaps(world_id: str, *, owner_subject: str | None) -> list[RecapReference]:
+def list_scope_recaps(world_id: str, *, owner_subject: str | None) -> list[CatalogRecap]:
     with page_read_snapshot() as conn, conn.cursor(row_factory=dict_row) as cur:
         _require_world(cur, world_id, owner_subject)
-        cur.execute("SELECT " + _IDENTITIES + _RECAPS + _AUTHORIZED +
-                    " ORDER BY campaign_id, session, document_id", (world_id,))
-        return [RecapReference.model_validate(row) for row in cur.fetchall()]
+        cur.execute("SELECT " + _IDENTITIES + """, EXISTS (
+            SELECT 1 FROM loose_ends.recap_observations observed
+            WHERE observed.world_id = page.world_id
+              AND observed.work_revision_id = revision.work_revision_id
+              AND observed.included_sha256 = revision.content_sha256
+        ) AS scanned
+        """ + _RECAPS + _AUTHORIZED + " ORDER BY campaign_id, session, document_id", (world_id,))
+        return [CatalogRecap.model_validate(row) for row in cur.fetchall()]
 
 
 def _read_scope(cur, world_id: str, scope: HistoryScope):

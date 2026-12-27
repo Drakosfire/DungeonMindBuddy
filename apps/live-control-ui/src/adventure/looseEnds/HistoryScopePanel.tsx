@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } f
 
 import {
   listRecapReferences, reviewHistoryScope,
-  type CampaignRange, type HistoryScope, type RecapReference, type ScopeReview,
+  type CampaignRange, type CatalogRecap, type HistoryScope, type RecapReference, type ScopeReview,
 } from "./historyScopeApi";
 
 type DraftRange = { id: string; campaign_id: string; first: string; last: string };
@@ -24,7 +24,7 @@ function errorMessage(error: unknown) {
 
 export function HistoryScopePanel({ worldId, active }: { worldId: string; active: boolean }) {
   const campaignList = useId();
-  const [catalog, setCatalog] = useState<RecapReference[]>();
+  const [catalog, setCatalog] = useState<CatalogRecap[]>();
   const [ranges, setRanges] = useState<DraftRange[]>([]);
   const [cutoffRevision, setCutoffRevision] = useState("");
   const [through, setThrough] = useState("");
@@ -60,7 +60,13 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     return () => controller.abort();
   }, [worldId, active, refresh]);
 
-  const available = Array.from(new Set(catalog?.map(item => item.campaign_id)));
+  const groups = new Map<string, CatalogRecap[]>();
+  for (const recap of catalog ?? []) {
+    const campaign = groups.get(recap.campaign_id);
+    if (campaign) campaign.push(recap);
+    else groups.set(recap.campaign_id, [recap]);
+  }
+  const available = [...groups.keys()];
   const next = available.find(id => !ranges.some(range => range.campaign_id === id));
   const final = ranges.at(-1);
   const cutoffChoices = catalog?.filter(item => item.campaign_id === final?.campaign_id && item.session === Number(final?.last)) ?? [];
@@ -121,12 +127,8 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
     }
   }
 
-  return <section hidden={!active} className="loose-ends-history" aria-label="Review recap coverage">
-    <h3>Review recap coverage</h3>
-    {catalogError && <p role="alert">{catalogError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
-    {!catalog && !catalogError && <p role="status">Loading saved recaps…</p>}
-    {catalog?.length === 0 && <p>No saved recaps in this World. Enter a campaign ID to review missing sessions.</p>}
-    {catalog && ranges.length > 0 && <form onSubmit={submit}>
+  const advanced = catalog && ranges.length > 0 ? <>
+    <form onSubmit={submit}>
       <fieldset disabled={busy}>
         <legend>Campaigns in play order</legend>
         <datalist id={campaignList}>{available.map(id => <option key={id} value={id} />)}</datalist>
@@ -164,14 +166,11 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
         </select></label>
         {selectedCutoff && <label>Last exact passage to include<textarea value={through} required rows={2}
           onChange={event => {setThrough(event.target.value); setReview(undefined); setReviewError("");}} /></label>}
-        <button type="submit" className="loose-ends-primary">Review coverage</button>
+        <button type="submit">Review selected recaps</button>
       </fieldset>
-    </form>}
+    </form>
     {busy && <p role="status">Checking the saved revisions…</p>}
     {reviewError && <p role="alert">{reviewError}</p>}
-    <HistoryDiscovery worldId={worldId} active={active} onScanFailed={() => setReview(undefined)} reviewed={review && {
-      scope: review.scope, digest: review.result.review_digest,
-    }} />
     {review && <section aria-label="Included recap evidence">
       <h4>Included recap evidence</h4>
       {review.result.excluded_final_recaps > 0 && <p>{review.result.excluded_final_recaps} other {review.result.excluded_final_recaps === 1 ? "recap" : "recaps"}
@@ -187,5 +186,15 @@ export function HistoryScopePanel({ worldId, active }: { worldId: string; active
         </details>)}
       </section>)}
     </section>}
+  </> : undefined;
+
+  return <section hidden={!active} className="loose-ends-history" aria-label="Scan saved recaps">
+    <h3>Scan saved recaps</h3>
+    {catalogError && <p role="alert">{catalogError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Retry</button></p>}
+    {!catalog && !catalogError && <p role="status">Loading saved recaps…</p>}
+    {catalog?.length === 0 && <p>No saved recaps in this World.</p>}
+    <HistoryDiscovery worldId={worldId} active={active} campaigns={[...groups]} advanced={advanced}
+      onScanFailed={() => setReview(undefined)} onScanSettled={() => setRefresh(value => value + 1)}
+      reviewed={review && {scope: review.scope, digest: review.result.review_digest}} />
   </section>;
 }

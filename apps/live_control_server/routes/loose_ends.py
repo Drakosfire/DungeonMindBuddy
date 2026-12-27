@@ -133,7 +133,7 @@ def change_scene_pin(
     return _call(request, response, world_id, scene_pins.change_pin, surface, work_id, scene_id, body)
 
 
-@router.get("/history/catalog", response_model=list[history_scope.RecapReference])
+@router.get("/history/catalog", response_model=list[history_scope.CatalogRecap])
 def history_catalog(world_id: WorldId, request: Request, response: Response):
     return _call(request, response, world_id, history_scope.list_scope_recaps)
 
