@@ -38,7 +38,7 @@ When the writer receives a verified recap, apply its passage-level authority con
 
 ### Campaign recall
 
-For completed sessions, record descriptions guide selection of complementary evidence for each requested comparison. The record handles and read permissions stay fixed. Replay accepts the original descriptions as a set, rejecting mixed versions within one ballot.
+For completed sessions, record descriptions guide selection of complementary evidence for each requested comparison. The record handles and read permissions stay fixed. The session notes describe what happened in play. The roster describes prepared options, including reserves. The plan describes intended events. Replay accepts a ballot only if all its offered records match one supported set of descriptions, including either historical set. A successful read still needs supporting content for the claim.
 
 When one session has passages from multiple record types, the writer receives comparison guidance. It should cite intent, preparation and play separately, answer the requested subset first and avoid inferring a reason from silence.
 

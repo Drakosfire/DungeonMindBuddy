@@ -1659,7 +1659,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                                     probabilities={"include": float(include), "exclude": float(not include)})
                         continue
                     if session_kind and candidate["kind"].startswith(("Session notes", "Original Adventure", "Combat rosters")):
-                        assert "review" in candidate["kind"] or "explicit exclusions" in candidate["kind"]
+                        from application_state.agent_conversation.world_session_selection import DESCRIPTIONS
+                        assert candidate["kind"] in DESCRIPTIONS.values()
                         target = {"plan": "Original Adventure", "preparation": "Combat rosters"}.get(
                             session_kind, "Session notes")
                         if session_kind in ("compare_records", "without_notes"):
@@ -4000,15 +4001,20 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
         legacy = selection._candidates(prefix, selection.LEGACY_DESCRIPTIONS)
         from application_state.agent_conversation.jev_retrieval_contract import retrieval_exclusions_for_replay
 
-        assert len(current) == 3 and current != legacy
+        comparison = selection._candidates(prefix, selection.COMPARISON_DESCRIPTIONS)
+        assert len(current) == 3
+        assert current == (legacy[0], comparison[1], legacy[2])
+        assert "what actually happened in play" in current[0].kind
+        assert "prepared options" in current[1].kind
+        assert "A plan alone" in current[2].kind
         result = SimpleNamespace(answers={f"candidate_{i}": SimpleNamespace(selected="exclude") for i in range(3)})
         excluded = retrieval_exclusions_for_replay(SimpleNamespace(candidates=current), result)
         assert excluded.total == 3
         assert [row.handle for row in excluded.candidates] == [row.handle for row in current]
         assert [row.handle for row in current] == [row.handle for row in legacy]
-        for ballot in (legacy, current, current[:1]):
+        for ballot in (legacy, comparison, current, current[:1]):
             selection.require_offer(prefix, SimpleNamespace(candidates=ballot))
-        for invalid in (current[:1] + legacy[1:],
+        for invalid in (comparison[:1] + legacy[1:], current[:2] + comparison[2:],
                         (current[0].model_copy(update={"kind": current[1].kind}),),
                         (current[0].model_copy(update={"label": "Another session"}),)):
             with pytest.raises(ValueError, match="admitted World inventory"):
