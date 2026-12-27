@@ -90,6 +90,7 @@ class RecapSectionArguments(SectionArguments, RecapEditArguments):
 
 
 class MoveArguments(SectionArguments):
+    move_paragraph_id: str | None = None
     operation: Literal["replace", "before", "after", "append", "rewrite", "clarify", "unsupported",
                        "create_section", "section_start", "section_end", "move_previous_before"]
 
@@ -123,6 +124,9 @@ def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None,
     args = contract.model_validate(raw)
     first, last = args.first_id, args.last_id
     fields = args.model_dump(include=set(PatchFields.model_fields))
+    move_id = getattr(args, "move_paragraph_id", None)
+    if move_id is not None and (args.operation != "move_previous_before" or paragraph_id is not None):
+        raise ValueError("Unexpected paragraph move target")
     if paragraph_id is not None:
         if (paragraph_id not in paragraphs or args.operation not in ("before", "after")
                 or first is not None or last is not None or args.section_id is not None
@@ -142,9 +146,10 @@ def _resolve_edit(raw, markdown, spans, *, contract=EditArguments, outline=None,
         raise ValueError("Unexpected section name")
     elif args.operation == "move_previous_before":
         if (insertion is None or first is not None or last is not None or args.target != "previous"
-                or not args.section_id or args.replacement):
+                or (args.section_id is None) == (move_id is None) or args.replacement):
             raise ValueError("Move requires a previous insertion and one destination")
-        patch = MovePatch(**fields, original="", insertion=insertion, section_id=args.section_id)
+        patch = MovePatch(**fields, original="", insertion=insertion, section_id=args.section_id,
+                          move_paragraph_id=move_id)
     elif args.operation in ("section_start", "section_end"):
         if (outline is None or first is not None or last is not None or args.target == "unresolved"
                 or not args.section_id):
@@ -389,6 +394,22 @@ def placement(context, instructions, outline, markdown, instruction, *, layout=N
                 "the exact previous_insertion. Never copy or rewrite it to simulate a move."
             )
     schema = _schema(contract)
+    if insertion and layout is None:
+        options = insertion.paragraph_destinations(markdown)
+        del schema["properties"]["move_paragraph_id"]
+    else:
+        options = {}
+    if options:
+        schema["required"].append("move_paragraph_id")
+        schema["properties"]["move_paragraph_id"] = {"type": ["string", "null"], "enum": [*options, None]}
+        context["document"]["move_paragraphs"] = {
+            key: dict(text=p.text, heading_path=list(p.path)) for key, p in options.items()}
+        instructions += (
+            " To move the last insertion above an existing paragraph use move_previous_before, "
+            "target previous, move_paragraph_id from document.move_paragraphs in reading order, "
+            "null section_id and word IDs, empty replacement. Clarify ambiguous destinations. "
+            "Leave move_paragraph_id null otherwise."
+        )
     paragraphs = outline.paragraph_offers(markdown, context.get("pending_edit", instruction)) if layout is None else {}
     if paragraphs:
         context["document"]["paragraphs"] = {

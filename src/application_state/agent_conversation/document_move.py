@@ -52,9 +52,26 @@ class InsertedBlocks:
         start, end, remove_from = possible[0]
         return cls(outline, start, end, remove_from) if new[start:end].strip() else None
 
-    def move_before(self, markdown, key):
+    def paragraph_destinations(self, markdown):
+        if any(self.start <= h.heading < self.end for h in self.outline.sections):
+            # An inserted heading could absorb the destination's paragraphs.
+            return {}
+        return {key: p for key, p in self.outline.paragraph_offers(markdown, None).items()
+                if not self.start <= p.start <= self.end}
+
+    def move_before(self, markdown, key, *, paragraph_id=None):
+        if paragraph_id is not None:
+            paragraph = self.paragraph_destinations(markdown).get(paragraph_id)
+            if key is not None or paragraph is None:
+                raise ValueError("Expected one offered paragraph destination")
+            return self._relocate(markdown, paragraph.start)
+        if not key:
+            raise ValueError("Expected a move destination")
         target = self.outline.resolve(document_id=self.outline.document_id, revision=self.outline.revision,
                                       markdown=markdown, selected=(key,), edge="before")
+        return self._relocate(markdown, target)
+
+    def _relocate(self, markdown, target):
         raw = markdown.encode()
         if self.start <= target <= self.end or target not in _roots(markdown):
             raise ValueError("Expected a distinct section outside the inserted blocks")
