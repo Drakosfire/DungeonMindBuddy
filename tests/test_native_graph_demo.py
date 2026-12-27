@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from apps.live_control_server.native_graph_demo import DemoError, NativeGraphDemoService
+from tests.test_native_recap_source_admission import native_core_dsn  # noqa: F401
 from apps.live_control_server.native_graph_demo.storage import NativeGraphDemoStore
 from dungeonmind.infrastructure.memory.vnext_sources import (
     InMemoryNativeSourceEvidenceRepository,
@@ -973,3 +974,112 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, monkeypatch):
+    from dataclasses import replace
+    from hashlib import sha256
+
+    import pytest
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    from tests.test_record_statement_write import convert_lane
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    template = NativeGraphDemoService(repo, tmp_path / "template")
+    try:
+        graph = template.graph()
+        pin = publish_audience_graph_migration(
+            repo,
+            space_id=graph["world_id"],
+            expected_parent_revision_id=graph["revision_id"],
+            domain_contract=template._domain,
+            publication_id="template:audience",
+            created_at=datetime.now(UTC),
+            gm_label=GM_LABEL,
+            player_label=PLAYER_LABEL,
+        )
+    finally:
+        template.close()
+
+    kwargs = dict(
+        allocation_id="guest:record-reopen",
+        source_snapshot=(graph["world_id"], pin.published_revision_id, datetime.now(UTC)),
+        require_audience_snapshot=True,
+    )
+    visitor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
+    try:
+        before = visitor.graph()
+        mara = next(node["id"] for node in before["nodes"] if node["name"] == "Mara")
+        sources = visitor.node_sources(mara)
+        space = before["world_id"]
+        convert_lane(db, space, before["revision_id"])
+
+        body = b"A new note stays in this guest's Graph."
+        digest = sha256(body).hexdigest()
+        command = RecordSourceCommand(
+            request=NativeTextSourceAdmissionV1(
+                space_id=space,
+                admission_id="guest:record-source",
+                expected_parent_revision_id=before["revision_id"],
+                created_at=datetime.now(UTC),
+                body_text=body.decode(),
+                expected_body_sha256=digest,
+                source_classification="dungeonbuddy.source:worldbuilding",
+                authority="primary",
+                visibility={"kind": "labels_any", "labels": [GM_LABEL]},
+                spans=[dict(
+                    client_ref="note", evidence_role="support", start_byte=0, end_byte=len(body),
+                    expected_slice_sha256=digest,
+                )],
+            ),
+            domain_contract=visitor._domain,
+            semantic_profile=visitor._profile,
+            authorize=lambda _, request: request.space_id == space,
+        )
+        intent = command.prepare(db)
+        command.dispatch(db, intent)
+        receipt = command.read(db, intent)
+        assert receipt is not None
+    finally:
+        visitor.close()
+
+    reopened = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
+    try:
+        after = reopened.graph()
+        assert after["world_id"] == before["world_id"]
+        assert after["revision_id"] == receipt.publication_receipt.published_revision_id
+        assert after["nodes"] == before["nodes"]
+        assert after["edges"] == before["edges"]
+        assert reopened.node_sources(mara) == sources
+        assert repo.get_head(graph["world_id"]).head_revision_id == pin.published_revision_id
+
+        read = repo._read_record_graph
+        reads = 0
+
+        def wrong_space_on_source_read(space_id, revision_id):
+            nonlocal reads
+            reads += 1
+            actual = read(space_id, revision_id)
+            if reads == 2:
+                foreign = actual.revision.model_copy(update={"space_id": graph["world_id"]})
+                return replace(actual, revision=foreign)
+            return actual
+
+        monkeypatch.setattr(repo, "_read_record_graph", wrong_space_on_source_read)
+        with pytest.raises(DemoError, match="exact readback"):
+            reopened.node_sources(mara)
+        assert reads == 2
+
+        monkeypatch.setattr(repo, "_read_record_graph", lambda space, revision: replace(
+            read(space, revision), graph_payload_sha256="0" * 64,
+        ))
+        with pytest.raises(DemoError, match="exact readback"):
+            reopened.graph()
+    finally:
+        reopened.close()
