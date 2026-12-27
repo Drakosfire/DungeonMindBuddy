@@ -993,6 +993,7 @@ def _forbid_guest_genesis_payload(repo, allocation_id, monkeypatch):
         monkeypatch.setattr(repo, method, guarded)
 
 def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, monkeypatch):
+    from contextlib import nullcontext
     from dataclasses import replace
     from hashlib import sha256
 
@@ -1136,7 +1137,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         assert reads == [pin]  # Core opens the evidence from selected intervals.
 
         with monkeypatch.context() as unscoped:
-            unscoped.setattr(demo, "open_record_source_catalog_if_active", lambda *args, **kwargs: None)
+            unscoped.setattr(demo, "open_record_evidence_scope_if_active", lambda *args, **kwargs: nullcontext())
             assert reopened.node_sources(mara) == sources
 
         def wrong_space(space_id, revision_id):
