@@ -4,9 +4,17 @@ import type {ConversationDraftScope} from "../api/conversationDraftApi";
 type Editor = { key:string; busy:boolean; close:()=>void };
 const Editors = createContext<Set<Editor>|null>(null);
 
-export function DraftEditors({children}:{children:ReactNode}) {
+const Revisions = createContext<ReadonlyMap<string,number> | undefined>(undefined);
+
+export function useDraftRevision(key:string) {
+  return useContext(Revisions)?.get(key);
+}
+
+export function DraftEditors({children,revisions}:{children:ReactNode;revisions?:ReadonlyMap<string,number>}) {
   const editors = useMemo(()=>new Set<Editor>(),[]);
-  return <Editors.Provider value={editors}>{children}</Editors.Provider>;
+  return <Editors.Provider value={editors}>
+    <Revisions.Provider value={revisions}>{children}</Revisions.Provider>
+  </Editors.Provider>;
 }
 
 export function draftKey(scope:ConversationDraftScope) {
