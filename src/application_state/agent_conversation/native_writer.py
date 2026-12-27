@@ -860,7 +860,10 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     if build_local and indexed_build(work_frame):
         expected_wire_work = build_wire(expected_wire_work)
     if prefix.policy.action.surface_id == "world" and (indexed(work_frame) or selected_sessions(work_frame)):
-        expected_wire_work = page_wire(expected_wire_work, authorization.discussion_saved)
+        from .evidence_selection import WORLD_PASSAGES
+        scoped = work_frame.get("related_authored_pages", {}).get("format") == WORLD_PASSAGES
+        expected_wire_work = page_wire(expected_wire_work, authorization.discussion_saved,
+                                       question=prefix.policy.action.intent.message if scoped else None)
     from .evidence_selection import review_frame, review_menu
     if (build_local or authored_local) and review_menu(work_frame) is not None:
         expected_wire_work = review_frame(expected_wire_work, expected_work)
