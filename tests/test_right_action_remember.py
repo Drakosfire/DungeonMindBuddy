@@ -131,6 +131,7 @@ def test_catalog_binding_keeps_history_and_rechecks_access(monkeypatch):
     ("find", "Is there a page for Thrinn?", False, ["Thrinn"]),
     ("find", "Find Thrinn in my page titles.", False, ["Thrinn"]),
     ("find", "Is there a page for her?", True, ["Thrinn"]),
+    ("find", "Find the traveler or the guide, I forget which one.", True, []),
     ("list", "List all saved page titles.", False, []),
 ])
 def test_catalog_argument_transport(monkeypatch, action, question, earlier, terms):
@@ -155,6 +156,7 @@ def test_catalog_argument_transport(monkeypatch, action, question, earlier, term
         assert state == dict(action=action, user_utterance=question, completed_exchanges=[
             dict(earlier_request="Who is Thrinn?", earlier_reply="A traveler.")] if earlier else [])
         assert body["model"] == writer["model"] and b"Unrelated" not in req.content
+        assert ("Do not combine guesses" in body["instructions"]) == (action == "find")
         # Check the actual strict provider envelope for both Find and List.
         fmt = body["text"]["format"]
         assert fmt["strict"] and fmt["name"] == "search_corpus_catalog"
@@ -173,6 +175,13 @@ def test_catalog_argument_transport(monkeypatch, action, question, earlier, term
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
     monkeypatch.setattr(inventory, "_pages", lambda *_: ("Thrinn", "Unrelated"))
     monkeypatch.setattr(inventory, "_sheets", lambda *_: pytest.fail("Unrequested read"))
+    clarify = action == "find" and not terms
+    if clarify:
+        monkeypatch.setattr(inventory, "snapshot", lambda *_: pytest.fail("Read before clarification"))
     result = asyncio.run(inventory.lookup(adapter, dialogue, action, calls))
     assert len(calls) == 1 and calls[0]["status"] == "ok"
-    assert result.results["pages"].names == (("Thrinn",) if terms else ("Thrinn", "Unrelated"))
+    if clarify:
+        from application_state.agent_conversation.inventory_answer import render
+        assert not result.results and render(result) == "Which name should I look for?"
+    else:
+        assert result.results["pages"].names == (("Thrinn",) if terms else ("Thrinn", "Unrelated"))
