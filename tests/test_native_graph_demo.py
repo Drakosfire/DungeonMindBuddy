@@ -1185,6 +1185,7 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
     tmp_path, native_core_dsn, monkeypatch,
 ):
     import pytest
+    from apps.live_control_server.native_graph_demo import record_operations
     from apps.live_control_server.native_graph_demo.service import GraphCapacityCache
     from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from dungeonmind.application.vnext.world_copy import copy_native_world
@@ -1268,8 +1269,33 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
             source_id=saved_id, target_id=other, predicate="knows",
         )
 
+        def unavailable(*args):
+            raise PersistenceIntegrityError("native authority unavailable")
+
+        with monkeypatch.context() as fault:
+            fault.setattr(record_operations, "copied_link", unavailable)
+            with pytest.raises(DemoError) as warm:
+                guest.prepare(link_request)
+            fault.setattr(guest, "_capacity_cache", None)
+            fault.setattr(guest, "_read_pinned_payload", unavailable)
+            with pytest.raises(DemoError) as cold:
+                guest.prepare(link_request)
+        assert (warm.value.code, warm.value.status, str(warm.value)) == (
+            cold.value.code, cold.value.status, str(cold.value),
+        ) == ("native_authority_unavailable", 503, "The native DungeonMind graph could not be read.")
+        assert guest._store.get_reservation(link_id) is None
+
         def forbid_graph_read(*args):
             pytest.fail("record Connect exported the Graph during prepare or recovery")
+
+        with monkeypatch.context() as capped:
+            capped.setattr(guest, "_max_edges", len(created["graph"]["edges"]))
+            assert guest.graph() == created["graph"]
+            capped.setattr(repo, "_read_record_graph", forbid_graph_read)
+            with pytest.raises(DemoError) as full:
+                guest.prepare(link_request)
+            assert full.value.code == "edge_limit_reached"
+            assert guest._store.get_reservation(link_id) is None
 
         with monkeypatch.context() as scoped:
             scoped.setattr(repo, "_read_record_graph", forbid_graph_read)

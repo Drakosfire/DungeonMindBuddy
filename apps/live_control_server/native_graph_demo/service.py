@@ -1302,7 +1302,14 @@ class NativeGraphDemoService:
         capacity = self._capacity_cache.get(self._capacity_key(expected)) if self._capacity_cache else None
         predicate = request["predicate"]
         if capacity is not None:
-            link = copied_link(self, request)
+            try:
+                link = copied_link(self, request)
+            except (PermissionError, PersistenceUnavailableError, PersistenceIntegrityError) as exc:
+                raise DemoError(
+                    "native_authority_unavailable",
+                    "The native DungeonMind graph could not be read.",
+                    503,
+                ) from exc
             if link is not None and link.current:
                 names = (link.source_name, link.target_name)
                 self._check_connect(capacity.edges, names)
