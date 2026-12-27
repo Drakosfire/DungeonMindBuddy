@@ -293,16 +293,21 @@ Begin with qualifying hits, then granted actions, then illumination and
 visibility. Revisit combinations after the third transfer. Compare each
 phase against the previous complete 339-spell replay. Keep H5 separate.
 
-**Hit subscriptions under study.** Bind Divine Favor and Divine Smite
-to the actual hit. Reuse existing timing, payment and damage policies.
-Freeze both consumers before testing the remaining dependent owners.
+[Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md) · **84 complete, two partial and 253 held across 339.**
+
+**Hit subscriptions verified offline.** Divine Favor and Divine Smite
+bound later and immediate attacks. With both consumers frozen, two
+of 43 candidates completed through Gold alone. Searing Smite orders
+damage before the save. Ensnaring Strike grants source-owned restraint
+and assisted escape. The host supplies attack outcomes. Mark transfer,
+light suppression and moving membership remain separate dependencies.
 
 #### H4 · Moving area sources and observed crossings
 
 [Goal and qualification](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-source-motion.md).
 [Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/clouds/README.md) · [Single catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
 
-**Verified offline. 80 complete, two partial and 257 held across 339.**
+**Earlier cloud baseline.**
 Incendiary Cloud qualified the common motion and crossing rules.
 Cloudkill transferred through Gold alone after freezing the compiler
 and RulesEngine. Both passed 59 requests each. All 195 earlier cases
@@ -348,10 +353,10 @@ loss or expiry.
 
 #### H4 · Current offline coverage
 
-**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/clouds/README.md)
+**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 80 complete,
-two partial and 257 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 84 complete,
+two partial and 253 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
