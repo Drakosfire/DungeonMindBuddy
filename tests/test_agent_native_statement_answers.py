@@ -749,8 +749,9 @@ def test_multiple_publication_children_reach_one_writer_without_episode_loss(
     lane, application_state_dsn, monkeypatch, tmp_path, hidden_reporter
 ):
     import hashlib
-    from tests.test_source_statements import BODY, service as statements
-    from apps.live_control_server.models.source_statements import ConfirmStatement
+    from types import SimpleNamespace
+
+    from tests.test_source_statements import BODY, historical_statement, service as statements
 
     first_packet, first = commit(lane)
     start = len(BODY.splitlines(keepends=True)[0].encode())
@@ -771,10 +772,8 @@ def test_multiple_publication_children_reach_one_writer_without_episode_loss(
             "episode": "episode-2",
         }
     )
-    prepared = statements.prepare(second_selection, GM)
-    second = statements.confirm(
-        ConfirmStatement(**{k: prepared[k] for k in ("envelope", "prepared", "token")}),
-        GM,
+    _, second = historical_statement(
+        SimpleNamespace(repo=lane.repo, world=lane.world, selection=second_selection), committed=True,
     )
 
     if hidden_reporter:

@@ -19,7 +19,7 @@ from graph_memory.vnext.domain_runtime import (
 )
 from tests.test_native_recap_source_admission import native_core_dsn as native_core_dsn
 from tests.test_source_statements import (
-    BODY, GM, NOW, extension_client, make_lane,
+    BODY, GM, NOW, extension_client, historical_statement, make_lane,
 )
 
 EXTEND = "/api/live/source-statements/extend-evidence"
@@ -77,12 +77,15 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
         scenario = scenario.removeprefix("extension-")
     parent = lane.selection.expected_parent_revision_id
     if scenario == "pending":
-        from tests.test_source_statements import packet
-        lane.before = packet(lane)
-    if scenario == "saved":
-        from tests.test_source_statements import commit
-        lane.before, lane.saved = commit(lane)
-        parent = lane.saved["result"]["receipt"]["published_revision_id"]
+        with extension_client() as api:
+            unavailable = api.post(PREPARE, json=lane.selection.model_dump())
+        assert unavailable.status_code == 409, unavailable.text
+        assert unavailable.json()["detail"]["code"] == "statement_storage_unavailable"
+        assert repo.get_head(space).head_revision_id == parent
+    if scenario in ("pending", "saved"):
+        lane.before, lane.saved = historical_statement(lane, committed=scenario == "saved")
+        if lane.saved is not None:
+            parent = lane.saved["result"]["receipt"]["published_revision_id"]
     convert_lane(db, space, parent)
 
     raw = BODY.encode()
