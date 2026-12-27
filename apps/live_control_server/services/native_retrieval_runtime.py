@@ -231,6 +231,7 @@ class RetrievalRounds:
     def __init__(self, advance, dispatch, *, adapter, transport, api_key, calls=None):
         from .plan_jev_dispatch import decision_client
 
+        self.calls = calls
         self._advance = advance
         self._dispatch = dispatch
         self.current = advance(None)

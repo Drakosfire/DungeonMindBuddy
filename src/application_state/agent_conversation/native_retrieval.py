@@ -68,7 +68,7 @@ class WorldInventory(BaseModel):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
-    inventory: WorldInventory | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory: WorldInventory | Literal["local_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
