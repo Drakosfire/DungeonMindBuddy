@@ -862,6 +862,8 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     assert replay.status_code == 200, replay.text[:300]
     assert replay.json()["graph_write_receipt"] == reply["graph_write_receipt"]
     assert writes == [saved["turn_id"]] and wire.calls == (0 if interrupted == "legacy" else 2)
+    if interrupted != "legacy":
+        assert "new person or place" in wire.domain_criteria["make"]
     assert extractions == ([] if interrupted == "legacy" else [payload["message"]])
     if interrupted:
         assert lookups == [commands._identity(chat.world, saved["turn_id"])] * 3

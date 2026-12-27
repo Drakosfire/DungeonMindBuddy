@@ -2039,3 +2039,81 @@ def test_play_field_criteria_preserve_domain_and_archived_action(domain):
         assert before == after
     with pytest.raises(ValueError, match="Play field wording"):
         type(current).model_validate_json(current.model_copy(update={"capabilities":("write_document",)}).model_dump_json())
+
+
+@pytest.mark.parametrize("domain", ["remember", "understand", "imagine", "decide", "make", "change", "run"])
+def test_graph_domain_wording_changes_only_domain_descriptions(domain):
+    from application_state.agent_conversation.domain_link import (
+        bind_domain_v1, domain_question, prepare_action_v1,
+    )
+
+    source, _, _ = _domain_pair()
+    parent = source.model_copy(update={
+        "domain_menu": "document_v4",
+        "capabilities": ("graph_connect", "graph_add", "graph_create_and_connect", "write_document"),
+    })
+    old = parent.model_dump_json(by_alias=True)
+    assert "graph_domain_wording" not in old
+    current = type(parent).model_validate_json(
+        parent.model_copy(update={"graph_domain_wording": "v1"}).model_dump_json(by_alias=True))
+    assert current.digest != parent.digest
+    assert type(parent).model_validate_json(old).digest == parent.digest
+    before, after = domain_question(parent), domain_question(current)
+    assert before.state == after.state
+    left, right = before.questions[0], after.questions[0]
+    assert left.question == right.question and left.options == right.options
+    assert {k for k in left.options if left.option_descriptions[k] != right.option_descriptions[k]} == {
+        "make", "change", "run"}
+
+    def wire(question):
+        return json.dumps(dict(model=before.model, state=before.state, questions={
+            "domain": dict(type="choice", instructions=question.question,
+                           criteria=question.option_descriptions)})).encode()
+
+    vote = ChoiceDecisionAnswer(selected=domain, probabilities={k: float(k == domain) for k in left.options})
+    response = result(answers={"domain": vote}).model_dump_json()
+    actions = []
+    for recorded, expected, wrong in ((parent, left, right), (current, right, left)):
+        with pytest.raises(ValueError):
+            bind_domain_v1(recorded, wire(wrong), response)
+        link = bind_domain_v1(recorded, wire(expected), response)
+        action = recorded.model_copy(update=dict(request_id=uuid4(), parent_attempt_id=uuid4()))
+        actions.append(prepare_action_v1(action, link))
+    assert actions[0] == actions[1]
+    assert ("graph_add" in actions[1].questions[0].options) == (domain == "make")
+
+
+@pytest.mark.parametrize("boundary", ["no_add", "reference", "revision", "no_scope"])
+def test_graph_domain_wording_requires_eligible_opening(boundary):
+    source, _, _ = _domain_pair(revision_surface="world" if boundary == "revision" else None)
+    fields = dict(graph_domain_wording="v1", capabilities=("graph_add",))
+    if boundary == "no_add":
+        fields["capabilities"] = ("graph_connect",)
+    if boundary == "reference":
+        fields["reference_kinds"] = ("section",)
+    if boundary == "no_scope":
+        fields["source_scope"] = None
+    with pytest.raises(ValueError, match="Graph creation wording"):
+        type(source).model_validate_json(source.model_copy(update=fields).model_dump_json(by_alias=True))
+
+
+import unittest
+
+
+class TestCatalogEvidence(unittest.TestCase):
+    def test_catalog_role_evidence_never_resolves_an_open_predicate_or_participant_name(self):
+        from types import SimpleNamespace
+        from apps.live_control_server.services.pi_connect_evidence import grounded_pair
+
+        selected = dict(predicate="allied_with", role_source="request")
+        graph = dict(nodes=[dict(id=n, presentation=dict(recorded_names=aliases))
+                            for n, aliases in (("a", ["Alexandra", "Ally"]), ("b", ["Briar"]))],
+                     completeness={})
+        refs = SimpleNamespace(labels={"a": "Alexandra", "b": "Briar"})
+        for message in ("Connect Ally and Briar.", "Connect Alexandra (Ally) and Briar."):
+            self.assertFalse(grounded_pair(graph, refs, {"request": message}, selected, catalog=True))
+        state = {"request": "Connect Alexandra to Briar as an ally."}
+        self.assertFalse(grounded_pair(graph, refs, state, selected))
+        graph["nodes"][0]["presentation"]["recorded_names"] = ["Alexandra"]
+        self.assertTrue(grounded_pair(graph, refs, state, selected, catalog=True))
+        self.assertFalse(grounded_pair(graph, refs, state, dict(predicate="located_in"), catalog=True))

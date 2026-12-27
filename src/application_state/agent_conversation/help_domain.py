@@ -25,7 +25,7 @@ def _domains_v1():
     }
 
 
-def prepare_domain_v1(opening: DecisionRequest, *, menu: str | None = None) -> DecisionRequest:
+def prepare_domain_v1(opening: DecisionRequest, *, menu: str | None = None, graph_creation: bool = False) -> DecisionRequest:
     """Reuse the compiled conversation exactly. Do not reveal the downstream menu."""
     if (opening.provider != PROVIDER or opening.model != MODEL or opening.max_transport_retries != 0
             or opening.state.get("surface") not in ("world", "play")
@@ -47,6 +47,15 @@ def prepare_domain_v1(opening: DecisionRequest, *, menu: str | None = None) -> D
             "Help me Change. Modify something that already exists. Inserting new material "
             "into the open page, at the cursor or in place of a selection changes that page. "
             "Creating a separate document belongs to Make."
+        )
+    if graph_creation:
+        domains["make"] += (
+            " Creating a new person or place in the World Graph belongs here, alone or with a relationship."
+        )
+        domains["change"] += " Adding a new person or place to an existing Graph belongs to Make."
+        domains["run"] += (
+            " Linking existing people or places is an operation. Creating a new one belongs to Make,"
+            " even when the user mentions connections."
         )
     question = ChoiceDecisionQuestion(
         name="domain", question="What kind of help is the user asking for right now?",
