@@ -2,7 +2,7 @@
 
 **Delivery goal · Make Domain → Action authoritative across Buddy.** Jev determines the kind of help and the requested action. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
 
-**Next delivery · [Shared document targeting](#shared-document-targeting).** Start with Build and the existing Elderwyld edit journeys.
+**Shipped · [Shared document targeting](#shared-document-targeting).** See the [delivery record](../Reports/REPORT-shared-document-targeting.md) for production checks, Elderwyld comparisons and scope limits.
 
 Start with the [architectural contract](../Design/DESIGN-domain-action-contract.md) and [downstream audit](../Reports/REPORT-domain-action-audit.md). The two-call opening is live. Downstream migration remains open. Before this migration the Session 32 refresh case delivered a correct conversational answer only after the writer declined an unwanted creation request. That case now routes to discussion at Action.
 
@@ -44,10 +44,7 @@ Deliver serially against main. Keep each behavior change independently reviewabl
 **Numbered drafts.** Serving #9364 passed the twelve isolated Elderwyld
 checks with one replayed Domain decision (#437). #435 stopped before the
 control writer. Signed-in Build selected Change but chose a new draft
-(53%) over editing (46%) and reused old wording. Keep delivery open.
-Compare [both draft intents](../../evals/right-action-coverage.md#existing-draft-or-new-alternative)
-and the section journey before release. Verify the amended draft, follow-up
-move, reload and independent reversals in signed-in Buddy.
+(53%) over editing (46%) and reused old wording. The later [signed-in checks](../Reports/REPORT-shared-document-targeting.md) covered amendment, movement, reload and both reversals. Keep [both draft intents](../../evals/right-action-coverage.md#existing-draft-or-new-alternative) as regression controls.
 
 The draft_action_wording v1 candidate changes two descriptions under Change.
 It keeps both choices available and preserves replay when the marker is absent.
@@ -58,7 +55,7 @@ edit_document at 99% versus 54% on the original control. Both chose a new
 alternative at 98%. Insert and move retained edit_document. The two section
 controls were reused. Six fresh Action calls took 158–703 ms each and used
 9,865 input and 1,521 output tokens ($0.00041433). This checks choices only.
-The earlier signed-in failure stands until the full workflow passes.
+Keep the earlier signed-in failure in the historical record.
 
 Elderwyld PAGE-EDIT-3 [comparison 423](https://github.com/Drakosfire/DungeonOverMind/pull/423) held activation. The candidate passed direct cursor insertion and preview with exact Undo. Production missed both. All four conflict cases preserved the peer edit but stopped before cursor capture. Both stale previews silently returned prose. Require explicit placement status at delivery and reload. Keep this result separate from subsequent verification.
 
@@ -74,9 +71,10 @@ Elderwyld PAGE-EDIT-3 [comparison 423](https://github.com/Drakosfire/DungeonOver
 | --- | --- |
 | Build pages including recaps and prep | Address document, heading path, paragraph, selection or caret. Test the original missing heading, explicit section creation, duplicate headings and repeated prose with follow-up resolution. |
 | Adventure outline, cards and Markdown | Address the same saved plan across representations. Check field-level placement, sibling preservation and cold reload before reversal. |
-| Play scene notes and closing reflections | Separate authored fields keyed by run and scene or review revision. Require field-specific parity and Undo before enabling. Editing text must never finish or reopen play. |
+| Play scene notes and closing reflections | Separate authored fields keyed by run and scene or review revision. Verify each field and its Undo independently. Editing text must never finish or reopen play. |
 | Conversation drafts | Numbered Markdown has a draft revision. Keep draft edits distinct from applying to a page. Test sibling drafts and placement separately. |
-| Combat notes, statblock descriptions and sheet fields | Bind prose to the owning row or record and field before enabling. Keep mechanics, conditions, turn order and effects under their own operations. |
+| Combat notes | Bind prose to the owning row and field. Keep mechanics, conditions, turn order and effects under their own operations. |
+| Statblocks and character sheets | Structured editors and import review own these fields. No general document target is exposed. |
 | Graph, ingestion, media and party registry | Object facts, extraction decisions, assets and roster identifiers have no page coordinates. Preserve their dedicated operations. An embedded image or reference belongs to the containing document for placement. |
 | Home, lookup and read-only previews | Entry points or evidence only. Resolve an explicit destination or prior edit across navigation. Never infer a writable document from the screen. |
 
