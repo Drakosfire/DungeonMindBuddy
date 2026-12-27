@@ -286,6 +286,20 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Frozen transfer across 260 held spells
+
+[Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-held260.md).
+[Frozen comparison](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/occurrences/transfer/README.md)
+rechecked all 260 holds, with six detailed area trials. No new Cast
+actions qualified. Insect Plague yields independent sphere, terrain and
+damage terms. The compiler still cannot assemble the cast.
+
+Preserve one save opportunity per creature per turn across appearance,
+first entry and turn end. Test disadvantage when an observer tries to
+see something in the lightly obscured sphere, including an observer
+outside it. Hearing and ordinary attacks stay unchanged. These are
+verification cases for future admission.
+
 #### H4 · Current offline coverage
 
 **[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/occurrences/README.md)
