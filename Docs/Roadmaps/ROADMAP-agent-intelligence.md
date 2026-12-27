@@ -193,6 +193,28 @@ The 20 paired Domain and Action requests matched byte for byte. Both builds chos
 
 **[Production verification](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52153440674).** Serving `b06b48e158a` differs from the measured candidate only in Core and WorldKeeper pins. Eight catalog and six mounted checks passed on that serving preview. In an isolated signed-in World, Home listed seven page titles, then filtered them to two and found a named page. All three replies survived reload. The open client initially failed to load Trace Explorer. After reload, each first attempt showed Remember, List or Find, one Luna call, Buddy `search_corpus_catalog` and the saved answer.
 
+#### Nonblank terms and unfiltered counts
+
+[Wording experiment #540](https://github.com/Drakosfire/DungeonOverMind/pull/540) stopped after 14 completed answers. The fifteenth submission returned a blank string inside the terms array. The provider schema permitted it, the application rejected it and delivery stopped before a catalog read. Keep the 503 and the 25 unsent positions separate. A literal phrase also missed intervening words in titles. [#9620](https://github.com/Drakosfire/DungeonMindBuddy/pull/9620) closed without merging.
+
+[Schema comparison #542](https://github.com/Drakosfire/DungeonOverMind/pull/542) used the original serving instructions in both builds on the same 20 Elderwyld Right Action cases. Compare `b06b48e158a` with `d63ade37f94`. Independent readers agreed on all 40 answers. Domain and Action request bytes and selected votes matched across pairs. Only the nonblank item constraint changed in the resolver requests. All 120 calls matched the trace exports. SQL and reopened replies agreed after Markdown rendering. No page or draft mutations or effect attachments were observed.
+
+| Measure | Serving reference | Schema change |
+|---|---:|---:|
+| Correct answers | 19/20 | 19/20 |
+| Visible median / p95 ms | 1790 / 2320 | 1776 / 2390 |
+| Save acknowledgment median / p95 ms | 1809.5 / 2342 | 1795.5 / 2409 |
+| Display complete median / p95 ms | 1854.5 / 2356 | 1852.5 / 2823 |
+| Calls | 60 | 60 |
+| Input / output tokens | 163691 / 6027 | 163691 / 6094 |
+| Gateway plus estimated USD | 0.010243 | 0.010803 |
+
+[Promote the schema repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/9622) to keep malformed items out of the provider response. Preserve the empty array for unfiltered List and unresolved Find. Both builds returned the correct unfiltered count in 35. The cost difference includes lower cache reuse. No accuracy or latency improvement established. Both missed 36 by searching two competing referents without asking which one. The candidate also narrowed to statblocks. Keep ambiguity, correction precedence and robustness to words between qualifiers open.
+
+[Serving #9628](https://github.com/Drakosfire/DungeonMindBuddy/pull/9628) shipped with #9625 in [one ordered release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52158730500). The parent-only publication stopped before activation when the branch advanced. The integrated tree differed from the benchmark candidate only in Core and WorldKeeper pins. Eight focused and six mounted checks passed on the merged tree. Signed-in Home in an isolated World returned the only saved statblock for an unfiltered count and a filtered follow-up. Both replies survived reload. First attempts showed Remember → List and Remember → Find, one Luna call each and Buddy catalog execution. Trace windows measured 2.6 and 1.8 seconds. The copied follow-up request included the nonblank item constraint.
+
+
+
 **Open work.** In 30 an empty filter returned every title for a category request. In 36 neither answer clarified competing referents. The typed resolver treated both possible objects as spelling alternatives. Distinguish a requested complete list, a constrained search and an unresolved reference in argument binding. Preserve dialogue corrections and genuine alternative spellings. Recheck the existing contrasts and both latency tails. Keep corpus contents and played events on scoped source reads.
 
 ## Delivery order
