@@ -718,9 +718,20 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
     if selector == "previous" and not history:
         return ask_title(_EditQuestion.SEPARATE_TITLE)
     body, presentation = patch.apply(source.markdown, layout)
-    if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
+    if _unsafe_edit(source.markdown, body):
         return _UNAVAILABLE, None
     return journal.answer(page.title), (page, working, body, presentation, selector, observed, token, literal)
+
+
+def _unsafe_edit(original: str, updated: str) -> bool:
+    # Build renders the body separately from its preserved metadata envelope.
+    prefix = page_presentation.leading_yaml(original)
+    if page_presentation.leading_yaml(updated) != prefix:
+        return True
+    body = updated[len(prefix):]
+    return create._unsupported(updated) or create._unsupported(body) or bool(
+        create.markdown_lossy_diagnostics(body)
+    )
 
 
 def _command(dispatch, adapter, result):

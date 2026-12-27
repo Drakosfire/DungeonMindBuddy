@@ -3221,9 +3221,9 @@ def test_combat_field_edit(chat, manual, mode):
 
 @pytest.mark.parametrize("draft", [False, True])
 @pytest.mark.parametrize("mode", ["duplicate", "before", "after", "create_section"])
-def test_leading_gap_target_and_undo(chat, draft, mode):
+@pytest.mark.parametrize("prefix", ["\n", "---\ntitle: Côte\n---\n\n"])
+def test_leading_gap_target_and_undo(chat, draft, mode, prefix):
     service = AgentConversationService()
-    prefix = "\n"
     source = prefix + "Fog.\n\n" + ("Fog." if mode == "duplicate" else "## Notes\n\nFog.")
     previous = None
     if draft:
@@ -3268,3 +3268,17 @@ def test_leading_gap_target_and_undo(chat, draft, mode):
         assert read() == source[:position] + addition + source[position:]
     chat.undo(saved)
     assert read() == source
+
+
+def test_edit_front_matter_guard():
+    from apps.live_control_server.services.conversation_document_edit import _unsafe_edit
+
+    prefix = "---\ntitle: Côte\n---\n\n"
+    original = prefix + "Fog."
+    assert not _unsafe_edit(original, prefix + "Mist.")
+    assert _unsafe_edit("Fog.", original)
+    assert _unsafe_edit(original, "Fog.")
+    assert _unsafe_edit(original, original.replace("Côte", "Lake"))
+    assert _unsafe_edit(original, original.replace("---", "----"))
+    assert _unsafe_edit(original, prefix + "Mist.\n\n---\n")
+    assert _unsafe_edit(original, prefix + "<b>Mist.</b>")
