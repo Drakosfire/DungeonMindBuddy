@@ -1204,15 +1204,16 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             assert editor.prepare(request) == prepared
             receipt = editor.confirm(request["operation_id"], record_receipt_only=True, draft=request)
             assert receipt["status"] == "committed"
-            assert receipt["display_patch"] == {"node": {
+            assert receipt["display_patch"]["node"] == {
                 "id": receipt["change"]["created_node_id"], "name": "Élan", "kind": "person",
-            }}
+            }
         child_id = receipt["change"]["committed_revision_id"]
         child_capacity = editor._capacity_cache.get(editor._capacity_key(child_id))
         assert child_capacity is not None
         confirmed = editor.confirm(request["operation_id"])
         assert confirmed["status"] == "committed"
         assert len(confirmed["graph"]["nodes"]) == len(after["nodes"]) + 1
+        assert confirmed["graph"]["nodes"][receipt["display_patch"]["node_position"]] == receipt["display_patch"]["node"]
         assert editor.confirm(request["operation_id"]) == confirmed
         readback = repo._read_record_graph(space, confirmed["graph"]["revision_id"])
         byte_count = len(readback._payload_json.encode("utf-8"))

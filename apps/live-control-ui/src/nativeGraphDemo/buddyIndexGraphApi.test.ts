@@ -116,7 +116,7 @@ describe("Buddy index graph API", () => {
         kind: "create_object", created_node_id: "entity:mira", expected_revision_id: graph.revision_id,
         committed_revision_id: "revision-3", verified_revision_id: "revision-3",
       },
-      display_patch: { node: { id: "entity:mira", name: "Mira", kind: "person" } },
+      display_patch: { node: { id: "entity:mira", name: "Mira", kind: "person" }, node_position: 0 },
     };
     let reply: unknown = receipt;
     const fetcher = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
