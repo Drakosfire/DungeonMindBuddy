@@ -4,9 +4,10 @@ import pytest
 from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
 
 from apps.live_control_server.routes.recap_ingest import _RECORD_ACCEPT
+from apps.live_control_server.services import native_recap_source_admission as service
 from tests.test_native_recap_source_admission import (
-    KEY, Record, ingest, inspection, lane as lane, native, native_core_dsn as native_core_dsn,
-    post, resume,
+    HistoricalRecapAuthority, KEY, Record, historical_lane as historical_lane, ingest,
+    inspection, native, native_core_dsn as native_core_dsn, post, resume,
 )
 from tests.test_record_statement_write import convert_lane
 
@@ -25,7 +26,8 @@ def convert(lane, monkeypatch):
 
 
 @pytest.mark.parametrize("lost", [False, True])
-def test_admit_and_recover_original_recap(lane, monkeypatch, lost):
+def test_admit_and_recover_original_recap(historical_lane, monkeypatch, lost):
+    lane = historical_lane
     parent = convert(lane, monkeypatch)
     with monkeypatch.context() as legacy:
         from apps.live_control_server.services import native_recap_source_admission as service
@@ -79,8 +81,11 @@ def test_admit_and_recover_original_recap(lane, monkeypatch, lost):
     assert len(calls) == 1
 
 
-def test_original_receipt_stays_readable_after_conversion(lane, monkeypatch):
-    value = native(post(lane))
+def test_original_receipt_stays_readable_after_conversion(historical_lane, monkeypatch):
+    lane = historical_lane
+    with monkeypatch.context() as seed:
+        seed.setattr(service, "NativeRecapAuthority", HistoricalRecapAuthority)
+        value = native(post(lane))
     assert value["state"] == "admitted"
     convert(lane, monkeypatch)
     assert native(inspection(lane, value)) == value
@@ -89,19 +94,22 @@ def test_original_receipt_stays_readable_after_conversion(lane, monkeypatch):
     assert native(post(lane)) == value
 
 
-def test_legacy_resume_after_conversion_settles_the_original_snapshot_reply(lane, monkeypatch):
+def test_legacy_resume_after_conversion_settles_the_original_snapshot_reply(historical_lane, monkeypatch):
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
         NativeRecapAuthority,
     )
 
-    dispatch = NativeRecapAuthority.dispatch
+    lane = historical_lane
+    dispatch = HistoricalRecapAuthority.dispatch
 
     def interrupted(self, record, markdown):
         dispatch(self, record, markdown)
         raise ConnectionError("lost snapshot reply")
 
-    monkeypatch.setattr(NativeRecapAuthority, "dispatch", interrupted)
-    prior = native(post(lane))
+    with monkeypatch.context() as seed:
+        seed.setattr(service, "NativeRecapAuthority", HistoricalRecapAuthority)
+        seed.setattr(HistoricalRecapAuthority, "dispatch", interrupted)
+        prior = native(post(lane))
     assert prior["admission_committed"]
     assert Record.model_validate(ingest.get_extraction_run(prior["run_id"]).lineage[KEY]).receipt is None
     convert(lane, monkeypatch)
@@ -111,3 +119,19 @@ def test_legacy_resume_after_conversion_settles_the_original_snapshot_reply(lane
     assert status["native_receipt"] == prior["native_receipt"]
     saved = Record.model_validate(ingest.get_extraction_run(status["run_id"]).lineage[KEY])
     assert saved.receipt.model_dump(mode="json") == prior["native_receipt"]
+
+
+def test_recap_declines_unconverted_graph_without_loading_the_snapshot(historical_lane, monkeypatch):
+    lane = historical_lane
+    parent = lane.repo.get_head(lane.context.native_world_id)
+    lane.headers["Accept"] = _RECORD_ACCEPT
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Recap opened or tried to publish a snapshot")
+
+    monkeypatch.setattr(type(lane.repo), "get_revision", forbidden)
+    monkeypatch.setattr(type(lane.repo), "publish_native_text_source_evidence", forbidden)
+    status = native(post(lane))
+    assert status["failure_code"] == "native_recap_revision_unavailable"
+    assert not status["admission_committed"]
+    assert lane.repo.get_head(lane.context.native_world_id) == parent
