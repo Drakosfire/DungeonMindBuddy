@@ -489,7 +489,8 @@ def test_copy_actual_previous_answer_through_sdk(chat, monkeypatch, model, misma
             first = next(int(key) for key, value in offered.items() if value == "Dawn")
             assert offered[str(first + 1)] == "."
             output = dict(target="previous", title="River", requires_recap=False, campaign=None,
-                          session=None, session_literal=None, background_campaigns=[], operation="replace", first_id=first, last_id=first + 1, replacement="Sunrise.")
+                          session=None, session_literal=None, background_campaigns=[], operation="replace", section_id=None, section_name=None,
+                          first_id=first, last_id=first + 1, replacement="Sunrise.")
         return httpx.Response(200, json=dict(id="resp_test", object="response", created_at=1, status="completed",
             model="gpt-6-luna" if mismatch == wire["text"]["format"]["name"] else wire["model"], output=[dict(type="message", id="msg_test", role="assistant", status="completed",
                 content=[dict(type="output_text", text=json.dumps(output), annotations=[])])],
@@ -781,7 +782,8 @@ def test_repeated_document_selection_and_undo(chat, clarify):
     which = "" if clarify else "the second "
     saved = chat.post("play", f"Replace {which}dusk with dawn in Mirathorn.")
     if clarify:
-        assert saved["assistant_text"].startswith("Which passage")
+        assert saved["user_question"]["mode"] == "edit_location"
+        assert saved["assistant_text"].startswith("Where in “Mirathorn”")
         assert not saved.get("saved_document")
     else:
         assert saved["saved_document"]
@@ -797,10 +799,14 @@ def test_repeated_selection_after_clarification(chat):
     chat.vote = "edit_document"
     chat.edit = dict(target="named", title="Mirathorn", operation="clarify",
                      first_id=None, last_id=None, replacement="")
-    question = chat.post("play", "In Mirathorn, make dusk read dawn.")
+    instruction = "In Mirathorn, make dusk read dawn."
+    question = chat.post("play", instruction)
+    assert question["user_question"]["mode"] == "edit_location"
     assert not question.get("saved_document") and chat.read().markdown == source
     chat.edit.update(operation="replace", first_id=5, last_id=5, replacement="dawn")
-    saved = chat.post("plan", "Only the last one in Mirathorn.", previous=question)
+    chat.answer = "place"
+    saved = chat.post("plan", "Only the last one.", previous=question, answer=dict(action="text"))
+    assert chat.input["pending_edit"] == instruction
     assert saved["saved_document"]
     assert chat.read().markdown == "First dusk. Second dawn."
     chat.undo(saved)
@@ -810,7 +816,7 @@ def test_repeated_selection_after_clarification(chat):
 @pytest.mark.parametrize("target,operation,reply", [
     ("unresolved", "clarify", "Which saved document"),
     ("unresolved", "replace", "Which saved document"),
-    ("named", "clarify", "Which passage"),
+    ("named", "clarify", "Where in “Mirathorn”"),
     ("named", "unsupported", "I can edit the saved document"),
 ])
 def test_missing_edit_arguments_never_apply_patch(chat, target, operation, reply):
