@@ -282,6 +282,11 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
+**[H4 · entities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-entities.md)** Start from 155 complete. Test Summon Dragon and Animate Dead,
+then every other held action under frozen consumers. Follow the existing
+statblock edges, check the source pages, and separate existence from
+command duration. Keep the Buddy provider and release untouched.
+
 **[H4 · predicates](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-predicates.md)** Slow and Foresight passed. Six additional transfers among
 188 holds included Haste outside the original thirteen. Separate incoming
 and outgoing roll context. Enforce costs and saves at the turn boundary.
