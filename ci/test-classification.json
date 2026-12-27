@@ -19,6 +19,7 @@
       "tests/test_graph_cast.py",
       "tests/test_cast_permissions.py",
       "tests/test_character_binding.py",
+      "tests/test_character_weapons.py",
       "tests/test_character_review.py",
       "tests/test_character_structure.py",
       "tests/test_character_evidence.py",
