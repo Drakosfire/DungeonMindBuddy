@@ -1,5 +1,6 @@
 """Record-backed authoring for the existing guest operation journal."""
 
+import logging
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -39,10 +40,12 @@ from apps.live_control_server.integrations.worldkeeper.record_graph_review impor
     encode_record_review,
 )
 
+from .record_display import committed_display_patch
 from .service import ConnectNames, DemoError, NativeGraphDemoService, _iso_now, _now
 from .storage import canonical_json
 
 _SCHEMA = "dmb_native_demo_record_review_v1"
+_LOG = logging.getLogger(__name__)
 
 
 def native_database(service: NativeGraphDemoService) -> PostgresDatabase | None:
@@ -247,7 +250,8 @@ def _open_review(service, db, record):
     if set(packet) != {"schema", "source_created_at", "review"}:
         raise DemoError("journal_integrity_failure", "The saved guest review changed.", 503)
     source = _source_command(service, request, datetime.fromisoformat(packet["source_created_at"]))
-    receipt = source.read(db, source.prepare(db))
+    source_intent = source.prepare(db)
+    receipt = source.read(db, source_intent)
     if receipt is None:
         raise DemoError("native_source_unverified", "The reviewed source cannot be verified.", 503)
     intent, _, _ = _intent(service, db, request, receipt)
@@ -262,7 +266,7 @@ def _open_review(service, db, record):
     authority = DungeonMindRecordCommitAuthority(
         db, source, lambda _, contribution: contribution.model_dump_json() == prospective,
     )
-    return prepared, authority
+    return prepared, authority, source_intent
 
 
 def _saved_result(result):
@@ -296,7 +300,7 @@ def read_or_confirm(
     if db is None:
         raise DemoError("native_authority_unavailable", "The guest record Graph is unavailable.", 503)
     try:
-        prepared, authority = _open_review(service, db, record)
+        prepared, authority, source_intent = _open_review(service, db, record)
         result = authority.read_prepared_change(prepared)
         if result is None and confirm and record["status"] == "prepared":
             service._mark_operation_unknown_before_dispatch(operation_id)
@@ -335,6 +339,14 @@ def read_or_confirm(
                 change["assertion_id"] = assertion["id"]
             service._add_created_node_id(change, prepared, request, saved)
             response.update(schema="dmb_guest_graph_change_v1", world_id=service._space_id, change=change)
+            try:
+                patch = committed_display_patch(service, db, request, source_intent, saved, change)
+            except Exception:
+                # A display proof failure cannot change the verified save outcome.
+                _LOG.exception("Guest Graph display update could not be verified")
+            else:
+                if patch is not None:
+                    response["display_patch"] = patch
         else:
             response["graph"] = service._read_graph()
             service._add_created_node_id(response, prepared, request, saved)
