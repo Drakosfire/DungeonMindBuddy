@@ -86,6 +86,12 @@ def converted(native_core_dsn, application_state_dsn, tmp_path, monkeypatch, req
         lane.before, lane.saved = historical_statement(lane, committed=scenario == "saved")
         if lane.saved is not None:
             parent = lane.saved["result"]["receipt"]["published_revision_id"]
+        else:
+            with extension_client() as api:
+                refused = api.post(CONFIRM, json=lane.before.model_dump(mode="json"))
+            assert refused.status_code == 409, refused.text
+            assert refused.json()["detail"]["code"] == "statement_storage_unavailable"
+            assert repo.get_head(space).head_revision_id == parent
     convert_lane(db, space, parent)
 
     raw = BODY.encode()

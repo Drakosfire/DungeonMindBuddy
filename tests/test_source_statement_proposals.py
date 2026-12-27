@@ -1689,12 +1689,22 @@ def test_sibling_review_bad_proof_does_not_save_or_publish(
 def test_unavailable_sibling_refuses_before_provider_or_claim(
     sibling_span_lane, application_state_dsn, monkeypatch
 ):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAccessV1
     from application_state.statement_proposals import service as store
 
     lane = sibling_span_lane
     receipt = lane.repo.get_native_source_admission_receipt(lane.world.world_id, lane.selection.source_admission_id)
     sibling = next(b for b in receipt.bindings if b.evidence_ref_id != lane.selection.evidence_ref_id)
-    del lane.repo._by_span[(lane.world.world_id, sibling.span_id)]
+    open_batch = service.open_admitted_native_text_batch
+
+    def missing_sibling(access, evidence_ids):
+        opened = open_batch(access, evidence_ids)
+        return tuple(
+            NativeTextSourceAccessV1(status="unavailable") if evidence_id == sibling.evidence_ref_id else passage
+            for evidence_id, passage in zip(evidence_ids, opened, strict=True)
+        )
+
+    monkeypatch.setattr(service, "open_admitted_native_text_batch", missing_sibling)
     req, wire = request_for(lane), Wire()
     with client(monkeypatch, wire) as c:
         response = c.post("/api/live/source-statements/proposals", json=req.model_dump(mode="json"))
