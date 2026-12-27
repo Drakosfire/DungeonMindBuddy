@@ -428,7 +428,7 @@ class NativeGraphDemoService:
         assert space_id is not None
         try:
             head = self._repository.get_head(space_id)
-            if head is None or self._capacity_cache.get(self._capacity_key(head.head_revision_id)) is None:
+            if head is None or self._known_graph_size(head.head_revision_id) is None:
                 return None
             pin = CopiedRecordNodeSelection(
                 self._allocation_id, space_id, head.head_revision_id, node_id, "dnd5e:name",
