@@ -1,13 +1,13 @@
 """The signed-in GM's private Adventure ledger."""
 
 import asyncio
-import json
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Body, HTTPException, Path, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from application_state.errors import ApplicationStateError
@@ -47,10 +47,15 @@ RECAP_DECISION_PATH = LOOSE_ENDS_PATH + RECAP_DECISION_SUFFIX
 router = APIRouter(prefix=LOOSE_ENDS_PATH, tags=["loose ends"])
 
 WorldId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,62}$")]
-_HISTORY_STREAM = "application/x-ndjson"
-_HISTORY_HEARTBEAT_SECONDS = 10
-_history_steps: set[asyncio.Task] = set()
+_HISTORY_RUN = "application/vnd.buddy.history-run+json"
+_history_runs: dict[tuple[str, UUID], asyncio.Task[str | None]] = {}
 logger = logging.getLogger(__name__)
+
+
+class HistoryRun(BaseModel):
+    scan: HistoryScan
+    state: Literal["idle", "running", "failed"]
+    error: str | None = None
 
 
 def _checked_principal(request, world_id):
@@ -170,44 +175,76 @@ def start_history(world_id: WorldId, body: StartHistoryScan, request: Request, r
 
 
 @router.get(HISTORY_SCAN_SUFFIX, response_model=HistoryScan)
-def read_history(world_id: WorldId, scan_id: UUID, request: Request, response: Response):
-    return _call(request, response, world_id, history_scan.read_history_scan, scan_id)
+async def read_history(world_id: WorldId, scan_id: UUID, request: Request, response: Response):
+    show_run = request.headers.get("accept") == _HISTORY_RUN
+    key = world_id, scan_id
+    task = _history_runs.get(key) if show_run else None
+    scan = await run_in_threadpool(_call, request, response, world_id, history_scan.read_history_scan, scan_id)
+    if show_run:
+        return _run_response(scan, _history_runs.get(key) or task)
+    return scan
 
 
-async def _history_step_events(request: Request, world_id: str, scan_id: UUID):
-    async def advance():
+def _run_response(scan: HistoryScan, task: asyncio.Task[str | None] | None):
+    error = task.result() if task is not None and task.done() and not task.cancelled() else None
+    if scan.findings is not None:
+        run = HistoryRun(scan=scan, state="idle")
+    elif error:
+        run = HistoryRun(scan=scan, state="failed", error=error)
+    else:
+        # A task may finish between reading the checkpoint and building this response.
+        run = HistoryRun(scan=scan, state="running" if task is not None and not task.cancelled() else "idle")
+    return JSONResponse(
+        run.model_dump(mode="json"), media_type=_HISTORY_RUN, headers={"Cache-Control": "no-store"},
+    )
+
+
+def _start_history_run(request: Request, world_id: str, scan_id: UUID):
+    async def run():
         try:
-            scan = await run_in_threadpool(
-                _call, request, Response(), world_id, history_scan.advance_history_scan, scan_id, model_work=True,
-            )
-            return {"scan": scan.model_dump(mode="json")}
+            while True:
+                scan = await run_in_threadpool(
+                    _call, request, Response(), world_id, history_scan.advance_history_scan, scan_id, model_work=True,
+                )
+                if scan.findings is not None:
+                    return None
         except HTTPException as exc:
-            return {"error": {"status": exc.status_code, "detail": exc.detail}}
+            if isinstance(exc.detail, str):
+                return exc.detail
+            return "Buddy could not continue the historical scan. Reopen your saved scan to resume."
         except Exception:
-            logger.exception("Historical scan step failed")
-            return {"error": {"status": 500, "detail": "The historical scan step could not finish."}}
+            logger.exception("Historical scan failed")
+            return "The historical scan could not finish. You can resume from saved progress."
 
-    # The active step owns its database transaction even if the browser leaves.
-    # A resumed scan reads that checkpoint or sees the existing concurrent-operation check.
-    step = asyncio.create_task(advance())
-    _history_steps.add(step)
-    step.add_done_callback(_history_steps.discard)
-    yield "\n"
-    while not step.done():
-        done, _ = await asyncio.wait((step,), timeout=_HISTORY_HEARTBEAT_SECONDS)
-        if not done:
-            yield "\n"
-    yield json.dumps(step.result(), ensure_ascii=False) + "\n"
+    key = world_id, scan_id
+    loop = asyncio.get_running_loop()
+    task = loop.create_task(run())
+    _history_runs[key] = task
+
+    def retire(finished):
+        def forget():
+            if _history_runs.get(key) is finished:
+                del _history_runs[key]
+
+        if not finished.cancelled() and finished.result():
+            loop.call_later(300, forget)
+        else:
+            forget()
+
+    task.add_done_callback(retire)
+    return task
 
 
 @router.post(HISTORY_ADVANCE_SUFFIX, response_model=HistoryScan)
 async def advance_history(world_id: WorldId, scan_id: UUID, request: Request, response: Response):
-    if request.headers.get("accept") == _HISTORY_STREAM:
-        await run_in_threadpool(_checked_principal, request, world_id)
-        return StreamingResponse(
-            _history_step_events(request, world_id, scan_id), media_type=_HISTORY_STREAM,
-            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-        )
+    if request.headers.get("accept") == _HISTORY_RUN:
+        scan = await run_in_threadpool(_call, request, response, world_id, history_scan.read_history_scan, scan_id)
+        task = _history_runs.get((world_id, scan_id))
+        if scan.findings is None and (task is None or task.done()):
+            # An explicit GM action starts this saved scope. Each step rechecks access
+            # and commits its own progress for recovery after a process restart.
+            task = _start_history_run(request, world_id, scan_id)
+        return _run_response(scan, task)
     return await run_in_threadpool(
         _call, request, response, world_id, history_scan.advance_history_scan, scan_id, model_work=True,
     )
