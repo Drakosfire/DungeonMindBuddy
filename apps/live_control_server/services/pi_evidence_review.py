@@ -69,8 +69,16 @@ def _state(execution, parent):
         return retained_quote_locator(text, saved_citations=True)[0]
 
     reads = records(execution)
-    pages = [dict(**authority, title=visible(r.page.title), text=visible(r.markdown))
-             for r, authority in zip(reads, evidence_roles(reads), strict=True)]
+    from application_state.agent_conversation.evidence_selection import EvidenceSelection
+    from application_state.agent_conversation.world_passages import passages
+    from application_state.agent_conversation.build_related_pages import RECAP_ROLE
+    pages = []
+    for r, authority in zip(reads, evidence_roles(reads), strict=True):
+        title = visible(r.page.title)
+        choices = EvidenceSelection([("page", visible(r.markdown))]).by_source()
+        selected = passages(execution.policy.action.intent.message, title, choices.get("page", {}),
+                            recap=r.role == RECAP_ROLE)
+        pages.append(dict(**authority, title=title, text="\n".join(selected.values())))
     sessions = writer_records(execution)
     if (not pages and not sessions["records"]) or sessions["truncated"]:
         return None
