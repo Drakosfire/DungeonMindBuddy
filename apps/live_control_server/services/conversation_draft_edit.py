@@ -35,7 +35,7 @@ def offers(conn, turn, observed, exchanges):
             menu[handle] = dict(exchange=len(exchanges)-index, draft_number=number)
             choices[handle] = DraftTarget(answer_sequence=sequence, draft_number=number)
     prior = next(journal._records(conn, turn.world_id, turn.conversation_id,
-                                  turns=[observed], include_drafts=True), None)
+                                  turns=[observed], include_drafts=True, include_play=True), None)
     if prior and isinstance(prior[0], journal.draft_journal.DraftChange) and not prior[1]:
         address = prior[0].after.address
         for handle, target in choices.items():

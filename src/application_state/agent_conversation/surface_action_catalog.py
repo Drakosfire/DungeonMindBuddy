@@ -211,7 +211,7 @@ DOCUMENT = Capability(
     None, "Save one new standalone document in this World.", DocumentQuestion, DocumentReply, document_journal.verified_change,
     ("workspace", "build", "plan", "play"),
     atomic=AtomicEffect(document_journal.Write, document_journal.commit, document_journal.read_receipts,
-                        (document_journal.SavedDocument, document_journal.SavedDraftEdit), "saved_document"),
+                        (document_journal.SavedDocument, document_journal.SavedDraftEdit, document_journal.SavedPlayEdit), "saved_document"),
 )
 
 EDIT_DOCUMENT = Capability(
