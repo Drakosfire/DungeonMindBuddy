@@ -1083,3 +1083,89 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             reopened.graph()
     finally:
         reopened.close()
+
+
+def test_converted_guest_create_connect_and_recover_the_same_operation(
+    tmp_path, native_core_dsn, monkeypatch,
+):
+    import pytest
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from tests.test_record_statement_write import convert_lane
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    template = NativeGraphDemoService(repo, tmp_path / "template")
+    try:
+        source = template.graph()
+    finally:
+        template.close()
+    options = dict(
+        allocation_id="guest:record-edits",
+        source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+    )
+    guest = NativeGraphDemoService(repo, tmp_path / "guest", **options)
+    try:
+        original = guest.graph()
+        convert_lane(db, original["world_id"], original["revision_id"])
+        operation = str(uuid.uuid4())
+        class InterruptedProcess(BaseException):
+            pass
+
+        request = dict(
+            kind="create_object", operation_id=operation, expected_revision_id=original["revision_id"],
+            object_kind="person", name="Record Visitor",
+        )
+        dispatch = RecordSourceCommand.dispatch
+
+        def interrupt_after_source(command, database, intent):
+            dispatch(command, database, intent)
+            raise InterruptedProcess
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(RecordSourceCommand, "dispatch", interrupt_after_source)
+            with pytest.raises(InterruptedProcess):
+                guest.prepare(request)
+        prepare = guest.operation(operation)
+        assert prepare["status"] == "prepared", prepare
+        assert guest.operation(operation) == prepare
+        def interrupt_before_journal(*args, **kwargs):
+            raise InterruptedProcess
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(guest._store, "mark_operation_committed", interrupt_before_journal)
+            with pytest.raises(InterruptedProcess):
+                guest.confirm(operation)
+        created = guest.operation(operation)
+        assert created["status"] == "committed", created
+        saved_id = created["created_node_id"]
+        assert saved_id in {node["id"] for node in created["graph"]["nodes"]}
+
+        other = next(node["id"] for node in original["nodes"] if node["name"] == "Mara")
+        link_id = str(uuid.uuid4())
+        link = guest.prepare(dict(
+            kind="connect", operation_id=link_id, expected_revision_id=created["graph"]["revision_id"],
+            source_id=saved_id, target_id=other, predicate="knows",
+        ))
+        assert link["status"] == "prepared", link
+        linked = guest.confirm(link_id)
+        assert linked["status"] == "committed", linked
+        assert any(edge["source_id"] == saved_id and edge["target_id"] == other
+                   for edge in linked["graph"]["edges"])
+    finally:
+        guest.close()
+
+    reopened = NativeGraphDemoService(repo, tmp_path / "guest", **options)
+    try:
+        assert reopened.confirm(operation)["created_node_id"] == saved_id
+        assert reopened.operation(link_id) == linked
+        assert reopened.node_sources(saved_id)["sources"]
+        assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
+        with db.transaction() as conn:
+            assert conn.execute(
+                """SELECT bool_and(record_backed AND graph_payload IS NULL) AS complete
+                   FROM dungeonmind.knowledge_revisions WHERE space_id=%s""",
+                (original["world_id"],),
+            ).fetchone()["complete"]
+    finally:
+        reopened.close()
