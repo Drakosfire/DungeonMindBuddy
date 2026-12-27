@@ -3,7 +3,7 @@ import type {DraftEdits} from "./ConversationDraftEditor";
 import {observeDocumentReceipt} from "./documentReceipt";
 import { observeGraphReceipt } from "../graphReceipt";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { ConversationGraphWriteReceipt, SavedDocumentLink, SavedPassageLink } from "../api/types";
+import type { ConversationGraphWriteReceipt, SavedDocumentLink, SavedLooseEnd, SavedPassageLink } from "../api/types";
 import { readActiveConversationMessages, undoSavedAction } from "../api/conversationLibraryApi";
 import "./SavedAction.css";
 
@@ -17,19 +17,20 @@ interface Props {
   graph?: ConversationGraphWriteReceipt | null;
   documentLink?: SavedDocumentLink;
   passage?: SavedPassageLink | null;
+  looseEnd?: SavedLooseEnd;
   refresh?: () => void;
   edits?: DraftEdits;
   onDraft?:(id:string,active:boolean)=>void;
 }
 
-export function SavedAction({world, conversation, turn, summary, graph, passage, documentLink:link, refresh, edits, onDraft}: Props) {
+export function SavedAction({world, conversation, turn, summary, graph, passage, looseEnd, documentLink:link, refresh, edits, onDraft}: Props) {
   const draft = link && "kind" in link ? link : undefined;
   const documentLink = link && "document_id" in link ? link : undefined;
   const scope = conversation && draft && draft.turn_id===turn ? {worldId:world,conversationId:conversation,
     turnId:draft.producer_turn_id,draftNumber:draft.draft_number} : undefined;
   const reserveDraft = useDraftUndo();
   const [localEdits] = useState<DraftEdits>(()=>new Map());
-  const change = graph?.change ?? passage?.change ?? link?.change;
+  const change = graph?.change ?? passage?.change ?? link?.change ?? looseEnd?.change;
   const [state, setState] = useState<"ready" | "checking" | "unknown" | "denied" | "conflict" | "done">("ready");
   const busy = useRef(false);
   const [draftBusy,setDraftBusy] = useState(false);
@@ -67,12 +68,16 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
         const row = history.messages.find(item => item.turn_id === turn);
         if (history.world_id !== world || history.conversation_id !== conversation ||
             row?.status !== "completed") throw error;
-        const receipt = graph ? row.graph_write_receipt : passage ? row.saved_passage : row.saved_document;
+        const receipt = graph ? row.graph_write_receipt : passage ? row.saved_passage
+          : looseEnd ? row.saved_loose_end : row.saved_document;
         const sameTarget = graph
           ? row.graph_write_receipt?.node_id === graph.node_id &&
             row.graph_write_receipt.assertion_id === graph.assertion_id &&
             row.graph_write_receipt.additional_assertion_id === graph.additional_assertion_id
           : passage ? row.saved_passage?.document_id === documentId
+          : looseEnd ? row.saved_loose_end?.effect_id === looseEnd.effect_id
+            && row.saved_loose_end.action === looseEnd.action && row.saved_loose_end.playable_id === looseEnd.playable_id
+            && row.saved_loose_end.scene_id === looseEnd.scene_id
           : draft ? !!row.saved_document && "kind" in row.saved_document &&
             row.saved_document.producer_turn_id === draft.producer_turn_id &&
             row.saved_document.draft_number === draft.draft_number && row.saved_document.revision === draft.revision

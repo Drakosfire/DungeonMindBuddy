@@ -3,6 +3,7 @@ from collections.abc import Callable
 from hashlib import sha256
 from uuid import UUID
 
+from application_state.loose_ends.scene_pins import remove_adventure_pins, review_adventure_pins
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
 from application_state.unit_of_work import checked_unit_of_work
 
@@ -44,10 +45,13 @@ def document_deletion(*, page: bool, world_id: str, document_id: UUID, authorize
                WHERE work_object_id=%s FOR UPDATE""", (document_id,),
         ).fetchone()
         stamp = f"{kind}:{world_id}:{document_id}:{row[0]}:{row[1]}:{row[2].isoformat()}:{draft}"
+        pin_count, pin_stamp = (0, "") if page else review_adventure_pins(conn, world_id, document_id)
+        if pin_stamp:
+            stamp += f":{pin_stamp}"
         token = sha256(stamp.encode()).hexdigest()
         result = {"world_id": world_id, "document_id": str(document_id), "revision": row[0]}
         if confirmation is None:
-            return {**result, "confirmation": token}
+            return {**result, "confirmation": token, **({"scene_pin_count": pin_count} if not page else {})}
         if token != confirmation:
             raise ApplicationStateConflictError(f"{label} changed. Review it again before deleting.")
         if page:
@@ -62,6 +66,8 @@ def document_deletion(*, page: bool, world_id: str, document_id: UUID, authorize
         if page:
             conn.execute("DELETE FROM content.page_layout_writer_profile WHERE work_object_id=%s", (document_id,))
             conn.execute("DELETE FROM content.page_metadata WHERE work_object_id=%s", (document_id,))
+        else:
+            remove_adventure_pins(conn, world_id, document_id)
         conn.execute("DELETE FROM content.work_object WHERE work_object_id=%s", (document_id,))
         authorize()
         return {**result, "deleted": True}

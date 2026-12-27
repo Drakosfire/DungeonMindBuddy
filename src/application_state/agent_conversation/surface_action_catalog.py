@@ -250,7 +250,22 @@ UNDO_DOCUMENT = Capability(
                         document_undo.Receipt, "document_reversal"),
 )
 
-PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)
+from . import loose_end_action as loose_end_choices
+from .action_change import SavedLooseEnd
+
+LOOSE_END_OPPORTUNITIES = Capability(
+    loose_end_choices.KEY,
+    "Find opportunities for this Adventure or saved scene using previous events or private loose ends. "
+    "Choose for a requested shortlist of callbacks, unfinished business, or opportunities to use old details now. "
+    "Do not choose for an ordinary lore question, a recap summary, planning prose alone, or a request to change canon.",
+    None, "Find evidence-backed prep opportunities and offer private pin or track actions.",
+    loose_end_choices.PendingOpportunity, loose_end_choices.OpportunityReply, loose_end_choices.verified_change,
+    ("workspace", "plan", "play"),
+    atomic=AtomicEffect(loose_end_choices.ApplyOpportunity, loose_end_choices.commit, loose_end_choices.read_receipts,
+                        SavedLooseEnd, "saved_loose_end"),
+)
+
+PRE_DOCUMENT = (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED, LOOSE_END_OPPORTUNITIES)
 CAPABILITIES = MappingProxyType({item.key: item for item in (*PRE_DOCUMENT, DOCUMENT, EDIT_DOCUMENT, UNDO_DOCUMENT)})
 
 
@@ -265,6 +280,7 @@ def unavailable_reply(capability, *, preview):
         DOCUMENT.key: "Document creation",
         EDIT_DOCUMENT.key: "Document editing",
         UNDO_DOCUMENT.key: "Undoing a document change",
+        LOOSE_END_OPPORTUNITIES.key: "Finding Loose Ends opportunities",
     }[capability.key]
     if preview:
         task = {
