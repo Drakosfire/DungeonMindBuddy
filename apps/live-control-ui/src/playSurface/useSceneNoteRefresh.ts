@@ -1,4 +1,4 @@
-import {useLayoutEffect, useState} from "react";
+import {useLayoutEffect, useRef, useState} from "react";
 import {playFieldKey, watchDocumentReceipts} from "../agentInteraction/documentReceipt";
 import {getWorldPlayRun} from "../api/liveApi";
 import type {WorldPlayRunRecordV2} from "../api/types";
@@ -16,10 +16,18 @@ function outsideNotes(run:WorldPlayRunRecordV2) {
 export function useSceneNoteRefresh(world:string|null, id:string|null,
   binding:PreparedTablesBinding|null, held:boolean) {
   const [pending,setPending]=useState<{failed:boolean}|null>(null);
+  const mounted=useRef(binding?.run);
+  useLayoutEffect(()=>{mounted.current=binding?.run;},[binding?.run]);
   useLayoutEffect(()=>{
     setPending(null);
     if (!world || !id) return;
-    return watchDocumentReceipts(world,playFieldKey(id,"scene_note"),()=>setPending({failed:false}));
+    return watchDocumentReceipts(world,playFieldKey(id,"scene_note"),(_world,_key,revision)=>{
+      // History can remount after the Run loads. Keep its settled field available
+      // when the same edit is already present. Never cancel another pending read.
+      const run=mounted.current;
+      if (run && run.world_id===world && run.run_id===id && revision===run.run_revision) return;
+      setPending({failed:false});
+    });
   },[world,id]);
 
   useLayoutEffect(()=>{

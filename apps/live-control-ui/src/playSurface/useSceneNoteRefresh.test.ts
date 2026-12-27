@@ -41,3 +41,20 @@ it("drops late reads and requires reopening for other session changes",async()=>
   await act(async()=>resolve(run(2,"new")));
   expect(binding.onRun).not.toHaveBeenCalled();
 });
+
+it("keeps a settled Run on history replay, but refreshes a later receipt and Undo",async()=>{
+  const read=vi.mocked(getWorldPlayRun).mockReset().mockResolvedValueOnce(run(3,"new")).mockResolvedValueOnce(run(4,"old"));
+  const binding={run:run(2,"old"),blocked:false,onRun:vi.fn(),onHeld:vi.fn()};
+  const view=renderHook(b=>useSceneNoteRefresh("w","r",b,false),{initialProps:binding});
+  const receipt={world:"w",documentId:playFieldKey("r","scene_note"),turn:"old",undone:false,runRevision:2};
+  act(()=>observeDocumentReceipt(receipt));
+  expect(view.result.current).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  act(()=>observeDocumentReceipt({...receipt,turn:"later",runRevision:3}));
+  await waitFor(()=>expect(binding.onRun).toHaveBeenCalledWith(run(3,"new")));
+  view.rerender({...binding,run:run(3,"new")});
+  act(()=>observeDocumentReceipt({...receipt,turn:"history",runRevision:3}));
+  expect(read).toHaveBeenCalledTimes(1);
+  act(()=>observeDocumentReceipt({...receipt,turn:"later",runRevision:3,undone:true}));
+  await waitFor(()=>expect(binding.onRun).toHaveBeenLastCalledWith(run(4,"old")));
+});
