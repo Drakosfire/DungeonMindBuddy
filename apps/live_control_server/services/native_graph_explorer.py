@@ -20,6 +20,7 @@ from typing import Any, Iterator
 from pydantic_core import to_json
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+from dungeonmind.application.vnext.materialization import NATIVE_VNEXT_GRAPH_SCHEMA
 from dungeonmind.application.vnext import open_admitted_native_text
 from dungeonmind.contracts.vnext.common import LabelsAnyVisibility
 from dungeonmind.contracts.vnext.native_source import (
@@ -27,7 +28,9 @@ from dungeonmind.contracts.vnext.native_source import (
     NativeTextSourceAdmissionV1,
     NativeTextSourceOriginV1,
 )
+from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import CODEC as RECORD_REVIEW
+from . import native_graph_display as display
 from .native_graph_display import DisplayEdit
 from .graph_writer import ConnectObjects, CreateAndConnect, CreateNamedObject, GraphWriteBinding, compile_graph_write
 
@@ -694,6 +697,32 @@ def action_candidates(
     )
 
 
+
+def _revalidate_compact_graph(bound, principal, conditional):
+    """Revalidate the retained compact response after ordinary Graph admission."""
+    database = getattr(native.read_repository(), "record_database", None)
+    if database is None:
+        return False
+    space = bound["native_world_id"]
+    head = read_record_head_if_active(
+        database,
+        space_id=space,
+        expected_revision_id=None,
+        authorize=lambda _conn, selected, revision: selected == space and revision is None,
+    )
+    if head is None or head.graph_schema not in (
+        NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA,
+    ):
+        return False
+    if not conditional.revalidate_display(display.current_base(principal, bound, head)):
+        return False
+    native.resolve_dungeonbuddy_descriptors(
+        domain_ref=head.domain_contract_ref, profile_ref=head.semantic_profile_ref,
+    )
+    _assert_binding(bound, principal, authorize_after_read=True)
+    return True
+
+
 def graph(
     request: NativeGraphExplorerGraphRequest, principal: NativeGraphPrincipal,
     *, conditional=None, mark: Callable[[str], None] | None = None,
@@ -704,6 +733,16 @@ def graph(
     bound = _resolve_binding(request.managed_world_id)
     if mark:
         mark("route_admission")
+    if (
+        request.compact
+        and conditional is not None
+        and conditional.revalidation is not None
+        and principal.auth_method != "hosted_guest"
+        and _revalidate_compact_graph(bound, principal, conditional)
+    ):
+        if mark:
+            mark("verified_head_revalidation")
+        return None
     return _graph_envelope(
         bound, principal, reuse_graph_proof=True, compact=request.compact,
         authorize_after_binding=True, conditional=conditional, mark=mark, measure=measure,

@@ -3,6 +3,7 @@
 from collections import OrderedDict
 from threading import Lock
 from hashlib import sha256
+import re
 from time import perf_counter
 from typing import Annotated
 
@@ -88,11 +89,28 @@ class _ConditionalGraph:
         self.matched = False
         self.provenance_checked = False
         self.display_requested = False
+        self.revalidation = None
         self.display_base = None
         self.display_token = None
 
     def finish_display(self):
         self.display_token = display.finish(self.display_base)
+
+    def revalidate_display(self, base):
+        if base is None or display.projection_proof(base, self.validator) != self.revalidation:
+            return False
+        self.display_base = base
+        self.finish_display()
+        self.matched = self.display_token is not None
+        return self.matched
+
+    def display_headers(self, digest):
+        if self.display_token is None:
+            return {}
+        return {
+            "x-buddy-graph-display": self.display_token,
+            "x-buddy-graph-revalidation": display.projection_proof(self.display_base, digest),
+        }
 
     def matches(self, basis, reader):
         with self._lock:
@@ -129,6 +147,13 @@ def graph(
     conditional = _ConditionalGraph(principal, body.managed_world_id, validator) if validator else None
     if conditional is not None:
         conditional.display_requested = request.headers.get("x-buddy-graph-display") == "1"
+        offered_proof = request.headers.get("x-buddy-graph-revalidation", "")
+        if (
+            conditional.display_requested
+            and re.fullmatch(r"[a-f0-9]{64}", validator)
+            and re.fullmatch(r"[a-f0-9]{64}", offered_proof)
+        ):
+            conditional.revalidation = offered_proof
     options = {"conditional": conditional} if conditional else {}
     if request.headers.get("x-buddy-graph-timing") != "1":
         result = _call(lambda payload, owner: service.graph(payload, owner, **options), body, principal, service_guards_read=True)
@@ -163,19 +188,19 @@ def graph(
 
 
 def _conditional_projection(result, validator: str | None, response: Response, conditional=None):
-    display_headers = {}
-    if conditional is not None and conditional.display_token:
-        display_headers["x-buddy-graph-display"] = conditional.display_token
     if conditional is not None and conditional.matched:
         return Response(status_code=204, headers={
-            **display_headers, "x-buddy-graph-projection": validator, "cache-control": "private, no-store",
+            **conditional.display_headers(validator),
+            "x-buddy-graph-projection": validator,
+            "cache-control": "private, no-store",
         })
     if validator is None:
         return result
-    representation = JSONResponse(result, headers=display_headers)
+    representation = JSONResponse(result)
     digest = sha256(representation.body).hexdigest()
     if conditional is not None:
         conditional.remember(digest)
+        representation.headers.update(conditional.display_headers(digest))
     for key, value in response.headers.items():
         representation.headers[key] = value
     representation.headers["x-buddy-graph-projection"] = digest
