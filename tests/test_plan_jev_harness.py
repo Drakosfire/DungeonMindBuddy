@@ -4719,6 +4719,27 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
     from apps.live_control_server.services import build_related_pages, statblock_saved_revision
     import httpx
 
+    from application_state.agent_conversation import domain_link, domain_menu, hybrid_action
+
+    replayed = []
+    check = domain_menu.check_segment
+
+    def check_replay(parent, link, result, *, captured=None):
+        check(parent, link, result, captured=captured)
+        if captured is None or not isinstance(result, hybrid_action.FlashResult):
+            return
+        offered = domain_link.prepare_action_v1(parent, link)
+        assert captured == hybrid_action.body(offered)
+        legacy = hybrid_action.body(offered, legacy=True)
+        previous = hybrid_action.decode(
+            result.transport.replace("search_corpus_catalog", "search_inventory")
+        )
+        check(parent, link, previous, captured=legacy)
+        with pytest.raises(ValueError):
+            check(parent, link, result, captured=legacy)
+        replayed.append(True)
+
+    monkeypatch.setattr(domain_menu, "check_segment", check_replay)
     sent = []
 
     async def arguments(self, req):
@@ -4757,3 +4778,4 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
                           hosted=boundary, draft_choice=choice, message_override="Check the catalog.",
                           writer_segments=[dict(kind="discussion", text="Example is listed.")])
     assert len(sent) == 1
+    assert bool(replayed) == flash
