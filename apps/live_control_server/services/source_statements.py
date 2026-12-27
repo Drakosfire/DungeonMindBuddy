@@ -37,7 +37,7 @@ from apps.live_control_server.models.source_statements import StatementSelection
 from apps.live_control_server.services.agent_graph_auth import require_native_graph_gm
 from apps.live_control_server.services.graph_object_authoring_prepare import (
     decode_publication_intent,
-    sign_publication_intent,
+    sign_publication_intent as sign_publication_intent,
 )
 from graph_memory.vnext.domain_runtime import (
     CAMPAIGN_SCOPE_AXIS,
@@ -144,8 +144,9 @@ def statement_passage_reader(reserve_transfer):
     return read
 
 
-def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256,
-            *, open_passage=_open_statement_passage, record_receipt=None):
+def _checked_source(repo, space, access, proof, source_sha256,
+                    *, open_passage=_open_statement_passage, record_receipt=None):
+    """Authenticate the selected passage once and validate each requested range against it."""
     if type(proof) is not dict:
         _refuse("statement_source_invalid", "Complete admitted source proof required")
     extension = None
@@ -238,24 +239,29 @@ def _source(repo, space, access, proof, source_sha256, start, end, clause_sha256
         or opened.pin.source_revision_id != receipt.source_revision_id
     ):
         _refuse("statement_source_invalid", invalid)
-    if not opened.pin.start_byte <= start < end <= opened.pin.end_byte:
-        _refuse(
-            "statement_span_invalid",
-            "Selected clause is outside its admitted evidence span",
-        )
+    data = opened.text.encode("utf-8")
     offset = opened.pin.start_byte
-    clause = opened.text.encode("utf-8")[start-offset:end-offset]
-    try:
-        quote = clause.decode("utf-8")
-    except UnicodeDecodeError:
-        _refuse("statement_span_invalid", "Selected clause splits UTF8 text")
-    if hashlib.sha256(clause).hexdigest() != clause_sha256:
-        _refuse("statement_span_invalid", "Selected clause digest changed")
+
+    def read_clause(start, end, clause_sha256):
+        if not offset <= start < end <= opened.pin.end_byte:
+            _refuse(
+                "statement_span_invalid",
+                "Selected clause is outside its admitted evidence span",
+            )
+        clause = data[start - offset:end - offset]
+        try:
+            quote = clause.decode("utf-8")
+        except UnicodeDecodeError:
+            _refuse("statement_span_invalid", "Selected clause splits UTF8 text")
+        if hashlib.sha256(clause).hexdigest() != clause_sha256:
+            _refuse("statement_span_invalid", "Selected clause digest changed")
+        return quote
+
     logical = {
         "namespace": receipt.origin.namespace,
         "object_id": receipt.origin.object_id,
     }
-    return logical, quote
+    return logical, read_clause
 
 
 def _payload(request, repo, space, access, *, record_receipt=None):
@@ -266,29 +272,16 @@ def _payload(request, repo, space, access, *, record_receipt=None):
         proof["source_admission_id"] = request.source_admission_id
     else:
         proof["source_evidence_extension_id"] = request.source_evidence_extension_id
-    logical, quote = _source(
-        repo,
-        space,
-        access,
-        proof,
-        request.source_sha256,
-        request.start_byte,
-        request.end_byte,
-        request.clause_sha256,
-        record_receipt=record_receipt,
+    logical, read_clause = _checked_source(
+        repo, space, access, proof, request.source_sha256, record_receipt=record_receipt,
     )
+    quote = read_clause(request.start_byte, request.end_byte, request.clause_sha256)
     for order in request.source_order:
         for side in ("before", "after"):
-            _source(
-                repo,
-                space,
-                access,
-                proof,
-                request.source_sha256,
+            read_clause(
                 getattr(order, side + "_start"),
                 getattr(order, side + "_end"),
                 getattr(order, side + "_sha256"),
-                record_receipt=record_receipt,
             )
     return {
         "schema": mapping.SCHEMA,
@@ -472,32 +465,16 @@ def _checked_bundle(repo, space, revision, campaign, statement_id, statement, ac
         raise StatementError(
             "statement_bundle_unavailable", "Selected statement evidence could not be verified"
         ) from exc
-    logical, quote = _source(
-        repo,
-        space,
-        access,
-        payload["proof"],
-        clause["source_sha256"],
-        clause["start_byte"],
-        clause["end_byte"],
-        clause["clause_sha256"],
+    logical, read_clause = _checked_source(
+        repo, space, access, payload["proof"], clause["source_sha256"],
         open_passage=open_passage, record_receipt=record_receipt,
     )
+    quote = read_clause(clause["start_byte"], clause["end_byte"], clause["clause_sha256"])
     if logical != clause["logical_source"] or quote != payload["quote"]:
         _refuse("statement_bundle_unavailable", "Stored source correspondence differs")
     for order in payload["source_order"]:
         for side in ("before", "after"):
-            _source(
-                repo,
-                space,
-                access,
-                payload["proof"],
-                clause["source_sha256"],
-                order[side + "_start"],
-                order[side + "_end"],
-                order[side + "_sha256"],
-                open_passage=open_passage, record_receipt=record_receipt,
-            )
+            read_clause(order[side + "_start"], order[side + "_end"], order[side + "_sha256"])
     if record_receipt is not None and repo.open_native_source_view(space).epoch != access.source_view.epoch:
         _refuse("statement_source_invalid", "Source authority changed during statement inspection")
     return {
