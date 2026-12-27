@@ -217,6 +217,26 @@ The 20 paired Domain and Action requests matched byte for byte. Both builds chos
 
 **Open work.** In 30 an empty filter returned every title for a category request. In 36 neither answer clarified competing referents. The typed resolver treated both possible objects as spelling alternatives. Distinguish a requested complete list, a constrained search and an unresolved reference in argument binding. Preserve dialogue corrections and genuine alternative spellings. Recheck the existing contrasts and both latency tails. Keep corpus contents and played events on scoped source reads.
 
+## Graph creation and connection
+
+[Current disposition of all 17 downstream decisions](../Reports/REPORT-domain-action-audit.md#current-disposition-after-graph-integration) · [Domain wording](https://github.com/Drakosfire/DungeonMindBuddy/pull/9643) · [Alliance evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/9650) · [Serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/9656)
+
+The signed-in standalone request and its correction both selected Run → Graph Connect. The [wording comparison](https://github.com/Drakosfire/DungeonOverMind/pull/560) improved delivery from 3/7 to 6/7. In the remaining case both arms selected the exact directed alliance but rejected the GM’s noun. Replaying three identical serving requests with the validator change saved the verified edge. The original scores stand.
+
+The [combined comparison](https://github.com/Drakosfire/DungeonOverMind/pull/567) used restored Elderwyld documents and two seeded Graph people in independent copies. Both reviewers agreed on every outcome. Cases 2, 6 and 7 recovered standalone creation. Case 4 connected existing people. No losses or unexpected effects. The correction prefix reproduced the original dialogue without a pending operation. All replies matched after reload. No hosted credit.
+
+| Measure | Serving 8b091dc59c0 | Combined 86811651b50 |
+|---|---:|---:|
+| Domain and Action | 4/7 | 7/7 |
+| Delivered | 3/7 | 7/7 |
+| First visible median / p95 ms | 2014 / 3918 | 2234 / 3420 |
+| Saved terminal median / p95 ms | 2813 / 3913 | 2758 / 3598 |
+| Browser completion median / p95 ms | 2850 / 4147 | 2849 / 3852 |
+| Calls · input / output tokens | 22 · 14974 / 1818 | 22 · 13406 / 1960 |
+| Gateway and estimated fast-tier USD | 0.001607 | 0.001504 |
+
+The 220 ms median increase to first text includes four additional completed writes. With seven observations p95 is the maximum. Preserve the original build pins for timing. All 44 recorded calls replayed on the later dependency pins with identical requests and outcomes. After [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52168126170) at f9a3abb21fc, the identical signed-in request from Home created one unconnected person. A Graph follow-up connected two existing people as allies. Reload confirmed six objects and five relationships. Undo restored four relationships and kept all six objects after reload. Trace windows were 7.8 s and 5.9 s respectively. Keep the new reader after a flagged write.
+
 ## Delivery order
 
 Deliver serially against current main. Keep each behavioral change independently reviewable. Reuse [Right Action](../../evals/right-action-coverage.md) and the existing populated Elderwyld copies. Preserve recorded failures and report historical comparisons separately from fresh controls.
