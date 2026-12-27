@@ -295,6 +295,11 @@ phase against the previous complete 339-spell replay. Keep H5 separate.
 
 [Results and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/linked/README.md) · **84 complete, two partial and 253 held across 339.**
 
+**Granted actions under study.** Separate who paid for a cast from
+who can use its action. Qualify Dragon’s Breath and Call Lightning,
+then freeze both consumers and try the related owners, including marks
+and movable sources. Keep the prior 85 records and 370 requests.
+
 **Hit subscriptions verified offline.** Divine Favor and Divine Smite
 bound later and immediate attacks. With both consumers frozen, two
 of 43 candidates completed through Gold alone. Searing Smite orders
