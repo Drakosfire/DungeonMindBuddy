@@ -288,6 +288,11 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 #### H4 · Composable combat mechanics
 
+**[H4 · wards](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-interaction-wards.md)** Study permission before a crossing separately from effects after it.
+Use Wall of Force and Tiny Hut, then freeze and test every hold.
+Detection and observer-specific illusions follow in order. Preserve
+97 complete, two partial and 240 held until verified.
+
 [Goal and registration](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-linked-effects.md).
 Verified qualifying hits, granted actions and illumination in sequence.
 After each phase we froze the consumers, tested transfer and repeated
