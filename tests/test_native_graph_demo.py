@@ -1163,7 +1163,7 @@ def test_reopen_guest_graph_after_record_publication(
         visitor.close()
 
     _forbid_guest_genesis_payload(repo, kwargs["allocation_id"], monkeypatch)
-    reopened = open_guest()
+    reopened = open_guest(read_source_record_metadata=True)
     try:
         def forbid_copy_work(*args, **kwargs):
             pytest.fail("reopening a saved guest replayed copy work or wrote its binding")
@@ -1176,6 +1176,8 @@ def test_reopen_guest_graph_after_record_publication(
 
         with monkeypatch.context() as warm:
             warm.setattr(record_world_copy, "_verify_transition", forbid_copy_work)
+            warm.setattr(repo, "get_space_provisioning_receipt", forbid_copy_work)
+            warm.setattr(demo, "read_retained_record_metadata_if_active", forbid_copy_work)
             warm.setattr(reopened._store, "set_metadata", allow_only_verified_size)
             warm.setattr(reopened._store, "checkpoint", forbid_copy_work)
             with monkeypatch.context() as binding:
@@ -1268,7 +1270,7 @@ def test_reopen_guest_graph_after_record_publication(
     finally:
         reopened.close()
 
-    editor = open_guest()
+    editor = open_guest(read_source_record_metadata=True)
     try:
         request = {**request, "expected_revision_id": after["revision_id"], "name": "Élan"}
         # A stale local completion pin uses full recovery and repairs the
