@@ -282,6 +282,11 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
+**[H4 · control](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-agency-control.md)** Qualify Command and Suggestion. Follow the existing control and
+condition links. Check overlapping authority, turn and reaction costs,
+release per recipient and host judgment. Freeze for transfer and
+cross-family convergence over every remaining hold.
+
 **[H4 · movement](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-agency-movement.md)** Fly and Misty Step qualified. Eleven of 210 holds transferred,
 including Maze outside the 23 starting candidates. A teleport spends
 no movement and does not cross intervening spaces. Ward checks still
