@@ -14,7 +14,7 @@ import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
 import {deferredComponent} from "../ui/deferredComponent";
-import {DraftEditors} from "./DraftEditors";
+import {DraftEditors,draftKey as numberedDraftKey} from "./DraftEditors";
 import {PreparedRosterResult,refreshPreparedRoster} from "../combat/PreparedRosterResult";
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
@@ -468,6 +468,18 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     });
   },[]);
   const [pickerSlot,setPickerSlot]=useState<string>();
+  const draftRevisions=useMemo(()=>{
+    const revisions=new Map<string,number>();
+    for(const [id,item] of transcript){
+      const link=item.result.saved_document;
+      if(item.status!=="completed" || !item.conversation || !link || !("kind" in link)
+          || link.kind!=="chat_draft" || link.turn_id!==id || link.change.undo) continue;
+      const key=numberedDraftKey({worldId:world,conversationId:item.conversation,
+        turnId:link.producer_turn_id,draftNumber:link.draft_number});
+      revisions.set(key,Math.max(revisions.get(key)??0,link.revision));
+    }
+    return revisions;
+  },[world,transcript]);
   const pickerOpen=expanded && pickerSlot===draftKey;
   useLayoutEffect(()=>{setPickerSlot(undefined);},[draftKey,expanded]);
   const setPickerOpen=(open:boolean)=>setPickerSlot(open ? draftKey : undefined);
@@ -511,7 +523,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     {earlier.more && <button type="button" onClick={earlier.load} disabled={earlier.loading}>
       {earlier.loading ? "Loading earlier messages…" : "Load earlier messages"}
     </button>}
-    <DraftEditors><ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
+    <DraftEditors revisions={draftRevisions}><ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
       {transcript.map(([id,item]) => <li key={item.row?.key ?? id}
         data-conversation-state={item.status} data-conversation-sequence={item.sequence}>
         <p data-conversation-request="">{item.text}</p>

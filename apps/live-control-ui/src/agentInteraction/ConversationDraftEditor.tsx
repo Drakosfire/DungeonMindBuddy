@@ -1,4 +1,4 @@
-import {draftKey, useNumberedEditor} from "./DraftEditors";
+import {draftKey, useNumberedEditor, useDraftRevision} from "./DraftEditors";
 import { LiveApiError } from "../api/liveApi";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -244,6 +244,28 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
     }
   }
 
+  // A newer saved receipt can arrive while the original editor stays open.
+  // Fetch the authoritative text only for that editor. Never steal focus.
+  const latestRevision=useDraftRevision(editKey);
+  const stale=!!(number && draft && latestRevision && draft.revision<latestRevision);
+  const dirty=!!draft && draft.markdown!==markdown;
+  const {worldId,conversationId,turnId}=scope;
+  useLayoutEffect(()=>{
+    if(!stale || !latestRevision || !number || busy || dirty) return;
+    let active=true;
+    void openConversationDraft({worldId,conversationId,turnId,draftNumber:number}).then(latest=>{
+      if(!active) return;
+      if(latest.revision<latestRevision) throw new Error("Stale draft");
+      setConfirmed(false);
+      setDraft(latest);
+      setMarkdown(latest.markdown);
+      setError("");
+    }).catch(()=>{
+      if(active) setError("Couldn’t refresh this draft. Reopen it to see the saved change.");
+    });
+    return ()=>{active=false;};
+  },[stale,latestRevision,number,busy,dirty,worldId,conversationId,turnId]);
+
   const openingFocus = useRef(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(()=>{
@@ -337,7 +359,7 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
             else edits?.set(editKey, {base:draft,text});
             setMarkdown(text);
           }} />
-          <button type="button" disabled={busy || markdown === draft.markdown} onClick={() => void save()}>
+          <button type="button" disabled={busy || stale || markdown === draft.markdown} onClick={() => void save()}>
             Save draft{suffix}
           </button>
           {number && confirmed && <span role="status">Draft {number} saved in chat.</span>}
@@ -371,7 +393,8 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
               </>}
             </section>
           )}
-          {error && (
+          {stale && dirty && <p role="status">This draft changed. Your edits are still here.</p>}
+          {(error || (stale && dirty)) && (
             <button type="button" disabled={busy} onClick={() => void open(Boolean(approvalTarget || number))}>
               {approvalTarget ? "Open latest draft for review" : "Discard local edits and reopen"}
             </button>
