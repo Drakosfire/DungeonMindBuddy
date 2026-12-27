@@ -101,7 +101,12 @@ async def lookup(adapter, dialogue, action, calls):
                      "Choose pages, statblocks or both as requested. Terms are alternative literal substrings "
                      "of titles or names, including relevant spelling variants from the conversation. "
                      "Never invent aliases. Use [] for unfiltered List or unresolved Find. Buddy returns counts and names. "
-                     "Do not answer the question.",
+                     "Do not answer the question."
+                     + (" For Find, resolve which object the user means before expanding spellings. "
+                        "If a singular reference could mean different objects and the dialogue does not "
+                        "settle which, return terms=[] so Buddy asks for the name. Do not combine guesses "
+                        "or guess a record type to disambiguate. Keep variants of one name and multiple "
+                        "explicitly requested targets. Honor the latest correction." if action == "find" else ""),
         schema=InventoryQuery.model_json_schema(), validate=validate)
     if action == "find" and not query.terms:
         return InventoryResult(world_id=_authorize(adapter), query=query, results={})
