@@ -119,6 +119,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch, request):
                 scenario.offered = state.get("play_fields", state.get("chat_drafts"))
                 scenario.draft_choices = set(state.get("chat_drafts", {}))
                 return validate(dict(destination=scenario.destination))[0]
+            if "adventure" in state:
+                scenario.operations = kwargs["schema"]["properties"]["operation"]["enum"]
             edit = scenario.edit() if callable(scenario.edit) else scenario.edit
             fields = dict(requires_recap=False, campaign=None, session=None, session_literal=None, background_campaigns=[])
             if "destination_source" in kwargs["schema"]["properties"]:
@@ -2622,6 +2624,7 @@ def test_adventure_card_writer(chat, title):
     assert inserted.startswith(start) and "A gull calls." in inserted
     chat.edit.update(operation="move_card_before", position="card2", target="previous", card_title="", replacement="")
     moved = chat.post("workspace", "Move that above the first encounter.", previous=saved)
+    assert "move_card_before" in chat.operations and "move_card_before" in chat.instructions
     assert moved.get("saved_document"), moved["assistant_text"]
     assert chat.input["adventure"]["previous_card"] == "card3"
     assert chat.exported_document(saved) == saved["saved_document"]
@@ -2891,7 +2894,7 @@ def test_paragraph_destination_requires_independent_proof(chat, mode):
     assert not reply.get("saved_document") and chat.read().markdown == source
 
 
-@pytest.mark.parametrize("mode", ["same_title", "stale", "wrong_card", "repeat_title"])
+@pytest.mark.parametrize("mode", ["same_title", "stale", "wrong_card", "repeat_title", "move_after_rename"])
 def test_adventure_card_writer_existing_fields(chat, mode):
     from application_state.content import service
     plan = service.create_world_plan(title="Mirathorn", world_id=WORLD)
@@ -2908,6 +2911,14 @@ def test_adventure_card_writer_existing_fields(chat, mode):
     saved = chat.post("build", f"In Mirathorn Adventure rename Gate under Coast to ‘{chat.edit['card_title']}’.")
     assert saved["saved_document"]["plan_scene_id"] == "scene:gate"
     first = start.replace("### Gate", "### " + chat.edit["card_title"])
+    if mode == "move_after_rename":
+        chat.edit.update(target="previous", operation="move_card_before", position="card3", card_title="")
+        refused = chat.post("workspace", "Move that before Bay.", previous=saved)
+        assert not refused.get("saved_document")
+        assert "move_card_before" not in chat.operations and "move_card_before" not in chat.instructions
+        assert "replace_card_body" in chat.operations
+        assert service.snapshot_plan(key).markdown == first
+        return
     assert service.snapshot_plan(key).markdown == first
     chat.edit.update(target="previous", operation="replace_card_body", card_title="", replacement="A gull calls.")
     if mode == "stale":

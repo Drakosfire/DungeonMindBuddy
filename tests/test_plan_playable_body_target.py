@@ -234,3 +234,43 @@ def test_field_edit_preserves_duplicate_title_choice_and_offsets(newline):
                                 ("scene:gate", False, "Keep this.")):
         with pytest.raises(ValueError):
             replace_field(original, scene, title=title, value=value)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_recover_card_insertion_for_next_edit(newline):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from uuid import uuid4, uuid5
+
+    from application_state.agent_conversation.scene_document import insertion
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services.plan_scene_location import replace_field
+
+    def version(text):
+        return SimpleNamespace(history=lambda conn: (SimpleNamespace(markdown=text), None))
+
+    turn = uuid4()
+    original = _CARDS.replace("\n", newline)
+    edit = replace(_insert(original), identity=uuid5(turn, "adventure-card"))
+    current = edit.render()
+    saved = SimpleNamespace(before=version(original), after=version(current),
+                            plan_scene_id=edit.scene, turn_id=turn)
+    recovered = insertion(None, saved)
+    assert recovered.render(before="scene:gate") == edit.render(before="scene:gate")
+    renamed = replace_field(current, recovered.scene, title=True, value="Dawn")
+    assert renamed == current.replace("### Night", "### Dawn")
+    saved.after = version(current + "!")
+    with pytest.raises(ApplicationStateConflictError):
+        insertion(None, saved)
+
+
+def test_field_change_has_no_insertion_identity():
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation.scene_document import insertion
+    from application_state.errors import ApplicationStateConflictError
+
+    # Reject before loading or parsing any version of the renamed card.
+    saved = SimpleNamespace(turn_id=uuid4(), plan_scene_id="scene:gate")
+    with pytest.raises(ApplicationStateConflictError, match="not a card insertion"):
+        insertion(None, saved)

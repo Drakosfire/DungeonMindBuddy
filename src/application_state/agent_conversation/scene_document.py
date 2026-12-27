@@ -51,13 +51,18 @@ def insertion(conn, saved):
     """Recover only an exact host-created card from immutable before/after revisions."""
     from apps.live_control_server.services.plan_scene_location import SceneInsertion, outline
 
+    identity = uuid5(saved.turn_id, "adventure-card")
+    if saved.plan_scene_id != f"scene:{identity.hex}":
+        raise Conflict("Previous change is not a card insertion")
     original = saved.before.history(conn)[0].markdown
     current = saved.after.history(conn)[0].markdown
     card = next((c for c in outline(current) if c.identity == saved.plan_scene_id), None)
     if not card or not card.parent:
         raise Conflict("Missing previous card")
-    lines = current[card.start:card.end].split("\n")
-    result = SceneInsertion(original, card.parent, uuid5(saved.turn_id, "adventure-card"),
+    lines = current[card.start:card.end].replace("\r\n", "\n").split("\n")
+    if len(lines) < 4:
+        raise Conflict("Missing card title or prose")
+    result = SceneInsertion(original, card.parent, identity,
                             lines[1].removeprefix("### "), "\n".join(lines[3:]))
     if result.scene != card.identity or result.render() != current:
         raise Conflict("Previous change is not a card insertion")
