@@ -26,7 +26,7 @@ from apps.live_control_server.routes.conversation_library import router as conve
 from apps.live_control_server.routes.conversation_work_plans import router as conversation_work_plans_router
 from apps.live_control_server.routes.loose_ends import (
     HISTORY_ADVANCE_PATH, HISTORY_CATALOG_PATH, HISTORY_LATEST_PATH, HISTORY_REVIEW_PATH,
-    HISTORY_SCANS_PATH, LOOSE_END_PATH, LOOSE_ENDS_PATH, OPPORTUNITIES_PATH,
+    HISTORY_SCAN_PATH, HISTORY_SCANS_PATH, LOOSE_END_PATH, LOOSE_ENDS_PATH, OPPORTUNITIES_PATH,
     RECAP_DECISION_PATH, RECAP_RETRY_PATH, RECAP_REVIEWS_PATH, RECAP_SETTING_PATH,
     SCENE_IDEA_PATH, SCENE_IDEAS_PATH, SCENE_PINS_PATH,
     router as loose_ends_router,
@@ -577,6 +577,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", HISTORY_REVIEW_PATH): resolve_hosted_loose_ends_world,
     ("GET", HISTORY_LATEST_PATH): resolve_hosted_loose_ends_world,
     ("POST", HISTORY_SCANS_PATH): resolve_hosted_loose_ends_world,
+    ("GET", HISTORY_SCAN_PATH): resolve_hosted_loose_ends_world,
     ("POST", HISTORY_ADVANCE_PATH): resolve_hosted_loose_ends_world,
     ("GET", "/api/live/world-mechanics/associations"): resolve_hosted_statblock_inventory,
     ("POST", "/api/live/world-mechanics/associations"): resolve_hosted_mechanics_association,
