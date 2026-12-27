@@ -553,7 +553,7 @@ class NativeGraphDemoService:
                 normalized, reservation, allow_source_admission=True, connect_names=connect_names,
             )
 
-    def confirm(self, operation_id: str) -> dict[str, Any]:
+    def confirm(self, operation_id: str, *, record_receipt_only: bool = False) -> dict[str, Any]:
         from . import record_operations
 
         with self._store.atomic():
@@ -596,7 +596,9 @@ class NativeGraphDemoService:
                     ),
                 }
             if record_operations.is_record_review(record):
-                return record_operations.read_or_confirm(self, record, confirm=True)
+                return record_operations.read_or_confirm(
+                    self, record, confirm=True, record_receipt_only=record_receipt_only,
+                )
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)
@@ -622,7 +624,7 @@ class NativeGraphDemoService:
                 }
             return self._confirm_record(operation_id, prepared, record)
 
-    def operation(self, operation_id: str) -> dict[str, Any]:
+    def operation(self, operation_id: str, *, record_receipt_only: bool = False) -> dict[str, Any]:
         from . import record_operations
 
         with self._store.atomic():
@@ -684,7 +686,7 @@ class NativeGraphDemoService:
                     ),
                 }
             if record_operations.is_record_review(record):
-                return record_operations.read_or_confirm(self, record)
+                return record_operations.read_or_confirm(self, record, record_receipt_only=record_receipt_only)
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)

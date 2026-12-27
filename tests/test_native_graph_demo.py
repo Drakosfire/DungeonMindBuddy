@@ -1284,9 +1284,31 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
             interrupted.setattr(guest._store, "mark_operation_committed", interrupt_before_journal)
             with pytest.raises(InterruptedProcess):
                 guest.confirm(operation)
+
+        def display_unavailable():
+            raise DemoError("native_authority_unavailable", "Graph display is unavailable.", 503)
+
+        with monkeypatch.context() as outage:
+            outage.setattr(guest, "_read_graph", display_unavailable)
+            assert guest.confirm(operation)["status"] == "unknown"
+            receipt = guest.operation(operation, record_receipt_only=True)
+            assert guest.confirm(operation, record_receipt_only=True) == receipt
         created = guest.operation(operation)
         assert created["status"] == "committed", created
         saved_id = created["created_node_id"]
+        assert receipt == {
+            "schema": "dmb_guest_graph_change_v1",
+            "status": "committed",
+            "world_id": original["world_id"],
+            "operation_id": operation,
+            "change": {
+                "kind": "create_object",
+                "expected_revision_id": original["revision_id"],
+                "committed_revision_id": created["graph"]["revision_id"],
+                "verified_revision_id": created["graph"]["revision_id"],
+                "created_node_id": saved_id,
+            },
+        }
         assert saved_id in {node["id"] for node in created["graph"]["nodes"]}
 
         abandoned = str(uuid.uuid4())
@@ -1349,6 +1371,11 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
             assert guest.prepare(link_request) == link
         assert link["status"] == "prepared", link
 
+        with monkeypatch.context() as scoped:
+            scoped.setattr(repo, "_read_record_graph", forbid_graph_read)
+            link_receipt = guest.confirm(link_id, record_receipt_only=True)
+            assert guest.operation(link_id, record_receipt_only=True) == link_receipt
+
         read = repo._read_record_graph
         exports = []
 
@@ -1363,8 +1390,21 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         assert linked["status"] == "committed", linked
         assert guest.operation(abandoned)["code"] == "stale_revision"
         assert repo.get_head(original["world_id"]).head_revision_id == linked["graph"]["revision_id"]
-        assert any(edge["source_id"] == saved_id and edge["target_id"] == other
-                   for edge in linked["graph"]["edges"])
+        edge = next(edge for edge in linked["graph"]["edges"]
+                    if edge["source_id"] == saved_id and edge["target_id"] == other)
+        assert link_receipt == {
+            "schema": "dmb_guest_graph_change_v1",
+            "status": "committed",
+            "world_id": original["world_id"],
+            "operation_id": link_id,
+            "change": {
+                "kind": "connect",
+                "expected_revision_id": created["graph"]["revision_id"],
+                "committed_revision_id": linked["graph"]["revision_id"],
+                "verified_revision_id": linked["graph"]["revision_id"],
+                "assertion_id": edge["id"],
+            },
+        }
         duplicate_id = str(uuid.uuid4())
         duplicate = guest.prepare({
             **link_request, "operation_id": duplicate_id,
