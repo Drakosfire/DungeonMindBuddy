@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBuddyIndexGraphApi } from "./buddyIndexGraphApi";
-import type { NativeGraph } from "./nativeGraphDemoApi";
+import type { NativeGraph, NativePrepareRequest } from "./nativeGraphDemoApi";
 
 const graph: NativeGraph = {
   world_id: "private-space-1",
@@ -102,6 +102,55 @@ describe("Buddy index graph API", () => {
 
     await expect(Promise.all([first, second])).rejects.toMatchObject({ code: "invalid_response" });
     expect(fetcher.mock.calls.filter(([path]) => String(path).endsWith("/graph"))).toHaveLength(2);
+  });
+
+  it("negotiates a verified save scoped to the displayed guest World and exact draft", async () => {
+    const operation: NativePrepareRequest = {
+      operation_id: "op-1", expected_revision_id: graph.revision_id,
+      kind: "create_object", name: "Mira", object_kind: "person",
+    };
+    const receipt = {
+      schema: "dmb_guest_graph_change_v1", world_id: graph.world_id,
+      status: "committed", operation_id: operation.operation_id,
+      change: {
+        kind: "create_object", created_node_id: "entity:mira", expected_revision_id: graph.revision_id,
+        committed_revision_id: "revision-3", verified_revision_id: "revision-3",
+      },
+    };
+    let reply: unknown = receipt;
+    const fetcher = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const path = String(input);
+      if (path.endsWith("/session")) return jsonResponse({ csrf_token: "csrf-private" });
+      if (path.endsWith("/graph")) return jsonResponse(graph);
+      return jsonResponse(reply);
+    });
+    const api = createBuddyIndexGraphApi({ fetcher });
+    await api.readGraph();
+
+    const expected = { status: "verified_change", operation_id: operation.operation_id, change: receipt.change };
+    await expect(api.confirmChange!(operation)).resolves.toEqual(expected);
+    await expect(api.readChange!(operation)).resolves.toEqual(expected);
+    const [, confirm] = fetcher.mock.calls[2];
+    const [, lookup] = fetcher.mock.calls[3];
+    expect(confirm?.body).toBe(JSON.stringify({ operation_id: operation.operation_id }));
+    expect(new Headers(confirm?.headers).get("X-Buddy-Graph-Response")).toBe("change-v1");
+    expect(new Headers(confirm?.headers).get("X-DMB-Index-Graph-CSRF")).toBe("csrf-private");
+    expect(new Headers(lookup?.headers).get("X-Buddy-Graph-Response")).toBe("change-v1");
+    expect(new Headers(lookup?.headers).has("X-DMB-Index-Graph-CSRF")).toBe(false);
+
+    for (const invalid of [
+      { ...receipt, world_id: "other-private-world" },
+      { ...receipt, operation_id: "other-operation" },
+      { ...receipt, change: { ...receipt.change, expected_revision_id: "other-parent" } },
+      { ...receipt, change: { ...receipt.change, verified_revision_id: "revision-4" } },
+    ]) {
+      reply = invalid;
+      await expect(api.readChange!(operation)).rejects.toMatchObject({ code: "invalid_response" });
+    }
+
+    reply = { status: "committed", operation_id: operation.operation_id, graph: { ...graph, revision_id: "revision-3" } };
+    await expect(api.confirmChange!(operation)).resolves.toEqual(reply);
+    await expect(api.readChange!(operation)).resolves.toEqual(reply);
   });
 
   it("does not send a graph request or mutation when session bootstrap fails", async () => {

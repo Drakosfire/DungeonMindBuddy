@@ -1782,20 +1782,25 @@ describe("NativeGraphDemo", () => {
     expect(graphAction("Refresh")).toBeEnabled();
   });
 
-  it("announces a verified save before readback and retries only the display after failure", async () => {
+  it.each(["managed", "playground"] as const)("announces a %s verified save before readback and retries only the display after failure", async mode => {
     const user = userEvent.setup();
     const refresh = deferred<NativeGraph>();
     const api = makeApi({
       readGraph: vi.fn().mockResolvedValueOnce(graph).mockReturnValueOnce(refresh.promise).mockResolvedValueOnce(createdGraph),
       confirmChange: vi.fn(async operation => savedCreate(operation)), readChange: vi.fn(),
     });
-    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    render(<NativeGraphDemo api={api} mode={mode} stateScopeId={`${mode}:test`}
+      renderGuestStart={mode === "playground" ? () => <p>Open guest Graph</p> : undefined} />);
     await user.type(await screen.findByLabelText("Name"), "Mira");
-    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await user.click(screen.getByRole("button", { name: mode === "managed" ? "Save object" : "Prepare object" }));
+    if (mode === "playground") {
+      await user.click(await screen.findByRole("button", { name: "Confirm in DungeonMind" }));
+    }
     expect(await screen.findByText("Saved. Loading the current graph…")).toBeVisible();
     expect(screen.queryByText("Mira")).toBeNull();
     await act(async () => refresh.reject(new Error("lost display")));
     expect(await screen.findByRole("alert")).toHaveTextContent("The change was saved");
+    expect(screen.queryByText("Open guest Graph")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check status" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Reload graph" }));
     expect(await screen.findByText("Saved. The current graph is ready.")).toBeVisible();

@@ -7,6 +7,7 @@ import {
   NativeGraphDemoApiError,
   parseGraphConfirmation,
   parseGraphOperation,
+  parseVerifiedGraphChange,
   type VerifiedGraphChange,
   type NativeGraph,
   type NativeGraphDemoApi,
@@ -229,36 +230,6 @@ function operationIdentityMatches(
     bindingVersion: value.binding_version as number,
   };
   return candidate.managedWorldId === managedWorldId && binding !== null && sameBinding(candidate, binding);
-}
-
-function verifiedChange(value: Record<string, unknown>, operation: NativePrepareRequest): VerifiedGraphChange | null {
-  if (value.status !== "committed" || value.graph !== undefined) return null;
-  const { change } = value;
-  const status = "verified_change" as const;
-  const operation_id = operation.operation_id;
-  if (change === null) return { status, operation_id, change };
-  if (!isRecord(change) || change.kind !== operation.kind
-    || !nonEmptyString(change.expected_revision_id) || change.expected_revision_id !== operation.expected_revision_id
-    || !nonEmptyString(change.committed_revision_id) || !nonEmptyString(change.verified_revision_id)
-    || change.committed_revision_id === change.expected_revision_id
-    || change.verified_revision_id === change.expected_revision_id) return null;
-  const pins = {
-    expected_revision_id: change.expected_revision_id,
-    committed_revision_id: change.committed_revision_id,
-    verified_revision_id: change.verified_revision_id,
-  };
-  const { kind, created_node_id, assertion_id } = change;
-  if (kind === "create_object" && nonEmptyString(created_node_id) && assertion_id === undefined) {
-    return { status, operation_id, change: { ...pins, kind, created_node_id } };
-  }
-  if (kind === "connect" && nonEmptyString(assertion_id) && created_node_id === undefined) {
-    return { status, operation_id, change: { ...pins, kind, assertion_id } };
-  }
-  if (kind === "create_and_connect" && nonEmptyString(created_node_id) && nonEmptyString(assertion_id)
-    && operation.kind === kind && created_node_id !== operation.existing_id) {
-    return { status, operation_id, change: { ...pins, kind, created_node_id, assertion_id } };
-  }
-  return null;
 }
 
 function withGraph(value: Record<string, unknown>, managedWorldId: string, binding: ManagedBinding | null): Record<string, unknown> | null {
@@ -604,7 +575,7 @@ export function createManagedNativeGraphApi(
       throw invalidManagedGraph("The saved operation could not be verified.");
     }
     if (operationIdentityMatches(body, managedWorldId, binding, "dmb_native_graph_change_v1")) {
-      const verified = verifiedChange(body, operation);
+      const verified = parseVerifiedGraphChange(body, operation);
       if (!verified) throw invalidManagedGraph("The change does not match the requested operation.");
       if (base && display === base && lastSnapshot === base.graph) {
         display = advanceDisplay(base, operation, verified, body.display);

@@ -904,7 +904,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
 
   async function lookupOperation(operation: PendingNativeOperation) {
     // An ID alone may belong to a different draft after an operation conflict.
-    if (mode === "managed" && api.readChange) return api.readChange(operation, true);
+    if (api.readChange) return api.readChange(operation, mode === "managed");
     const result = await api.readOperation(operation.operation_id);
     if (mode === "managed" && result.status === "prepared") {
       throw new Error("The saved review could not be matched to this draft.");
@@ -1453,7 +1453,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setPendingStatus("checking");
     setNotice({ kind: "info", text: mode === "managed" ? "Saving the graph change in DungeonMind…" : "Confirming the reviewed operation in DungeonMind…" });
     try {
-      const result = mode === "managed" && api.confirmChange
+      const result = api.confirmChange
         ? await api.confirmChange(operation) : await api.confirm(operation.operation_id);
       if (!ownsOperation(owner, operation.operation_id)) return;
       if (result.status === "verified_change") {
@@ -1910,7 +1910,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }
 
   if (!graph) {
-    if (renderGuestStart) return renderGuestStart(() => void refreshGraph(), refreshing);
+    if (renderGuestStart && !savedRead) return renderGuestStart(() => void refreshGraph(), refreshing);
     const accessDenied = mode === "managed" && notice?.accessDenied;
     return (
       <main className={`native-demo-shell${embedded ? " native-demo-shell--embedded" : ""}`}>
