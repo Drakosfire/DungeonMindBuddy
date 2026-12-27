@@ -45,9 +45,7 @@ def historical_review(case, *, committed=False):
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
-    from apps.live_control_server.services.native_pdf_evidence import (
-        register_pdf_regions, register_reviewed_region_text,
-    )
+    from tests.legacy_pdf_snapshot import seed_legacy_region_text, seed_legacy_regions
     from apps.live_control_server.models.native_threat_creation import NativeThreatReview, PrepareNativeThreat
 
     repo, bound, draft = case.lane.repo, case.bound, case.draft
@@ -62,10 +60,10 @@ def historical_review(case, *, committed=False):
     admitted = publish_native_text_source_evidence(
         repository=repo, domain_contract=case.lane.domain, semantic_profile=case.lane.profile, request=source,
     )
-    context, access = service.native.access_context(repo, space)
     created = datetime.fromisoformat(draft.updated_at)
-    context, access, pdf_ids, regions = register_pdf_regions(repo, space, request.pdf_regions, context, access, created)
-    context, access, stored = register_reviewed_region_text(repo, space, regions, context, access, created)
+    regions = request.pdf_regions
+    context, access, pdf_ids, regions = seed_legacy_regions(repo, space, regions, created)
+    context, access, stored = seed_legacy_region_text(repo, space, regions, context, access, created)
     now = datetime.now(UTC)
     operation = service.publication_id(draft_id)
     review = NativeThreatReview(
