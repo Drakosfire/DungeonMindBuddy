@@ -288,6 +288,9 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 #### H4 · Composable combat mechanics
 
+**[H4 · convergence](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-interaction-continuation.md)** Revisit all 222 holds. Verify the headingless continuation against
+the immediately preceding header and preserve both page anchors.
+
 **[H4 · illusions](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-interaction-illusions.md)** Minor Illusion and Silent Image passed. Disguise Self, Hallucinatory
 Terrain and Major Image transferred among 225 remaining spells.
 Discovery belongs to each observer and source. Arcanist’s Magic Aura
