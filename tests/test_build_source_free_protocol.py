@@ -1926,6 +1926,7 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
     conversation_id = kwargs['conversation_observation'].conversation_id
     pointer = t.WorldPointer(world_id=kwargs['submitted_intent'].world_id,
         active_conversation_id=None if empty_pointer else conversation_id, revision=3)
+    request._admission = SimpleNamespace(pointer=pointer, question_turn=None)
     state = SimpleNamespace(pointer=pointer, created=0, history_reads=0, access_calls=0)
     history = [{'turn_id': str(uuid4()), 'user': f'Question {i}', 'assistant': f'Existing context {i}'} for i in range(40)]
     def get_pointer(world):
@@ -1943,9 +1944,10 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
     def get_conversation(world, conversation):
         assert conversation == state.pointer.active_conversation_id
         return get_active(world)
-    def dialogue(world, conversation, *, with_objective):
+    def dialogue(world, conversation, *, with_objective, statement_authorizer):
         assert world == pointer.world_id and conversation == state.pointer.active_conversation_id
         assert with_objective is True
+        assert statement_authorizer == adapter.authorize_statement_dialogue
         state.history_reads += 1
         return history, None
     def access(*args):
@@ -1965,9 +1967,14 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
 @pytest.mark.parametrize('empty_pointer', [False, True])
 def test_pending_adapter_driver_prepares_full_semantic_work_without_core_or_catalog(empty_pointer):
     adapter, state = pending_adapter_driver_case(empty_pointer=empty_pointer)
+    if empty_pointer:
+        with pytest.raises(ValueError, match="requires its admitted conversation"):
+            adapter.create_build_jev_driver()
+        assert state.created == state.history_reads == state.access_calls == 0
+        return
     driver = adapter.create_build_jev_driver()
     assert driver._native and adapter.native_source_authority is None and adapter.bootstrap is None
-    assert state.created == int(empty_pointer) and state.history_reads == 1 and state.access_calls == 0
+    assert state.created == 0 and state.history_reads == 1 and state.access_calls == 0
     assert adapter.pending_build_conversation_observation.conversation_id == state.pointer.active_conversation_id
     assert adapter.pending_build_conversation_observation.pointer_revision == state.pointer.revision
     assert adapter.expected_conversation_id == state.pointer.active_conversation_id
@@ -2037,6 +2044,7 @@ def test_pending_driver_preserves_original_conversation_observation_after_reset_
     adapter.pending_build_conversation_observation = capture_pending_conversation(state.pointer,
         world_id=state.pointer.world_id, conversation_id=state.pointer.active_conversation_id)
     state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 2})
+    adapter.request._admission.pointer = state.pointer
     with pytest.raises(ValueError, match='original observation'):
         adapter.create_build_jev_driver()
     assert state.history_reads == 0
@@ -2056,7 +2064,7 @@ def test_pending_empty_pointer_rejects_stale_capture_before_conversation_creatio
     else:
         # These host captures are rejected before their fields can be consumed.
         setattr(adapter.request, 'build_write_capability' if capture == 'write' else 'build_image_move_capture', object())
-    with pytest.raises(ValueError, match='cannot create a replacement'):
+    with pytest.raises(ValueError, match='requires its admitted conversation'):
         adapter.create_build_jev_driver()
     assert state.created == state.history_reads == 0 and state.pointer.active_conversation_id is None
 
