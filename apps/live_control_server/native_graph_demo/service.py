@@ -46,6 +46,11 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
+from dungeonmind.infrastructure.postgres.record_first_publication import (
+    InitialPublication,
+    PostgresFirstPublicationRepository,
+)
+from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
 from dungeonmind.infrastructure.postgres.record_world_copy import copy_record_native_world
 from graph_memory.vnext.domain_runtime import (
     GM_LABEL,
@@ -193,6 +198,7 @@ class NativeGraphDemoService:
         require_audience_snapshot: bool = False,
     ) -> None:
         self._repository = repository
+        self._seed_repository = repository
         self._storage_label = storage_label
         if store is not None and state_dir is not None:
             raise ValueError("provide either state_dir or store, not both")
@@ -599,8 +605,16 @@ class NativeGraphDemoService:
                 self._ensure_snapshot()
                 self._initialized = True
                 return
+            from . import record_operations
+
+            database = record_operations.native_database(self)
+            initializer = self._repository
+            if database is not None and initializer.get_space_provisioning_receipt(
+                self._allocation_id,
+            ) is None:
+                initializer = PostgresRecordGenesisRepository(database)
             receipt = create_empty_space(
-                repository=self._repository,
+                repository=initializer,
                 allocation_id=self._allocation_id,
                 created_at=_now(),
                 domain_contract=self._domain,
@@ -621,6 +635,16 @@ class NativeGraphDemoService:
             self._genesis_revision_id = (
                 receipt.publication_receipt.published_revision_id
             )
+            if database is not None and record_operations.database_for(self) is not None:
+                self._seed_repository = PostgresFirstPublicationRepository(
+                    database,
+                    InitialPublication(
+                        space_id=receipt.space_id,
+                        initialization_id=receipt.publication_receipt.publication_id,
+                        admission=_SEED_ADMISSION_ID,
+                        objects=_SEED_PREPARED_ID,
+                    ),
+                )
             self._ensure_seed()
             self._initialized = True
         except DemoError:
@@ -875,7 +899,7 @@ class NativeGraphDemoService:
             spans=spans,
         )
         return publish_native_text_source_evidence(
-            repository=self._repository,
+            repository=self._seed_repository,
             request=request,
             domain_contract=self._domain,
             semantic_profile=self._profile,
@@ -1524,8 +1548,9 @@ class NativeGraphDemoService:
         )
 
     def _runtime(self, *, prepared_id: str) -> DungeonMindWorldKeeperRuntime:
+        repository = self._seed_repository if prepared_id == _SEED_PREPARED_ID else self._repository
         return DungeonMindWorldKeeperRuntime(
-            repository=self._repository,
+            repository=repository,
             domain_contract=self._domain,
             semantic_profile=self._profile,  # type: ignore[arg-type]
             clock=_now,
@@ -1982,7 +2007,7 @@ class NativeGraphDemoService:
                     "status": "unknown",
                     "message": "Native publication receipts are incomplete; the outcome remains uncertain.",
                 }
-        if not receipts_checked:
+        if not receipts_checked and operation_id != _SEED_OPERATION_ID:
             from . import record_operations
 
             if record_operations.database_for(self) is not None:
