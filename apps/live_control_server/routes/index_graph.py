@@ -345,7 +345,11 @@ def _get_guest_world(request: Request) -> Response:
 
 @router.get("/graph")
 def get_graph(request: Request) -> Response:
-    return _with_service(request, unsafe=False, action=lambda service: service.graph())
+    include_order_keys = request.headers.get("X-Buddy-Graph-Display") == "name-keys-v1"
+    return _with_service(
+        request, unsafe=False, action=lambda service: service.graph(include_order_keys=True)
+        if include_order_keys else service.graph(),
+    )
 
 
 @router.get("/nodes/{node_id}/sources")
@@ -451,7 +455,13 @@ async def _review_operation(request: Request, *, confirm: bool, record_receipt_o
         return _http_exception(exc)
     def action(service: NativeGraphDemoService) -> dict[str, Any]:
         method = service.confirm if confirm else service.operation
-        return method(payload["operation_id"], record_receipt_only=record_receipt_only, draft=payload.get("draft"))
+        order_option = {"include_order_keys": True} if request.headers.get(
+            "X-Buddy-Graph-Display",
+        ) == "name-keys-v1" else {}
+        return method(
+            payload["operation_id"], record_receipt_only=record_receipt_only, draft=payload.get("draft"),
+            **order_option,
+        )
 
     return await run_in_threadpool(
         _with_service,

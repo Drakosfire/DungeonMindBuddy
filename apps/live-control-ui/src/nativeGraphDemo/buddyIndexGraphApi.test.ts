@@ -139,6 +139,7 @@ describe("Buddy index graph API", () => {
       expect(init?.method).toBe("POST");
       expect(init?.body).toBe(JSON.stringify({ operation_id: operation.operation_id, draft: operation }));
       expect(new Headers(init?.headers).get("X-Buddy-Graph-Response")).toBe("change-v1");
+      expect(new Headers(init?.headers).get("X-Buddy-Graph-Display")).toBe("name-keys-v1");
       expect(new Headers(init?.headers).get("X-DMB-Index-Graph-CSRF")).toBe("csrf-private");
     }
 

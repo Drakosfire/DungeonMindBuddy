@@ -207,6 +207,7 @@ def _prepared_json(prepared: PreparedWorldChange) -> str:
 
 _GraphCapacityKey = tuple[str, str, str, int, int, int]
 _GRAPH_SIZE_METADATA = "verified_record_graph_size_v1"
+GUEST_NAME_ORDER_VERSION = f"python-casefold-v1/{unicodedata.unidata_version}"
 ConnectNames = tuple[str | None, str | None]
 
 
@@ -292,10 +293,10 @@ class NativeGraphDemoService:
         self._genesis_revision_id: str | None = None
         self._initialized = False
 
-    def graph(self) -> dict[str, Any]:
+    def graph(self, *, include_order_keys: bool = False) -> dict[str, Any]:
         with self._store.atomic():
             self._ensure_initialized()
-            graph = self._read_graph()
+            graph = self._read_graph(include_order_keys=include_order_keys)
             self._remember_full_graph_size(graph["revision_id"])
             return graph
 
@@ -598,6 +599,7 @@ class NativeGraphDemoService:
 
     def confirm(
         self, operation_id: str, *, record_receipt_only: bool = False, draft: dict[str, Any] | None = None,
+        include_order_keys: bool = False,
     ) -> dict[str, Any]:
         from . import record_operations
 
@@ -646,6 +648,7 @@ class NativeGraphDemoService:
             if record_operations.is_record_review(record):
                 return record_operations.read_or_confirm(
                     self, record, confirm=True, record_receipt_only=record_receipt_only,
+                    include_order_keys=include_order_keys,
                 )
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
@@ -674,6 +677,7 @@ class NativeGraphDemoService:
 
     def operation(
         self, operation_id: str, *, record_receipt_only: bool = False, draft: dict[str, Any] | None = None,
+        include_order_keys: bool = False,
     ) -> dict[str, Any]:
         from . import record_operations
 
@@ -739,7 +743,9 @@ class NativeGraphDemoService:
                     ),
                 }
             if record_operations.is_record_review(record):
-                return record_operations.read_or_confirm(self, record, record_receipt_only=record_receipt_only)
+                return record_operations.read_or_confirm(
+                    self, record, record_receipt_only=record_receipt_only, include_order_keys=include_order_keys,
+                )
             prepared = self._record_prepared(record)
             if record["status"] == "committed":
                 self._verify_committed_record(prepared, record)
@@ -1893,15 +1899,15 @@ class NativeGraphDemoService:
             )
         return stored.revision, payload, digest, len(canonical_bytes)
 
-    def _read_graph(self) -> dict[str, Any]:
-        graph, _ = self._read_graph_with_payload()
+    def _read_graph(self, *, include_order_keys: bool = False) -> dict[str, Any]:
+        graph, _ = self._read_graph_with_payload(include_order_keys=include_order_keys)
         return graph
 
     @staticmethod
     def _relationship_label(predicate: str) -> str:
         return predicate.rsplit(":", 1)[-1]
 
-    def _read_graph_with_payload(self) -> tuple[dict[str, Any], dict[str, Any]]:
+    def _read_graph_with_payload(self, *, include_order_keys: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
         assert self._space_id is not None
         try:
             head = self._repository.get_head(self._space_id)
@@ -1998,7 +2004,10 @@ class NativeGraphDemoService:
                     )
                 node_ids.add(entity_id)
                 node = {"id": entity_id, "name": name, "kind": kind}
-                ordered_nodes.append(((name.casefold(), entity_id), node))
+                name_sort_key = name.casefold()
+                if include_order_keys:
+                    node["name_sort_key"] = name_sort_key
+                ordered_nodes.append(((name_sort_key, entity_id), node))
             edges: list[dict[str, str]] = []
             for assertion, value in relationships:
                 source_id = assertion.get("subject_entity_id")
@@ -2048,6 +2057,8 @@ class NativeGraphDemoService:
                     "Event creation is unavailable because the current demo authoring profile has no declared event classification."
                 ],
             }
+            if include_order_keys:
+                graph["name_order_version"] = GUEST_NAME_ORDER_VERSION
             if self._capacity_cache is not None and isinstance(revision, RecordRevision):
                 self._capacity_cache.remember(
                     self._capacity_key(revision.revision_id),

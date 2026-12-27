@@ -6,6 +6,7 @@ export interface NativeGraphNode {
   readonly id: string;
   readonly name: string;
   readonly kind: string;
+  readonly name_sort_key?: string;
   readonly presentation?: {
     readonly recorded_names: readonly string[];
     readonly classification_terms: readonly string[];
@@ -49,6 +50,7 @@ export interface NativeGraph {
   readonly revision_id: string;
   /** Only full reads have a canonical payload digest. Wire validation still requires it. */
   readonly graph_sha256: string | null;
+  readonly name_order_version?: string;
   readonly nodes: readonly NativeGraphNode[];
   readonly edges: readonly NativeGraphEdge[];
   readonly storage: "postgres" | "memory";
@@ -230,9 +232,11 @@ function isNativeGraph(value: unknown): value is NativeGraph {
     || typeof value.revision_id !== "string" || !value.revision_id
     || typeof value.graph_sha256 !== "string" || value.storage !== "postgres"
     || !Array.isArray(value.nodes) || !Array.isArray(value.edges) || !Array.isArray(value.limitations)
-    || !value.limitations.every((item) => typeof item === "string") || !record(value.capabilities)) return false;
+    || !value.limitations.every((item) => typeof item === "string") || !record(value.capabilities)
+    || (value.name_order_version !== undefined && !nonEmptyString(value.name_order_version))) return false;
   if (!value.nodes.every((node) => record(node) && typeof node.id === "string" && Boolean(node.id)
     && typeof node.name === "string" && typeof node.kind === "string"
+    && (node.name_sort_key === undefined || typeof node.name_sort_key === "string")
     && (node.presentation === undefined || isPresentation(node.presentation)))) return false;
   if (!value.edges.every((edge) => record(edge) && typeof edge.id === "string" && Boolean(edge.id)
     && typeof edge.source_id === "string" && typeof edge.target_id === "string" && typeof edge.predicate === "string")) return false;
@@ -372,7 +376,7 @@ export function createNativeGraphDemoApi(options: {
     parse: (value: unknown, operationId: string) => T,
   ): Promise<VerifiedGraphChange | T> {
     const value = await request<unknown>(path, {
-      method: "POST", headers: { "X-Buddy-Graph-Response": "change-v1" },
+      method: "POST", headers: { "X-Buddy-Graph-Response": "change-v1", "X-Buddy-Graph-Display": "name-keys-v1" },
       body: JSON.stringify({ operation_id: operation.operation_id, draft: operation }),
     });
     if (record(value) && value.schema === "dmb_guest_graph_change_v1") {
@@ -393,7 +397,8 @@ export function createNativeGraphDemoApi(options: {
       ),
     } : {}),
     async readGraph(signal) {
-      const value = await request<unknown>("/api/graph", { signal });
+      const headers = options.guestReceipts ? { "X-Buddy-Graph-Display": "name-keys-v1" } : undefined;
+      const value = await request<unknown>("/api/graph", { signal, headers });
       if (!isNativeGraph(value)) throw invalidResponse();
       return value;
     },

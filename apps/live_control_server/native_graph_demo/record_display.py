@@ -14,7 +14,7 @@ from dungeonmind.infrastructure.postgres.record_copy_link import (
 )
 from pydantic import BaseModel
 
-from .service import NativeGraphDemoService, _GraphCapacity, _GraphSize
+from .service import GUEST_NAME_ORDER_VERSION, NativeGraphDemoService, _GraphCapacity, _GraphSize
 
 
 def _added_bytes(rows: Sequence[BaseModel], count: int) -> int:
@@ -35,13 +35,14 @@ def committed_display_patch(
     change: dict[str, str],
     *,
     remember_size: bool,
-) -> dict[str, dict[str, str] | int] | None:
+    include_order_keys: bool,
+) -> dict[str, dict[str, str] | str | int] | None:
     cache = service._capacity_cache
     if service._source_snapshot is None or service._space_id is None:
         return None
     base_revision = change["expected_revision_id"]
     base_display = service._cached_graph_capacity(base_revision)
-    if base_display is None and not remember_size:
+    if base_display is None and not (remember_size or include_order_keys):
         return None
     base = base_display.size if base_display is not None else service._saved_graph_size(base_revision)
     if base is None:
@@ -65,7 +66,7 @@ def committed_display_patch(
     if source_key[0] != "evidence":
         return None
 
-    patch: dict[str, dict[str, str] | int] | None = None
+    patch: dict[str, dict[str, str] | str | int] | None = None
     node_order = base_display.node_order if base_display is not None else None
     edges = base.edges
     if change["kind"] == "create_object":
@@ -74,13 +75,20 @@ def committed_display_patch(
         expected.add(("entities", node_id))
         if len(expected) != 3 or edit.current.keys() != expected:
             return None
+        name_sort_key = request["name"].casefold()
         if node_order is not None:
-            sort_key = request["name"].casefold(), node_id
+            sort_key = name_sort_key, node_id
             position = bisect_left(node_order, sort_key)
             node_order = node_order[:position] + (sort_key,) + node_order[position:]
             patch = {
                 "node": {"id": node_id, "name": request["name"], "kind": request["object_kind"]},
                 "node_position": position,
+            }
+        if include_order_keys:
+            patch = {
+                "node": {"id": node_id, "name": request["name"], "kind": request["object_kind"],
+                         "name_sort_key": name_sort_key},
+                "name_order_version": GUEST_NAME_ORDER_VERSION,
             }
     else:
         edge_id = change["assertion_id"]
