@@ -11,7 +11,7 @@ from application_state.ingest.document_work import reconcile_document_work
 from application_state.loose_ends.history_scan_types import Occurrence, RecapObservations
 from application_state.loose_ends.recap_review import pending
 from application_state.loose_ends.recap_review_types import PartialOutcomeReview, RecapAnalysis
-from apps.live_control_server.services.loose_end_recap_reader import _checked_partial_outcomes, _ground, _proofs, process_one
+from apps.live_control_server.services.loose_end_recap_reader import _check_proposed_outcomes, _ground, _proofs, process_one
 from tests.application_state.test_loose_end_history_scope_http import _save
 from tests.application_state.test_loose_ends_http import OTHER_WORLD, OWNER, WORLD, _change, _client, _seed
 
@@ -476,8 +476,8 @@ def test_partial_check_cites_a_later_correction_in_the_same_recap():
 
     for _ in range(2):
         with pytest.raises(ApplicationStateConflictError, match="invalid evidence reference"):
-            _checked_partial_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
-    result, _ = _checked_partial_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
+            _check_proposed_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
+    result, _ = _check_proposed_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
     corrected, = result
     assert corrected.proposal.kind == "changed"
     assert corrected.proposal.observations == [2]
@@ -524,7 +524,7 @@ def test_no_delivery_correction_suppresses_only_the_superseded_fulfillment():
             "explanation": "The correction says only a sample was displayed.", "observations": [2],
         }]), {}
 
-    checked, _ = _checked_partial_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
+    checked, _ = _check_proposed_outcomes(analysis, source, observations, [], threads, infer=infer, authorize=lambda: None)
     findings = _ground(analysis, source, observations, [], threads, {}, set(), checked_outcomes=checked)
     assert [item["title"] for item in findings] == [
         "No rope delivered", "Mooring fee paid", "Extra rope cancelled", "Disputed receipt",
@@ -562,7 +562,7 @@ def test_shared_ledger_title_does_not_bind_or_suppress_an_independent_fulfillmen
             "explanation": lines[1], "observations": [2],
         }]), {}
 
-    checked, _ = _checked_partial_outcomes(analysis, source, observations, earlier, threads,
+    checked, _ = _check_proposed_outcomes(analysis, source, observations, earlier, threads,
                                            infer=infer, authorize=lambda: None)
     changed, resolved = _ground(analysis, source, observations, earlier, threads, {}, set(), checked_outcomes=checked)
     assert changed["thread_id"] == str(threads[0]["thread_id"])
@@ -594,6 +594,14 @@ def test_revision_correction_can_link_to_an_untracked_previous_outcome(applicati
                 for row in packet["lines"]
             ]), {}
         if schema is PartialOutcomeReview:
+            current, = packet["proposals"]
+            if current["previous_revision_outcome"] is not None:
+                assert current["previous_revision_outcome"] == {"title": "Rope partially unloaded", "kind": "partial"}
+                assert current["observations"] == [{"id": 1, "passages": [revised_text]}]
+                return PartialOutcomeReview(decisions=[{
+                    "proposal": 1, "outcome": "no_delivery", "title": "No rope unloaded",
+                    "explanation": revised_text, "observations": [1],
+                }]), {}
             return PartialOutcomeReview(decisions=[{
                 "proposal": 1, "outcome": "partial", "title": "Rope partially unloaded",
                 "explanation": "Four bundles were unloaded and four remain owed.", "observations": [1],
@@ -625,3 +633,42 @@ def test_revision_correction_can_link_to_an_untracked_previous_outcome(applicati
     assert item["thread_id"] is None
     assert [evidence["excerpt"] for evidence in item["evidence"]] == [revised_text]
     assert client.get(WORLD, headers=OWNER).json() == []
+
+
+
+def test_previous_outcome_correction_suppresses_a_retracted_receipt():
+    lines = [
+        "The keeper initially logged eight bundles of rope as unloaded.",
+        "The keeper corrected the log. Nothing had been unloaded; the bundles were returned.",
+    ]
+    source = {"work_revision_id": uuid4(), "campaign_id": "coast", "session": 3, "markdown": "\n".join(lines)}
+    observations = [Occurrence(kind=kind, statement=line, lines=[number])
+                    for number, (kind, line) in enumerate(zip(("fulfilled", "contradiction"), lines), 1)]
+    threads = [{"thread_id": uuid4(), "title": "Promised rope", "description": ""}]
+    prior = [{"title": "Rope unloaded", "kind": "resolved", "thread_id": str(threads[0]["thread_id"]),
+              "fingerprint": "a" * 64}]
+    analysis = RecapAnalysis(proposals=[
+        _proposal("resolved", "Promised rope", observations=[1], thread=1),
+        {**_proposal("changed", "No rope unloaded", observations=[2]), "previous_outcome": 1},
+        {**_proposal("changed", "Mixed references", observations=[2], earlier=[1]), "previous_outcome": 1},
+    ])
+
+    def infer(schema, instructions, packet, *, authorize):
+        checked, = packet["proposals"]
+        assert checked["observations"] == [{"id": 2, "passages": [lines[1]]}]
+        assert checked["qualifications"] == [{"id": 1, "passages": [lines[0]]}]
+        return PartialOutcomeReview(decisions=[{
+            "proposal": 1, "outcome": "no_delivery", "title": "No rope unloaded",
+            "explanation": lines[1], "observations": [2], "qualifications": [1],
+        }]), {}
+
+    earlier = [
+        ({"work_revision_id": uuid4(), "campaign_id": "coast", "session": 1},
+         Occurrence(kind="commitment", statement="Promised rope", lines=[1]), ("commitment", ("Promised rope",), ""))
+    ]
+    checked, _ = _check_proposed_outcomes(analysis, source, observations, earlier, threads, infer=infer,
+                                           authorize=lambda: None, previous_outcomes=prior)
+    correction, = _ground(analysis, source, observations, earlier, threads, {}, set(),
+                          checked_outcomes=checked, previous_outcomes=prior)
+    assert correction["kind"] == "changed"
+    assert correction["thread_id"] == str(threads[0]["thread_id"])

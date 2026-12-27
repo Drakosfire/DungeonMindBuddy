@@ -21,6 +21,7 @@ class Proposal(LedgerInput):
     observations: Annotated[list[int], Field(min_length=1)]
     earlier: list[int]
     previous_outcome: Annotated[int, Field(strict=True, ge=1)] | None = None
+    qualifications: list[int] = Field(default_factory=list)
 
 
 class OrdinaryProposal(Proposal):
@@ -29,7 +30,6 @@ class OrdinaryProposal(Proposal):
 
 class PartialProposal(Proposal):
     kind: Literal["partial"]
-    qualifications: list[int] = Field(default_factory=list)
 
 
 class RecapAnalysis(LedgerInput):
