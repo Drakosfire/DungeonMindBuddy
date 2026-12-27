@@ -1003,9 +1003,12 @@ def test_reopen_guest_graph_after_record_publication(
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
     from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
     from dungeonmind.infrastructure.postgres import record_world_copy
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
     from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+    from worldkeeper.integrations.dungeonmind.record_commit import DungeonMindRecordCommitAuthority
 
+    from application_state.engine import connect
     from application_state.index_graph.sessions import create_session
     from application_state.index_graph.store import IndexGraphStore
     from apps.live_control_server.native_graph_demo import service as demo
@@ -1289,11 +1292,38 @@ def test_reopen_guest_graph_after_record_publication(
             cold.setattr(repo, "_read_record_graph", forbid_graph_read)
             assert editor.prepare(request)["status"] == "prepared"
 
+        def preflight_unavailable(*args):
+            raise PersistenceUnavailableError("simulated plan read failure")
+
+        with monkeypatch.context() as preflight:
+            preflight.setattr(DungeonMindRecordCommitAuthority, "_plan", preflight_unavailable)
+            assert editor.confirm(request["operation_id"], record_receipt_only=True, draft=request)["status"] == "unknown"
+            assert editor._store.get_operation(request["operation_id"])["status"] == "prepared"
+
         with monkeypatch.context() as warm:
             warm.setattr(repo, "_read_record_graph", forbid_graph_read)
             prepared = editor.prepare(request)
             assert prepared["status"] == "prepared"
             assert editor.prepare(request) == prepared
+
+            def forbid_result_lookup(*args):
+                pytest.fail("fresh confirmation read the result before locked dispatch")
+
+            original_dispatch = RecordAddCommand.dispatch
+
+            def lose_dispatch_reply(command, database, intent):
+                with connect(application_state_dsn) as app:
+                    state = app.execute(
+                        "SELECT status FROM application_state.index_graph_operations "
+                        "WHERE session_id=%s AND operation_id=%s",
+                        (session.session_id, request["operation_id"]),
+                    ).fetchone()
+                assert state == ("unknown",)
+                original_dispatch(command, database, intent)
+                raise PersistenceUnavailableError("simulated lost commit reply")
+
+            warm.setattr(DungeonMindRecordCommitAuthority, "read_prepared_change", forbid_result_lookup)
+            warm.setattr(RecordAddCommand, "dispatch", lose_dispatch_reply)
             receipt = editor.confirm(request["operation_id"], record_receipt_only=True, draft=request)
             assert receipt["status"] == "committed"
             assert receipt["display_patch"]["node"] == {

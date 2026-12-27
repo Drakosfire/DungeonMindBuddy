@@ -1,6 +1,7 @@
 """Record-backed authoring for the existing guest operation journal."""
 
 import logging
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -303,12 +304,16 @@ def read_or_confirm(
         raise DemoError("native_authority_unavailable", "The guest record Graph is unavailable.", 503)
     try:
         prepared, authority, source_intent = _open_review(service, db, record)
-        result = authority.read_prepared_change(prepared)
-        if result is None and confirm and record["status"] == "prepared":
-            service._mark_operation_unknown_before_dispatch(operation_id)
+        if confirm and record["status"] == "prepared":
+            authority = replace(
+                authority,
+                checkpoint_before_dispatch=partial(service._mark_operation_unknown_before_dispatch, operation_id),
+            )
             result = WorldChangeCommitter(authority).commit_prepared_change(
                 prepared, confirmed_by="native-graph-demo-user",
             )
+        else:
+            result = authority.read_prepared_change(prepared)
         if result is None:
             if record["status"] == "prepared":
                 return _prepared_response(service, record["request"], record["parent_revision_id"])
