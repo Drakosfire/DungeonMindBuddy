@@ -40,6 +40,7 @@ class Wire(httpx2.AsyncBaseTransport):
         body = json.loads(request.content)
         if list(body["questions"]) == ["domain"]:
             criteria = body["questions"]["domain"]["criteria"]
+            self.domain_criteria = criteria
             work = self.opening or self.selected
             domain = ("make" if work in {"graph_create_and_connect", "graph_add"}
                       else "understand" if work == "how_to_connect" else "change")

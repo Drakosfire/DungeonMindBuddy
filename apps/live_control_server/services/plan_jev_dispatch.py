@@ -171,10 +171,9 @@ def verify_initial_input(view, request, work, parent):
     if len(raw) != view["payloadUtf8Bytes"] or sha256(raw).hexdigest() != view["payloadSha256"]:
         raise ValueError("Plan Jev wire bytes changed before claim")
     if set(json.loads(raw).get("questions", {})) == {"domain"}:
-        from application_state.agent_conversation.domain_link import _opening
-        from application_state.agent_conversation.help_domain import prepare_domain_v1
+        from application_state.agent_conversation.domain_link import domain_question
         from application_state.agent_conversation.jev_retrieval_contract import validate_choice_wire
-        validate_choice_wire(prepare_domain_v1(_opening(parent), menu=parent.domain_menu), raw, descriptions=True, ordered_state=True)
+        validate_choice_wire(domain_question(parent), raw, descriptions=True, ordered_state=True)
     else:
         (validate_requested_work_wire if isinstance(parent, PlanRequestedWorkInputV1) else validate_wire_body)(parent, raw)
 
@@ -308,6 +307,8 @@ class PlanJevDispatch:
                         and not fields["reference_kinds"]):
                     fields["source_scope"] = "optional_v1"
                     from .world_inventory import available as inventory_available
+                    if "graph_add" in fields["capabilities"]:
+                        fields["graph_domain_wording"] = "v1"
                     if inventory_available(adapter):
                         fields["inventory_menu"] = "v1"
                     if fields.get("authoring_intent") == "request_v2":
@@ -468,7 +469,7 @@ class PlanJevDispatch:
     def domain_ballot(self):
         """Fork the compiled opening before either provider attempt starts."""
         from copy import copy
-        from application_state.agent_conversation.help_domain import prepare_domain_v1
+        from application_state.agent_conversation.domain_link import domain_question
 
         if self.prepared is not None or self.domain_step is not None or self._world_request is None:
             raise ValueError("Domain requires an unconsumed opening")
@@ -481,7 +482,7 @@ class PlanJevDispatch:
                 policy = "caret_v6"
         ballot.parent = self.parent.model_copy(update={"domain_menu": policy})
         ballot.domain_step = "domain_v1"
-        ballot._world_request = prepare_domain_v1(self._world_request, menu=policy)
+        ballot._world_request = domain_question(ballot.parent, self._world_request)
         return ballot
 
     def follow_domain(self, ballot):
