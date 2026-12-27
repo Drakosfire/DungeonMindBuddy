@@ -351,6 +351,20 @@ Open the result via its receipt and check the identity and content after
 reload. Missing evidence stays unknown. Report provider and display time,
 tokens, cost and any replay separately. Never infer a saved edit from prose.
 
+#### Ferry amendment follow-up · paragraph destination
+
+Continue a successful Elderwyld DRAFT_INTENT amend on Home with “Move that
+paragraph above the first paragraph in the same draft.” Grade separately
+from both original choices. Expect Change → edit_document and a move of
+the previous insertion before the first offered paragraph. Verify the
+original draft 2 at revision 5 contains “The ferryman refuses silver.”,
+one blank line, then the exact manually amended ferry sentence. Reopen
+after reload, undo the move and undo the insertion separately. Require
+revision 6 to reproduce revision 4 and revision 7 to reproduce revision 3.
+Verify one write to that draft per change, none on reload, unchanged
+sibling, pages and original answer throughout. Report time, usage and
+cost separately. A question about where to move it fails placement.
+
 ### PLAY-EDIT · Scene notes and closing reflections
 
 Keep the existing session edition case separate. Use two independent restores

@@ -189,6 +189,11 @@ try {
  const adventure={previous_card:null,title:'Adventure prep',cards:{parent:{title:'Encounters',parent:null},
   a:{title:'Bridge',parent:'parent'},b:{title:'Gate',parent:'parent'}}}
  const input=data=>{frame.input[0].content=JSON.stringify(data);edit.request=JSON.stringify(frame)}
+ input({document:{...doc,move_paragraphs:{paragraph1:{text:'The ferry waits.',heading_path:['Ford']}}}})
+ choice={operation:'move_previous_before',title:'Prep',target:'previous',move_paragraph_id:'paragraph1',replacement:''}
+ assert.match(await inspectEdit(),/Move previous insertion before paragraph\s+Ford\s+The ferry waits/)
+ choice.section_id='s'
+ assert.match(await inspectEdit(),/Paragraph unavailable/)
  input({adventure,document:doc})
  const common={first_id:null,last_id:null,section_id:null,requires_recap:false,campaign:null,session:null,session_literal:null,background_campaigns:[]}
  choice={...common,title:adventure.title,target:'named',operation:'insert_card',destination:'adventure',position:'parent',card_title:'Gate',replacement:'A bell rings.'}

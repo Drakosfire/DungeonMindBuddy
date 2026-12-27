@@ -252,3 +252,48 @@ def test_first_paragraph_after_front_matter_preserves_source_spans(prefix):
         assert updated.encode() == raw[:boundary] + b"Clue.\n\n" + raw[boundary:]
         current = DocumentOutline.capture(uuid4(), 8, updated)
         assert InsertedBlocks.identify(current, source, updated) is not None
+
+
+def test_ferry_draft_move_above_first_paragraph():
+    from uuid import uuid4
+    from apps.live_control_server.services.conversation_document_edit import placement
+    from application_state.content.document_outline import DocumentOutline
+
+    prior = "A sagging rope ferry waits on the far bank."
+    added = "The ferryman refuses silver."
+    text = prior + "\n\n" + added
+    outline = DocumentOutline.capture(uuid4(), 2, text)
+    context = {"document": {}}
+    _, contract, schema, paragraphs, insertion = placement(
+        context, "", outline, text, "Move that paragraph above the first paragraph in the same draft.", prior=prior)
+    assert context["document"]["move_paragraphs"] == {"paragraph1": {"text": prior, "heading_path": []}}
+    assert schema["properties"]["move_paragraph_id"]["enum"] == ["paragraph1", None]
+    assert "move_paragraph_id" in schema["required"]
+
+    def apply(markdown=text, **changes):
+        args = dict(target="previous", title="Draft 2", operation="move_previous_before", replacement="",
+                    first_id=None, last_id=None, requires_recap=False, campaign=None, session=None,
+                    session_literal=None, background_campaigns=[], section_id=None, section_name=None,
+                    move_paragraph_id="paragraph1")
+        _, patch = _resolve_edit(args | changes, text, [], contract=contract, outline=outline,
+                                 insertion=insertion, paragraphs=paragraphs)
+        return patch.apply(markdown, None)[0]
+
+    assert apply() == added + "\n\n" + prior
+    for bad in (dict(markdown=text + "!"), dict(first_id=1), dict(section_id="section1"),
+                dict(target="named"), dict(move_paragraph_id="paragraph2"), dict(move_paragraph_id=None),
+                dict(operation="append"), dict(replacement="Invented.")):
+        with pytest.raises(ValueError):
+            apply(**bad)
+
+
+def test_after_insertion_cursor_allows_only_null_move_destination():
+    from apps.live_control_server.services.conversation_document_edit import _without_unused_move
+    from apps.live_control_server.services.conversation_caret import CursorArguments
+
+    fields = dict(target="cursor", operation="insert_at_caret", title="", replacement="A bell.",
+                  first_id=None, last_id=None, requires_recap=False, campaign=None, session=None,
+                  session_literal=None, background_campaigns=[])
+    assert CursorArguments.model_validate(_without_unused_move(dict(fields, move_paragraph_id=None)))
+    with pytest.raises(ValueError):
+        CursorArguments.model_validate(_without_unused_move(dict(fields, move_paragraph_id="paragraph1")))

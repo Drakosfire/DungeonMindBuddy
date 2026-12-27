@@ -487,8 +487,9 @@ function showCardChoice(box,plan,edit){
 }
 function showPageChoice(box,doc,edit){
  if(typeof doc.title==='string')element(box,'strong',doc.title)
+ const movingParagraph=edit?.operation==='move_previous_before'&&edit.move_paragraph_id!=null
  const operations={create_section:'Create section',section_start:'Insert at start of section',section_end:'Insert at end of section',
-  move_previous_before:'Move previous insertion before heading',before:'Insert before',after:'Insert after',
+  move_previous_before:movingParagraph?'Move previous insertion before paragraph':'Move previous insertion before heading',before:'Insert before',after:'Insert after',
   replace:'Replace passage',append:'Append to page',rewrite:'Rewrite page',clarify:'Ask for clarification',unsupported:'Unsupported edit'}
  if(!edit||!Object.hasOwn(operations,edit.operation)){
   element(box,'p','No recognized edit decision captured.','note')
@@ -496,6 +497,14 @@ function showPageChoice(box,doc,edit){
   element(box,'p',operations[edit.operation])
   if(edit.operation==='create_section'){
    element(box,'blockquote',typeof edit.section_name==='string'?edit.section_name:'Section name unavailable')
+  }else if(movingParagraph){
+   const row=offered(doc.move_paragraphs,edit.move_paragraph_id)
+   if(edit.target==='previous'&&typeof doc.title==='string'&&edit.title===doc.title&&edit.replacement===''&&
+      edit.paragraph_id==null&&noCompetingAnchor(edit)&&typeof row?.text==='string'&&row.text.trim()&&
+      Array.isArray(row.heading_path)&&row.heading_path.every(v=>typeof v==='string')){
+    if(row.heading_path.length)element(box,'p',row.heading_path.join(' › '))
+    element(box,'blockquote',row.text)
+   }else element(box,'p','Paragraph unavailable in the recorded outline')
   }else if(['before','after'].includes(edit.operation)&&edit.paragraph_id!=null){
    const paragraph=offered(doc.paragraphs,edit.paragraph_id)
    const path=paragraph?.heading_path
