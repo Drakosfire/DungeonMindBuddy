@@ -282,6 +282,10 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
+**[H4 · enclosures](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-enclosures.md)** Test directed crossings, exceptions, independently selected channels and
+source lifetime using Magic Circle and Private Sanctum, then freeze
+and retry 175 other holds and converge across all three families.
+
 **[H4 · entities](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-entities.md)** Summon Dragon and Animate Dead qualified, then three
 of 180 holds transferred. Verify the original statblock tables.
 The actor frame must include new recipients before turn validation.
