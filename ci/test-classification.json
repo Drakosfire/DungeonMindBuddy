@@ -862,6 +862,7 @@
       "tests/test_ingest_selection_context.py",
       "tests/test_graph_writer_evidence.py",
       "tests/test_jev_retrieval_contract.py",
+      "tests/test_session_evidence_menu.py",
       "tests/test_live_combat_encounters.py",
       "tests/test_live_query_hermes_graph.py",
       "tests/test_live_recap_ingest_api.py",
