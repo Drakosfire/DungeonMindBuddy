@@ -44,8 +44,9 @@ def test_inventory_local_matching_and_counts():
     assert execute("list", count, catalog).model_dump()["results"] == {
         "statblocks": dict(searched=3, matched=3, names=("Secret", "Thrinn", "Thrinn"))}
     assert execute("find", count, catalog).results == {}
-    with pytest.raises(ValueError):
-        InventoryQuery(records="both", terms=[" "])
+    for invalid in ([""], [" "], ["valid", "\t"]):
+        with pytest.raises(ValueError):
+            InventoryQuery(records="both", terms=invalid)
     missing = catalog.model_copy(update={"pages": None, "statblocks": ()})
     result = execute("find", query, missing)
     assert result.results["pages"] is None and result.results["statblocks"].matched == 0
@@ -126,6 +127,12 @@ def test_catalog_argument_transport(monkeypatch, action, question, earlier, term
         assert state == dict(action=action, user_utterance=question, completed_exchanges=[
             dict(earlier_request="Who is Thrinn?", earlier_reply="A traveler.")] if earlier else [])
         assert body["model"] == writer["model"] and b"Unrelated" not in req.content
+        # Check the actual strict provider envelope for both Find and List.
+        fmt = body["text"]["format"]
+        assert fmt["strict"] and fmt["name"] == "search_corpus_catalog"
+        terms_schema = fmt["schema"]["properties"]["terms"]
+        assert terms_schema["items"] == {"type": "string", "pattern": r"\S"}
+        assert "minItems" not in terms_schema
         args = json.dumps(dict(records="pages", terms=terms))
         return httpx.Response(200, request=req, json=dict(
             id="resp_arguments", object="response", created_at=1, status="completed",
