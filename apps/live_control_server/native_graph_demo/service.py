@@ -721,20 +721,6 @@ class NativeGraphDemoService:
         from .record_operations import native_database
 
         database = native_database(self)
-        unfinished_snapshot = False
-        if database is not None and allocation is not None:
-            with database.transaction() as conn:
-                registration = conn.execute(
-                    """SELECT NOT g.record_backed AND NOT EXISTS (
-                           SELECT 1 FROM dungeonmind.knowledge_publication_receipts p
-                           WHERE p.space_id=g.space_id AND p.publication_id='native-copy-complete'
-                       ) AS unfinished_snapshot
-                       FROM dungeonmind.knowledge_graph_storage g WHERE g.space_id=%s""",
-                    (allocation.space_id,),
-                ).fetchone()
-            if registration is None:
-                raise PersistenceIntegrityError("the saved guest allocation has no Graph registration")
-            unfinished_snapshot = registration["unfinished_snapshot"]
         selection = dict(
             operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
             created_at=created_at, domain_contract=self._domain, semantic_profile=self._profile,
@@ -742,7 +728,7 @@ class NativeGraphDemoService:
         )
         # Persist the source binding before Core can commit any destination writes.
         with self._store.checkpoint():
-            if database is None or unfinished_snapshot:
+            if database is None:
                 result = copy_native_world(repository=self._repository, **selection)
             else:
                 result = copy_record_native_world(database, **selection)
