@@ -1,6 +1,6 @@
 // Never pass content into the editor. A matching receipt only requests a
 // guarded snapshot read from the mounted Build owner.
-type Notice = {world:string; documentId:string; turn:string; undone:boolean};
+type Notice = {world:string; documentId:string; turn:string; undone:boolean; runRevision?:number};
 const notices = new EventTarget();
 
 function channelName(world:string, documentId:string) {
@@ -18,7 +18,7 @@ export function observeDocumentReceipt(detail:Notice) {
   } catch { /* Local delivery still works without cross-tab support. */ }
 }
 
-export function watchDocumentReceipts(world:string, documentId:string, refresh:(world:string,id:string)=>void) {
+export function watchDocumentReceipts(world:string, documentId:string, refresh:(world:string,id:string,runRevision?:number)=>void) {
   const seen = new Map<string,boolean>();
   function changed(event:Event) {
     const receipt = (event as CustomEvent<Notice>).detail;
@@ -26,7 +26,8 @@ export function watchDocumentReceipts(world:string, documentId:string, refresh:(
     const previous = seen.get(receipt.turn);
     if (previous === true || previous === receipt.undone) return;
     seen.set(receipt.turn,receipt.undone);
-    refresh(world,documentId);
+    if (!receipt.undone && receipt.runRevision !== undefined) refresh(world,documentId,receipt.runRevision);
+    else refresh(world,documentId);
   }
   let peer: BroadcastChannel | undefined;
   try {

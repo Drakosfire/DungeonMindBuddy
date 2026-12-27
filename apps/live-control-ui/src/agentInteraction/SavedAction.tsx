@@ -41,9 +41,10 @@ export function SavedAction({world, conversation, turn, summary, graph, passage,
   const field=play ?? combat;
   const hasGraph = Boolean(graph);
   const documentId = documentLink?.document_id ?? passage?.document_id ?? (field && fieldKey(field));
+  const runRevision = play?.field==="scene_note" && !undone ? play.run_revision : undefined;
   useEffect(() => {
-    if (documentId) observeDocumentReceipt({world, documentId, turn, undone});
-  }, [world, documentId, turn, undone]);
+    if (documentId) observeDocumentReceipt({world, documentId, turn, undone, ...(runRevision!==undefined && {runRevision})});
+  }, [world, documentId, turn, undone, runRevision]);
   useEffect(() => {
     if (hasGraph) observeGraphReceipt(world, turn, undone);
   }, [hasGraph, world, turn, undone]);
