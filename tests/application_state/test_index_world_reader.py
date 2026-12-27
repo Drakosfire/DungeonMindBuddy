@@ -64,6 +64,7 @@ def test_index_world_reader_reconcile_existing(application_state_dsn):
     from application_state.agent_conversation.service import AgentConversationService
     from application_state.errors import ApplicationStateConflictError
     from tests.application_state.test_agent_conversation_postgres import _new
+    from tests.application_state.test_world_reference_identity import choices
 
     service = AgentConversationService()
     world = "index-" + uuid4().hex
@@ -90,6 +91,12 @@ def test_index_world_reader_reconcile_existing(application_state_dsn):
         turn_id=saved.turn_id, expected_revision=running.revision, assistant_text="Saved reply"))
     assert service.reconcile_turn(world, key, old).turn_id == saved.turn_id
     current = t.WorldQuestionIntentV1(**common)
+    assert service.reconcile_turn(world, key, current).turn_id == saved.turn_id
+    section = choices().references[1].model_dump(mode="json", by_alias=True)
+    section["managed_world_id"] = world
+    attached = t.WorldQuestionIntentV1(**common, authored_references={"references": [section]})
+    with pytest.raises(ApplicationStateConflictError):
+        service.reconcile_turn(world, key, attached)
     assert service.reconcile_turn(world, key, current).turn_id == saved.turn_id
     for changed in (dict(message="Different"), dict(surface_instance_id="new-index")):
         with pytest.raises(ApplicationStateConflictError):
