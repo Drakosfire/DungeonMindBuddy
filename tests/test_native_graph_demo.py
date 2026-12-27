@@ -976,6 +976,20 @@ if __name__ == "__main__":
     unittest.main()
 
 
+def _legacy_postgres_template(repo, state_dir):
+    from dungeonmind.application.vnext import create_empty_space
+
+    template = NativeGraphDemoService(repo, state_dir)
+    create_empty_space(
+        repository=repo,
+        allocation_id=template._allocation_id,
+        created_at=datetime.now(UTC),
+        domain_contract=template._domain,
+        semantic_profile=template._profile,
+    )
+    return template
+
+
 def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, monkeypatch):
     from dataclasses import replace
     from hashlib import sha256
@@ -1020,7 +1034,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         assert receipt is not None
         return receipt
 
-    template = NativeGraphDemoService(repo, tmp_path / "template")
+    template = _legacy_postgres_template(repo, tmp_path / "template")
     try:
         graph = template.graph()
         pin = publish_audience_graph_migration(
@@ -1318,3 +1332,55 @@ def test_guest_reopens_an_interrupted_snapshot_copy_before_conversion(tmp_path, 
     finally:
         reopened.close()
     assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
+
+
+def test_postgres_demo_seed_reopens_as_record_storage(tmp_path, native_core_dsn, monkeypatch):
+    import pytest
+    from worldkeeper.integrations.dungeonmind.runtime import DungeonMindWorldKeeperRuntime
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    source = NativeGraphDemoService(repo, tmp_path / "record-demo")
+
+    class InterruptedProcess(BaseException):
+        pass
+
+    def interrupt_before_dispatch(*args, **kwargs):
+        raise InterruptedProcess
+
+    try:
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(DungeonMindWorldKeeperRuntime, "commit_prepared_change", interrupt_before_dispatch)
+            with pytest.raises(InterruptedProcess):
+                source.graph()
+    finally:
+        source.close()
+    with db.transaction() as conn:
+        assert conn.execute(
+            "SELECT count(*) AS n FROM dungeonmind.knowledge_revisions"
+        ).fetchone()["n"] == 2
+
+    source = NativeGraphDemoService(repo, tmp_path / "record-demo")
+    try:
+        first = source.graph()
+        mara = next(node["id"] for node in first["nodes"] if node["name"] == "Mara")
+        citations = source.node_sources(mara)
+        assert citations["sources"]
+    finally:
+        source.close()
+    reopened = NativeGraphDemoService(repo, tmp_path / "record-demo")
+    try:
+        assert reopened.graph() == first
+        assert reopened.node_sources(mara) == citations
+    finally:
+        reopened.close()
+    with db.transaction() as conn:
+        assert conn.execute(
+            """SELECT count(*) AS n, bool_and(record_backed AND graph_payload IS NULL) AS records
+               FROM dungeonmind.knowledge_revisions WHERE space_id=%s""",
+            (first["world_id"],),
+        ).fetchone() == dict(n=3, records=True)
+        assert not conn.execute(
+            "SELECT 1 FROM dungeonmind.knowledge_native_read_artifacts WHERE space_id=%s", (first["world_id"],),
+        ).fetchone()
