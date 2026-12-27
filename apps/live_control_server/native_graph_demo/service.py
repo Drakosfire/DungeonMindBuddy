@@ -809,14 +809,21 @@ class NativeGraphDemoService:
                 self._verify_seed_graph(self._read_graph(), source, seed_publication)
                 return
             if record["status"] == "unknown":
-                if self._recover_native_publication(prepared) != "committed":
+                state = self._recover_native_publication(prepared)
+                if state == "absent" and isinstance(self._seed_repository, PostgresFirstPublicationRepository):
+                    # The system seed has a deterministic publication ID and a durable
+                    # prepared packet. Resume an absent write only at that exact parent.
+                    head = self._seed_repository.get_head(self._space_id)
+                    if head is None or head.head_revision_id != prepared.expected_parent_revision_id:
+                        raise DemoError("seed_stale_parent", "The Graph changed before the seed could resume.", 409)
+                elif state != "committed":
                     raise DemoError(
                         "seed_outcome_unknown",
                         "The native seed outcome remains uncertain; no new publication was attempted.",
                         503,
                     )
                 self._confirm_record(
-                    _SEED_OPERATION_ID, prepared, record, receipts_checked=True
+                    _SEED_OPERATION_ID, prepared, record, receipts_checked=state == "committed",
                 )
                 seed_publication = self._repository.get_prospective_publication(
                     self._space_id, _SEED_PREPARED_ID

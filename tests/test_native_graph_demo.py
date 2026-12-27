@@ -1334,11 +1334,33 @@ def test_guest_reopens_an_interrupted_snapshot_copy_before_conversion(tmp_path, 
     assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
 
 
-def test_postgres_demo_seed_reopens_as_record_storage(tmp_path, native_core_dsn):
+def test_postgres_demo_seed_reopens_as_record_storage(tmp_path, native_core_dsn, monkeypatch):
+    import pytest
+    from worldkeeper.integrations.dungeonmind.runtime import DungeonMindWorldKeeperRuntime
     from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
 
     db = PostgresDatabase(native_core_dsn)
     repo = PostgresNativeSourceEvidenceRepository(db)
+    source = NativeGraphDemoService(repo, tmp_path / "record-demo")
+
+    class InterruptedProcess(BaseException):
+        pass
+
+    def interrupt_before_dispatch(*args, **kwargs):
+        raise InterruptedProcess
+
+    try:
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(DungeonMindWorldKeeperRuntime, "commit_prepared_change", interrupt_before_dispatch)
+            with pytest.raises(InterruptedProcess):
+                source.graph()
+    finally:
+        source.close()
+    with db.transaction() as conn:
+        assert conn.execute(
+            "SELECT count(*) AS n FROM dungeonmind.knowledge_revisions"
+        ).fetchone()["n"] == 2
+
     source = NativeGraphDemoService(repo, tmp_path / "record-demo")
     try:
         first = source.graph()
