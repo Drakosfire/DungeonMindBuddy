@@ -61,6 +61,9 @@ def draft_case(request, monkeypatch):
     monkeypatch.setattr(native, 'binding', lambda world: deepcopy(c.bound) if world == c.record.world_id else (_ for _ in ()).throw(ValueError('Foreign World')))
     monkeypatch.setattr(native, 'repository', lambda: c.repo)
     monkeypatch.setattr(native, 'read_repository', lambda: c.repo)
+    from tests.historical_saved_page import install_historical_page_writer
+
+    install_historical_page_writer(monkeypatch)
     monkeypatch.setattr(admission, '_repository', lambda: c.repo)
     monkeypatch.setattr(admission, '_source_world_binding', lambda root, world: c.native_binding)
     c.legacy_authority = c.authority

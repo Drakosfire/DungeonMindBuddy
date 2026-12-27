@@ -289,6 +289,9 @@ def seed_legacy_world(monkeypatch):
     from apps.live_control_server.services import native_first_world_publication as native
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
 
+    from tests.historical_saved_page import install_historical_page_writer
+
+    install_historical_page_writer(monkeypatch)
     monkeypatch.setattr(source, "_genesis_repository", lambda repo: repo)
     monkeypatch.setattr(native, "_initial_writer", lambda repo, plan: repo)
 
