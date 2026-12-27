@@ -1557,10 +1557,16 @@ def test_converted_guest_create_connect_and_recover_the_same_operation(
         def interrupt_before_journal(*args, **kwargs):
             raise InterruptedProcess
 
+        from worldkeeper.integrations.dungeonmind import record_commit as keeper_commit
+
+        compile_plan = mock.Mock(wraps=keeper_commit.compile_prepared_change_to_dungeonmind)
         with monkeypatch.context() as interrupted:
+            interrupted.setattr(keeper_commit, "compile_prepared_change_to_dungeonmind", compile_plan)
+            interrupted.setattr(record_operations, "compile_prepared_change_to_dungeonmind", compile_plan, raising=False)
             interrupted.setattr(guest._store, "mark_operation_committed", interrupt_before_journal)
             with pytest.raises(InterruptedProcess):
                 guest.confirm(operation)
+        compile_plan.assert_called_once()
 
         def display_unavailable():
             raise DemoError("native_authority_unavailable", "Graph display is unavailable.", 503)
