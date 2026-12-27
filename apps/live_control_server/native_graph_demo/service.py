@@ -30,6 +30,7 @@ from dungeonmind.application.vnext.errors import (
     KnowledgeReadContextIntegrityError,
     KnowledgeStaleParentRevisionError,
 )
+from dungeonmind.application.vnext.model import ParsedKnowledgeRevision
 from dungeonmind.application.vnext.native_source_access import (
     open_admitted_native_text,
     open_native_text_source_access_context,
@@ -262,6 +263,7 @@ class NativeGraphDemoService:
         source_snapshot: tuple[str, str, datetime] | None = None,
         require_audience_snapshot: bool = False,
         capacity_cache: GraphCapacityCache | None = None,
+        read_source_record_metadata: bool = False,
     ) -> None:
         self._repository = repository
         self._seed_repository = repository
@@ -284,6 +286,7 @@ class NativeGraphDemoService:
         self._source_snapshot = source_snapshot
         self._require_audience_snapshot = require_audience_snapshot
         self._capacity_cache = capacity_cache
+        self._read_source_record_metadata = read_source_record_metadata
         self._max_nodes = 256 if source_snapshot is not None else MAX_NODES
         self._max_edges = 512 if source_snapshot is not None else MAX_EDGES
         self._domain = dungeonbuddy_world_domain_contract()
@@ -862,24 +865,23 @@ class NativeGraphDemoService:
 
         database = native_database(self)
         allocation = self._repository.get_space_provisioning_receipt(f"native-world-copy:{self._allocation_id}")
+        metadata_space = space_id if allocation is None else allocation.space_id
+        metadata_pin = (
+            revision_id if allocation is None else allocation.publication_receipt.published_revision_id
+        )
         try:
-            if allocation is None:
-                revision, payload, _, payload_size = self._read_pinned_payload(
-                    revision_id, space_id=space_id,
+            revision = None
+            if database is not None and (
+                allocation is not None or self._read_source_record_metadata
+            ):
+                revision = read_retained_record_metadata_if_active(
+                    database,
+                    space_id=metadata_space,
+                    revision_id=metadata_pin,
+                    authorize=lambda _, space, pin: (space, pin) == (metadata_space, metadata_pin),
                 )
-            else:
-                target = allocation.space_id
-                genesis = allocation.publication_receipt.published_revision_id
-                revision = None
-                if database is not None:
-                    revision = read_retained_record_metadata_if_active(
-                        database,
-                        space_id=target,
-                        revision_id=genesis,
-                        authorize=lambda _, space, pin: (space, pin) == (target, genesis),
-                    )
-                if revision is None:
-                    revision, _, _, _ = self._read_pinned_payload(genesis, space_id=target)
+            if revision is None:
+                revision, _, _, _ = self._read_pinned_payload(metadata_pin, space_id=metadata_space)
         except KnowledgeReadContextIntegrityError as exc:
             raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503) from exc
         except DemoError as exc:
@@ -892,25 +894,6 @@ class NativeGraphDemoService:
             domain_ref=revision.domain_contract_ref,
             profile_ref=revision.semantic_profile_ref,
         )
-        if allocation is None:
-            entities, assertions, aliases, evidence = (payload.get(key) for key in ("entities", "assertions", "aliases", "evidence"))
-            if not all(isinstance(items, list) for items in (entities, assertions, aliases, evidence)):
-                raise DemoError("snapshot_unavailable", "The shared World is unavailable.", 503)
-            named = {item.get("subject_entity_id") for item in assertions if isinstance(item, dict)
-                     and item.get("predicate") == "dnd5e:name" and isinstance(item.get("value"), dict)
-                     and item["value"].get("kind") == "literal" and isinstance(item["value"].get("value"), str)}
-            if any(not isinstance(item, dict) or item.get("entity_id") not in named for item in entities):
-                raise DemoError("snapshot_unavailable", "The shared World contains an unnamed graph object.", 503)
-            edge_count = sum(1 for item in assertions if isinstance(item, dict)
-                             and isinstance(item.get("value"), dict)
-                             and item["value"].get("kind") == "entity_ref")
-            if (len(entities) > self._max_nodes - 10
-                    or edge_count > self._max_edges - 10
-                    or len(assertions) > self._max_nodes * 2 + self._max_edges - 20
-                    or len(aliases) > self._max_nodes
-                    or len(evidence) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
-                    or payload_size > _MAX_GRAPH_BYTES):
-                raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
         selection = dict(
             operation_id=self._allocation_id, source_space_id=space_id, source_revision_id=revision_id,
             created_at=created_at, domain_contract=self._domain, semantic_profile=self._profile,
@@ -927,18 +910,50 @@ class NativeGraphDemoService:
                     database, copy_space_id=saved_id, copy_revision_id=saved_revision, **selection,
                 )
         if result is None:
-            # Persist the source binding before Core can commit destination writes.
-            with self._store.checkpoint():
+            with ExitStack() as write_scope:
+                def check_source(source: ParsedKnowledgeRevision, payload_size: int) -> None:
+                    self._check_copy_source(source, payload_size)
+                    # Persist the source binding before Core can commit destination writes.
+                    write_scope.enter_context(self._store.checkpoint())
+
+                if allocation is not None:
+                    write_scope.enter_context(self._store.checkpoint())
                 if database is None:
-                    result = copy_native_world(repository=self._repository, **selection)
+                    result = copy_native_world(
+                        repository=self._repository, check_source=check_source, **selection,
+                    )
                 else:
-                    result = copy_record_native_world(database, **selection)
+                    result = copy_record_native_world(
+                        database, check_source=check_source, **selection,
+                    )
             if saved_id is not None and saved_id != result.space_id:
                 raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)
             self._store.set_metadata("space_id", result.space_id)
             self._store.set_metadata("genesis_revision_id", result.revision_id)
         self._space_id = result.space_id
         self._genesis_revision_id = result.revision_id
+
+    def _check_copy_source(self, source: ParsedKnowledgeRevision, payload_size: int) -> None:
+        assertions = source.assertions_by_id.values()
+        named = {
+            assertion.subject_entity_id
+            for assertion in assertions
+            if assertion.predicate == "dnd5e:name"
+            and assertion.value.kind == "literal"
+            and isinstance(assertion.value.value, str)
+        }
+        if any(entity_id not in named for entity_id in source.entities_by_id):
+            raise DemoError("snapshot_unavailable", "The shared World contains an unnamed graph object.", 503)
+        edge_count = sum(assertion.value.kind == "entity_ref" for assertion in assertions)
+        if (
+            len(source.entities_by_id) > self._max_nodes - 10
+            or edge_count > self._max_edges - 10
+            or len(source.assertions_by_id) > self._max_nodes * 2 + self._max_edges - 20
+            or len(source.aliases_by_id) > self._max_nodes
+            or len(source.evidence_by_id) > MAX_JOURNAL_OPERATIONS + len(_SEED_LINES)
+            or payload_size > _MAX_GRAPH_BYTES
+        ):
+            raise DemoError("snapshot_too_large", "The shared World exceeds this session's graph capacity.", 503)
 
     def _ensure_seed(self) -> None:
         assert self._space_id is not None and self._genesis_revision_id is not None

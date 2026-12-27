@@ -132,11 +132,16 @@ def withdraw_support(source, *, expected_head, authorize):
         source_revision_id=source.source_revision_id)
 
 
+def allows_direct_record_metadata(repo) -> bool:
+    """Only built-in repository types may bypass a full revision read."""
+    return type(repo) in (_GraphRepository, GraphReadRepository)
+
+
 def descriptors(repo, space_id, revision_id):
     # Hosts authorize the selection. Never bypass a wrapper's get_revision
     # policy or substitute the current head for an older prepared change.
     revision = None
-    if type(repo) in (_GraphRepository, GraphReadRepository):
+    if allows_direct_record_metadata(repo):
         try:
             revision = read_retained_record_metadata_if_active(
                 repo.record_database,
