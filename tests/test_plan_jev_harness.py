@@ -4308,7 +4308,7 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
         monkeypatch.setattr(EvidenceReview, "start", revoke)
     known = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
     observed = {"read_source": "The unhelpful first read about Névé.",
-                "clarify": known + " Two accounts disagree about which canal."}.get(move, known)
+                "clarify": known + " Two accounts disagree about which canal. Other material."}.get(move, known)
     for title, body in [("Canals", observed), ("Canals ledger", known)]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",

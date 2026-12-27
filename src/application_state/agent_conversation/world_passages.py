@@ -19,7 +19,7 @@ def relevant_pages(question, pages, matches):
     # by every recap must not cause an enumeration of the collection.
     titles = {handle for handle, page in pages.items()
               if (terms(page.title) and terms(page.title) <= query)
-              or (page.recap and str(page.recap.session) in query)}
+              or (page.recap and terms(f"Session {page.recap.session}") <= query)}
     if titles:
         return titles
     strongest = max(map(len, hits.values()), default=0)
@@ -49,9 +49,17 @@ def passages(question, title, choices, *, recap):
     for key in choices:
         lines.setdefault(tuple(key.split(".")[:2]), []).append(key)
     best = max(lines.values(), key=lambda keys: len(set().union(*(hits[k] for k in keys))))
+    if len(best) == len(choices) > 1:
+        # A single-line page still needs a proper excerpt. Keep the strongest
+        # hit and a following sentence for qualification, or report a gap if
+        # that would disclose the entire page.
+        anchor = max(range(len(best)), key=lambda i: len(hits[best[i]]))
+        if not hits[best[anchor]]:
+            return {}
+        best = best[anchor:anchor + 2]
+        if len(best) == len(choices):
+            return {}
     total = sum(len(text.encode()) for text in choices.values())
     if recap and sum(len(choices[k].encode()) for k in best) > recap_coverage_limit(total):
-        return {}
-    if len(best) == len(choices) > 1 and all(hits[k] == hits[best[0]] for k in best):
         return {}
     return {key: choices[key] for key in best}

@@ -43,3 +43,12 @@ def test_named_recap_and_coherent_support():
                "p1.3": "Mira feeds birds."}
     assert list(passages("Where is Mira?", "Port", choices, recap=False)) == ["p1.1", "p1.1.21"]
     assert not passages("Mira?", "Port", {"p1.1": "Mira left.", "p1.1.10": "Mira returned."}, recap=False)
+
+
+
+def test_single_line_does_not_expand_and_numbers_do_not_redirect():
+    choices = {"p1.1": "Mira left.", "p1.1.10": "That was a rumor.", "p1.1.29": "Unused."}
+    assert list(passages("Mira?", "Port", choices, recap=False)) == ["p1.1", "p1.1.10"]
+    pages = {i: SimpleNamespace(title="Canals", document_id=i, registry_revision=1,
+                                recap=SimpleNamespace(session=i)) for i in (3, 8)}
+    assert relevant_pages("Which 3 guards saw Mira?", pages, {(8, 1): ["mira"]}) == {8}
