@@ -1216,7 +1216,17 @@ def test_reopen_guest_graph_after_record_publication(
             cold.setattr(reopened, "_capacity_cache", demo.GraphCapacityCache())
             cold.setattr(repo, "_read_record_graph", observe)
             assert reopened.node_sources(mara) == sources
-        assert reads == [pin]  # A cold worker still verifies the exact display and its cap.
+            with pytest.raises(DemoError) as missing:
+                reopened.node_sources("ent:missing")
+            assert (missing.value.code, missing.value.status) == ("node_not_found", 404)
+        assert reads == []
+
+        with monkeypatch.context() as uncached:
+            uncached.setattr(reopened, "_capacity_cache", demo.GraphCapacityCache())
+            uncached.setattr(reopened, "_saved_graph_size", lambda _: None)
+            uncached.setattr(repo, "_read_record_graph", observe)
+            assert reopened.node_sources(mara) == sources
+        assert reads == [pin]  # A missing size proof still requires exact display verification.
 
         with monkeypatch.context() as unscoped:
             unscoped.setattr(demo, "read_record_evidence_excerpts_if_active", lambda *args, **kwargs: None)
@@ -1229,6 +1239,7 @@ def test_reopen_guest_graph_after_record_publication(
 
         with monkeypatch.context() as corrupt:
             corrupt.setattr(reopened, "_capacity_cache", demo.GraphCapacityCache())
+            corrupt.setattr(reopened, "_saved_graph_size", lambda _: None)
             corrupt.setattr(repo, "_read_record_graph", wrong_space)
             with pytest.raises(DemoError, match="exact readback"):
                 reopened.node_sources(mara)
