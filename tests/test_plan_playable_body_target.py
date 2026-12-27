@@ -262,3 +262,15 @@ def test_recover_card_insertion_for_next_edit(newline):
     saved.after = version(current + "!")
     with pytest.raises(ApplicationStateConflictError):
         insertion(None, saved)
+
+
+def test_field_change_has_no_insertion_identity():
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation.scene_document import insertion
+    from application_state.errors import ApplicationStateConflictError
+
+    # Reject before loading or parsing any version of the renamed card.
+    saved = SimpleNamespace(turn_id=uuid4(), plan_scene_id="scene:gate")
+    with pytest.raises(ApplicationStateConflictError, match="not a card insertion"):
+        insertion(None, saved)
