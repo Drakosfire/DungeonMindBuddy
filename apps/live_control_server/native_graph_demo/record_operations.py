@@ -4,8 +4,12 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
-from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
+from dungeonmind.application.vnext.errors import (
+    KnowledgePublicationIdempotencyConflictError,
+    KnowledgeStaleParentRevisionError,
+)
 from dungeonmind.application.vnext.record_add import AddLookup
+from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV1
 from dungeonmind.infrastructure.postgres.database import PostgresDatabase
 from dungeonmind.infrastructure.postgres.record_add import read_record_preparation
 from dungeonmind.infrastructure.postgres.record_append import _header
@@ -114,7 +118,30 @@ def prepare_reserved(
         created_at = stamp if isinstance(stamp, datetime) else datetime.fromisoformat(stamp)
         source = _source_command(service, request, created_at)
         source_intent = source.prepare(db)
-        receipt = source.read(db, source_intent)
+        try:
+            receipt = source.read(db, source_intent)
+        except KnowledgePublicationIdempotencyConflictError:
+            with db.transaction() as conn:
+                legacy = conn.execute(
+                    """SELECT 1 FROM dungeonmind.knowledge_native_source_admissions
+                       WHERE space_id=%s AND admission_id=%s
+                         AND schema_version='dm_native_source_admission_receipt_v1'""",
+                    (source_intent.space_id, source_intent.publication_id),
+                ).fetchone()
+            if legacy is None:
+                raise
+            saved = service._existing_operation_source(request)
+            if (
+                not isinstance(saved, NativeSourceAdmissionReceiptV1)
+                or saved.publication_receipt.expected_parent_revision_id != parent
+            ):
+                raise DemoError("operation_source_conflict", "The saved source belongs to another review.", 409)
+            service._verify_operation_source(saved, request)
+            return service._reject_reservation(
+                operation_id,
+                code="stale_revision",
+                error="The Graph was converted after source admission. Review the current Graph and prepare again.",
+            )
         current = service._repository.get_head(service._space_id)
         current_id = current.head_revision_id if current is not None else None
         if receipt is None:
