@@ -26,9 +26,9 @@ COMPARISON_DESCRIPTIONS = {
 
 
 DESCRIPTIONS = {
-    "review": "Session notes and reflections record what happened in play, including exclusions. Read for actual outcomes.",
-    "preparation": "Combat Tracker roster. Read for which combatants were prepared, their names, counts and possible reserves. This cannot prove who participated.",
-    "plan": "Original Adventure plan. Read for intended scenes and threats. Only the roster establishes Combat Tracker preparation. Check notes for actual play.",
+    "review": "Session notes and reflections record actual outcomes in play, including explicit exclusions.",
+    "preparation": "Combat rosters from Combat Tracker. Read for prepared names, counts and reserves. Check the review for actual participation.",
+    "plan": "Original Adventure plan for intended threats. Use Combat Tracker rosters for preparation and the review for actual play.",
 }
 
 
