@@ -48,6 +48,21 @@ function insertNode(nodes: readonly NativeGraphNode[], node: NativeGraphNode) {
   return insert(nodes, node, other => compareText(folded(other.name), name) || compareText(other.id, node.id));
 }
 
+function guestNodePosition(
+  nodes: readonly NativeGraphNode[], key: string, id: string,
+): number | undefined {
+  let low = 0, high = nodes.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const other = nodes[mid];
+    if (other.name_sort_key === undefined) return undefined;
+    const order = compareText(other.name_sort_key, key) || compareText(other.id, id);
+    if (order < 0) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 function appendDisplay(graph: NativeGraph, revisionId: string, node?: NativeGraphNode, edge?: NativeGraphEdge): NativeGraph {
   return {
     ...graph, revision_id: revisionId, graph_sha256: null,
@@ -61,16 +76,28 @@ export function advanceGuestDisplay(graph: NativeGraph, operation: NativePrepare
   if (!change || receipt.world_id !== graph.world_id || change.kind !== operation.kind
     || change.expected_revision_id !== graph.revision_id || change.committed_revision_id !== change.verified_revision_id
     || !record(patch)) return undefined;
-  if (change.kind === "create_object" && operation.kind === "create_object" && Object.keys(patch).length === 2) {
-    const { node, node_position: position } = patch;
+  if (change.kind === "create_object" && operation.kind === "create_object") {
+    const { node, node_position } = patch;
     const name = operation.name.trim();
     if (!record(node) || node.id !== change.created_node_id || node.name !== name
-      || node.kind !== operation.object_kind || graph.nodes.some(existing => existing.id === node.id)
-      || typeof position !== "number" || !Number.isSafeInteger(position)
-      || position < 0 || position > graph.nodes.length) return undefined;
+      || node.kind !== operation.object_kind) return undefined;
+    const created = { id: change.created_node_id, name, kind: operation.object_kind };
+    const key = node.name_sort_key;
+    const keyed = Object.keys(patch).length === 2 && typeof key === "string"
+      && typeof patch.name_order_version === "string" && patch.name_order_version === graph.name_order_version;
+    if (graph.nodes.some(existing => existing.id === node.id
+      || (keyed && existing.name_sort_key === undefined))) return undefined;
+    let position: number | undefined;
+    if (keyed) {
+      position = guestNodePosition(graph.nodes, key, created.id);
+    } else if (graph.name_order_version === undefined && Object.keys(patch).length === 2 && typeof node_position === "number"
+      && Number.isSafeInteger(node_position)) {
+      position = node_position;
+    }
+    if (position === undefined || position < 0 || position > graph.nodes.length) return undefined;
+    const inserted = keyed ? { ...created, name_sort_key: key } : created;
     return { ...graph, revision_id: change.committed_revision_id, graph_sha256: null,
-      nodes: [...graph.nodes.slice(0, position), { id: change.created_node_id, name, kind: operation.object_kind },
-        ...graph.nodes.slice(position)] };
+      nodes: [...graph.nodes.slice(0, position), inserted, ...graph.nodes.slice(position)] };
   }
   if (change.kind === "connect" && operation.kind === "connect" && Object.keys(patch).length === 1) {
     const edge = patch.edge;
