@@ -1,8 +1,9 @@
+import {playFieldKey,watchDocumentReceipts} from "../../agentInteraction/documentReceipt";
 import {useTourNavigationOwner,useTourNavigationGuard} from '../../guidedTour/Navigation';
 import {useTourRun} from '../../guidedTour/RunScope';
 import {useGuidedTour} from '../../guidedTour/GuidedTour';
 import {useSessionReviewTourObservation,type AcknowledgedSessionReview} from '../../guidedTour/SessionObservations';
-import {memo,useCallback,useEffect,type RefObject,useMemo,useRef,useState} from "react";
+import {memo,useCallback,useEffect,useLayoutEffect,type RefObject,useMemo,useRef,useState} from "react";
 import type {PlayRunContent} from "../playRunContentTypes";
 import {SurfaceContextAction,useSurfaceContextContribution} from "../../surfaceInteraction/contextHost";
 import {buildSurfaceInteractionIdentity} from "../../surfaceInteraction/surfaceIdentity";
@@ -34,7 +35,9 @@ const OriginalNotes = memo(function OriginalNotes({ notes, beats, forks }: NoteS
   </details>;
 });
 
-export function SessionReviewPanel({collapseNotes,runId,worldId,runRevision,content,blocked,beats,forks}:NoteSources & {
+export type SettledPlayField = {worldId:string;runId:string;pin:import("../../api/buildConstructionStream").PlayFieldOrigin};
+export function SessionReviewPanel({onSettledField,collapseNotes,runId,worldId,runRevision,content,blocked,beats,forks}:NoteSources & {
+  onSettledField?: (value:SettledPlayField|null)=>void;
   collapseNotes?: RefObject<(() => void) | null>;
   runId:string;worldId:string;runRevision:number;content:PlayRunContent;blocked:boolean;
 }){
@@ -93,6 +96,45 @@ export function SessionReviewPanel({collapseNotes,runId,worldId,runRevision,cont
   if(!loaded||!review||review.status!=="ended"||text===review.final_thoughts||error||saving)return;
   const timer=window.setTimeout(()=>{void write("save")},700);return()=>window.clearTimeout(timer);
  },[text,loaded,review,error,saving]);
+ // A receipt is only an invalidation. Never replace a local draft with chat text.
+ const ticket=useRef(0);
+ const [notice,setNotice]=useState(0);
+ const [checked,setChecked]=useState(0);
+ useLayoutEffect(()=>watchDocumentReceipts(worldId,playFieldKey(runId,"closing_reflections"),
+  ()=>setNotice(++ticket.current)),[worldId,runId]);
+ const refreshing=notice!==checked && review?.status==="ended";
+ useLayoutEffect(()=>{
+  if(!refreshing || !loaded || saving || pending.current || error || text!==review.final_thoughts)return;
+  let active=true;
+  const current=()=>active && notice===ticket.current && !pending.current && latestText.current===text;
+  const fail=()=>{if(current())setError("Could not verify the latest reflections. Reload the saved review to compare.");};
+  void readSessionReview(runId,worldId).then(value=>{
+   if(!current())return;
+   const next=value.review;
+   if(value.run_id!==runId || value.world_id!==worldId || next?.status!=="ended" ||
+      next.run_id!==runId || next.world_id!==worldId || next.revision<review.revision ||
+      (next.revision===review.revision && next.final_thoughts!==text))return fail();
+   // A typed and reverted value is clean. Keep any other tab's recovery copy.
+   try {
+    if(localStorage.getItem(key)===JSON.stringify({revision:review.revision,text}))
+     localStorage.removeItem(key);
+   } catch {return fail();}
+   setReview(next);
+   setText(next.final_thoughts);
+   setChanged(value.source_changed);
+   setChecked(notice);
+  }).catch(fail);
+  return ()=>{active=false;};
+ },[refreshing,notice,loaded,saving,error,text,review,runId,worldId,key]);
+ // Publish only coordinates. Never send local review text through the composer.
+ useLayoutEffect(()=>{
+  if(!onSettledField)return;
+  const ended=review?.status==="ended";
+  const settled=loaded&&!refreshing&&!blocked&&!saving&&!pending.current&&!error&&text===(review?.final_thoughts??"");
+  onSettledField(settled?{worldId,runId,pin:{
+   field:ended?"closing_reflections":"scene_note",review_revision:review?.revision??0}}:null);
+  return ()=>onSettledField(null);
+ },[onSettledField,worldId,runId,loaded,refreshing,blocked,saving,error,text,review]);
  const dirty=Boolean(review&&text!==review.final_thoughts);
  useEffect(()=>{if(!dirty)return;const guard=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=""};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard)},[dirty]);
  const tourRun=useTourRun();

@@ -5,7 +5,7 @@ from uuid import UUID
 from application_state.errors import ApplicationStateConflictError as Conflict
 from . import document_journal as journal, draft_document_edit, draft_journal
 from .document_move import InsertedBlocks
-from .document_patch import MovePatch, Patch, SectionInsert, SelectedPatch
+from .document_patch import MovePatch, NewSection, ParagraphInsert, Patch, SectionInsert, SelectedPatch
 from .draft_destination import DraftTarget, resolve
 from .passage_action import _authorize
 from .repository import get_world_state
@@ -61,7 +61,7 @@ def commit(conn, turn, command, actor, reply):
     current, text, insertion = destination(conn, turn, actor, command.observed, edit.admitted, edit.target)
     patch = edit.patch
     if (current != command.target or type(patch) not in (
-            Patch, SelectedPatch, SectionInsert, MovePatch)
+            Patch, SelectedPatch, SectionInsert, ParagraphInsert, NewSection, MovePatch)
             or patch.target != ("previous" if edit.target is None else "named")
             or patch.title != f"Draft {current.address.draft_number}"
             or (isinstance(patch, MovePatch) and (not insertion or patch.insertion != insertion))
@@ -69,6 +69,12 @@ def commit(conn, turn, command, actor, reply):
         raise Conflict("Draft destination changed")
     try:
         locked = current.locked_text(conn)
+        if isinstance(patch, ParagraphInsert):
+            offers = patch.outline.paragraph_offers(locked, turn.user_text).values()
+            selected = [p for p in offers if p.text == patch.original and
+                        (p.start if patch.operation == "before" else p.end) == patch.boundary]
+            if len(selected) != 1 or sum(p.identity == selected[0].identity for p in offers) != 1:
+                raise Conflict("Paragraph differs from the admitted draft placement")
         body, layout = patch.apply(locked, None)
     except ValueError as exc:
         raise Conflict("Draft placement changed") from exc

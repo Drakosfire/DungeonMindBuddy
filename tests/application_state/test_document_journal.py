@@ -445,3 +445,139 @@ def test_numbered_draft_history_and_undo(world, monkeypatch):
     assert original == first.undo() and undone == second.undo()
     assert service.open_conversation_draft(**scope, draft_number=2) == dict(revision=6, markdown="Original")
     assert first.current().markdown == "Before"
+
+
+@pytest.mark.parametrize("scene", [True, False])
+def test_play_field_history_and_duplicate_undo(world, monkeypatch, scene):
+    from application_state.agent_conversation import field_journal
+    from application_state.content import service as plans
+    from application_state.play.authored_field import PlayField
+    from application_state.play.service import create_world_play_run
+    from application_state.play.session_review import commit_review, ReviewCommand
+    from tests.application_state.session_encounter_helpers import session_request
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+
+    plan = plans.create_world_plan(title="Adventure", world_id=world)
+    plan, rev = plans.commit_plan(str(plan.work_object_id), V2_SOURCE_MARKDOWN,
+        expected_revision=plan.object_revision, expected_world_id=world)
+    run = uuid4()
+    request = session_request(world_id=world, playable_artifact_id=plan.work_object_id,
+        expected_playable_revision=rev.revision_n, expected_playable_content_sha256=rev.content_sha256)
+    create_world_play_run(world_id=world, run_id=run, request=request)
+    if not scene:
+        commit_review(world_id=world, run_id=str(run), command_id=str(uuid4()), request=ReviewCommand(
+            action="end", expected_revision=0, expected_run_revision=1,
+            expected_content_sha256=rev.content_sha256, final_thoughts="Private reflections"))
+    address = PlayField(world_id=world, run_id=run, field="scene_note" if scene else "closing_reflections",
+                        scene_id="scene:gate" if scene else None)
+
+    def current():
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    from application_state.agent_conversation.document_patch import Patch
+
+    args = dict(reply=field_journal.answer(address), draft_text="Change this field.")
+    if scene:
+        from application_state.play.authored_field import replace_field
+        with unit_of_work() as conn:
+            replace_field(conn, address.read(conn)[0], text="Private scene", command_id=uuid4())
+    original = current()
+    prefix = "Private scene" if scene else "Private reflections"
+    assert original[1] == prefix
+    patch = Patch(title="Scene notes" if scene else "Closing reflections", target="named",
+                  original="", operation="append", replacement="Private insertion")
+    inserted = prefix + "\nPrivate insertion"
+    first = prepare(monkeypatch, world, original[0], inserted, **args)
+    with pytest.raises(Conflict):
+        first.commit(selector="play", play=patch, markdown="Different text")
+    with pytest.raises(Conflict):
+        first.commit(selector="play", play=patch, target=original[0].model_copy(
+            update={"review_revision": original[0].review_revision + 1}))
+    assert current() == original
+    first.commit(selector="play", play=patch)
+    link = first.history()
+    assert link["kind"] == "play_field" and link["run_id"] == str(run)
+    assert link["scene_id"] == address.scene_id and link["field"] == address.field
+    assert "Private" not in str(link) and "document_id" not in link
+    correction = Patch(title=patch.title, target="previous", operation="replace",
+                       original="Private insertion", replacement="Private correction")
+    corrected = prefix + "\nPrivate correction"
+    second = prepare(monkeypatch, world, current()[0], corrected, previous=first, **args)
+    with pytest.raises(Conflict):
+        second.commit(selector="previous_play", play=correction, observed=uuid4())
+    second.commit(selector="previous_play", play=correction, observed=first.turn)
+    with pytest.raises(Conflict):
+        first.undo()
+    with pytest.raises(Conflict):
+        second.undo(replace(second.principal, subject="hosted_dms:other", dms_subject="other"))
+    with monkeypatch.context() as patch:
+        def fail(*args):
+            raise Conflict("No receipt")
+        patch.setattr(journal, "_store", fail)
+        with pytest.raises(Conflict, match="No receipt"):
+            second.undo()
+    assert current()[1] == corrected
+    undone = second.undo()
+    assert second.history()["change"]["undo"] == undone.model_dump(mode="json")
+    assert current()[1] == inserted
+    restored = first.undo()
+    final = current()
+    assert final[0].equivalent(original[0]) and final[1] == original[1]
+    assert first.undo() == restored and second.undo() == undone
+    assert current() == final
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_combat_note_history_and_duplicate_undo(world, monkeypatch, manual):
+    from application_state.agent_conversation import field_journal
+    from application_state.agent_conversation.document_patch import Patch
+    from tests.test_live_combat_encounters import _prepared_note
+
+    _, address = _prepared_note(manual, world)
+
+    def current():
+        with unit_of_work() as conn:
+            return address.read(conn)
+
+    original, text = current()
+    args = dict(reply=field_journal.answer(address), draft_text="Update the guard's notes.")
+    patch = Patch(title="Participant notes", target="named", operation="append",
+                  original="", replacement="Private insertion")
+    inserted = text + "\nPrivate insertion"
+    first = prepare(monkeypatch, world, original, inserted, **args)
+    for damage in (dict(markdown="Wrong"), dict(play=patch), dict(selector="play")):
+        with pytest.raises(Conflict):
+            first.commit(**dict(dict(selector="combat", combat=patch), **damage))
+    assert current() == (original, text)
+    first.commit(selector="combat", combat=patch)
+    link = first.history()
+    assert link["kind"] == "combat_note" and link["field"] == "notes"
+    assert link["encounter_id"] == str(address.encounter_id) and link["participant_id"] == "west"
+    assert link["revision"] == original.revision + 1 and "Private" not in str(link)
+    correction = Patch(title=patch.title, target="previous", operation="replace",
+                       original="Private insertion", replacement="Private correction")
+    corrected = text + "\nPrivate correction"
+    second = prepare(monkeypatch, world, current()[0], corrected, previous=first, **args)
+    with pytest.raises(Conflict):
+        second.commit(selector="previous_combat", combat=correction, observed=uuid4())
+    second.commit(selector="previous_combat", combat=correction, observed=first.turn)
+    with pytest.raises(Conflict):
+        first.undo()
+    with pytest.raises(Conflict):
+        second.undo(replace(second.principal, subject="hosted_dms:other", dms_subject="other"))
+    with monkeypatch.context() as context:
+        def fail(*args):
+            raise Conflict("No receipt")
+        context.setattr(journal, "_store", fail)
+        with pytest.raises(Conflict, match="No receipt"):
+            second.undo()
+    assert current()[1] == corrected
+    undone = second.undo()
+    assert second.history()["change"]["undo"] == undone.model_dump(mode="json")
+    assert current()[1] == inserted
+    restored = first.undo()
+    final = current()
+    assert final[0].equivalent(original) and final[1] == text
+    assert first.undo() == restored and second.undo() == undone
+    assert current() == final

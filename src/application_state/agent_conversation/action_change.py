@@ -94,3 +94,39 @@ class SavedDraftEdit(Closed):
         if self.producer_turn_id == self.turn_id or not self.change.before:
             raise ValueError("Draft edit needs a previous answer and version")
         return self
+
+
+class SavedPlayEdit(Closed):
+    """Historical field coordinates only. The journal keeps the inverse text."""
+    kind: Literal["play_field"]
+    turn_id: UUID
+    run_id: UUID
+    field: Literal["scene_note", "closing_reflections"]
+    scene_id: MarkerScene | None
+    run_revision: int = Field(strict=True, gt=0)
+    review_revision: int = Field(strict=True, ge=0)
+    change: VerifiedChange
+
+    @model_validator(mode="after")
+    def validate_field(self):
+        if ((self.field == "scene_note") != (self.scene_id is not None)
+                or not self.change.before or (self.field == "closing_reflections" and self.review_revision < 2)):
+            raise ValueError("Expected a saved Play field change")
+        return self
+
+
+class SavedCombatEdit(Closed):
+    """Historical coordinates. The private receipt retains the original prose."""
+    kind: Literal["combat_note"]
+    turn_id: UUID
+    encounter_id: UUID
+    participant_id: str = Field(min_length=1, max_length=128)
+    field: Literal["notes"]
+    revision: int = Field(strict=True, ge=2)
+    change: VerifiedChange
+
+    @model_validator(mode="after")
+    def require_edit(self):
+        if not self.change.before:
+            raise ValueError("Expected an existing Combat participant")
+        return self

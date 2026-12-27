@@ -30,6 +30,7 @@ export interface AdmittedWorldPlayConversationContext {
   runId: string;
   parentPlanId?: string;
   runRevision: number;
+  playField?: import("../api/buildConstructionStream").PlayFieldOrigin;
   contentBasis?: import("../api/types").WorldPlayContentBasis;
   surfaceInstanceId: string;
   beatTitle?: string | null;
@@ -186,13 +187,15 @@ export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConver
   const sceneTitle = context?.sceneTitle ?? null;
   const beatId = context?.beatId ?? null;
   const sceneId = context?.sceneId ?? null;
+  const field = context?.playField?.field;
+  const reviewRevision = context?.playField?.review_revision;
   const inspectedSceneId = context?.inspectedSceneId ?? null;
   useLayoutEffect(() => {
     if (!registry) return;
     registry.registerPlay(token.current, context, unavailableReason, account);
     return () => registry.unregisterPlay(token.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registry?.registerPlay, registry?.unregisterPlay, account, worldId, runId, parentPlanId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, beatId, sceneId, inspectedSceneId, unavailableReason]);
+  }, [registry?.registerPlay, registry?.unregisterPlay, account, worldId, runId, parentPlanId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, beatId, sceneId, inspectedSceneId, field, reviewRevision, unavailableReason]);
 }
 
 export function usePublishWorldBuildConversation(context: SavedWorldBuildConversationContext | null, presentationHosts?: PlanConversationPresentationHosts, composeBridge?: BuildComposeBridge | null, readWorkingTarget?: ReadWorkingTarget, localDraftKey?: string) {
@@ -263,6 +266,8 @@ function savedOrigin(world:string, build?:SavedWorldBuildConversationContext|nul
     return {work:{kind:"run",object_id:play.runId,expected_revision:play.runRevision,
         play_content_basis:{edition_revision:edition.edition_revision,edition_revision_id:edition.edition_revision_id,
           content_sha256:edition.content_sha256}},
+      ...(play.playField && (play.playField.field==="closing_reflections" || play.sceneId)
+        && {play_field:{field:play.playField.field,review_revision:play.playField.review_revision}}),
       play_target:{beat_id:play.beatId,scene_id:play.sceneId,marker_grammar_version:"v2",
         ...(play.inspectedSceneId && {inspected_scene_id:play.inspectedSceneId})}};
   }
