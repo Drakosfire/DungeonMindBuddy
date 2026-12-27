@@ -256,6 +256,7 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
     void openConversationDraft({worldId,conversationId,turnId,draftNumber:number}).then(latest=>{
       if(!active) return;
       if(latest.revision<latestRevision) throw new Error("Stale draft");
+      setConfirmed(false);
       setDraft(latest);
       setMarkdown(latest.markdown);
       setError("");
