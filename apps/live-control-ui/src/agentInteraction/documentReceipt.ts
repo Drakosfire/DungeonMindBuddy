@@ -44,3 +44,6 @@ export function watchDocumentReceipts(world:string, documentId:string, refresh:(
 }
 
 export const combatNoteKey = (encounter:string) => JSON.stringify(["combat", encounter]);
+
+export const playFieldKey = (run:string, field:string, scene:string|null = null) =>
+  JSON.stringify(["play",run,field,scene]);

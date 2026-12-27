@@ -1,4 +1,4 @@
-import {combatNoteKey,watchDocumentReceipts} from "./documentReceipt";
+import {combatNoteKey,playFieldKey,watchDocumentReceipts} from "./documentReceipt";
 import {useEffect,useState} from "react";
 import {getWorldPlayRun} from "../api/liveApi";
 import type {SavedCombatEdit, SavedPlayEdit} from "../api/types";
@@ -25,7 +25,7 @@ async function read(world:string, link:FieldLink):Promise<{revision:number;text?
 
 export function fieldKey(link:FieldLink) {
   if(link.kind==="combat_note") return combatNoteKey(link.encounter_id);
-  return JSON.stringify(["play",link.run_id,link.field,link.scene_id]);
+  return playFieldKey(link.run_id,link.field,link.scene_id);
 }
 
 /** A read-only view keeps the GM in the current conversation and never activates a Run. */

@@ -1,3 +1,5 @@
+import {act} from "@testing-library/react";
+import {observeDocumentReceipt,playFieldKey} from "../../agentInteraction/documentReceipt";
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {beforeEach,expect,it,vi} from "vitest";
 import {SurfaceContextProvider,SurfaceContextHost} from "../../surfaceInteraction/contextHost";
@@ -173,4 +175,52 @@ it("withdraws the reflection address while typing and restores only the acknowle
  expect(publish).toHaveBeenLastCalledWith(null);
  await waitFor(()=>expect(publish).toHaveBeenLastCalledWith(pin(2)),{timeout:3000});
  expect(JSON.stringify(publish.mock.calls)).not.toContain("Private change");
+});
+
+function receipt(turn:string,undone=false,run="run-a") {
+ act(()=>observeDocumentReceipt({world:"elderwyld",documentId:playFieldKey(run,"closing_reflections"),turn,undone}));
+}
+function savedThoughts(revision:number,final_thoughts:string){
+ return {world_id:"elderwyld",run_id:"run-a",review:{...ended,revision,final_thoughts},source_changed:false};
+}
+
+it("repins consecutive saved edits and Undo without reloading the review",async()=>{
+ const publish=vi.fn();
+ const get=vi.mocked(readSessionReview);
+ get.mockResolvedValueOnce(savedThoughts(1,"First"));
+ mount(false,undefined,publish);
+ const box=await screen.findByLabelText("Final thoughts and recollections");
+ receipt("other",false,"elsewhere");
+ expect(get).toHaveBeenCalledTimes(1);
+ for(const [id,undo,revision,value] of [["a",false,2,"Second"],["b",false,3,"Third"],["b",true,4,"Second"],["a",true,5,"First"]] as const){
+  get.mockResolvedValueOnce(savedThoughts(revision,value));
+  receipt(id,undo);
+  expect(publish).toHaveBeenLastCalledWith(null);
+  await waitFor(()=>expect(box).toHaveValue(value));
+  expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({pin:{field:"closing_reflections",review_revision:revision}}));
+ }
+ expect(saveSessionReview).not.toHaveBeenCalled();
+});
+
+it("ignores late reflection reads after Undo or local typing",async()=>{
+ const publish=vi.fn();
+ const get=vi.mocked(readSessionReview);
+ get.mockResolvedValueOnce(savedThoughts(1,"First"));
+ mount(false,undefined,publish);
+ const box=await screen.findByLabelText("Final thoughts and recollections");
+ let finish!:(value:ReturnType<typeof savedThoughts>)=>void;
+ get.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ receipt("a");
+ get.mockResolvedValueOnce(savedThoughts(3,"Restored"));
+ receipt("a",true);
+ await waitFor(()=>expect(box).toHaveValue("Restored"));
+ await act(async()=>finish(savedThoughts(2,"Late")));
+ expect(box).toHaveValue("Restored");
+ get.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ receipt("b");
+ fireEvent.change(box,{target:{value:"Still writing"}});
+ await act(async()=>finish(savedThoughts(4,"Remote")));
+ expect(box).toHaveValue("Still writing");
+ expect(publish).toHaveBeenLastCalledWith(null);
+ expect(saveSessionReview).not.toHaveBeenCalled();
 });
