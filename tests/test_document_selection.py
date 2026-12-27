@@ -228,13 +228,14 @@ def test_existing_adventure_ids_round_trip_in_journal_and_history():
                 model(**row, plan_scene_id=bad)
 
 
-def test_first_paragraph_after_front_matter_preserves_source_spans():
+@pytest.mark.parametrize("prefix", ["\n", "  \n", "\r\n", "---\ntitle: Côte\n---\n\n"])
+def test_first_paragraph_after_front_matter_preserves_source_spans(prefix):
+    from application_state.agent_conversation.document_move import InsertedBlocks
     from uuid import uuid4
     from application_state.content.document_outline import DocumentOutline
     from application_state.content.markdown_source_blocks import source_block_spans
     from application_state.agent_conversation.document_patch import ParagraphInsert
 
-    prefix = "---\ntitle: Côte\n---\n\n"
     body = "Écho.\n\n## Notes\n\nÉcho."
     source = prefix + body
     assert source_block_spans("\n" + body)[0] == (0, len("\nÉcho.\n\n".encode()))
@@ -249,3 +250,5 @@ def test_first_paragraph_after_front_matter_preserves_source_spans():
         updated, _ = patch.apply(source, None)
         raw = source.encode()
         assert updated.encode() == raw[:boundary] + b"Clue.\n\n" + raw[boundary:]
+        current = DocumentOutline.capture(uuid4(), 8, updated)
+        assert InsertedBlocks.identify(current, source, updated) is not None

@@ -3223,7 +3223,7 @@ def test_combat_field_edit(chat, manual, mode):
 @pytest.mark.parametrize("mode", ["duplicate", "before", "after", "create_section"])
 def test_leading_gap_target_and_undo(chat, draft, mode):
     service = AgentConversationService()
-    prefix = "\n\n"
+    prefix = "\n"
     source = prefix + "Fog.\n\n" + ("Fog." if mode == "duplicate" else "## Notes\n\nFog.")
     previous = None
     if draft:
