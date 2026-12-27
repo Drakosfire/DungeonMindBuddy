@@ -1,6 +1,6 @@
 import * as drafts from "../api/conversationDraftApi";
 import {ConversationDraftEditor} from "./ConversationDraftEditor";
-import {DraftEditors} from "./DraftEditors";
+import {DraftEditors,draftKey} from "./DraftEditors";
 import {cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
 import * as api from "../api/conversationLibraryApi";
@@ -212,4 +212,24 @@ it.each([true,false])("recovers Undo only for the same Combat participant (%s)",
   render(<SavedAction world="world" conversation="chat" turn="turn" summary={null} documentLink={note}/>);
   fireEvent.click(screen.getByRole("button",{name:"Undo"}));
   expect(await screen.findByText(same?"Undone":"Check Undo")).toBeVisible();
+});
+
+it.each([true,false])("refreshes an open draft after a receipt without replacing typing (typing=%s)",async typing=>{
+  const scope={worldId:"world",conversationId:"chat",turnId:"producer",draftNumber:2};
+  let finish!:(value:{revision:number;markdown:string})=>void;
+  const open=vi.spyOn(drafts,"openConversationDraft").mockResolvedValueOnce({revision:2,markdown:"First"})
+    .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  const view=(revision:number)=><DraftEditors revisions={new Map([[draftKey(scope),revision]])}>
+    <ConversationDraftEditor scope={scope} edits={edits}/>
+  </DraftEditors>;
+  const edits=new Map();
+  const mounted=render(view(2));
+  fireEvent.click(screen.getByText("Open draft 2"));
+  const field=await screen.findByDisplayValue("First");
+  mounted.rerender(view(3));
+  expect(open).toHaveBeenCalledTimes(2);
+  if(typing)fireEvent.change(field,{target:{value:"Local"}});
+  finish({revision:3,markdown:"First and second"});
+  expect(await screen.findByDisplayValue(typing?"Local":"First and second")).toBe(field);
+  if(typing)expect(await screen.findByText(/Your edits are still here/)).toBeTruthy();
 });

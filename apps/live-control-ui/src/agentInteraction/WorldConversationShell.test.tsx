@@ -91,7 +91,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"unplaced"|"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"undoDocument"|"choice"|"search"|"preview"|undefined;
+let effect:"editFirst"|"editSecond"|"unplaced"|"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"document"|"undoDocument"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
 let nextBuild:{turn:string;action:string}|undefined;
@@ -168,6 +168,11 @@ beforeEach(()=>{
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{prepared_roster:{turn_id,document_id:thread,scene_id:"scene:gate",
         encounter_id:choiceKey,revision:1,roster_count:8,outcome:"created"}});
+    } else if (effect==="editFirst" || effect==="editSecond") {
+      const n=effect==="editFirst"?1:2;
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{saved_document:{kind:"chat_draft",turn_id,producer_turn_id:saved[0].turn_id,
+        draft_number:n,revision:n+2,change:{before:"Earlier",after:"Later"}}});
     } else if (effect==="undoDocument") {
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{document_reversal:{turn_id,original:saved[0].turn_id,document_id:thread,
@@ -3908,4 +3913,35 @@ it.each([true,false])("joins chat Undo to the original document even after termi
     expect(requests).toHaveLength(2);
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(lost?1:0);
   } finally { stop(); }
+});
+
+it("refreshes only a matching open draft and ignores a late result after transfer",async()=>{
+  render(shell("build"));
+  effect="drafts";
+  send("Give me two editable drafts.");
+  const open=await screen.findByRole("button",{name:"Open draft 2"});
+  const normal=history.getMockImplementation()!;
+  let reads=0;
+  let finish!:()=>void;
+  const pending=new Promise<void>(resolve=>{finish=resolve;});
+  history.mockImplementation(async(path,init,...rest)=>{
+    if(!String(path).includes("/drafts/")) return normal(path,init,...rest);
+    const read=++reads;
+    if(read===2) await pending;
+    return respond({revision:read===1?2:4,markdown:read===1?"First":read===2?"Late":"Latest"});
+  });
+  fireEvent.click(open);
+  await screen.findByDisplayValue("First");
+  effect="editFirst";
+  send("Edit draft one.");
+  await screen.findByText("Reply 2");
+  expect(reads).toBe(1);
+  effect="editSecond";
+  send("Edit draft two.");
+  await waitFor(()=>expect(reads).toBe(2));
+  fireEvent.click(await screen.findByRole("button",{name:"Open draft 2"}));
+  await screen.findByDisplayValue("Latest");
+  await act(async()=>{finish();await pending;});
+  expect(screen.getAllByRole("textbox",{name:"Draft 2 Markdown"})).toHaveLength(1);
+  expect(screen.getByDisplayValue("Latest")).toBeTruthy();
 });
