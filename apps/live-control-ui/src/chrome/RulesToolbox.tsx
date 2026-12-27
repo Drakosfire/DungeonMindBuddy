@@ -9,12 +9,16 @@ import "./RulesToolbox.css";
 const Reader = deferredComponent(() => import("../rulesLookup/RulesLookupTool"), "Rules Lawyer");
 
 /** Routes without a surface projection host use the same reader in a native modal. */
-export function RulesToolbox({ chooseWorld }: { chooseWorld?: () => void }) {
+export function RulesToolbox({ chooseWorld, requireManagedWorld = false }: {
+  chooseWorld?: () => void;
+  requireManagedWorld?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const memory = useRef<RulesMemory["current"]>(null);
   const [open, setOpen] = useState(false);
   const { openLedger, ledger } = useLooseEndsToolbox();
+  if (requireManagedWorld && !openLedger) return null;
   return <>
     <SurfaceNavbarIconButton icon="toolbox" label="Toolbox" ref={trigger}
       aria-haspopup="dialog" aria-expanded={open} onClick={() => {
@@ -26,8 +30,10 @@ export function RulesToolbox({ chooseWorld }: { chooseWorld?: () => void }) {
       <header><strong>Rules Lawyer</strong>
         <button type="button" aria-label="Close Toolbox" onClick={() => dialog.current?.close()}>×</button>
       </header>
-      {open && openLedger && <SurfaceNavbarIconButton icon="outline" label={LOOSE_ENDS_TOOLBOX_ITEM.label}
-        showLabel aria-haspopup="dialog" onClick={openLedger} />}
+      {open && openLedger && <nav className="rules-toolbox-tools" aria-label="Toolbox tools">
+        <SurfaceNavbarIconButton icon="outline" label={LOOSE_ENDS_TOOLBOX_ITEM.label}
+          showLabel aria-haspopup="dialog" onClick={openLedger} />
+      </nav>}
       {chooseWorld ? <>
         <p>Choose a World to open its rules and saved rulings.</p>
         <button type="button" onClick={() => { dialog.current?.close(); chooseWorld(); }}>Choose World</button>

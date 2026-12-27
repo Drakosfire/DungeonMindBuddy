@@ -52,8 +52,9 @@ import type { PlayRunContent } from "./playRunContentTypes";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
-import { useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
+import { WorkspaceToolbox, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
+import { RulesToolbox } from "../chrome/RulesToolbox";
 import { STATBLOCK_WORKBENCH_PROJECTION, STATBLOCK_WORKBENCH_TOOL, useStatblockWorkbenchProjection } from "../statblocks/statblockWorkbenchProjection";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
@@ -622,7 +623,10 @@ export function RunWorkspace() {
   const revision = params.get("evidence_revision");
   const run = params.get("run");
   if (revision !== null && run && world.kind === "managed") {
-    return <SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)} />;
+    return <>
+      <WorkspaceToolbox><RulesToolbox requireManagedWorld /></WorkspaceToolbox>
+      <SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)} />
+    </>;
   }
   return <PlayRuntimePage />;
 }
