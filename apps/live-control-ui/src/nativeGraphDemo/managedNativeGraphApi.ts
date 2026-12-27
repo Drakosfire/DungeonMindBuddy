@@ -19,6 +19,7 @@ import {
 
 const BASE = "/api/live/native-graph-explorer";
 const GRAPH_PATH = `${BASE}/graph`;
+const REVALIDATION_HEADER = "X-Buddy-Graph-Revalidation";
 const MENTION_SEARCH_PATH = `${BASE}/mentions/search`;
 const PREPARE_PATH = `${BASE}/prepare`;
 const CONFIRM_PATH = `${BASE}/confirm`;
@@ -42,7 +43,7 @@ interface GraphEnvelope {
 }
 
 export interface GraphProjectionReuse {
-  entry?: { readonly validator: string; readonly envelope: GraphEnvelope };
+  entry?: { readonly validator: string; readonly envelope: GraphEnvelope; readonly revalidation?: string };
 }
 
 export interface ManagedNativeGraphApiClient {
@@ -415,6 +416,7 @@ export function createManagedNativeGraphApi(
           ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
           "X-Buddy-Graph-Projection": retained?.validator ?? "1",
           "X-Buddy-Graph-Display": "1",
+          ...(retained?.revalidation ? { [REVALIDATION_HEADER]: retained.revalidation } : {}),
         },
         body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
         signal: init.signal,
@@ -435,7 +437,11 @@ export function createManagedNativeGraphApi(
       if (key) displayKeys.set(envelope.graph, key);
       else displayKeys.delete(envelope.graph);
       if (options.projectionReuse && validator && /^[a-f0-9]{64}$/.test(validator)) {
-        projectionEntries.set(envelope.graph, { validator, envelope });
+        const proof = headers?.get(REVALIDATION_HEADER);
+        projectionEntries.set(envelope.graph, {
+          validator, envelope,
+          ...(proof && /^[a-f0-9]{64}$/.test(proof) ? { revalidation: proof } : {}),
+        });
       }
       return decodedResponse(envelope.graph);
     }
@@ -633,7 +639,7 @@ export function createManagedNativeGraphApi(
       if (options.projectionReuse) {
         const entry = projectionEntries.get(graph);
         options.projectionReuse.entry = entry && snapshot !== graph
-          ? { validator: entry.validator, envelope: { ...entry.envelope, graph: snapshot } }
+          ? { ...entry, envelope: { ...entry.envelope, graph: snapshot } }
           : entry;
       }
       markGraphStartup("snapshot validated");

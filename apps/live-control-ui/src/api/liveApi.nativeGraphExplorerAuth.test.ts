@@ -2333,6 +2333,23 @@ it.each(routes)("scopes hosted Graph display negotiation to %s", async (name, pa
     .toEqual([null, saved ? "change-v1" : null]);
 });
 
+it.each(routes)("scopes hosted Graph revalidation to the graph read for %s", async (name, path, body) => {
+  const api = await setup();
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const proof = "X-Buddy-Graph-Revalidation";
+  const token = "c".repeat(64);
+
+  async function sent(headers: HeadersInit) {
+    await api.authenticatedApiFetch(path, { method: "POST", body: JSON.stringify(body), headers });
+    return new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get(proof);
+  }
+
+  expect(await sent({ [proof]: token })).toBe(name === "graph" ? token : null);
+  expect(await sent({ [proof]: "invalid" })).toBeNull();
+  expect(await sent([[proof, token], [proof, token]])).toBeNull();
+});
+
 it("opens and saves a specific chat alternative over hosted HTTPS", async () => {
   const api = await setup();
   hostedOrigin();

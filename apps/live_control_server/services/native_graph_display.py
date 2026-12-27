@@ -12,6 +12,10 @@ from application_state.graph_support import GraphSupportGeneration, graph_suppor
 from .agent_graph_auth import NativeGraphPrincipal
 
 
+# Bump both validators when the compact representation changes incompatibly.
+_COMPACT_DISPLAY_VERSION = 1
+
+
 @dataclass(frozen=True)
 class DisplayEdit:
     epoch: int
@@ -36,8 +40,28 @@ class DisplayBase:
 
 def _validator(base: DisplayBase) -> str:
     # Cache equality only. The receipt path independently authorizes and admits
-    # the edit. Bump the version when a compact display changes incompatibly.
-    return canonical_sha256(["dmb-compact-graph-display-v1", jsonable_encoder(base)])
+    # the edit.
+    return canonical_sha256([f"dmb-compact-graph-display-v{_COMPACT_DISPLAY_VERSION}", jsonable_encoder(base)])
+
+
+def projection_proof(base: DisplayBase, digest: str) -> str:
+    """Bind the byte-derived projection validator to its admitted display base."""
+    return canonical_sha256([
+        f"dmb-compact-graph-revalidation-v{_COMPACT_DISPLAY_VERSION}", jsonable_encoder(base), digest,
+    ])
+
+
+def current_base(principal, bound, head):
+    world, native, version = (
+        bound["managed_world_id"], bound["native_world_id"], bound["binding_version"]
+    )
+    support = _support(world, native, version)
+    if support is None:
+        return None
+    return DisplayBase(
+        principal, world, native, version, head.revision_id, head.source_epoch,
+        head.domain_contract_ref, head.semantic_profile_ref, support,
+    )
 
 
 def _support(world, native, version):
