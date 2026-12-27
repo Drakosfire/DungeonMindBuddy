@@ -19,7 +19,9 @@ def placement_spans(text: str) -> tuple[tuple[int, int], ...]:
     Leave nested items, callouts and source citation blocks intact.
     """
     protected = set()
-    spans, offsets, tokens = _partition(text, protected_lines=protected)
+    # Preserve the first real block boundary for insertion and move proofs.
+    # Source citations still attach leading blank lines to the first block.
+    spans, offsets, tokens = _partition(text, protected_lines=protected, keep_leading_gap=True)
     if not spans:
         return ()
     starts = {a for a, _ in spans}
@@ -32,7 +34,7 @@ def placement_spans(text: str) -> tuple[tuple[int, int], ...]:
     return tuple(zip(boundaries, boundaries[1:]))
 
 
-def _partition(text, *, protected_lines=None):
+def _partition(text, *, protected_lines=None, keep_leading_gap=False):
     if not isinstance(text, str):
         raise ValueError("Authored body must be exact text")
     if not text:
@@ -80,7 +82,7 @@ def _partition(text, *, protected_lines=None):
         if not any(left < start < right for left, right in spans)
     )
     encoded = text.encode("utf-8")
-    if len(starts) > 2 and not encoded[: offsets[starts[1]]].strip():
+    if not keep_leading_gap and len(starts) > 2 and not encoded[: offsets[starts[1]]].strip():
         starts.pop(1)
     result = tuple(
         (offsets[first], offsets[last])
