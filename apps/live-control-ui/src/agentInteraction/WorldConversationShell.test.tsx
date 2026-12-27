@@ -20,12 +20,13 @@ import {PlanConnectedPageContinuation} from "../shared/PlanConnectedPageContinua
 import type {ConnectedPageOperation} from "../api/connectedPageApi";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {registerWorkspace} from "./WorldConversationSession";
-import {StrictMode,useMemo} from "react";
+import {StrictMode,useLayoutEffect,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
 import {BuddyApp} from "../BuddyApp";
 import {WorldConversationHost} from "./WorldConversationHost";
+import {ConversationWorldAccess} from "./ConversationWorldAccess";
 import {WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldRegistrationProvider,
@@ -3283,6 +3284,35 @@ it("asks in conversation when two Worlds could match and rechecks the chosen Wor
   fireEvent.click(await screen.findByRole("button",{name:"Test World"}));
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>[r.owner_scope.world_id,r.surface.instance_id])).toEqual([["world","admission-index"],["world","admission-index"]]);
+});
+
+it("keeps World choices when the browser reconnects as they appear",async()=>{
+  worldAccess(false);
+  vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[sibling,managedWorld]});
+  let reconnected=false;
+  function ReconnectOnChoice() {
+    useLayoutEffect(()=>{
+      if (reconnected || !screen.queryByRole("button",{name:"Test World"})) return;
+      reconnected=true;
+      window.dispatchEvent(new Event("online"));
+    });
+    return null;
+  }
+  render(<SelectedWorldProvider locationSnapshot="/">
+    <ConversationWorldAccess route="index" mode="hosted">
+      {(_world,access,_discovering,startDiscovery)=><>
+        <button onClick={startDiscovery}>Open conversation</button>
+        {access}
+        <ReconnectOnChoice/>
+      </>}
+    </ConversationWorldAccess>
+  </SelectedWorldProvider>);
+  openDock();
+  send("Which World was that in?");
+  await screen.findByRole("button",{name:"Test World"});
+  expect(reconnected).toBe(true);
+  expect(listWorldContainers).toHaveBeenCalledOnce();
+  expect(getHostedWorldContainer).not.toHaveBeenCalled();
 });
 
 it("retires unverified typing, questions and late lookup results on an account change",async()=>{

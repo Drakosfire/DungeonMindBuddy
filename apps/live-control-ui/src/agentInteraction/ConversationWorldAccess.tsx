@@ -102,7 +102,8 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
     // Preserve intended.current. A changed World still needs an explicit choice.
     setFailed(false);setChoices(undefined);choose(undefined);retry(n=>n+1);
   },[]);
-  useEffect(()=>{
+  // Retire the reconnect handler when a World choice becomes visible.
+  useLayoutEffect(()=>{
     if (!discovering || !pending.messages.length || (!needsCheck && choices && !chosen)) return;
     // A reconnect can precede the failed connection's timeout. Replace its
     // outstanding read with a fresh one, keeping any choice being verified.
