@@ -130,6 +130,7 @@ def test_catalog_binding_keeps_history_and_rechecks_access(monkeypatch):
     ("find", "Is there a page for Thrinn?", False, ["Thrinn"]),
     ("find", "Find Thrinn in my page titles.", False, ["Thrinn"]),
     ("find", "Is there a page for her?", True, ["Thrinn"]),
+    ("find", "Is there a page for her?", False, []),
     ("list", "List all saved page titles.", False, []),
     ("list", "Which winter festival pages do I have?", False, ["Winter festival"]),
     ("find", "I could mean East Gate or West Gate. Do I have a page for the gate?", False, []),

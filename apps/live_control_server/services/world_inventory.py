@@ -83,7 +83,7 @@ def execute(action, query, catalog):
 def _binding_instructions(action):
     scope = {
         "find": (
-            "Find the requested name. If one reference still has competing possible meanings, "
+            "Find the requested name. If a name is missing or a reference has competing possible meanings, "
             "return [] so Buddy asks which name. Search multiple targets only when requested."
         ),
         "list": (
