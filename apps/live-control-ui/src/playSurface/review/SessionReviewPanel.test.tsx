@@ -1,3 +1,5 @@
+import {act} from "@testing-library/react";
+import {observeDocumentReceipt,playFieldKey} from "../../agentInteraction/documentReceipt";
 import {fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {beforeEach,expect,it,vi} from "vitest";
 import {SurfaceContextProvider,SurfaceContextHost} from "../../surfaceInteraction/contextHost";
@@ -13,9 +15,9 @@ vi.mock("./sessionReviewApi",async original=>({...await original<typeof import("
 const tourRun={schema_version:'dmb_world_play_run_record_v2',world_id:'elderwyld',run_id:'run-a',run_revision:7,playable_artifact_id:'plan',playable_revision:3,playable_work_revision_id:'work-3',playable_content_sha256:'a'.repeat(64)} as WorldPlayRunRecordV2;
 const content={world_id:'elderwyld',run_id:'run-a',origin:{playable_artifact_id:'plan',playable_revision:3,playable_work_revision_id:'work-3',playable_content_sha256:'a'.repeat(64)},edition_revision:0,edition_revision_id:null,content_sha256:"a".repeat(64),markdown:"Prepared: the town burns"} as PlayRunContent;
 const ended={schema_version:"dmb_session_review_v1",world_id:"elderwyld",run_id:"run-a",revision:1,updated_at:"2026-10-28T00:00:00Z",status:"ended",final_thoughts:"A human recollection.",checkpoint:{run_revision:7,captured_at:"2026-10-19T00:00:00Z",content,progress:{notes_by_element_id:{"scene:gate":"The party bypassed Edge."}}}} as SessionReview;
-function mount(blocked = false, title = () => "Approach") {
-  render(<SurfaceContextProvider><TourRunProvider run={tourRun}>
-    <SessionReviewPanel runId="run-a" worldId="elderwyld" runRevision={7} content={content} blocked={blocked}
+function mount(blocked = false, title = () => "Approach", onSettledField=vi.fn()) {
+  return render(<SurfaceContextProvider><TourRunProvider run={tourRun}>
+    <SessionReviewPanel onSettledField={onSettledField} runId="run-a" worldId="elderwyld" runRevision={7} content={content} blocked={blocked}
       beats={[{ id: "beat:one", title: "Arrival", scenes: [{ id: "scene:gate", get title() { return title(); } }] }]}
       forks={[{ fork_id: "fork:one", title: "Detour" }]} />
     <SurfaceContextHost />
@@ -159,4 +161,82 @@ it("carries another edit through a pending autosave at the new revision", async 
   await waitFor(() => expect(save).toHaveBeenLastCalledWith("run-a", "elderwyld", expect.any(String),
     expect.objectContaining({ action: "save", expected_revision: 2, final_thoughts: "Third" })), { timeout: 2000 });
   expect(localStorage.getItem(key)).toBeNull();
+});
+
+it("withdraws the reflection address while typing and restores only the acknowledged revision",async()=>{
+ const publish=vi.fn();
+ vi.mocked(readSessionReview).mockResolvedValue({world_id:"elderwyld",run_id:"run-a",review:ended,source_changed:false});
+ vi.mocked(saveSessionReview).mockResolvedValue({...ended,revision:2,final_thoughts:"Private change"});
+ mount(false,undefined,publish);
+ const box=await screen.findByLabelText("Final thoughts and recollections");
+ const pin=(review_revision:number)=>({worldId:"elderwyld",runId:"run-a",pin:{field:"closing_reflections",review_revision}});
+ expect(publish).toHaveBeenLastCalledWith(pin(1));
+ fireEvent.change(box,{target:{value:"Private change"}});
+ expect(publish).toHaveBeenLastCalledWith(null);
+ await waitFor(()=>expect(publish).toHaveBeenLastCalledWith(pin(2)),{timeout:3000});
+ expect(JSON.stringify(publish.mock.calls)).not.toContain("Private change");
+});
+
+function receipt(turn:string,undone=false,run="run-a") {
+ act(()=>observeDocumentReceipt({world:"elderwyld",documentId:playFieldKey(run,"closing_reflections"),turn,undone}));
+}
+function savedThoughts(revision:number,final_thoughts:string){
+ return {world_id:"elderwyld",run_id:"run-a",review:{...ended,revision,final_thoughts},source_changed:false};
+}
+
+it("repins consecutive saved edits and Undo without reloading the review",async()=>{
+ const publish=vi.fn();
+ const get=vi.mocked(readSessionReview);
+ get.mockResolvedValueOnce(savedThoughts(1,"First"));
+ mount(false,undefined,publish);
+ const box=await screen.findByLabelText("Final thoughts and recollections");
+ receipt("other",false,"elsewhere");
+ expect(get).toHaveBeenCalledTimes(1);
+ for(const [id,undo,revision,value] of [["a",false,2,"Second"],["b",false,3,"Third"],["b",true,4,"Second"],["a",true,5,"First"]] as const){
+  get.mockResolvedValueOnce(savedThoughts(revision,value));
+  receipt(id,undo);
+  expect(publish).toHaveBeenLastCalledWith(null);
+  await waitFor(()=>expect(box).toHaveValue(value));
+  expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({pin:{field:"closing_reflections",review_revision:revision}}));
+ }
+ expect(saveSessionReview).not.toHaveBeenCalled();
+});
+
+it("ignores late reflection reads after Undo or local typing",async()=>{
+ const publish=vi.fn();
+ const get=vi.mocked(readSessionReview);
+ get.mockResolvedValueOnce(savedThoughts(1,"First"));
+ mount(false,undefined,publish);
+ const box=await screen.findByLabelText("Final thoughts and recollections");
+ let finish!:(value:ReturnType<typeof savedThoughts>)=>void;
+ get.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ receipt("a");
+ get.mockResolvedValueOnce(savedThoughts(3,"Restored"));
+ receipt("a",true);
+ await waitFor(()=>expect(box).toHaveValue("Restored"));
+ await act(async()=>finish(savedThoughts(2,"Late")));
+ expect(box).toHaveValue("Restored");
+ get.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ receipt("b");
+ fireEvent.change(box,{target:{value:"Still writing"}});
+ await act(async()=>finish(savedThoughts(4,"Remote")));
+ expect(box).toHaveValue("Still writing");
+ expect(publish).toHaveBeenLastCalledWith(null);
+ expect(saveSessionReview).not.toHaveBeenCalled();
+});
+
+it("does not restore a reverted local edit over a newer saved reflection after reload",async()=>{
+ const get=vi.mocked(readSessionReview);
+ get.mockResolvedValueOnce(savedThoughts(1,"First")).mockResolvedValue(savedThoughts(2,"Second"));
+ const view=mount();
+ const box=await screen.findByLabelText("Final thoughts and recollections");
+ fireEvent.change(box,{target:{value:"Temporary"}});
+ fireEvent.change(box,{target:{value:"First"}});
+ receipt("a");
+ await waitFor(()=>expect(box).toHaveValue("Second"));
+ view.unmount();
+ mount();
+ expect(await screen.findByLabelText("Final thoughts and recollections")).toHaveValue("Second");
+ expect(screen.queryByRole("alert")).toBeNull();
+ expect(saveSessionReview).not.toHaveBeenCalled();
 });

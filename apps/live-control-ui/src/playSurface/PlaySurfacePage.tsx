@@ -1,3 +1,5 @@
+import {watchDocumentReceipts,playFieldKey} from "../agentInteraction/documentReceipt";
+import {useSceneNoteRefresh} from "./useSceneNoteRefresh";
 import { latestAdventureRun } from "./adventureRun";
 import { adventureHref, getAppLocationSnapshot, interceptPrimaryNavigationClick, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -62,7 +64,7 @@ import type { RunbookMutationStatus } from "./currentMoment/playRunMutation";
 import { PlayCurrentMomentCockpit } from "./currentMoment/PlayCurrentMomentCockpit";
 import { buildPlaySurfaceAgentContext } from "./playSurfaceAgentContext";
 import {SessionEvidenceViewer} from "./review/SessionEvidenceViewer";
-import { SessionReviewPanel } from "./review/SessionReviewPanel";
+import { SessionReviewPanel, type SettledPlayField } from "./review/SessionReviewPanel";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { StartRunPanel } from "./StartRunPanel";
 import { PlaySurfaceContext, playSurfaceContextIdentity } from "./components/PlaySurfaceContext";
@@ -278,6 +280,7 @@ function PlaySurfacePublisher({
   runQuery,
   currentMoment,
   inspectedSceneId,
+  settledField,
   sessionCopy = false,
   contentBasis = null,
   preparedTables = null,
@@ -291,6 +294,7 @@ function PlaySurfacePublisher({
   runQuery: string | null;
   currentMoment: { beatId: string; beatTitle: string; sceneId: string | null; sceneTitle: string | null } | null;
   inspectedSceneId?: string;
+  settledField: SettledPlayField | null;
 }) {
   const activeForkId = admittedRun?.progress.active_fork_id;
   const conversationBlocked = sessionCopy || Boolean(activeForkId);
@@ -331,6 +335,8 @@ function PlaySurfacePublisher({
       runId: admittedRun.run_id,
       parentPlanId: admittedRun.playable_artifact_id,
       runRevision: admittedRun.run_revision,
+      ...(settledField?.runId===admittedRun.run_id && settledField.worldId===admittedRun.world_id
+        && {playField:settledField.pin}),
       ...(contentBasis ? { contentBasis } : {}),
       surfaceInstanceId: publication.identity.instanceKey,
       beatTitle: currentMoment?.beatTitle ?? null,
@@ -666,6 +672,7 @@ function PlayRuntimePage() {
   const admissionRef = useRef<NativeRunbookAdmission | null>(null);
   admissionRef.current = admission;
   const [sessionDraftState, setSessionDraftState] = useState<{ identity: string; hasUnsubmitted: boolean } | null>(null);
+  const [settledField,setSettledField] = useState<SettledPlayField|null>(null);
   const collapseNotes = useRef<(() => void) | null>(null);
   const [noteDraftState, setNoteDraftState] = useState<{ identity: string; hasUnsubmitted: boolean } | null>(null);
   const [pendingWorldRebase, setPendingWorldRebase] = useState<{
@@ -682,6 +689,7 @@ function PlayRuntimePage() {
   const worldSelectionRef = useRef<{ key: string; serial: number } | null>(null);
   const resumedRunRef = useRef<{
     opening: WorldPlayRunOpening;
+    invalidated: () => boolean;
     href: string;
     generation: number;
   } | null>(null);
@@ -1067,6 +1075,7 @@ function PlayRuntimePage() {
       return;
     }
     if (runQuery == null) {
+      let stopWatching: (()=>void)|undefined;
       const serial = loadSerialRef.current + 1;
       loadSerialRef.current = serial;
       setLoadStatus("loading");
@@ -1090,6 +1099,9 @@ function PlayRuntimePage() {
               setLoadStatus("chooser");
               return;
             }
+            // Cover the interval before the exact-run route subscribes.
+            let stale=false;
+            stopWatching=watchDocumentReceipts(selectedWorldId,playFieldKey(active.run_id,"scene_note"),()=>{stale=true;});
             const opening = await getWorldPlayRunOpening(active.run_id, selectedWorldId);
             const activeRun = opening.run;
             if (loadSerialRef.current !== serial) return;
@@ -1103,7 +1115,7 @@ function PlayRuntimePage() {
               return;
             }
             const href = playHref({ run: activeRun.run_id });
-            resumedRunRef.current = { opening, href, generation: routeIdentityRef.current.generation + 1 };
+            resumedRunRef.current = { opening, invalidated:()=>stale, href, generation: routeIdentityRef.current.generation + 1 };
             replaceToRun(activeRun.run_id, href);
             return;
           }
@@ -1127,7 +1139,7 @@ function PlayRuntimePage() {
           );
         }
       })();
-      return () => { loadSerialRef.current += 1; };
+      return () => { stopWatching?.(); loadSerialRef.current += 1; };
     }
     if (!isCanonicalUuid(runQuery)) {
       loadSerialRef.current += 1;
@@ -1142,7 +1154,8 @@ function PlayRuntimePage() {
       && resumed.opening.run.world_id === selectedWorldId
       && resumed.opening.run.run_id === runQuery
         ? resumed.opening : undefined;
-    void loadExactRun(runQuery, resumedRun);
+    if (resumedRun && resumed?.invalidated()) void loadExactRun(runQuery, undefined, true);
+    else void loadExactRun(runQuery, resumedRun);
     return () => {
       loadSerialRef.current += 1;
       pendingEffectiveContentRef.current?.abort();
@@ -1235,6 +1248,8 @@ function PlayRuntimePage() {
         admissionRef.current=overlaid;setAdmission(overlaid);
       }};
   },[admittedRun,tableScope,sessionCopyBlocked,mutationStatus]);
+  const refreshingNotes=useSceneNoteRefresh(selectedWorldId,runQuery ?? adventureRun?.run_id ?? null,
+    preparedTables,tableHeld || loadStatus!=="ready" || Boolean(adventureRun?.progress.active_fork_id));
   const currentWorldBeat = v2Deck?.beats.find((beat) => beat.id === v2Deck.currentBeatId) ?? null;
   const currentWorldScene = currentWorldBeat?.scenes.find((scene) => scene.id === v2Deck?.currentSceneId) ?? null;
   const [inspected, setInspected] = useState<{ runId: string; sceneId: string } | null>(null);
@@ -1299,10 +1314,10 @@ function PlayRuntimePage() {
           }}
           /> : null}
       </PlaySurfaceContext> : null}
-      <PlaySurfacePublisher admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
+      <PlaySurfacePublisher settledField={settledField} admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
         inspectedSceneId={inspectedSceneId}
         onImagesSlot={v2Deck?.effectiveContent && !admittedRun?.progress.active_fork_id ? setImagesSlot : undefined}
-        sessionCopy={sessionCopyBlocked}
+        sessionCopy={sessionCopyBlocked || Boolean(refreshingNotes)}
         contentBasis={v2Deck?.effectiveContent ? { edition_revision: v2Deck.effectiveContent.edition_revision, edition_revision_id: v2Deck.effectiveContent.edition_revision_id, content_sha256: v2Deck.effectiveContent.content_sha256 } : null}
         currentMoment={currentWorldBeat ? { beatId: currentWorldBeat.id, beatTitle: currentWorldBeat.title,
           sceneId: currentWorldScene?.id ?? null, sceneTitle: currentWorldScene?.title ?? null } : null} />
@@ -1336,7 +1351,7 @@ function PlayRuntimePage() {
         >
 
           {selectedWorldId && adventureRun && v2Deck.effectiveContent ? (
-            <SessionReviewPanel collapseNotes={collapseNotes} key={`review:${adventureRun.run_id}`}
+            <SessionReviewPanel onSettledField={setSettledField} collapseNotes={collapseNotes} key={`review:${adventureRun.run_id}`}
               runId={adventureRun.run_id} worldId={selectedWorldId} runRevision={adventureRun.run_revision}
               content={v2Deck.effectiveContent} blocked={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
               beats={v2Deck.beats} forks={adventureRun.progress.session_forks} />
@@ -1356,6 +1371,7 @@ function PlayRuntimePage() {
             externalMutationBlocked={tableHeld}
             canPropose={!sessionCopyBlocked&&!tableHeld&&!admittedRun?.progress.active_fork_id}
           /> : null}
+          {refreshingNotes?.failed && <p role="alert">Scene notes may have changed. Save any drafts and reopen this session to refresh them.</p>}
           {sessionCopyBlocked ? (
             <p role="status" aria-label="Session copy Agent availability" className="play-muted"
               data-testid="play-session-copy-agent-notice">{"Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes."}</p>

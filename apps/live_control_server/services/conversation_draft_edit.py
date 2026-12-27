@@ -35,7 +35,7 @@ def offers(conn, turn, observed, exchanges):
             menu[handle] = dict(exchange=len(exchanges)-index, draft_number=number)
             choices[handle] = DraftTarget(answer_sequence=sequence, draft_number=number)
     prior = next(journal._records(conn, turn.world_id, turn.conversation_id,
-                                  turns=[observed], include_drafts=True), None)
+                                  turns=[observed], include_drafts=True, include_fields=True), None)
     if prior and isinstance(prior[0], journal.draft_journal.DraftChange) and not prior[1]:
         address = prior[0].after.address
         for handle, target in choices.items():
@@ -48,33 +48,71 @@ def offers(conn, turn, observed, exchanges):
 
 
 async def prepare(adapter, turn, actor, observed, context, action, selected):
-    from . import conversation_document_edit as editor
+    from . import conversation_document_edit as editor, conversation_play_edit as play
+    from . import conversation_combat_edit as combat
     owner._authorize(adapter, turn.world_id)
     with checked_unit_of_work() as conn:
-        available = offers(conn, turn, observed, context["completed_exchanges"])
-    if not available:
+        inventory, previous, roster = combat.options(
+            conn, turn, actor, observed, context["completed_exchanges"], adapter.request.surface)
+        available = offers(conn, turn, observed, context["completed_exchanges"]) if observed else None
+        fields = play.offers(conn, adapter.request, turn, actor, observed, context["completed_exchanges"])
+    if not available and not fields and not roster:
         return None
-    admitted, menu, choices = available
-    keys = ["document", "unclear", *choices]
+    admitted, menu, choices = available or ((), {}, {})
+    keys = ["document", "unclear", *choices, *fields]
+    options = dict(context)
+    if menu:
+        options["chat_drafts"] = menu
+    if fields:
+        options["play_fields"] = fields
     writer = adapter.budget["providerRoles"]["writer"]
 
+    properties = dict(destination=dict(type="string", enum=keys))
+    if roster:
+        keys.append("combat_note")
+        if previous:
+            keys.append("previous_combat")
+        options["combat_notes"] = {"previous_edit": previous}
+        properties.update(encounter=dict(type=["string", "null"]), participant=dict(type=["string", "null"]))
+
     def choose(raw):
+        if roster:
+            target = combat.Destination.model_validate(raw)
+            if target.destination not in keys:
+                raise ValueError("Unknown edit destination")
+            if target.destination == "combat_note":
+                return target, {}
+            if target.encounter is not None or target.participant is not None:
+                return "unclear", {}
+            return (target if target.destination == "previous_combat" else target.destination), {}
         if set(raw) != {"destination"} or raw["destination"] not in keys:
             raise ValueError("Unknown edit destination")
         return raw["destination"], {}
 
-    handle = await create.resolve_arguments(action, dict(context, chat_drafts=menu),
+    handle = await create.resolve_arguments(action, options,
         instructions="The selected action is edit_document. Resolve only where the GM requests the change. "
         "Use document for a page, recap, Adventure or cursor. A draft used as inspiration is not the destination. "
         "For an existing numbered chat draft choose its key. Exchange numbers start at one. Prefer the latest "
         "set unless an earlier one is specified. Use previous_edit only for a correction or move of the previous change. "
         "For a new edit to the same numbered draft use its numbered key. "
-        "If a requested draft is missing or the destination is ambiguous use unclear.",
+        "If a requested draft is missing or the destination is ambiguous use unclear." +
+        (" Choose a play_fields key only for the corresponding saved session field. "
+         "Use previous_play for a correction of the last session edit even after navigation. "
+         "Use current_play only for this session's offered field. Use unclear for an unavailable field, "
+         "a different session or scene, or an inspected card rather than the current scene." if fields else "") + (combat.INSTRUCTIONS if roster else ""),
         document_writer=writer, name="edit_document", effort="low", validate=choose,
-        schema=dict(type="object", properties=dict(destination=dict(type="string", enum=keys)),
-                    required=["destination"], additionalProperties=False))
+        schema=dict(type="object", properties=properties,
+                    required=list(properties), additionalProperties=False))
+    if isinstance(handle, combat.Destination):
+        return await combat.prepare(adapter, turn, actor, observed, context, action, selected, inventory, handle)
+    if handle == "unclear" and roster:
+        return "Which saved item should I edit? For participant notes, include the encounter and participant names.", None
     if handle == "document":
         return None
+    if handle in fields:
+        return await play.prepare(adapter, turn, actor, observed, context, action, selected, handle)
+    if handle == "unclear" and fields:
+        return "Which saved document, scene note or closing reflection should I change?", None
     if handle == "unclear":
         return _ASK
     target = choices[handle]
@@ -98,12 +136,12 @@ async def prepare(adapter, turn, actor, observed, context, action, selected):
         context["selected_source"] = await build_selection(adapter, turn)
         if not context["selected_source"]:
             return "Please select the source passage again.", None
-    instructions, contract, schema, insertion = editor.placement(
-        context, instructions, version.outline(markdown), markdown, insertion=insertion)
+    instructions, contract, schema, paragraphs, insertion = editor.placement(
+        context, instructions, version.outline(markdown), markdown, turn.user_text, insertion=insertion)
 
     def validate(raw):
         return editor._resolve_edit(raw, markdown, spans, contract=contract, outline=version.outline(markdown),
-                                    insertion=insertion), {}
+                                    insertion=insertion, paragraphs=paragraphs), {}
 
     owner._authorize(adapter, turn.world_id)
     args, patch = await create.resolve_arguments(action, context, instructions=instructions,
@@ -114,7 +152,7 @@ async def prepare(adapter, turn, actor, observed, context, action, selected):
     if patch.operation in ("clarify", "unsupported"):
         return f"Where in chat draft {version.address.draft_number} should I make the change?", None
     body, _ = patch.apply(markdown, None)
-    if create._unsupported(body) or create.markdown_lossy_diagnostics(body):
+    if editor._unsafe_edit(markdown, body):
         return editor._UNAVAILABLE, None
     return f"Updated chat draft {version.address.draft_number}.", (
         version, None, body, None, "draft", observed, None, None, None, None, DraftEdit(admitted, target, patch))

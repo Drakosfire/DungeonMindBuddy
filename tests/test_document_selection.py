@@ -197,3 +197,89 @@ def test_existing_adventure_ids_round_trip_in_journal_and_history():
                     "scene:a:b", "scene:" + "x" * 129):
             with pytest.raises(ValueError):
                 model(**row, plan_scene_id=bad)
+
+@pytest.mark.parametrize("marker", ["-", "*", "1."])
+@pytest.mark.parametrize("edge", ["section_start", "section_end"])
+def test_section_boundary_list_siblings(marker, edge):
+    from uuid import uuid4
+    from application_state.agent_conversation.document_patch import SectionInsert
+    from application_state.content.document_outline import DocumentOutline
+    from application_state.content.markdown_source_blocks import placement_spans, source_block_spans
+    first = "## Côte\n\n"
+    old = marker + " Gull\n   - Nest\n\n"
+    new = marker + " **Clue**\n\n"
+    last = "## Notes\n\nKeep."
+    body = first + old + last
+    outline = DocumentOutline.capture(uuid4(), 1, body)
+    patch = SectionInsert(target="named", title="Night", operation=edge, replacement=new.strip(),
+                          original="", section_id="section1", outline=outline)
+    updated, _ = patch.apply(body, None)
+    parts = [first, new, old, last] if edge == "section_start" else [first, old, new, last]
+    assert updated == "".join(parts)
+    assert [updated.encode()[a:b].decode() for a,b in placement_spans(updated)] == parts[:-1] + ["## Notes\n\n", "Keep."]
+    assert len(source_block_spans(updated)) == 4
+
+
+@pytest.mark.parametrize("block", ["::: note\n\n- A\n- B\n\n:::", "- A\n  - B", "```\n- A\n- B\n```"])
+def test_section_boundary_never_splits_protected_items(block):
+    from application_state.content.markdown_source_blocks import placement_spans
+    assert placement_spans(block) == ((0, len(block.encode())),)
+
+
+def test_sibling_insert_rejects_ambiguous_move_and_accidental_nesting():
+    from uuid import uuid4
+    from application_state.agent_conversation.document_move import InsertedBlocks
+    from application_state.agent_conversation.document_patch import SectionInsert
+    from application_state.content.document_outline import DocumentOutline
+
+    key = uuid4()
+    item = "- Gull\n\n"
+    prior = "## Coast\n\n" + item + "## Notes"
+    duplicate = prior.replace(item, item * 2)
+    outline = DocumentOutline.capture(key, 2, duplicate)
+    assert InsertedBlocks.identify(outline, prior, duplicate) is None
+    patch = SectionInsert(target="named", title="Night", operation="section_end", replacement="  - Nested",
+                          original="", section_id="section1", outline=DocumentOutline.capture(key, 1, prior))
+    with pytest.raises(ValueError, match="absorbed"):
+        patch.apply(prior, None)
+
+
+def test_quoted_paragraph_offers_skip_protected_nested_and_partial_matches():
+    from uuid import uuid4
+    from application_state.content.document_outline import DocumentOutline
+    source = ("---\ntitle: Côte\n---\n## Session\n\nAct\n\n- Actors\n\n::: note\n\nActors\n\n:::\n\n"
+              "```\nActors\n```\n\n### Players\n\nActors\n\n## Notes")
+    outline = DocumentOutline.capture(uuid4(), 7, source)
+    offers = outline.paragraph_offers(source, "Insert a clue after Actors.")
+    assert list(offers) == ["paragraph1"]
+    picked = offers["paragraph1"]
+    assert picked.path == ("Session", "Players")
+    assert source.encode()[picked.start:picked.end] == b"Actors\n\n"
+    with pytest.raises(ValueError):
+        outline.paragraph_offers(source + "!", "Actors")
+
+
+@pytest.mark.parametrize("prefix", ["\n", "  \n", "\r\n", "---\ntitle: Côte\n---\n\n"])
+def test_first_paragraph_after_front_matter_preserves_source_spans(prefix):
+    from application_state.agent_conversation.document_move import InsertedBlocks
+    from uuid import uuid4
+    from application_state.content.document_outline import DocumentOutline
+    from application_state.content.markdown_source_blocks import source_block_spans
+    from application_state.agent_conversation.document_patch import ParagraphInsert
+
+    body = "Écho.\n\n## Notes\n\nÉcho."
+    source = prefix + body
+    assert source_block_spans("\n" + body)[0] == (0, len("\nÉcho.\n\n".encode()))
+    outline = DocumentOutline.capture(uuid4(), 7, source)
+    first, second = outline.paragraph_offers(source, "Insert before Écho.").values()
+    assert first.path == () and second.path == ("Notes",)
+    assert first.start == len(prefix.encode())
+    assert first.end == len((prefix + "Écho.\n\n").encode())
+    for side, boundary in (("before", first.start), ("after", first.end)):
+        patch = ParagraphInsert(target="named", title="Test", operation=side, original=first.text,
+                                replacement="Clue.", outline=outline, boundary=boundary)
+        updated, _ = patch.apply(source, None)
+        raw = source.encode()
+        assert updated.encode() == raw[:boundary] + b"Clue.\n\n" + raw[boundary:]
+        current = DocumentOutline.capture(uuid4(), 8, updated)
+        assert InsertedBlocks.identify(current, source, updated) is not None

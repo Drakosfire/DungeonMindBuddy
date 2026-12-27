@@ -662,6 +662,20 @@ def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
             wrapper = isinstance(node, ast.AsyncFunctionDef) and node.name == "run_conversation"
             for item in ast.walk(node):
                 if isinstance(item, ast.ImportFrom):
+                    # The worker reports frames to the shared observer. Keep
+                    # operation-specific imports out of both audited modules.
+                    if (path.name == "pi_world_loop.py" and isinstance(node, ast.ClassDef)
+                            and node.name == "_Worker" and item.level == 1
+                            and item.module == "world_observation"
+                            and [n.name for n in item.names] == ["current"]):
+                        continue
+                    # FirstRead carries the shared research transition, not
+                    # a domain-specific executor or an action label.
+                    if (path.name == "pi_world_loop.py" and isinstance(node, ast.AsyncFunctionDef)
+                            and node.name == "_world_opening" and item.level == 0
+                            and item.module == "application_state.agent_conversation.first_read"
+                            and [n.name for n in item.names] == ["FirstRead"]):
+                        continue
                     if wrapper and (item.module, tuple(n.name for n in item.names)) in {
                         ("conversation_opening", ("selected",)),
                         ("revision_selection", ("compare", "pending")),
@@ -704,6 +718,19 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
     dispatch = PlanJevDispatch(adapter, (), dialogue=history if followup else (),
                                allowed_operations=("discover_more", "finish_retrieval"))
     assert dispatch.parent.authoring_intent == expected
+    assert dispatch.parent.draft_action_wording == ("v1" if expected == "request_v2" else None)
+    if expected == "request_v2" and "revise_passage" not in menu:
+        from application_state.agent_conversation.jev_retrieval_contract import OpeningPresentation
+        monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+        monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+        profile = SimpleNamespace(opening=OpeningPresentation(optional_lookup=False))
+        adapter.trace = SimpleNamespace(world_experiment=SimpleNamespace(profile=profile))
+        local = PlanJevDispatch(adapter, (), dialogue=history,
+                                allowed_operations=("discover_more", "finish_retrieval"))
+        assert local.parent.source_scope is None
+        assert local.parent.draft_action_wording == "v1"
+    assert dispatch.parent.combat_note_wording == ("v1" if "edit_document" in menu else None)
+    assert dispatch.parent.play_field_wording == ("v1" if followup and "edit_document" in menu else None)
     both = {"edit_document", "revise_passage"}.issubset(menu)
     assert dispatch.parent.document_read == ("named_v2" if both else None)
 

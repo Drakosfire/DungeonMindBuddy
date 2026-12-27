@@ -29,13 +29,18 @@ it("delivers only revision hints across tabs and ignores duplicate or late chang
   for (const undone of [false,false,true,true,false]) observeDocumentReceipt({...notice,undone});
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(refresh).toHaveBeenCalledWith("world","page");
+  observeDocumentReceipt({...notice,turn:"note",runRevision:3});
+  expect(refresh).toHaveBeenLastCalledWith("world","page",3);
+  for (const channel of [...channels].slice(0,1)) channel.onmessage?.({data:{turn:"malformed",undone:false,runRevision:"3"}});
+  expect(refresh).toHaveBeenLastCalledWith("world","page");
   stop();
   observeDocumentReceipt({...notice,turn:"later"});
-  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenCalledTimes(4);
   expect(other).not.toHaveBeenCalled();
   expect(channels.size).toBe(2);
   expect(sent).toStrictEqual([
     ...[false,false,true,true,false].map(undone=>({turn:"turn",undone})),
+    {turn:"note",undone:false,runRevision:3},
     {turn:"later",undone:false},
   ]);
 });
