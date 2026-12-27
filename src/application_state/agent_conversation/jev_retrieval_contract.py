@@ -142,7 +142,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     # Stored separately from the menu version so registrations never determine how history is read.
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    inventory_menu: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    inventory_menu: Literal["v1", "v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_domain_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)

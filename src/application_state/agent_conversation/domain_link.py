@@ -46,6 +46,7 @@ def domain_question(parent, opening=None):
     return prepare_domain_v1(
         _opening(parent) if opening is None else opening, menu=parent.domain_menu,
         graph_creation=getattr(parent, "graph_domain_wording", None) == "v1",
+        catalog_lookup=getattr(parent, "inventory_menu", None) == "v2",
     )
 
 
