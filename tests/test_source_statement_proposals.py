@@ -16,9 +16,12 @@ from apps.live_control_server.services import source_statements
 from tests.application_state.database_fixture import (
     application_state_dsn as application_state_dsn,
 )
-from tests.test_source_statements import BODY, GM, NOW, advance
+from tests.test_source_statements import BODY, GM, NOW, _advance_record, advance, convert_statement_lane
 from tests.test_source_statements import extension_lane as extension_lane
 from tests.test_source_statements import lane as lane
+from tests.test_source_statements import native_core_dsn as native_core_dsn
+from tests.test_source_statements import postgres_lane as postgres_lane
+from tests.test_source_statements import record_lane as record_lane
 
 BATCH = {
     "contract": "qualified_source_handles_v3",
@@ -204,8 +207,9 @@ def review_url(req):
 
 
 def test_routes_produce_reload_review_publish_and_replay(
-    lane, application_state_dsn, monkeypatch
+    record_lane, application_state_dsn, monkeypatch
 ):
+    lane = record_lane
     wire = Wire()
     with client(monkeypatch, wire) as c:
         req, record = produce(c, lane)
@@ -246,7 +250,7 @@ def test_routes_produce_reload_review_publish_and_replay(
             ),
             GM,
         )
-        advance(lane)
+        _advance_record(lane)
         # Lost review acknowledgment returns exact packet after a native descendant.
         assert c.post(review_url(req), json=body).json() == decision
         read = source_statements.read_subject(
@@ -371,13 +375,14 @@ def test_review_cannot_change_scope_or_source(
         assert c.post(review_url(req), json=body).status_code == 409
 
 
-def test_stale_parent_and_explicit_descendant(lane, application_state_dsn, monkeypatch):
+def test_stale_parent_and_explicit_descendant(record_lane, application_state_dsn, monkeypatch):
+    lane = record_lane
     with client(monkeypatch, Wire()) as c:
         req, record = produce(c, lane)
-        child = advance(lane)
+        child = _advance_record(lane)
         body = review_body(lane, record)
         assert c.post(review_url(req), json=body).status_code == 409
-        body["selection"]["expected_parent_revision_id"] = child.revision.revision_id
+        body["selection"]["expected_parent_revision_id"] = child
         response = c.post(review_url(req), json=body)
         assert response.status_code == 200, response.text
 
@@ -409,12 +414,14 @@ def test_owner_source_and_operation_conflicts(lane, application_state_dsn, monke
 
 
 def test_review_authorization_loss_before_persistence_keeps_operation_unchanged(
-    lane, application_state_dsn, monkeypatch
+    record_lane, application_state_dsn, monkeypatch
 ):
     from fastapi import HTTPException
 
     from application_state.unit_of_work import unit_of_work
     from apps.live_control_server.services import hosted_native_graph_access as access
+
+    lane = record_lane
 
     def stored_row(operation_id):
         with unit_of_work(application_state_dsn) as connection:
@@ -425,10 +432,14 @@ def test_review_authorization_loss_before_persistence_keeps_operation_unchanged(
             ).fetchone()[0]
 
     def native_authority():
-        # This owning fixture uses the real in-memory Core adapter. Include all
-        # revision/receipt/event state, so an unchanged head alone cannot hide a write.
-        return deepcopy((lane.repo._heads, lane.repo._revisions,
-                         lane.repo._events, lane.repo._receipts))
+        space = lane.world.world_id
+        with lane.repo.record_database.transaction() as conn:
+            return conn.execute(
+                """SELECT (SELECT count(*) FROM dungeonmind.knowledge_revisions WHERE space_id=%s) AS revisions,
+                          (SELECT count(*) FROM dungeonmind.knowledge_head_events WHERE space_id=%s) AS events,
+                          (SELECT count(*) FROM dungeonmind.knowledge_publication_receipts WHERE space_id=%s) AS receipts""",
+                (space, space, space),
+            ).fetchone()
 
     with client(monkeypatch, Wire()) as c:
         req, record = produce(c, lane)
@@ -438,16 +449,28 @@ def test_review_authorization_loss_before_persistence_keeps_operation_unchanged(
         body = review_body(lane, record)
         allowed = access.require_explorer_access
         checks = []
+        writing = False
+        change = service.store.change
 
         def revoked(principal, world):
+            if not writing:
+                return allowed(principal, world)
             assert principal == GM and world == req.managed_world_id
             checks.append((principal.subject, world))
             raise HTTPException(403, detail={"code": "world_access_revoked"})
 
-        # Routes retain their initially admitted guard; review imports this exact
-        # function for the real store's transaction-bound authorization callback.
-        monkeypatch.setattr(access, "require_explorer_access", revoked)
-        denied = c.post(review_url(req), json=body)
+        def revoke_before_save(*args, **kwargs):
+            nonlocal writing
+            writing = True
+            try:
+                return change(*args, **kwargs)
+            finally:
+                writing = False
+
+        with monkeypatch.context() as patch:
+            patch.setattr(access, "require_explorer_access", revoked)
+            patch.setattr(service.store, "change", revoke_before_save)
+            denied = c.post(review_url(req), json=body)
         assert denied.status_code == 403, denied.text
         assert denied.json()["detail"]["code"] == "world_access_revoked"
         assert checks == [(GM.subject, req.managed_world_id)]
@@ -455,7 +478,6 @@ def test_review_authorization_loss_before_persistence_keeps_operation_unchanged(
         assert service.store.read(req.operation_id, GM.subject, req.managed_world_id) == before["payload"]
         assert native_authority() == native_before
 
-        monkeypatch.setattr(access, "require_explorer_access", allowed)
         accepted = c.post(review_url(req), json=body)
         assert accepted.status_code == 200, accepted.text
         after = stored_row(req.operation_id)
@@ -466,8 +488,9 @@ def test_review_authorization_loss_before_persistence_keeps_operation_unchanged(
 
 
 def test_reviews_cas_does_not_return_losing_packet(
-    lane, application_state_dsn, monkeypatch
+    record_lane, application_state_dsn, monkeypatch
 ):
+    lane = record_lane
     with client(monkeypatch, Wire()) as c:
         req, record = produce(c, lane)
         first = review_body(lane, record)
@@ -602,12 +625,12 @@ def partial_span_lane(lane):
 
 @pytest.mark.parametrize("kind", ["context", "cross_unit", "valid_narrowing"])
 def test_review_requires_one_primary_unit(
-    lane, application_state_dsn, monkeypatch, kind
+    postgres_lane, application_state_dsn, monkeypatch, kind
 ):
     from hashlib import sha256
 
     body = BODY.splitlines(keepends=True)[0] + "\nContext only.\n"
-    lane = source_lane(lane, body, partial=False)
+    lane = convert_statement_lane(source_lane(postgres_lane, body, partial=False))
     batch = deepcopy(BATCH)
     batch["proposals"][0]["context_unit_ids"] = ["u2"]
     batch["dispositions"].append(
@@ -642,13 +665,13 @@ def test_review_requires_one_primary_unit(
 
 
 def test_partial_evidence_allows_inspection_without_publication_widening(
-    partial_span_lane, application_state_dsn, monkeypatch
+    postgres_lane, application_state_dsn, monkeypatch
 ):
     from hashlib import sha256
 
     from application_state.statement_proposals import service as store
 
-    lane = partial_span_lane
+    lane = convert_statement_lane(source_lane(postgres_lane, BODY))
     second = BODY.splitlines(keepends=True)[1]
     batch = deepcopy(BATCH)
     batch["proposals"].append(
@@ -1022,8 +1045,9 @@ def test_stored_result_and_wire_input_tampering_refuse(
 
 
 def test_review_narrows_same_unit_but_conflicting_clause_meaning_refuses(
-    lane, application_state_dsn, monkeypatch
+    record_lane, application_state_dsn, monkeypatch
 ):
+    lane = record_lane
     batch = deepcopy(BATCH)
     batch["proposals"].append(
         batch["proposals"][0]
@@ -1366,12 +1390,12 @@ def test_changed_schema_sequence_retains_failure_without_dispatch(
         assert c.get(url(req)).json() == row
 
 
-@pytest.mark.parametrize("extension_lane", ["memory", "postgres"], indirect=True)
+@pytest.mark.parametrize("postgres_lane", [{"narrow": True}], indirect=True)
 @pytest.mark.parametrize("wrong_root", [False, True])
 def test_original_proposal_review_with_extension_proof(
-    extension_lane, application_state_dsn, monkeypatch, wrong_root,
+    postgres_lane, application_state_dsn, monkeypatch, wrong_root,
 ):
-    lane = extension_lane
+    lane = postgres_lane
     from hashlib import sha256
 
     from dungeonmind.application.vnext import publish_native_text_source_evidence
@@ -1419,6 +1443,7 @@ def test_original_proposal_review_with_extension_proof(
             })
         receipt = source_statements.extend_source_evidence(request, GM)["receipt"]
         lane.selection = extension_selection(lane, receipt)
+        convert_statement_lane(lane)
         body = review_body(lane, record)
         head = lane.repo.get_head(lane.world.world_id)
         reviewed = c.post(review_url(req), json=body)
@@ -1434,7 +1459,7 @@ def test_original_proposal_review_with_extension_proof(
         assert packet.envelope["payload"]["proof"]["source_evidence_extension_id"] == request.extension_id
         published = source_statements.confirm(packet, GM)
         assert published["status"] == "committed"
-        advance(lane)
+        _advance_record(lane)
         assert c.post(review_url(req), json=body).json() == decision
         assert source_statements.confirm(packet, GM)["recovered"]
         read = source_statements.read_subject(
@@ -1449,16 +1474,18 @@ def test_original_proposal_review_with_extension_proof(
         assert retained["raw_output"] == original_raw and len(wire.requests) == 1
 
 
-def test_recovered_review_requires_exact_proof_on_replay(extension_lane, monkeypatch):
+@pytest.mark.parametrize("postgres_lane", [{"narrow": True}], indirect=True)
+def test_recovered_review_requires_exact_proof_on_replay(postgres_lane, monkeypatch):
     from tests.test_source_statements import commit, extension_request, extension_selection
 
-    lane = extension_lane
+    lane = postgres_lane
     wire = Wire()
     with client(monkeypatch, wire) as api:
         req, record = produce(api, lane)
         extra = source_statements.extend_source_evidence(extension_request(lane), GM)["receipt"]
         lane.selection = extension_selection(lane, extra)
         _, saved = commit(lane)
+        convert_statement_lane(lane)
         body = review_body(lane, record)
         response = api.post(review_url(req), json=body)
         assert response.status_code == 200, response.text
@@ -1480,17 +1507,18 @@ def test_recovered_review_requires_exact_proof_on_replay(extension_lane, monkeyp
 
 
 @pytest.mark.parametrize("competing_save", ["before_review", "before_confirmation"])
+@pytest.mark.parametrize("postgres_lane", [{"narrow": True}], indirect=True)
 def test_recovery_cannot_store_another_admission_for_the_same_document(
-    extension_lane, application_state_dsn, monkeypatch, competing_save
+    postgres_lane, application_state_dsn, monkeypatch, competing_save
 ):
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
     from graph_memory.vnext.domain_runtime import (
         GM_LABEL, dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_world_domain_contract,
     )
-    from tests.test_source_statements import commit, extension_request, extension_selection
+    from tests.test_source_statements import _commit_record, commit, extension_request, extension_selection
 
-    lane = extension_lane
+    lane = postgres_lane
     space = lane.world.world_id
     first = lane.selection
     root = lane.repo.get_native_source_admission_receipt(space, first.source_admission_id)
@@ -1526,6 +1554,7 @@ def test_recovery_cannot_store_another_admission_for_the_same_document(
         request = extension_request(lane).model_copy(update={"extension_id": "extension:other"})
         added = source_statements.extend_source_evidence(request, GM)["receipt"]
         lane.selection = extension_selection(lane, added)
+        convert_statement_lane(lane)
         head = lane.repo.get_head(space)
         response = api.post(review_url(req), json=review_body(lane, record))
         if competing_save == "before_confirmation":
@@ -1534,7 +1563,7 @@ def test_recovery_cannot_store_another_admission_for_the_same_document(
             packet = decision["prepared_packet"]
             assert packet["status"] == "prepared"
             lane.selection = competing.model_copy(update={"expected_parent_revision_id": head.head_revision_id})
-            _, winner = commit(lane)
+            _, winner = _commit_record(lane)
             head = lane.repo.get_head(space)
             assert head.head_revision_id == winner["result"]["receipt"]["published_revision_id"]
             response = api.post("/api/live/source-statements/confirm", json={
@@ -1549,7 +1578,8 @@ def test_recovery_cannot_store_another_admission_for_the_same_document(
         assert lane.repo.get_head(space) == head and len(wire.requests) == 1
 
 
-def test_original_review_identity_omits_absent_extension_field(lane, application_state_dsn, monkeypatch):
+def test_original_review_identity_omits_absent_extension_field(record_lane, application_state_dsn, monkeypatch):
+    lane = record_lane
     with client(monkeypatch, Wire()) as c:
         req, record = produce(c, lane)
         body = review_body(lane, record)
@@ -1563,9 +1593,12 @@ def test_original_review_identity_omits_absent_extension_field(lane, application
 
 
 @pytest.fixture
-def sibling_span_lane(application_state_dsn, tmp_path, monkeypatch):
+def sibling_span_lane(application_state_dsn, tmp_path, monkeypatch, native_core_dsn):
     from tests.test_source_statements import make_lane
-    return make_lane(tmp_path, monkeypatch, multiple=True)
+
+    monkeypatch.setattr(source_statements.native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    repo = source_statements.native.repository()
+    return convert_statement_lane(make_lane(tmp_path, monkeypatch, repo=repo, multiple=True))
 
 
 def test_review_sibling_admitted_span_routes_publish_and_replay(
@@ -1601,7 +1634,7 @@ def test_review_sibling_admitted_span_routes_publish_and_replay(
         published = source_statements.confirm(ConfirmStatement(
             **{k: packet[k] for k in ("envelope", "prepared", "token")}), GM)
         assert published["status"] == "committed"
-        advance(lane)
+        _advance_record(lane)
         assert c.post(review_url(req), json=body).json() == reviewed.json()
         read = source_statements.read_subject(managed_world_id=req.managed_world_id,
             campaign_id="c1", revision_id=published["result"]["receipt"]["published_revision_id"],
@@ -1748,7 +1781,8 @@ def test_proposal_review_uses_only_the_verified_publication_path(lane, monkeypat
 
 
 @pytest.mark.parametrize("change", [None, "packet", "binding", "boolean", "float"])
-def test_review_reuses_one_extraction_and_rechecks_binding_at_save(lane, monkeypatch, change):
+def test_review_reuses_one_extraction_and_rechecks_binding_at_save(record_lane, monkeypatch, change):
+    lane = record_lane
     wire = Wire()
     with client(monkeypatch, wire) as c:
         req, record = produce(c, lane)
