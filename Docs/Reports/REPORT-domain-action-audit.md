@@ -242,7 +242,7 @@ The [catalog comparison](../Roadmaps/ROADMAP-agent-intelligence.md#catalog-execu
 | 10, 15 | 28 shared roster dispatch cases, 13 no-partial-effect cases, retained sheet selection after navigation, manual revision readback and independent receipt rejection passed. | A bound reply uses the original card. Preparation changes and historical reads have different owners. |
 | 11–12 | 11 placement cases, a preview without proposal, 16 accent previews, eight editable-draft and three distinct-set cases passed. Only B02 drafts and B10 Plan proposals appeared in each measured arm. | A draft or suggestion does not confer Save permission. |
 | 13–14 | All ten candidate writers received the exact roster and cited its hash. Both builds used the [GenerationEngine repair](https://github.com/Drakosfire/GenerationEngine/pull/49) and saved every answer. | Preserve the original interrupted attempt. A successful new send does not establish recovery of that attempt. Home fresh recall still missed the played record. |
-| 17 | [Reader #9201](https://github.com/Drakosfire/DungeonMindBuddy/pull/9201) merged. [Activation #9202](https://github.com/Drakosfire/DungeonMindBuddy/pull/9202) was reconciled with `96f430a1ac8`. Nine delivery cases include Index. Attaching a new same-World source conflicts with an old receipt while the original still replays. | Installed reader and activation verified above. Graphless legacy requests have no World scope. |
+| 17 | [Reader #9201](https://github.com/Drakosfire/DungeonMindBuddy/pull/9201) merged. [Activation #9202](https://github.com/Drakosfire/DungeonMindBuddy/pull/9202) was reconciled with `96f430a1ac8`. Nine delivery cases include Index. Attaching a new same-World source conflicts with an old receipt while the original still replays. | Installed reader and activation verified above. Legacy Graph mode `none` can coexist with a World owner. See [Graph admission and recovery](#graph-admission-and-recovery). |
 
 #### Earlier assessment
 
@@ -275,6 +275,26 @@ At the fresh World opening, `domain_menu.segment_action` intersects the authoriz
 The register covers the opening catalog, all eight registered atomic capabilities and their supporting paths at the pinned revision. It is not a call-by-call proof of every prompt, generated fallback, historical reader or hosted entry. In particular the isolated follow-ups do not prove signed-in parity, Graph behavior, active Play, access failures or long dialogue. Reconcile new menu entries and unclassified trace branches at each release.
 
 For each row record the reviewed change or justified retention, existing case and World, first divergent layer, exact trace reference, expected and observed state, delivery, timing, usage, cost availability and release verification. Keep unknowns open. Compare against the serving hash captured at measurement time. Reuse [Right Action](../../evals/right-action-coverage.md) and [authoring evidence](REPORT-conversation-authoring.md). Do not combine different campaigns, scripted histories and live continuous journeys into a single score.
+
+### Graph admission and recovery
+
+Rows 08, 09, 15–17 at `398cba01a1a`. The three calls to
+`conversation_graph_write.command_for_turn` in `agent_turn_service.py` have different authority.
+
+| Entry | What can run | Disposition |
+|---|---|---|
+| Fresh World or governed specialist | `_governed_graph_turn` excludes direct parsing at line 7940. Creation bindings pass an explicit dispatch grant. Graph Add uses the resolved kind. Create and Connect checks matched arguments or asks for clarification. Connect resolves endpoints, role and direction in `pi_connect_evidence.resolve`. | Keep argument and identity checks. A missing role cannot authorize another effect. |
+| Fresh legacy request without a governed opening | At line 7943, Graph mode `none` on Index can still reach `discover`. The same gate admits eligible non-governed Build or Plan requests. A World owner scope and hosted GM authority are separately required for a direct write. The legacy grammar and its own action question can still determine the outcome. | Open migration. Separate this caller before retiring the grammar. A successful ordinary Home send cannot establish coverage here. |
+| Explicit retry | At line 7968 a recorded owner takes priority. A direct command without that owner needs the original Graph root and v1 fingerprint. | Preserve original operation identity. A quoted command in an answer without a Graph root cannot be promoted to a write. |
+| Continuation | At line 8093 a matching effect owner drives recovery. The fallback requires an ownerless continuation with a v1 fingerprint and current write authority. | Keep historical normalization and verify the original receipt. Never dispatch a replacement action to recover an uncertain commit. |
+
+47 focused offline checks passed across `test_agent_turn_service.py`,
+`test_pi_graph_connect.py` and `test_conversation_opening.py`. They cover
+clarification exclusion, graphless Index completion, access denial, retry roots,
+split votes, typed creation, Build relationship scope, Play registration and
+recovery ownership. The graphless completion check substitutes the write
+executor. It proves entry and binding only. Keep the hosted and Elderwyld
+evidence separate.
 
 ### Typed Graph arguments
 
@@ -565,8 +585,8 @@ still apply. The probe does not identify active external callers.
 [Reader #9201](https://github.com/Drakosfire/DungeonMindBuddy/pull/9201)
 at `49d999335a8` adds App 0295 and history support. Its seven checks passed.
 [Activation #9202](https://github.com/Drakosfire/DungeonMindBuddy/pull/9202)
-at `f7ad8c90eca` depends on that reader. GitHub checks target main, so
-verify the activation again when retargeted. Neither PR is deployed.
+at `f7ad8c90eca` depended on that reader. Both have since merged.
+[Serving #9613](https://github.com/Drakosfire/DungeonMindBuddy/pull/9613) activated the compatible path.
 
 A local integration of that stack with main `13a5ef97546` produced tree
 `c272c16cc7b948d512416ee13fccc469fc942d16`. With the updated Core and
