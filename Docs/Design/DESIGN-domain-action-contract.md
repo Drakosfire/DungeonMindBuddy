@@ -81,6 +81,18 @@ receipt replay and original-operation retry. Keep a compatible reader
 after new Index World writes and recover forward. Never resubmit a saved
 command as a new user request.
 
+### Index activation after App 0295
+
+Fresh draft-free Index requests for the current World follow Domain → Action.
+The Graph owner can offer Add and Create-and-Connect through the same catalog
+as Connect. The selected tool resolves typed arguments. Graphless legacy
+requests remain separate. The regular Home composer uses workspace.
+
+For an existing v1 Index receipt only, match the original submitted fields.
+A journaled direct write used graph mode none. Preserve that normalization
+only for its old fingerprint and reject newly attached references. Reopen
+the original result or recover its owner receipt without a second write.
+
 ## Editor placement history
 
 After Action selects a Build or Adventure suggestion, the placement request uses every complete, admitted user and assistant pair in order. Preserve exact content, including corrections late in an exchange. An incomplete message cannot supply a missing speaker. The current instruction and original editor identity remain separate. History supplies references and grants no permission to save.

@@ -6535,7 +6535,15 @@ def _completed_turn_replay(
     graph_grounded = False
     plan_context = None
     play_context = None
-    if _governed_graph_turn(request) and not mixed and lore_reference is None:
+    # A pre-transfer Index reply has plain text and a frozen Graph reference,
+    # already checked above. It never had a governed policy or completion.
+    classic_index = (
+        not mixed and request.world_question and request.surface.surface_id == "index"
+        and turn_meta.provenance.surface_id == "index" and turn_meta.status == "completed"
+        and turn_meta.submitted_intent_fingerprint_v1 and not turn_meta.submitted_intent_fingerprint_v2
+        and stored_receipt is None and completion is None
+    )
+    if _governed_graph_turn(request) and not mixed and lore_reference is None and not classic_index:
         with reply_projection_phase("receipt_base_context_projection"):
             if request.play_target is not None:
                 play_context = project_play_turn_context(turn, delivery_replay=True)
@@ -6559,7 +6567,7 @@ def _completed_turn_replay(
         capability_reply=turn_meta.provenance.capability_reply,
         **({"graph_write_root_turn_id": turn_meta.provenance.graph_write_root_turn_id,
             "graph_write_receipt": turn_meta.graph_write_receipt}
-           if turn_meta.provenance.direct_graph_write and request.surface.surface_id in {"plan", "build"} else {}),
+           if turn_meta.provenance.direct_graph_write and request.surface.surface_id in {"plan", "build", "index"} else {}),
         plan_proposal=None if request.world_question else project_plan_authoring_proposal(turn),
         lore_save_review=lore_reference,
         client_thread_id=request.client_thread_id,
@@ -6699,7 +6707,7 @@ def _completed_turn_replay(
         return AgentPlaySourceTurnResponseV1.model_validate({**response.model_dump(mode="python",by_alias=True),
             "schema":"dmb_agent_play_source_turn_response_v1",
             "play_source_context":project_play_source_context(turn,delivery_replay=True).model_dump(mode="python",by_alias=True)})
-    if request.plan_context_policy is None and not request.world_question:
+    if classic_index or (request.plan_context_policy is None and not request.world_question):
         return response
     with reply_projection_phase("receipt_variant_response"):
         return AgentTurnResponseV2.model_validate(
@@ -7928,8 +7936,9 @@ def execute_agent_turn(
             raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
                                         status_code=exc.status_code, provider_dispatched=False) from exc
     # Governed requests always reach the shared opening. Only legacy requests
-    # without a Jev opening (including complete-only Index) use direct commands.
+    # without a Jev opening (including graphless legacy requests) use direct commands.
     if (not _governed_graph_turn(request) and not discussion_retry and request.retry_of is None
+            and (request.surface.surface_id != "index" or request.graph_request.mode == "none")
             and not answer and retained is None):
         graph_command = conversation_graph_write.command_for_turn(request)
     if (request.retry_of is not None and not read_only_retry
