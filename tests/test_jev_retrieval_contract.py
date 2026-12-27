@@ -2063,12 +2063,13 @@ def test_play_field_criteria_preserve_domain_and_archived_action(domain):
 
 
 @pytest.mark.parametrize("domain", ["remember", "understand", "imagine", "decide", "make", "change", "run"])
-def test_draft_action_wording_changes_only_the_change_contrast(domain):
+@pytest.mark.parametrize("inventory_menu", [None, "v1"])
+def test_draft_action_wording_changes_only_the_change_contrast(domain, inventory_menu):
     from application_state.agent_conversation.domain_link import bind_domain_v1, prepare_action_v1
     from application_state.agent_conversation.help_domain import prepare_domain_v1
 
     source, _, _ = _domain_pair()
-    base = source.model_copy(update=dict(domain_menu="document_v4", authoring_intent="request_v2",
+    base = source.model_copy(update=dict(inventory_menu=inventory_menu, domain_menu="document_v4", authoring_intent="request_v2",
                                          capabilities=("write_document", "edit_document")))
     assert "draft_action_wording" not in base.model_dump()
     current = base.model_copy(update={"draft_action_wording": "v1"})
