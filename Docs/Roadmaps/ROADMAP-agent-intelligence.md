@@ -217,6 +217,24 @@ The 20 paired Domain and Action requests matched byte for byte. Both builds chos
 
 **Open work.** In 30 an empty filter returned every title for a category request. In 36 neither answer clarified competing referents. The typed resolver treated both possible objects as spelling alternatives. Distinguish a requested complete list, a constrained search and an unresolved reference in argument binding. Preserve dialogue corrections and genuine alternative spellings. Recheck the existing contrasts and both latency tails. Keep corpus contents and played events on scoped source reads.
 
+#### Catalog routing and ambiguous references
+
+[Serving port #9671](https://github.com/Drakosfire/DungeonMindBuddy/pull/9671) combines #9667, #9662 and #9670. Jev distinguishes finding a saved item from operating the game. The typed resolver can leave a singular target unresolved. Buddy executes the authorized catalog operation outside the shared scheduler and renders the matches. A title match alone establishes nothing about page contents, participation or prepared rosters.
+
+[Registration #587](https://github.com/Drakosfire/DungeonOverMind/pull/587), receipt 70a68f33e882faa4269bcdef, compared serving f9a3abb21fc with 68ca7d0f7ab on isolated Elderwyld copies. Twenty matched Right Action catalog questions per build used simulated prior exchanges. Earlier stopped #577 remains separate. Both blind readers agreed on every answer.
+
+| Measure | Serving | Integrated |
+|---|---:|---:|
+| Correct catalog routes | 19/20 | 20/20 |
+| Correct answers | 18/20 | 20/20 |
+| First text ms median / p95 | 1750 / 2613 | 1853 / 2748 |
+| Saved acknowledgement ms median / p95 | 1770 / 2633 | 1872.5 / 2768 |
+| Completion ms median / p95 | 1853 / 2829 | 2326 / 2856 |
+| Calls and input / output tokens | 62 · 188849 / 10141 | 60 · 166941 / 6061 |
+| USD gateway plus estimated writer | 0.017409 | 0.016201 |
+
+36 diverged at typed arguments. The candidate asked for clarification without catalog access. 43 diverged at Domain. Run → Read source returned a passing mention. Remember → Find returned the requested sheet title. First text improved by 940 ms there but slowed by 2053 ms on 28. Accept the measured latency tradeoff for two gains and no lost passes. All displays persisted across reload. Control 43 displayed one additional numeral versus stored prose. No observed action effects. The private paired explorer retains all forty traces. Recall and cross-domain acceptance remain separate.
+
 ## Graph creation and connection
 
 [Current disposition of all 17 downstream decisions](../Reports/REPORT-domain-action-audit.md#current-disposition-after-graph-integration) · [Domain wording](https://github.com/Drakosfire/DungeonMindBuddy/pull/9643) · [Alliance evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/9650) · [Serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/9656)
