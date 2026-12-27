@@ -53,3 +53,16 @@ def test_focused_recap_applies_coverage_after_exact_span_admission():
         return selection.page_wire(work, saved, **kwargs)["related_authored_pages"]["pages"][0]["passages"]
     assert offered() == {"p1.1": "The bell rang."}
     assert offered(question="Did the bell ring?") == {}
+
+
+def test_multiline_qualification_is_indivisible():
+    for rows in (
+        {"p1.1": "Mira went east.", "p1.1.16": "It was midday.",
+         "p1.1.31": "It was raining.", "p1.2": "Correction: she went west."},
+        {"p1.1": "Mira went east.", "p1.2": "Correction: that was a lie.",
+         "p1.2.28": "She went west."},
+    ):
+        for recap in (True, False):
+            assert not passages("Where did Mira go?", "Mira", rows, recap=recap)
+            page = {**rows, "p1.3": "An unrelated story about a distant castle."}
+            assert passages("Where did Mira go?", "Mira", page, recap=recap) == rows

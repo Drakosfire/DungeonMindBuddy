@@ -36,6 +36,10 @@ def passages(question, title, choices, *, recap):
             groups.append(list(keys))
     best = max(groups, key=lambda keys: len(set().union(*(hits[k] for k in keys))))
     if len(best) == len(choices) > 1:
+        # A merged correction and its original occupy the entire page.
+        # Splitting either line could invert the meaning of the evidence.
+        if len(lines) > 1:
+            return {}
         # A single-line page still needs a proper excerpt. Keep the strongest
         # hit with attached qualifications, or report a gap if
         # that would disclose the entire page.
@@ -43,7 +47,6 @@ def passages(question, title, choices, *, recap):
         if not hits[best[anchor]]:
             return {}
         # An explicit correction must not be detached from the original.
-        # A correction on its own line can also follow a multi-sentence block.
         left = anchor
         while left and _qualification(choices[best[left]]):
             left -= 1
