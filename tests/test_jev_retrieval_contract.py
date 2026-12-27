@@ -1645,12 +1645,11 @@ def test_domain_history_only_permits_a_linked_action_after_an_acknowledged_vote(
             check_domain_history([auth, sent, received, action.model_copy(update={"domain_step": link})], "world")
 
 
-class CombatArgumentOwnership(unittest.TestCase):
-    def test_combat_note_destination_has_typed_coordinates(self):
-        from apps.live_control_server.services.conversation_combat_edit import Destination
-        self.assertEqual(set(Destination.model_fields), {"destination", "encounter", "participant"})
-        with self.assertRaises(ValueError):
-            Destination(destination="combat_note", encounter="Watch", participant="Guard", hp=8)
+def test_combat_note_destination_has_typed_coordinates():
+    from apps.live_control_server.services.conversation_combat_edit import Destination
+    assert set(Destination.model_fields) == {"destination", "encounter", "participant"}
+    with pytest.raises(ValueError):
+        Destination(destination="combat_note", encounter="Watch", participant="Guard", hp=8)
 
 
 @pytest.mark.parametrize("follow", [False, True])
