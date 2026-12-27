@@ -95,7 +95,7 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
 | Open · self-target concentration | The live staged action lacks the full interruption chain | Verify the owner, target and tick cases above before rollout |
-| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | The [339-spell audit](https://github.com/Drakosfire/RulesIngestion/blob/f89f610ee95e8891463bec8b424d9b67a319bfd4/evals/semantic_lifting/srd_effects/spell_coverage/FINDINGS.md) found three initial saves and two pinned lifecycle programs. These are partial offline proofs | [H4 damage passed offline](https://github.com/Drakosfire/RulesIngestion/blob/0c89c68fb085b0f0995fb10ce328c90b24d71c6b/evals/semantic_lifting/srd_effects/damage/README.md) for Inflict Wounds, Circle of Death and Acid Splash. [Mitigation passed offline](https://github.com/Drakosfire/RulesIngestion/blob/5156399f00ebeb05be8b91aa5654582d6309e1cf/evals/semantic_lifting/srd_effects/mitigation/README.md). Compare source-qualified defenses and the proposed HP changes against the encounter snapshot. Avoid applying the temporary HP buffer twice. [Concentration passed offline](https://github.com/Drakosfire/RulesIngestion/blob/59dc679a3fa643cf9a5e6802b1559fe5d424aaa3/evals/semantic_lifting/srd_effects/concentration/README.md). Use damage taken, preserve independent prompts and compare only settled proposals. [Death and recovery passed offline](https://github.com/Drakosfire/RulesIngestion/blob/c12662a108b64cacd7562399822b0bd9e4628dcc/evals/semantic_lifting/srd_effects/death/README.md). Derive the two former terminal inputs and preserve GM rulings. Qualify actor-owned unconsciousness, own-turn saves, stabilization and recovery against encounter history before live use. Keep the defeated toggle independent. Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
+| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | The [shared catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv) has 75 complete offline spells, two partial and 262 held. Action and ability evidence alone cannot enable Cast | [H4 damage passed offline](https://github.com/Drakosfire/RulesIngestion/blob/0c89c68fb085b0f0995fb10ce328c90b24d71c6b/evals/semantic_lifting/srd_effects/damage/README.md) for Inflict Wounds, Circle of Death and Acid Splash. [Mitigation passed offline](https://github.com/Drakosfire/RulesIngestion/blob/5156399f00ebeb05be8b91aa5654582d6309e1cf/evals/semantic_lifting/srd_effects/mitigation/README.md). Compare source-qualified defenses and the proposed HP changes against the encounter snapshot. Avoid applying the temporary HP buffer twice. [Concentration passed offline](https://github.com/Drakosfire/RulesIngestion/blob/59dc679a3fa643cf9a5e6802b1559fe5d424aaa3/evals/semantic_lifting/srd_effects/concentration/README.md). Use damage taken, preserve independent prompts and compare only settled proposals. [Death and recovery passed offline](https://github.com/Drakosfire/RulesIngestion/blob/c12662a108b64cacd7562399822b0bd9e4628dcc/evals/semantic_lifting/srd_effects/death/README.md). Derive the two former terminal inputs and preserve GM rulings. Qualify actor-owned unconsciousness, own-turn saves, stabilization and recovery against encounter history before live use. Keep the defeated toggle independent. Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
 | Deferred · RB9 | Hex | Wait for the shared execution path. Verify cost, chosen target and concentration before enabling it. |
 | Deferred · RB10 | Contextual triggers | Use recorded fictional ticks and subscriptions. Resolve a qualifying event once per affected actor. |
 | Deferred · RB11 | Duration across encounters | Establish elapsed World time, publication dependencies and recovery before carrying active grants between encounters. |
@@ -274,21 +274,37 @@ submitted transcript. Undo needs the exact resulting revision and restores
 the affected fields and prior lifetime history together. Later edits close
 the undo window. A pre-receipt reader cannot open a changed draft. Deploy
 a compatible reader before enabling writes and keep it for recovery.
-### H4 · Dynamic spell construction
+### H4 · Dynamic spell construction at the original baseline
 
 [Whole-graph audit](https://github.com/Drakosfire/RulesIngestion/pull/133) · [Goal](https://github.com/Drakosfire/DungeonOverMind/pull/267)
 
 Seven of 339 Spell nodes produced reviewed interactions without a supplied spell list. Three attacks, three damage saves and one staged save replayed offline. Two more stopped after partial compilation. Of 330 holds, 18 failed root evidence checks and 312 lacked a usable entry. No new spell qualified.
 
-Only the three attack routes use the live attack catalog. Sleep and Summon Fey still have separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
+At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
 **[H4 · Poison Spray](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/poison_spray)** — Revision 13 constructed 8/339 offline. One new attack came from typed Gold relationships with the other 338 outcomes unchanged. Runtime admission remains separate.
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Current offline coverage
+
+**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/reconcile/README.md)
+
+Use the same catalog for each H4 update. Filter by spell to see 75 complete,
+two partial and 262 held across 339. Other rows identify actions, abilities
+and related rules. Their standalone execution is unassessed. Historical
+counts below describe earlier commits. H5 requires its own admission.
+
+All 262 holds have a reviewed remaining dependency. Supplying area
+bindings on 64 and further details on six produced no new executable
+spells. For Web, an area restraint alone misses anchoring and burning
+sections. Preserve the actor, source and timing facts for these decisions.
+Keep Cast availability tied to the admitted runtime, accepted character
+grant and funding. No changes to Combat or deployed actions in this review.
+
 #### H4 · Common action programs verified offline
 
-[339-spell catalog](https://github.com/Drakosfire/RulesIngestion/blob/e84ba4ea/evals/semantic_lifting/srd_effects/spell_coverage/results/common.csv)
+[spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
 · [Receipt comparison and limits](https://github.com/Drakosfire/RulesIngestion/blob/e84ba4ea/evals/semantic_lifting/srd_effects/composition/common/README.md)
 · [RulesEngine contract](https://github.com/Drakosfire/RulesEngine/blob/6d0f99b4/contracts/action-factory.md)
 
@@ -370,14 +386,14 @@ No H5 admission, Buddy implementation, geometry or automatic ingestion.
 #### H4/H5 · Mechanical closure audit · reviewed
 
 [RulesIngestion #225](https://github.com/Drakosfire/RulesIngestion/pull/225)
-adds CLOSURE.md and results/closure.csv to spell_coverage. Saved evidence
+recorded the original closure review. Saved evidence
 reproduced 46 constructed, one partial and 292 held. First investigation
 by review puts 41 in composition, 180 in capability, 67 in world and four
 unresolved. Graph flags (72) and judgment flags (74) overlap these groups.
 A field name or clean inventory cannot prove execution. Only four prior
 held roots received paired graph interventions. No new unlock claimed.
 
-**Next H4 proof proposed** · Spare the Dying has HP and life predicates
+**Historical proposal, since tested** · Spare the Dying has HP and life predicates
 and the engine tracks stability. Test a direct transition with no HP
 award or synthetic death save, then verify renewed risk on damage.
 Keep H5 gated on full replay. Ice Knife tests sequencing independently.
@@ -389,7 +405,7 @@ baseline against the existing source inventory, compiler evidence and Rust
 contracts. Record at least one concrete unmet obligation or uncertainty
 per spell, distinguish graph, composition, execution and judgment, and
 keep partial evidence separate from proven unlocks. Publish reproducible
-catalog joins and findings in RulesIngestion spell_coverage. Preserve 46
+evidence in the shared RulesIngestion catalog. Preserve 46
 constructed programs and one partial. Saved evidence review only. No new
 benchmark, inference, runtime change or live admission.
 
@@ -484,7 +500,7 @@ audit and revise the mechanic inventory using measured outcomes.
 preserved 42 constructions, one partial and 296 holds. Four ranged attacks
 received five missing relationships in a disposable graph. All four reached
 the scaling gate. Zero new constructions demonstrated. No changes to the 41
-live catalog actions or engine. The [research catalog](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
+live catalog actions or engine. The [spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
 separates observed holds from estimated mechanic reach.
 
 **Recommended next H4 proof** · 12 of 23 repeated-save candidates use
@@ -701,7 +717,7 @@ proof. Durations were inspected without waiting for expiry.
 
 
 [Iteration and release criteria](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#standing-h4h5-goal--deterministic-projection-of-all-srd-spells)
-· [339-spell audit](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/spell_coverage)
+· [spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)
 · [Latest measured graph delta](https://github.com/Drakosfire/RulesIngestion/tree/main/evals/semantic_lifting/srd_effects/sense_grants)
 
 **H5 · Immediate cast damage receipts.** Buddy [reader](https://github.com/Drakosfire/DungeonMindBuddy/pull/8768)
