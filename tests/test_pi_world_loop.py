@@ -634,7 +634,7 @@ def test_catalog_finishes_on_selected_opening_without_writer(workers, monkeypatc
     rounds.calls = []
     opening = rounds.current
     opening.adapter = object()
-    opening.parent.inventory_menu = "v2"
+    opening.parent.inventory_menu = "v1"
     opening.world_menu = lambda: (("discuss", "find", "list"), (), [], [], ("find", "list"))
     opening.selection_event = SimpleNamespace(inventory="local_v1", world_action=work)
     opening.deliver_inventory = PlanJevDispatch.deliver_inventory.__get__(opening)
