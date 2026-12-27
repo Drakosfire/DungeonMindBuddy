@@ -1,9 +1,11 @@
 # Loose ends in Adventure
 
-A GM can open **Loose ends** beside the Adventure Toolbox in Prep or Run. The
-ledger opens over the current workspace. On a narrow screen, open a record and
+A GM can open **Loose ends** from any Buddy workspace's **Toolbox** after
+selecting a managed World. This includes Build, Adventure Prep and Run, Combat,
+and the shared Toolbox on other workspaces. The ledger opens on the list for
+that World over the current workspace. On a narrow screen, open a record and
 use **Back to list** to return to the search and filters. Closing the ledger
-returns focus to its launcher.
+returns focus to the Toolbox or its Loose ends entry.
 
 ## Manual tracking
 
