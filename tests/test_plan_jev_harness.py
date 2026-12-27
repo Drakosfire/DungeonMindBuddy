@@ -1658,7 +1658,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else detail))
                 # An explicit progress message may accompany the single native call.
                 progress = []
-                if recap and response_move == "read_source":
+                if not first_read and response_move == "read_source":
                     progress.append(dict(type="message", id="msg_progress", role="assistant",
                         phase="commentary", status="completed",
                         content=[dict(type="output_text", text="Checking the record.", annotations=[])]))
