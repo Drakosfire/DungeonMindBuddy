@@ -3,9 +3,7 @@
 import hashlib
 import hmac
 import json
-from datetime import UTC, datetime, timedelta
 
-from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     EntityReadService,
     list_admitted_native_text_sources,
@@ -616,7 +614,6 @@ def _head_matches(repo, space, revision):
 def prepare(request, principal, *, extension_root=None):
     require_native_graph_gm(principal)
     bound = native.binding(request.managed_world_id)
-    space = bound["native_world_id"]
     repo = native.repository()
     if type(repo) is native._GraphRepository:
         from .record_statement_write import prepare_if_active
@@ -624,93 +621,7 @@ def prepare(request, principal, *, extension_root=None):
         selected = prepare_if_active(repo, bound, request, principal, extension_root=extension_root)
         if selected is not None:
             return selected
-    if extension_root is not None:
-        extension = repo.get_native_source_evidence_extension_receipt(space, request.source_evidence_extension_id)
-        root = repo.get_native_source_admission_receipt(space, extension_root)
-        if (
-            extension is None or root is None
-            or extension.original_admission_id != extension_root
-            or extension.source_artifact_id != root.source_artifact_id
-            or extension.source_revision_id != root.source_revision_id
-        ):
-            raise ValueError("Review extension belongs to another original source")
-    read, access, domain, profile = _context(
-        repo, space, request.expected_parent_revision_id, request.campaign_id
-    )
-    payload = _payload(request, repo, space, access)
-    _validate_payload(payload)
-    recovered = _recover(repo, space, payload)
-    if recovered is not None:
-        return {"status": "committed", "recovered": True, "result": recovered}
-    _head_matches(repo, space, request.expected_parent_revision_id)
-    for endpoint in {
-        *request.referents,
-        *([request.reporter] if request.reporter else []),
-    }:
-        entity = EntityReadService().get_entity(read, endpoint)
-        if (
-            not entity.found
-            or entity.completeness.status != "complete"
-            or not entity.assertions
-            or not any(a.predicate == "dnd5e:name" for a in entity.assertions)
-        ):
-            _refuse(
-                "statement_endpoint_unreviewable",
-                "Reviewed endpoint has no visible supported identity",
-            )
-    operation = mapping.publication_id(payload["clause"])
-    now = datetime.now(UTC)
-    runtime = transport.runtime(repo, domain, profile, now=now, operation_id=operation)
-    desired = mapping.intent(
-        space, payload, request.evidence_ref_id,
-        audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
-    )
-    prepared = runtime.prepare_change(desired)
-    # WK must preserve the reviewed exact parent and all selected operations.
-    if (
-        prepared.expected_parent_revision_id != request.expected_parent_revision_id
-        or prepared.prepared_operations != desired.operations
-    ):
-        _refuse(
-            "statement_parent_stale",
-            "Preparation changed the reviewed statement or parent",
-        )
-    parent = repo.get_revision(space, request.expected_parent_revision_id)
-
-    def authority(ref, kind):
-        return {
-            "authority_id": getattr(ref, kind + "_id"),
-            "revision": getattr(ref, kind + "_revision"),
-            "descriptor_sha256": ref.descriptor_sha256,
-        }
-
-    parent_context = {
-        "space_id": space,
-        "revision_id": request.expected_parent_revision_id,
-        "graph_sha256": parent.graph_payload_sha256,
-        "domain_ref": authority(parent.revision.domain_contract_ref, "domain"),
-        "profile_ref": authority(parent.revision.semantic_profile_ref, "profile"),
-    }
-    transport.verify_prepared_parent(prepared, parent_context)
-    encoded = transport.encode_prepared(prepared)
-    envelope = {
-        "schema": PURPOSE,
-        "purpose": PURPOSE,
-        "principal": principal.subject,
-        "binding": bound,
-        "payload": payload,
-        "parent_context": parent_context,
-        "prepared_digest": transport.digest(encoded),
-        "expires_at": (now + timedelta(hours=1)).isoformat(),
-    }
-    if native.binding(request.managed_world_id) != bound:
-        _refuse("statement_binding_changed", "World binding changed during review")
-    return {
-        "status": "prepared",
-        "envelope": envelope,
-        "prepared": encoded,
-        "token": sign_publication_intent(envelope),
-    }
+    _refuse("statement_storage_unavailable", "Statement review requires Graph record storage")
 
 
 def confirm(request, principal):
@@ -763,45 +674,7 @@ def confirm(request, principal):
         result = recover_snapshot_review_if_converted(repo, bound, envelope, principal, selection)
         if result is not None:
             return result
-    recovered = _recover(repo, space, payload)
-    if recovered is not None:
-        return {"status": "committed", "recovered": True, "result": recovered}
-    if datetime.fromisoformat(envelope["expires_at"]) < datetime.now(UTC):
-        _refuse("statement_review_expired", "Refresh expired uncommitted review")
-    _head_matches(repo, space, prepared.expected_parent_revision_id)
-    _, access, domain, profile = _context(
-        repo, space, prepared.expected_parent_revision_id, payload["clause"]["campaign"]
-    )
-    clause = payload["clause"]
-    logical, quote = _source(
-        repo,
-        space,
-        access,
-        payload["proof"],
-        clause["source_sha256"],
-        clause["start_byte"],
-        clause["end_byte"],
-        clause["clause_sha256"],
-    )
-    if logical != clause["logical_source"] or quote != payload["quote"]:
-        _refuse("statement_source_invalid", "Reviewed clause changed")
-    from apps.live_control_server.services.hosted_native_graph_access import require_explorer_access
-
-    runtime = transport.runtime(
-        repo, domain, profile, now=prepared.prepared_at, operation_id=operation
-    )
-    if native.binding(bound["managed_world_id"]) != bound:
-        _refuse("statement_binding_changed", "Reviewed World binding changed before commit")
-    require_explorer_access(principal, bound["managed_world_id"])
-    runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
-    result = _recover(repo, space, payload)
-    if result is None:
-        raise StatementError(
-            "statement_outcome_unknown",
-            "Keep and retry the original prepared packet",
-            retry_original_packet=True,
-        )
-    return {"status": "committed", "recovered": False, "result": result}
+    _refuse("statement_storage_unavailable", "Statement recovery requires Graph record storage")
 
 
 def read_subject(*, managed_world_id, campaign_id, revision_id, entity_id, principal):
