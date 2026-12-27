@@ -86,3 +86,11 @@ If an internal format must change, include its data-preserving migration, existi
 4. Verify desktop and narrow rendering, focus return, screen-reader state announcements, reduced motion and scroll anchoring. Record observable results and any unverified case separately. Capture matched timing and read counts. Follow the production runbook and existing hosted gates. Record exact test conversation IDs, preserve evidence, permanently delete those fixtures and verify cleanup.
 
 The redesign is complete when every signed-in Build, Plan and Play send uses one lifecycle owner, the old shared controller has no production callers and is removed, and the acceptance record demonstrates cross-surface origin, recovery and saved-data integrity.
+
+## Verified World recap evidence
+
+Once Jev requests evidence, the host can offer saved page titles and matching request terms from a paragraph alongside indexed sources. A navigation match supports no factual claim. Freeze the offered revisions with that turn. Send the writer only selected, verified text with local references. Reopen an exact quoted passage from its retained read after navigation or reload. An unavailable source limits claims, and independent conversation does no page discovery.
+
+A saved page designated as a recap can establish the events and participants its passage explicitly records, even when no separate session record exists. Verify the document class, campaign and session against the committed revision in the authorized World. A heading, a mention, a plan or an interpretation alone cannot establish participation. Cite the supporting words and distinguish conflicting accounts.
+
+The evidence reviewer and writer receive the session number and a campaign group local to the ordered reads. Equal groups identify the same campaign within this request only. Ordinary pages keep their authored reference role even alongside a recap. Historical reads without the recap role keep their original meaning. After a new recap read, use a reader that understands the new role for recovery.
