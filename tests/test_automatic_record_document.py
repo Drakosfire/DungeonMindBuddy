@@ -30,6 +30,9 @@ def _span(body, text):
 @pytest.fixture(autouse=True)
 def legacy_origin(monkeypatch):
     """These cases start on snapshots and exercise the conversion boundary."""
+    from tests.historical_saved_page import install_historical_page_writer
+
+    install_historical_page_writer(monkeypatch)
     monkeypatch.setattr(native, "_genesis_repository", lambda repo: repo)
 
 

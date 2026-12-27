@@ -79,6 +79,9 @@ def record_lane(postgres_lane):
 def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
               source_classification="dungeonbuddy.source:worldbuilding", publish_last_passage=False, workspace_origin=False,
               recap_session=None):
+    from tests.historical_saved_page import install_historical_page_writer
+
+    install_historical_page_writer(monkeypatch)
     monkeypatch.setenv("DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY", "statement-tests")
     repo = repo if repo is not None else InMemoryNativeSourceEvidenceRepository()
     monkeypatch.setattr(sources, "_repository", lambda: repo)
