@@ -620,3 +620,53 @@ def test_review_uses_exact_pi_tool_result(workers, monkeypatch, corrupt):
         assert send() == "saved"
         reviewer.decide.assert_awaited_once_with(payload)
         writer.assert_awaited_once()
+
+
+@pytest.mark.parametrize("work", ["find", "list"])
+def test_catalog_finishes_on_selected_opening_without_writer(workers, monkeypatch, work):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import world_inventory
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    send, rounds, writer = _world_turn(work)
+    rounds.pending_answer = False
+    rounds.decide_domain = AsyncMock(return_value=dict(selected="remember", receipt="a" * 64))
+    rounds.calls = []
+    opening = rounds.current
+    opening.adapter = object()
+    opening.parent.inventory_menu = "v2"
+    opening.world_menu = lambda: (("discuss", "find", "list"), (), [], [], ("find", "list"))
+    opening.selection_event = SimpleNamespace(inventory="local_v1", world_action=work)
+    opening.deliver_inventory = PlanJevDispatch.deliver_inventory.__get__(opening)
+    lookup = AsyncMock(return_value=object())
+    complete = Mock(return_value=SimpleNamespace(assistant_text="Matching names"))
+    monkeypatch.setattr(world_inventory, "lookup", lookup)
+    monkeypatch.setattr(world_inventory, "complete", complete)
+    assert send() is complete.return_value
+    lookup.assert_awaited_once_with(opening.adapter, (), work, rounds.calls)
+    complete.assert_called_once_with(opening.adapter, lookup.return_value)
+    writer.assert_not_called()
+
+
+@pytest.mark.parametrize("mismatch", ["event", "menu", "action", "marker"])
+def test_catalog_rejects_unbound_execution_before_lookup(monkeypatch, mismatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import world_inventory
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    lookup = AsyncMock()
+    monkeypatch.setattr(world_inventory, "lookup", lookup)
+    event = SimpleNamespace(inventory="local_v1", world_action="find")
+    opening = SimpleNamespace(parent=SimpleNamespace(inventory_menu="v1"), selection_event=event,
+                              world_work="find", adapter=object())
+    if mismatch == "event":
+        event = SimpleNamespace(**vars(event))
+    elif mismatch == "menu":
+        opening.parent.inventory_menu = None
+    elif mismatch == "action":
+        opening.world_work = "list"
+    else:
+        event.inventory = None
+    with pytest.raises(pi.PiUnavailable, match="Missing local inventory selection"):
+        asyncio.run(PlanJevDispatch.deliver_inventory(opening, event, (), []))
+    lookup.assert_not_called()
