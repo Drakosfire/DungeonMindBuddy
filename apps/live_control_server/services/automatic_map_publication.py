@@ -37,7 +37,7 @@ from apps.live_control_server.services.automatic_markdown_publication import (
     _metadata,
 )
 from apps.live_control_server.services.graph_writer import compile_evidence_backed_group
-from graph_memory.vnext.domain_runtime import GM_LABEL
+from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 
 
 _LOG = logging.getLogger(__name__)
@@ -56,7 +56,7 @@ def _current_map(work):
         yield
 
 
-def _admit_label(repo, work, revision_id):
+def _admit_label(repo, work, head):
     space = work.target.native_world_id
     admission_id = "map-region:" + work.origin_id
     origin = NativeTextSourceOriginV1(
@@ -67,7 +67,7 @@ def _admit_label(repo, work, revision_id):
     request = NativeTextSourceAdmissionV1(
         space_id=space,
         admission_id=admission_id,
-        expected_parent_revision_id=revision_id,
+        expected_parent_revision_id=head.revision_id,
         created_at=datetime.now(UTC),
         body_text=work.label,
         expected_body_sha256=digest,
@@ -85,12 +85,12 @@ def _admit_label(repo, work, revision_id):
 
     receipt = records.receipt(repo, space, admission_id, check)
     if receipt is None:
-        domain, profile = native.descriptors(repo, space, revision_id)
-        receipt = records.publish_if_active(
+        domain, profile = resolve_dungeonbuddy_descriptors(
+            domain_ref=head.domain_contract_ref, profile_ref=head.semantic_profile_ref,
+        )
+        receipt = records.publish(
             repo, request, domain, profile, check, lambda: _current_map(work),
         )
-        if receipt is None:
-            raise ValueError("Map label publication requires record storage")
     if (receipt.origin != origin
             or len(receipt.bindings) != 1 or receipt.bindings[0].client_ref != "map-label"):
         raise ValueError("The map transcription receipt differs from its exact region.")
@@ -170,7 +170,7 @@ def _record_map(repo, work, prior, binding, reader):
         save_map_publication(work, "held", head.revision_id)
         return
     save_map_publication(work, "ready", head.revision_id)
-    receipt, request = _admit_label(repo, work, head.revision_id)
+    receipt, request = _admit_label(repo, work, head)
     reader = identity.select(repo, binding, None)
     head = reader.head
     if match_map_label(work.label, reader.map_candidates(work.label), selected_place_id=target.entity_id) != match:

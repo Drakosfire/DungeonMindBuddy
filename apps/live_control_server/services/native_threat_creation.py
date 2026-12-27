@@ -43,7 +43,7 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
 from apps.live_control_server.services.statblock_acceptance_reconciliation import get_acceptance_operation
 from apps.live_control_server.services.statblock_saved_revision import resolve_saved_source
 from apps.live_control_server.services.threat_draft_store import get_threat_draft, locked_threat_draft
-from graph_memory.vnext.domain_runtime import GM_LABEL
+from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
 
 PRODUCER = "dungeonbuddy:native-threat-draft-v1"
 ORIGIN = "dungeonbuddy.threat-draft"
@@ -235,11 +235,12 @@ def prepare(root, draft_id, request, principal, *, authorize_write=None):
         admitted = records.receipt(repo, source.space_id, admission_id, check)
         if admitted is None:
             check()
-            domain, profile = native.descriptors(repo, source.space_id, parent)
-            admitted = records.publish_if_active(
+            domain, profile = resolve_dungeonbuddy_descriptors(
+                domain_ref=head.domain_contract_ref, profile_ref=head.semantic_profile_ref,
+            )
+            admitted = records.publish(
                 repo, source, domain, profile, check, lambda: _world_guard(bound, check),
             )
-            require(admitted is not None, "The creature source storage changed")
         require(admitted.origin == origin and admitted.publication_receipt.space_id == bound["native_world_id"]
                 and admitted.publication_receipt.publication_id == admission_id and len(admitted.bindings) == 1
                 and admitted.bindings[0].client_ref == "whole-draft", "The retained source receipt changed")
