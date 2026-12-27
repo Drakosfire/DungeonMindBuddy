@@ -310,6 +310,8 @@ class PlanJevDispatch:
                     from .world_inventory import available as inventory_available
                     if inventory_available(adapter):
                         fields["inventory_menu"] = "v1"
+                    if fields.get("authoring_intent") == "request_v2":
+                        fields["draft_action_wording"] = "v1"
                     if {"edit_document", "revise_passage"}.issubset(fields["capabilities"]):
                         if not fields["dialogue"]:
                             fields["authoring_intent"] = "initial_destination_v1"
