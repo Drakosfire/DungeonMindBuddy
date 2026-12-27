@@ -10,8 +10,9 @@ import re
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
     open_native_text_source_access_context,
-    publish_native_text_source_evidence,
 )
+from dungeonmind.contracts.semantic_profile import SemanticProfileRef
+from dungeonmind.contracts.vnext import DomainContractRef
 from dungeonmind.contracts.vnext.common import DomainMetadataEntry, LabelsAllVisibility
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_BYTES,
@@ -267,29 +268,23 @@ class NativeRecapAuthority:
         if self.accept_record:
             return
         self.check_binding(record)
-        space = record.native_world_id
-        head = self.repository.get_head(space)
-        if head and records.metadata(self.repository, space, head.head_revision_id) is not None:
-            raise NativeRecapError("native_recap_record_receipt_required", status_code=406)
+        raise NativeRecapError("native_recap_record_receipt_required", status_code=406)
+
+    def _source_refs(self, space_id, revision_id):
+        selected = records.metadata(self.repository, space_id, revision_id)
+        if selected is None:
+            raise NativeRecapError("native_recap_revision_unavailable", status_code=503)
+        return (
+            DomainContractRef(**asdict(selected.domain_contract_ref)),
+            SemanticProfileRef(**asdict(selected.semantic_profile_ref)),
+        )
 
     def prepare(self, record, markdown):
         self.check_binding(record)
         head = self.repository.get_head(record.native_world_id)
         if head is None:
             raise NativeRecapError("native_recap_head_unavailable", status_code=503)
-        selected = records.metadata(self.repository, record.native_world_id, head.head_revision_id)
-        if selected is None:
-            snapshot = self.repository.get_revision(record.native_world_id, head.head_revision_id)
-            if snapshot is None:
-                raise NativeRecapError("native_recap_revision_unavailable", status_code=503)
-            domain_ref = snapshot.revision.domain_contract_ref
-            profile_ref = snapshot.revision.semantic_profile_ref
-        else:
-            from dungeonmind.contracts.semantic_profile import SemanticProfileRef
-            from dungeonmind.contracts.vnext import DomainContractRef
-
-            domain_ref = DomainContractRef(**asdict(selected.domain_contract_ref))
-            profile_ref = SemanticProfileRef(**asdict(selected.semantic_profile_ref))
+        domain_ref, profile_ref = self._source_refs(record.native_world_id, head.head_revision_id)
         resolve_dungeonbuddy_descriptors(domain_ref=domain_ref, profile_ref=profile_ref)
         body = markdown.encode()
         request = NativeTextSourceAdmissionV1(
@@ -330,26 +325,16 @@ class NativeRecapAuthority:
         )
 
     def dispatch(self, record, markdown):
+        self.require_compatible_writer(record)
         self.check_binding(record)
         command = record.command
         domain, profile = resolve_dungeonbuddy_descriptors(
             domain_ref=command.domain_ref, profile_ref=command.profile_ref
         )
-        request = command.resolve(markdown)
-        if self.accept_record:
-            saved = records.publish_if_active(
-                self.repository, request, domain, profile, lambda: self.check_binding(record),
-                lambda: world_publication_guard(record.managed_world_id, record.native_world_id),
-            )
-            if saved is not None:
-                return saved
-        else:
-            self.require_compatible_writer(record)
-        return publish_native_text_source_evidence(
-            repository=self.repository,
-            request=request,
-            domain_contract=domain,
-            semantic_profile=profile,
+        return records.publish(
+            self.repository, command.resolve(markdown), domain, profile,
+            lambda: self.check_binding(record),
+            lambda: world_publication_guard(record.managed_world_id, record.native_world_id),
         )
 
     def verify(self, record, markdown, receipt):

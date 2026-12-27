@@ -1,5 +1,6 @@
 """Bind saved document and recap requests to Core's native source writer."""
 
+from dungeonmind.domain.errors import PersistenceIntegrityError
 from dungeonmind.infrastructure.postgres import PostgresNativeSourceEvidenceRepository
 from dungeonmind.infrastructure.postgres.record_head import read_retained_record_metadata_if_active
 from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
@@ -64,7 +65,14 @@ def publish_if_active(repo, request, domain, profile, check, fence):
     """Return None only for snapshot storage. Never retry an uncertain record write here."""
     if metadata(repo, request.space_id, request.expected_parent_revision_id) is None:
         return None
+    return publish(repo, request, domain, profile, check, fence)
+
+
+def publish(repo, request, domain, profile, check, fence):
+    """Publish against the exact record parent verified by Core."""
     db = _database(repo)
+    if db is None:
+        raise PersistenceIntegrityError("Record source publication requires the native repository")
     command = _command(request, domain, profile, check)
     intent = command.prepare(db)
     with fence():

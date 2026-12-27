@@ -36,6 +36,7 @@ from apps.live_control_server.services.world_container_registry import (
 from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
     NativeRecapAuthority,
 )
+from apps.live_control_server.integrations.dungeonmind import record_document_source
 
 TOKEN = "synthetic-operator-credential-for-recap-boundary-tests"
 NOW = datetime(2026, 10, 30, tzinfo=UTC)
@@ -106,7 +107,16 @@ def record_core_dsn(monkeypatch):
 
 
 @pytest.fixture
-def lane(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
+def lane(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    return recap_lane(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, records=True)
+
+
+@pytest.fixture
+def historical_lane(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
+    return recap_lane(tmp_path, monkeypatch, application_state_dsn, native_core_dsn, records=False)
+
+
+def recap_lane(tmp_path, monkeypatch, application_state_dsn, core_dsn, *, records):
     # One existing fixture-owned disposable database, two explicitly namespaced owners.
     from psycopg.conninfo import conninfo_to_dict
 
@@ -124,15 +134,21 @@ def lane(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
     monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", TOKEN)
     monkeypatch.setattr(
-        config, "world_graph_authority_database_url", lambda: native_core_dsn
+        config, "world_graph_authority_database_url", lambda: core_dsn
     )
     world = create_world_container(
         name="Native recap fixture", owner_subject="recap-owner"
     )
     native = world.native_graph_binding.native_world_id
-    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+    database = PostgresDatabase(core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(database)
+    genesis = repo
+    if records:
+        from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
+
+        genesis = PostgresRecordGenesisRepository(database)
     initialize_empty_knowledge_space(
-        repository=repo,
+        repository=genesis,
         space_id=native,
         initialization_id="fixture-native-genesis",
         created_at=NOW,
@@ -170,6 +186,9 @@ def lane(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
         "include_graph_extraction": False,
         "native_recap_source": selection,
     }
+    headers = {"Authorization": "Bearer " + TOKEN}
+    if records:
+        headers["Accept"] = route._RECORD_ACCEPT
     return SimpleNamespace(
         root=tmp_path,
         world=world,
@@ -179,9 +198,34 @@ def lane(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
         context=context,
         client=client,
         body=body,
-        headers={"Authorization": "Bearer " + TOKEN},
+        headers=headers,
         dsn=application_state_dsn,
     )
+
+
+class HistoricalRecapAuthority(NativeRecapAuthority):
+    """Seed V1 receipts with the historical Core writer in isolated tests."""
+
+    def require_compatible_writer(self, record):
+        self.check_binding(record)
+
+    def _source_refs(self, space_id, revision_id):
+        stored = self.repository.get_revision(space_id, revision_id)
+        return stored.revision.domain_contract_ref, stored.revision.semantic_profile_ref
+
+    def dispatch(self, record, markdown):
+        from dungeonmind.application.vnext import publish_native_text_source_evidence
+        from graph_memory.vnext.domain_runtime import resolve_dungeonbuddy_descriptors
+
+        self.check_binding(record)
+        command = record.command
+        domain, profile = resolve_dungeonbuddy_descriptors(
+            domain_ref=command.domain_ref, profile_ref=command.profile_ref,
+        )
+        return publish_native_text_source_evidence(
+            repository=self.repository, request=command.resolve(markdown),
+            domain_contract=domain, semantic_profile=profile,
+        )
 
 
 def test_registered_campaign_survives_interrupted_recap_page_save(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
@@ -475,7 +519,7 @@ def test_changed_source_gets_new_origin_and_bad_APP_or_generic_update_refuses(la
 def test_definitive_prewrite_stale_requires_explicit_new_parent_and_keeps_attempt(
     lane, monkeypatch
 ):
-    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from contextlib import nullcontext
 
     original = NativeRecapAuthority.prepare
     count = []
@@ -487,11 +531,9 @@ def test_definitive_prewrite_stale_requires_explicit_new_parent_and_keeps_attemp
             request = frozen.resolve(body).model_copy(
                 update={"admission_id": "unrelated-source-head-advance"}
             )
-            publish_native_text_source_evidence(
-                repository=lane.repo,
-                request=request,
-                domain_contract=dungeonbuddy_world_domain_contract(),
-                semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
+            record_document_source.publish(
+                lane.repo, request, dungeonbuddy_world_domain_contract(),
+                dungeonbuddy_dnd5e_custom_predicate_profile(), lambda: None, nullcontext,
             )
         return frozen
 
@@ -700,7 +742,10 @@ def test_status_has_no_file_scan_or_mutation_and_survives_production_router_omis
             client.post(
                 "/api/live/recap-ingest",
                 json=value["status_request"]["body"],
-                headers={"Origin": "https://buddy.dungeonmind.net"},
+                headers={
+                    "Origin": "https://buddy.dungeonmind.net",
+                    "Accept": route._RECORD_ACCEPT,
+                },
             )
         )
         == value
@@ -714,7 +759,7 @@ def test_hosted_owner_admits_with_real_subject_and_authority_basis(lane, monkeyp
         client.post(
             "/api/live/recap-ingest",
             json=lane.body,
-            headers={"Origin": "https://buddy.dungeonmind.net"},
+            headers={"Origin": "https://buddy.dungeonmind.net", "Accept": route._RECORD_ACCEPT},
         )
     )
     assert value["admission_committed"]
@@ -820,6 +865,8 @@ def test_hosted_status_cannot_use_owned_world_to_read_foreign_run(lane, monkeypa
 def test_production_registration_is_shared_with_configuration_validation(
     lane, monkeypatch
 ):
+    from tempfile import TemporaryDirectory
+
     from apps.live_control_server import main
     from apps.live_control_server.services import hosted_auth
 
@@ -832,27 +879,27 @@ def test_production_registration_is_shared_with_configuration_validation(
             "DUNGEONMIND_SERVER_API_ORIGIN": "https://auth.example.test",
             "DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL": "postgresql://app_owner@localhost/app_fixture",
             "DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL": "postgresql://native_owner@localhost/native_fixture",
-            "DUNGEONMIND_LIVE_SESSION_DIR": str(lane.root),
-            "DUNGEONMIND_WORLD_GRAPH_ROOT": str(lane.root),
         }
     )
-    assert (
-        hosted_auth.validate_hosted_auth_configuration(
-            environment, world_scope_resolvers=main.HOSTED_WORLD_SCOPE_RESOLVERS
+    with TemporaryDirectory(prefix="buddy-hosted-recap-config-") as state_root:
+        environment.update(dict.fromkeys(hosted_auth.PERSISTENT_ROOT_ENVS, state_root))
+        assert (
+            hosted_auth.validate_hosted_auth_configuration(
+                environment, world_scope_resolvers=main.HOSTED_WORLD_SCOPE_RESOLVERS
+            )
+            == ()
         )
-        == ()
-    )
-    assert (
-        hosted_auth.HOSTED_WORLD_ROUTE_POLICY_ERROR
-        in hosted_auth.validate_hosted_auth_configuration(environment)
-    )
-    environment.pop("DUNGEONMIND_SERVER_API_ORIGIN")
-    assert (
-        "DUNGEONMIND_SERVER_API_ORIGIN"
-        in hosted_auth.validate_hosted_auth_configuration(
-            environment, world_scope_resolvers=main.HOSTED_WORLD_SCOPE_RESOLVERS
+        assert (
+            hosted_auth.HOSTED_WORLD_ROUTE_POLICY_ERROR
+            in hosted_auth.validate_hosted_auth_configuration(environment)
         )
-    )
+        environment.pop("DUNGEONMIND_SERVER_API_ORIGIN")
+        assert (
+            "DUNGEONMIND_SERVER_API_ORIGIN"
+            in hosted_auth.validate_hosted_auth_configuration(
+                environment, world_scope_resolvers=main.HOSTED_WORLD_SCOPE_RESOLVERS
+            )
+        )
 
 
 def test_live_Core_commit_retains_mutex_until_kill_then_settles_without_redispatch(
@@ -934,7 +981,7 @@ def test_hosted_admission_serializes_across_app_database_sessions(lane, monkeypa
     response = client.post(
         "/api/live/recap-ingest",
         json=lane.body,
-        headers={"Origin": "https://buddy.dungeonmind.net"},
+        headers={"Origin": "https://buddy.dungeonmind.net", "Accept": route._RECORD_ACCEPT},
     )
     assert response.status_code == 200, response.text
 
@@ -1213,7 +1260,7 @@ def test_existing_core_receipt_without_saved_command_refuses_without_duplicate(l
                     app_source_revision_id=source.source_revision_id,
                     app_body_sha256=source.content_sha256, created_by="recap-owner",
                     created_authority_basis="local_gm", created_at=source.created_at)
-    authority = NativeRecapAuthority(lane.root)
+    authority = NativeRecapAuthority(lane.root, accept_record=True)
     cmd = authority.prepare(record, source.markdown)
     frozen = record.model_copy(update={"commands": [cmd]})
     receipt = authority.dispatch(frozen, source.markdown)
@@ -1227,7 +1274,7 @@ def test_existing_core_receipt_without_saved_command_refuses_without_duplicate(l
     assert repeat["native_receipt"] == receipt.model_dump(mode="json")
     assert repeat["opening"]["state"] == "unavailable"
     assert repeat["command_sha256"] is None
-    assert repeat["admission_id"] == receipt.admission_id
+    assert repeat["admission_id"] == receipt.publication_receipt.publication_id
     assert native(inspection(lane, repeat)) == repeat
     assert native(post(lane, native_recap_resume=resume(repeat))) == repeat
     assert lane.repo.get_head(lane.context.native_world_id) == before

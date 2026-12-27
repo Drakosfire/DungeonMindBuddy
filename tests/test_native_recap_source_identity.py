@@ -25,7 +25,6 @@ from application_state.ingest import service as ingest
 from application_state.source import service as sources
 from apps.live_control_server import config
 from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
-    NativeRecapAuthority,
     _recap_adjacent_spans,
     _recap_passage_spans,
     _recap_source_spans,
@@ -38,6 +37,7 @@ from apps.live_control_server.services import native_recap_source_admission as s
 from apps.live_control_server.services.world_container_registry import (
     create_world_container,
 )
+from tests.test_native_recap_source_admission import HistoricalRecapAuthority
 from graph_memory.evidence.source_artifact import (
     GraphMemorySourceArtifact,
     build_world_scoped_recap_source_artifact_id,
@@ -123,7 +123,10 @@ def lane(request, tmp_path, monkeypatch, application_state_dsn, application_stat
     initialize_empty_knowledge_space(repository=repo, space_id=space, initialization_id="fixture",
         created_at=datetime(2026, 10, 31, tzinfo=UTC), domain_contract=dungeonbuddy_world_domain_contract(),
         semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile())
-    monkeypatch.setattr(service, "NativeRecapAuthority", lambda root: NativeRecapAuthority(root, repository=repo))
+    monkeypatch.setattr(
+        service, "NativeRecapAuthority",
+        lambda root, **options: HistoricalRecapAuthority(root, repository=repo, **options),
+    )
     monkeypatch.setattr(route, "repo_root", lambda: tmp_path)
     import httpx
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda *_: pytest.fail("Provider HTTP forbidden"))
@@ -361,6 +364,10 @@ def test_oversized_section_groups_short_paragraphs_without_crossing_headings():
     second_section = '# Second\nA short closing section.\n'
     raw = (frontmatter + first_heading + ''.join(paragraphs) + second_section).encode()
     coverage, *spans = _recap_source_spans(raw.decode(), raw, sha256(raw).hexdigest())
+    spans = [
+        span for span in spans
+        if span.domain_metadata[0].payload["context_type"] == "recap_passage"
+    ]
     slices = [raw[span.start_byte:span.end_byte] for span in spans]
     assert coverage.domain_metadata[0].payload['complete'] is True
     assert b''.join(slices) == raw[len(frontmatter.encode()):]
