@@ -1016,6 +1016,7 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
     from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from dungeonmind.infrastructure.postgres import record_world_copy
     from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
     from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
@@ -1122,7 +1123,14 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
     _forbid_guest_genesis_payload(repo, kwargs["allocation_id"], monkeypatch)
     reopened = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
     try:
-        after = reopened.graph()
+        def forbid_copy_work(*args, **kwargs):
+            pytest.fail("reopening a saved guest replayed copy work or wrote its binding")
+
+        with monkeypatch.context() as warm:
+            warm.setattr(record_world_copy, "_verify_transition", forbid_copy_work)
+            warm.setattr(reopened._store, "set_metadata", forbid_copy_work)
+            warm.setattr(reopened._store, "checkpoint", forbid_copy_work)
+            after = reopened.graph()
         assert after["world_id"] == before["world_id"]
         assert after["revision_id"] == receipt.publication_receipt.published_revision_id
         assert after["nodes"] == before["nodes"]
@@ -1158,12 +1166,18 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
             ))
             with pytest.raises(DemoError, match="exact readback"):
                 reopened.graph()
+        with reopened._store.atomic():
+            reopened._store.set_metadata("genesis_revision_id", after["revision_id"])
     finally:
         reopened.close()
 
     editor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
     try:
         request = {**request, "expected_revision_id": after["revision_id"]}
+        # A stale local completion pin uses full recovery and repairs the
+        # binding to its original completion rather than copying a new World.
+        assert editor.graph() == after
+        assert editor._store.get_metadata("genesis_revision_id") == before["revision_id"]
 
         def forbid_graph_read(*args):
             pytest.fail("Create rebuilt the already verified record Graph")
