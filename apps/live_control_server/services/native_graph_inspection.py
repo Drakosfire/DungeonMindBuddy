@@ -13,8 +13,14 @@ from dungeonmind.application.vnext import (
     open_admitted_native_text,
     open_native_text_source_access_context,
 )
-from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
+from dungeonmind.application.vnext.errors import (
+    KnowledgeReadContextIntegrityError,
+    NativeTextSourceAccessIntegrityError,
+)
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_BYTES
+from dungeonmind.domain.errors import PersistenceIntegrityError
+from dungeonmind.infrastructure.postgres.record_source_catalog import read_admitted_record_excerpts
 from application_state.unit_of_work import unit_of_work
 from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import _repository
 from fastapi.encoders import jsonable_encoder
@@ -476,16 +482,39 @@ def _source_response(bound, pin, selection, result, access, include_source_span,
             region=region.model_dump(mode="json"),
             png_base64=b64encode(image).decode("ascii"),
         )
-    opened = open_admitted_native_text(access, selection.evidence_ref_id)
-    if opened.status != "available":
-        raise InspectionUnavailable("native_inspection_source_unavailable")
-    # Core verifies the whole source; the caller receives only its selected span.
-    span = opened.model_dump(mode="json", exclude={"body_text"})
+    try:
+        excerpts = read_admitted_record_excerpts(
+            access, (selection.evidence_ref_id,), max_bytes=MAX_NATIVE_TEXT_BYTES,
+        )
+    except PersistenceIntegrityError as exc:
+        raise NativeTextSourceAccessIntegrityError("record source verification failed") from exc
+    if excerpts is None:
+        opened = open_admitted_native_text(access, selection.evidence_ref_id)
+        if opened.status != "available":
+            raise InspectionUnavailable("native_inspection_source_unavailable")
+        span = opened.model_dump(mode="json", exclude={"body_text"})
+        span["text"] = opened.body_text.encode("utf-8")[
+            opened.span_start_byte : opened.span_end_byte
+        ].decode("utf-8")
+    else:
+        excerpt = excerpts.get(selection.evidence_ref_id)
+        if excerpt is None:
+            raise InspectionUnavailable("native_inspection_source_unavailable")
+        span = {
+            "schema_version": "dm_native_source_access_v1",
+            "status": "available",
+            "evidence_ref_id": excerpt.proof.evidence_ref_id,
+            "source_artifact_id": excerpt.source_artifact_id,
+            "source_revision_id": excerpt.proof.source_revision_id,
+            "body_sha256": excerpt.body_sha256,
+            "span_start_byte": excerpt.proof.start_byte,
+            "span_end_byte": excerpt.proof.end_byte,
+            "span_sha256": excerpt.proof.slice_sha256,
+            "source_authority_epoch": excerpt.source_authority_epoch,
+            "text": excerpt.text,
+        }
     if include_source_span:
         span["source_span_ref_id"] = evidence.source_span_ref_id
-    span["text"] = opened.body_text.encode("utf-8")[
-        opened.span_start_byte : opened.span_end_byte
-    ].decode("utf-8")
     return _response(bound, pin, schema="dmb_native_graph_source_v1", source=span)
 
 
