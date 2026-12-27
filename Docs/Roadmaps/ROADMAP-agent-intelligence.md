@@ -2,7 +2,7 @@
 
 **Delivery goal · Make Domain → Action authoritative across Buddy.** Jev determines the kind of help and the requested action. Each later step must demonstrate how it fulfills that action. A GM should be able to develop an idea in conversation, ask Buddy to make or edit a document from any page, then correct or undo it without repeating the discussion.
 
-**Current work · [Finish Domain → Action, starting with Remember](#remember-and-the-prepared-roster).** The two decisions and segmented menus are live. Downstream migration remains open. Preserve the [contract](../Design/DESIGN-domain-action-contract.md) and reconcile the [17 audit findings](../Reports/REPORT-domain-action-audit.md#original-findings-and-verification-requirements) against current behavior.
+**Current work · [Finish Domain → Action, starting with Remember](#remember-and-the-prepared-roster).** The two decisions and segmented menus are live. Downstream migration remains open. Preserve the [contract](../Design/DESIGN-domain-action-contract.md) and reconcile the [17 audit findings](../Reports/REPORT-domain-action-audit.md#current-migration-check) against current behavior.
 
 **Shipped · [Shared document targeting](#shared-document-targeting).** See the [delivery record](../Reports/REPORT-shared-document-targeting.md) for production checks, Elderwyld comparisons and scope limits.
 
@@ -50,7 +50,7 @@ Timing and cost cover each full 79-turn build. These historical whole-build resu
 
 **Hold [#9575](https://github.com/Drakosfire/DungeonMindBuddy/pull/9575).** All 20 roster questions chose Remember → read_source. On eight misses the older build excluded the offered roster twice and supplied the plan without the roster. Only Build and Statblock selected it there. The candidate selected the roster on the first ballot every time, supplied it to the writer and cited it in the answer. Main already includes [#8512](https://github.com/Drakosfire/DungeonMindBuddy/pull/8512) with different source descriptions. Passage selection occurs later. The comparison cannot isolate either change.
 
-Test the existing session descriptions separately on the serving branch. Preserve fresh recall and attribution, check played corrections and measure the cost of additional reads. [Experiment 512](https://github.com/Drakosfire/DungeonOverMind/pull/512) lost a planned-source selection on Adventure Prep and remains held.
+The [isolated comparison](#isolated-session-description-comparison) tested the existing session descriptions on the serving branch. Preserve fresh recall and attribution, check played corrections and measure the cost of additional reads. [Experiment 512](https://github.com/Drakosfire/DungeonOverMind/pull/512) lost a planned-source selection on Adventure Prep and remains held.
 
 | Measure | Production build 6644bd2 | Candidate bebdf72 |
 |---|---:|---:|
@@ -81,6 +81,37 @@ The 40 paired positions ran first. Candidate supplemental groups preceded contro
 
 **Display checks.** Immediate and reloaded prose matched saved text under the existing citation-marker check on 72 control and 68 candidate positions. Seven per arm need further reconciliation. In 47 and 49 respectively the reload snapshot still showed Loading sources. Roster prose matched for all 10 observed control and 9 observed candidate reloads. Citation loading completion is unverified there. Scores above are answer judgments, separate from delivery.
 
+
+### Isolated session description comparison
+
+**Hold [#9585](https://github.com/Drakosfire/DungeonMindBuddy/pull/9585).** The descriptions fixed all six roster misses. Actual-play delivery fell by one. Protect that distinction and check the shared [native response fix](https://github.com/Drakosfire/DungeonMindBuddy/pull/9591) independently before another release assessment. Fresh recall still trails the prior 12/12 and reuse still lacks explicit uncertainty. Keep Flash and the broader passage change separate.
+
+The [first receipt](https://github.com/Drakosfire/DungeonOverMind/pull/517) stopped at initial navigation with 30 saved answers. The [continuation](https://github.com/Drakosfire/DungeonOverMind/pull/518) excluded those positions. No repeat. This diagnostic spans both receipts and gives no qualification credit. Two independent readers graded opposite orders. Disagreements and missing answers earn no credit.
+
+| Elderwyld measure | Serving 1aa567301ce | Port bc7da4fd7ee |
+|---|---:|---:|
+| Agreement | 54/79 | 62/79 |
+| Creative and action | 17/20 | 19/20 |
+| Planned, prepared, played, reuse (each /10) | 10, 4, 10, 1 | 10, 10, 9, 0 |
+| Fresh recall and controls | 6/12 | 7/12 |
+| Attribution | 3/4 | 4/4 |
+| Implicit creativity | 3/3 | 3/3 |
+| Sent / saved / checked against SQL | 79 / 79 / 79 | 78 / 77 / 75 |
+| All calls, input and output tokens | 373, 1,323,655, 261,663 | 360, 1,266,297, 250,622 |
+| Estimated USD including failure | 0.11172 | 0.11509 |
+| Same 77 saved positions, first prose median / p95 | 2.860 / 5.051 s | 2.808 / 4.678 s |
+| Same 77, saved response frame median / p95 | 3.677 / 5.622 s | 3.529 / 5.356 s |
+| Same 77, browser completion median / p95 | 3.837 / 5.872 s | 3.839 / 5.373 s |
+| Same 77, calls / tokens / estimated USD | 361 / 1,525,867 / 0.10667 | 356 / 1,500,282 / 0.11371 |
+| Roster first prose median / p95 | 2.625 / 3.200 s | 2.531 / 3.012 s |
+| Roster saved response frame median / p95 | 3.278 / 3.798 s | 2.817 / 3.394 s |
+| Roster calls / estimated USD | 50 / 0.01803 | 50 / 0.01743 |
+
+All 20 R02 traces chose Remember → read_source. Home, Build, Adventure Run, Graph, Players and Combat Tracker first diverged on roster inclusion. Serving excluded it twice on each. Adventure Prep, Ingest, Statblock and the transfer to Build succeeded on both. The port included preparation on the first ballot everywhere (0.97–0.99). Actual writer passages, citations and grades agreed on all twenty. Never infer participation from this read.
+
+Adventure Prep R03 failed during evidence review. The provider sent explicit commentary and a single function call. GenerationEngine rejected the pair. The subsequent R04 was unsent. The first two answers in that group have exports but no final SQL or reload proof. Other immediate versus reload differences occurred during citation loading. Both arms produced draft and proposal attachments in B02 and B10. No actual roster change was requested.
+
+The saved frame bounds persistence without measuring the commit clock. Prices use gateway costs and Luna rate estimates with trace usage where stream tails were incomplete. Private traces cover 156 answers with 729 matching request bodies and 669 byte-matched responses. Preserve the interrupted exchange separately.
 
 ## Delivery order
 
