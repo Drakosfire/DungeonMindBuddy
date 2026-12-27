@@ -1656,9 +1656,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 response_move = scripted_move if first_read else ("finish" if reconsider and not third_read else review_move)
                 detail = "Where is the bell?" if reconsider else "Which canal?"
                 result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else detail))
+                # An explicit progress message may accompany the single native call.
+                progress = []
+                if recap and response_move == "read_source":
+                    progress.append(dict(type="message", id="msg_progress", role="assistant",
+                        phase="commentary", status="completed",
+                        content=[dict(type="output_text", text="Checking the record.", annotations=[])]))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
                     status="completed",model="gpt-6-luna",service_tier="fast",
-                    output=[dict(type="function_call", id="fc_review", name="read_source",
+                    output=[*progress, dict(type="function_call", id="fc_review", name="read_source",
                         call_id="call_second" if reconsider else "call_first", status="completed",
                         arguments=json.dumps(dict(detail=detail))) if response_move == "read_source" else
                         dict(type="message",id="msg_review",role="assistant",status="completed",

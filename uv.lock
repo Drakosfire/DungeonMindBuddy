@@ -449,7 +449,7 @@ requires-dist = [
     { name = "certifi" },
     { name = "dungeonmind", extras = ["postgres"], git = "https://github.com/Drakosfire/DungeonMind.git?rev=e3822f0c9f6f2ffabcfad93624bd7041b04fc473" },
     { name = "fastapi", specifier = ">=0.115.0" },
-    { name = "generationengine", extras = ["openai", "openrouter", "typesafe", "fal", "vercel"], git = "https://github.com/Drakosfire/GenerationEngine.git?rev=d7e1b9d7ca8bed8fde7ca4f9df6a0a3a574fb129" },
+    { name = "generationengine", extras = ["openai", "openrouter", "typesafe", "fal", "vercel"], git = "https://github.com/Drakosfire/GenerationEngine.git?rev=ab53c49972cd1dcc5250db8099444b5cc951e99d" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "jsonschema", specifier = ">=4.25.1" },
     { name = "markdown-it-py", specifier = "==4.0.0" },
@@ -544,7 +544,7 @@ wheels = [
 [[package]]
 name = "generationengine"
 version = "0.1.0"
-source = { git = "https://github.com/Drakosfire/GenerationEngine.git?rev=d7e1b9d7ca8bed8fde7ca4f9df6a0a3a574fb129#d7e1b9d7ca8bed8fde7ca4f9df6a0a3a574fb129" }
+source = { git = "https://github.com/Drakosfire/GenerationEngine.git?rev=ab53c49972cd1dcc5250db8099444b5cc951e99d#ab53c49972cd1dcc5250db8099444b5cc951e99d" }
 dependencies = [
     { name = "httpx" },
     { name = "jsonschema" },
