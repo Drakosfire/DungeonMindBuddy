@@ -40,6 +40,25 @@ When enabling record-backed guest creation, install the reviewed worker script a
 pin its matching image before activating the web writer. The worker can verify
 existing and record-backed completion receipts. Rehearse both on isolated copies.
 
+Before changing writers, inventory interrupted allocations that were converted
+while the old writer was active:
+
+```sql
+SELECT count(*) AS converted_guest_copies_awaiting_completion
+FROM dungeonmind.knowledge_space_provisioning_receipts a
+JOIN dungeonmind.knowledge_graph_storage g USING (space_id)
+WHERE g.record_backed
+  AND a.allocation_id LIKE 'native-world-copy:%'
+  AND NOT EXISTS (
+    SELECT 1 FROM dungeonmind.knowledge_publication_receipts p
+    WHERE p.space_id = a.space_id AND p.publication_id = 'native-copy-complete'
+  );
+```
+
+Reconcile any such allocations before rollout. The existing writer can resume an
+unfinished guest allocation while it still has snapshot storage. Let these copies
+finish before converting them and enforcing record-only registration.
+
 Run `./run.sh` to preview. For the first batch, verify the eligible count and
 cohort digest against an independent inventory. Test an active guest, an expired
 copy with and without a catalog entry, and receipt recovery on an isolated restore.

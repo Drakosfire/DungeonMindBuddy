@@ -1264,3 +1264,57 @@ def test_conversion_after_an_interrupted_legacy_guest_source(tmp_path, native_co
         assert repo.get_head(original["world_id"]).head_revision_id == head
     finally:
         guest.close()
+
+
+def test_guest_reopens_an_interrupted_snapshot_copy_before_conversion(tmp_path, native_core_dsn, monkeypatch):
+    import pytest
+    from dungeonmind.application.vnext import world_copy
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    from tests.test_record_statement_write import convert_lane
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    template = NativeGraphDemoService(repo, tmp_path / "template")
+    try:
+        source = template.graph()
+    finally:
+        template.close()
+    options = dict(
+        allocation_id="guest:interrupted-snapshot",
+        source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+    )
+    admit = world_copy.publish_native_text_source_evidence
+
+    def interrupt_after_admission(*args, **kwargs):
+        admit(*args, **kwargs)
+        raise RuntimeError("interrupted snapshot copy")
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(world_copy, "publish_native_text_source_evidence", interrupt_after_admission)
+        with pytest.raises(RuntimeError, match="interrupted snapshot copy"):
+            world_copy.copy_native_world(
+                repository=repo, operation_id=options["allocation_id"], source_space_id=source["world_id"],
+                source_revision_id=source["revision_id"], created_at=options["source_snapshot"][2],
+                domain_contract=template._domain, semantic_profile=template._profile, audience_labels=[GM_LABEL],
+            )
+    allocation = repo.get_space_provisioning_receipt("native-world-copy:" + options["allocation_id"])
+    assert allocation is not None
+    assert repo.get_publication_receipt(allocation.space_id, "native-copy-binding") is not None
+    assert repo.get_publication_receipt(allocation.space_id, "native-copy-complete") is None
+
+    visitor = NativeGraphDemoService(repo, tmp_path / "visitor", **options)
+    try:
+        resumed = visitor.graph()
+        assert resumed["world_id"] == allocation.space_id
+        assert {node["id"] for node in resumed["nodes"]} == {node["id"] for node in source["nodes"]}
+    finally:
+        visitor.close()
+    convert_lane(db, allocation.space_id, resumed["revision_id"])
+
+    reopened = NativeGraphDemoService(repo, tmp_path / "visitor", **options)
+    try:
+        assert reopened.graph() == resumed
+    finally:
+        reopened.close()
+    assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
