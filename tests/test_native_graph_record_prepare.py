@@ -456,11 +456,10 @@ def _reviewed_creation(flow, monkeypatch, *, connected=False):
             assert gate.intent.new_object_end == flow.request.new_object_end
             assert gate.authorize(None, frozenset({"entity:A"}), gate.request)
             assert not gate.authorize(None, frozenset({"ent:1"}), gate.request)
-        exact = commit.compile_prepared_change_to_dungeonmind(
-            prepared
-        ).prospective_contribution
-        assert writer.authorize(None, exact)
-        assert not writer.authorize(None, exact.model_copy(update={"items": []}))
+        assert writer.expected_review == prepared
+        command = writer._command(prepared)
+        assert command.authorize(None, command.contribution.model_copy(deep=True))
+        assert not command.authorize(None, command.contribution.model_copy(update={"items": []}))
         flow.seen.append("commit")
         flow.published = commit.WorldChangeCommitter.verified_change_from_witness(
             prepared, witness
@@ -1019,19 +1018,12 @@ def withdraw(reviewed, monkeypatch):
 
         def history(writer, candidate, *, source_receipt):
             assert candidate == reviewed.review and source_receipt == receipt
-            assert writer.authorize(
-                None,
-                service_commit.compile_prepared_change_to_dungeonmind(
-                    candidate
-                ).prospective_contribution,
-            )
+            assert writer.expected_review == candidate
+            command = writer._command(candidate)
+            assert command.authorize(None, command.contribution.model_copy(deep=True))
             reviewed.seen.append("history")
             if reviewed.published is not None:
                 return SimpleNamespace(committed=reviewed.published, withdrawal_epoch=5)
-
-        from apps.live_control_server.services import (
-            native_graph_record_commit as service_commit,
-        )
 
         monkeypatch.setattr(RecordSourceCommand, "read", lambda *a: None)
         monkeypatch.setattr(reviewed.authority, "read_withdrawn_change", history)

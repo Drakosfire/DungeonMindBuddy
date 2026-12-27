@@ -32,9 +32,6 @@ from worldkeeper.integrations.dungeonmind.record_commit import (
 from worldkeeper.integrations.dungeonmind.record_prepare import (
     DungeonMindRecordPreparationAuthority,
 )
-from worldkeeper.integrations.dungeonmind.vnext_prepare import (
-    compile_prepared_change_to_dungeonmind,
-)
 
 from apps.live_control_server.integrations.worldkeeper.record_graph_review import (
     decode_record_review,
@@ -263,10 +260,9 @@ def _open_review(service, db, record):
     )
     if prepared.expected_parent_revision_id != record["parent_revision_id"]:
         raise DemoError("journal_integrity_failure", "The saved guest review has a different parent.", 503)
-    plan = compile_prepared_change_to_dungeonmind(prepared)
-    prospective = plan.prospective_contribution.model_dump_json()
     authority = DungeonMindRecordCommitAuthority(
-        db, source, lambda _, contribution: contribution.model_dump_json() == prospective,
+        db, source, lambda _, contribution: contribution.space_id == service._space_id,
+        expected_review=prepared,
     )
     return prepared, authority, source_intent
 
