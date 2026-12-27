@@ -15,7 +15,7 @@ import unicodedata
 import uuid
 from collections import OrderedDict
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -70,7 +70,9 @@ from dungeonmind.infrastructure.postgres.record_head import (
 )
 from dungeonmind.infrastructure.postgres.record_initialization import PostgresRecordGenesisRepository
 from dungeonmind.infrastructure.postgres.record_source_catalog import (
-    open_record_evidence_scope_if_active,
+    RecordEvidenceExcerpt,
+    RecordEvidenceExcerptLimitError,
+    read_record_evidence_excerpts_if_active,
 )
 from dungeonmind.infrastructure.postgres.record_world_copy import (
     copy_record_native_world,
@@ -351,48 +353,57 @@ class NativeGraphDemoService:
                 raise DemoError("source_limit_reached", "This node has too many source associations to open at once.", 413)
             space_id = self._space_id
             assert space_id is not None
-            context = None
+            max_excerpt_bytes = 2 * 1024 * 1024
+            cached = None
             if isinstance(self._repository, PostgresNativeSourceEvidenceRepository):
-                context = source_scope.enter_context(open_record_evidence_scope_if_active(
-                    self._repository, space_id=space_id, revision_id=revision_id,
-                    authorize=lambda _, space, pin: (space, pin) == (space_id, revision_id),
-                    domain_contract=self._domain, audience_labels=[GM_LABEL],
-                    evidence_ref_ids=selected_refs,
-                ))
-            if context is None:
+                try:
+                    cached = read_record_evidence_excerpts_if_active(
+                        self._repository, space_id=space_id, revision_id=revision_id,
+                        authorize=lambda _, space, pin: (space, pin) == (space_id, revision_id),
+                        domain_contract=self._domain, audience_labels=[GM_LABEL],
+                        evidence_ref_ids=selected_refs, max_bytes=max_excerpt_bytes,
+                    )
+                except RecordEvidenceExcerptLimitError as exc:
+                    raise DemoError(
+                        "source_limit_reached", "This node's source excerpts are too large to open at once.", 413,
+                    ) from exc
+            scoped = None
+            if cached is None:
                 context = open_native_text_source_access_context(
                     repository=self._repository, space_id=space_id,
                     revision_id=revision_id, domain_contract=self._domain,
                     audience_labels=[GM_LABEL],
                 )
-            excerpts = []
-            cached = {}
-            total_bytes = 0
-            with context.source_view.read_scope() as view:
-                from dataclasses import replace
+                view = source_scope.enter_context(context.source_view.read_scope())
                 scoped = replace(context, source_view=view)
-                for assertion in linked:
-                    value = assertion["value"]
-                    target = names.get(value.get("entity_id")) if value.get("kind") == "entity_ref" else value.get("value", value.get("term", ""))
-                    claim = f"{names.get(assertion['subject_entity_id'], 'Object')} · {assertion['predicate']} · {target}"
-                    metadata = assertion["metadata"]
-                    qualification = f"{metadata.get('epistemic_basis', 'unknown')} · {metadata.get('claim_mode', 'unknown')} · {metadata.get('lifecycle', metadata.get('standing', 'unknown'))} · {json.dumps(metadata.get('temporal_scope', {}), ensure_ascii=False, sort_keys=True)}"
-                    for ref in metadata.get("evidence_ref_ids", []):
-                        if ref not in cached:
-                            opened = open_admitted_native_text(scoped, ref)
-                            evidence = scoped.parsed.get_evidence(ref)
-                            if (opened.status != "available" or opened.body_text is None
-                                    or opened.span_start_byte is None or opened.span_end_byte is None
-                                    or evidence is None):
-                                raise PersistenceIntegrityError("node source evidence unavailable")
-                            raw = opened.body_text.encode("utf-8")[opened.span_start_byte:opened.span_end_byte]
-                            cached[ref] = (raw.decode("utf-8"), len(raw), evidence.evidence_role)
-                        span, size, role = cached[ref]
-                        total_bytes += size + len(claim.encode("utf-8")) + len(qualification.encode("utf-8"))
-                        if total_bytes > 2 * 1024 * 1024:
-                            raise DemoError("source_limit_reached", "This node's source excerpts are too large to open at once.", 413)
-                        excerpts.append({"text": span, "role": role,
-                                         "claim": claim, "qualification": qualification})
+                cached = {}
+            excerpts = []
+            total_bytes = 0
+            for assertion in linked:
+                value = assertion["value"]
+                target = names.get(value.get("entity_id")) if value.get("kind") == "entity_ref" else value.get("value", value.get("term", ""))
+                claim = f"{names.get(assertion['subject_entity_id'], 'Object')} · {assertion['predicate']} · {target}"
+                metadata = assertion["metadata"]
+                qualification = f"{metadata.get('epistemic_basis', 'unknown')} · {metadata.get('claim_mode', 'unknown')} · {metadata.get('lifecycle', metadata.get('standing', 'unknown'))} · {json.dumps(metadata.get('temporal_scope', {}), ensure_ascii=False, sort_keys=True)}"
+                label_bytes = len(claim.encode("utf-8")) + len(qualification.encode("utf-8"))
+                for ref in metadata.get("evidence_ref_ids", []):
+                    if ref not in cached:
+                        if scoped is None:
+                            raise PersistenceIntegrityError("node source evidence unavailable")
+                        opened = open_admitted_native_text(scoped, ref)
+                        evidence = scoped.parsed.get_evidence(ref)
+                        if (opened.status != "available" or opened.body_text is None
+                                or opened.span_start_byte is None or opened.span_end_byte is None
+                                or evidence is None):
+                            raise PersistenceIntegrityError("node source evidence unavailable")
+                        raw = opened.body_text.encode("utf-8")[opened.span_start_byte:opened.span_end_byte]
+                        cached[ref] = RecordEvidenceExcerpt(raw.decode("utf-8"), len(raw), evidence.evidence_role)
+                    excerpt = cached[ref]
+                    total_bytes += excerpt.byte_count + label_bytes
+                    if total_bytes > max_excerpt_bytes:
+                        raise DemoError("source_limit_reached", "This node's source excerpts are too large to open at once.", 413)
+                    excerpts.append({"text": excerpt.text, "role": excerpt.role,
+                                     "claim": claim, "qualification": qualification})
             return {"sources": excerpts}
 
     def _read_current_copy_node(self, node_id: str) -> tuple[str, CopiedRecordNode] | None:
