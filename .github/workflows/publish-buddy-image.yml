@@ -25,7 +25,7 @@ on:
         required: true
         type: string
       serving_pr:
-        description: Optional merged serving PR number for an APP0207 overlay
+        description: Optional merged serving PR numbers, comma-separated in release order
         required: false
         type: string
       serving_parent:

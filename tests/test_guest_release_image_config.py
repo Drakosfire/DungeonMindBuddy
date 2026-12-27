@@ -248,6 +248,60 @@ def test_serving_parent_requires_ancestor_with_identical_tree(tmp_path):
         os.chdir(original)
 
 
+def test_ordered_serving_prs_cannot_skip_a_changed_tree(tmp_path, monkeypatch):
+    import importlib.util
+    import json
+
+    spec = importlib.util.spec_from_file_location(
+        "verify_buddy_serving_sequence", SCRIPT.parent / "verify_buddy_serving_release.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.chdir(tmp_path)
+    git_output = subprocess.check_output
+
+    def git(*args):
+        return git_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args],
+            text=True, stderr=subprocess.PIPE,
+        ).strip()
+
+    git("init", "-q")
+    source = tmp_path / "source.txt"
+    commits = []
+    for stage in ("live", "first release", "second release"):
+        source.write_text(stage + "\n")
+        git("add", "source.txt")
+        git("commit", "-q", "-m", stage)
+        commits.append(git("rev-parse", "HEAD"))
+
+    parent, intermediate, revision = commits
+    branch = "codex/serving-release"
+    records = {
+        "4607": {"merged": True, "merge_commit_sha": intermediate, "base": {"ref": branch}},
+        "4608": {"merged": True, "merge_commit_sha": revision, "base": {"ref": branch}},
+    }
+
+    def output(command, **kwargs):
+        if command[:2] == ["gh", "api"]:
+            return json.dumps(records[command[-1].rsplit("/", 1)[-1]])
+        return git_output(command, **kwargs)
+
+    monkeypatch.setattr(module.subprocess, "check_output", output)
+    monkeypatch.setattr(module, "fetch_serving_ref", lambda _: "HEAD")
+    options = dict(
+        parent=parent, revision=revision, branch=branch, repository="Drakosfire/DungeonMindBuddy",
+    )
+    module.verify(pr="4607,4608", **options)
+    for prs, error in (("4608", "differs"), ("4608,4607", "last serving PR"),
+                       ("4607,4607,4608", "distinct")):
+        with pytest.raises(ValueError, match=error):
+            module.verify(pr=prs, **options)
+    records["4607"]["base"]["ref"] = "codex/another-branch"
+    with pytest.raises(ValueError, match="configured serving branch"):
+        module.verify(pr="4607,4608", **options)
+
+
 def test_main_successor_preserves_serving_overlay_outside_docs(tmp_path, monkeypatch):
     import importlib.util
 
