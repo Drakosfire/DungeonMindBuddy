@@ -829,6 +829,20 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
                         "edges": [{"id":"witness-at-tower","source_id":"witness","target_id":"tower","predicate":"located_in"}]}}}
 
         monkeypatch.setattr(commands.explorer, "operation", lookup)
+        if interrupted == "legacy":
+            classic = dict(original)
+            if surface != "index":
+                classic["graph_request"] = {"mode": "campaign", "campaign_id": "test-campaign",
+                                            "revision_pin": None, "focus": payload["graph_request"]["focus"]}
+            pending = dict(classic, continuation=payload["continuation"])
+            mismatch = chat.client.post(TURN_URL, json=dict(pending, message="Create someone else."))
+            assert mismatch.status_code == 409, mismatch.text[:300]
+            with monkeypatch.context() as denied:
+                denied.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+                    role="player", subject="fixture", auth_method="hosted_owner"))
+                forbidden = chat.client.post(TURN_URL, json=pending)
+                assert forbidden.status_code == 403, forbidden.text[:300]
+            assert not lookups and not wire.calls and writes == [failed["turn_id"]]
         for _ in range(2):
             unavailable = chat.client.post(TURN_URL, json=payload)
             assert unavailable.status_code == 503, unavailable.text[:300]
@@ -853,10 +867,6 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         assert lookups == [commands._identity(chat.world, saved["turn_id"])] * 3
     assert saved["turn_id"] == reply["graph_write_root_turn_id"]
     if interrupted == "legacy":
-        classic = dict(original)
-        if surface != "index":
-            classic["graph_request"] = {"mode": "campaign", "campaign_id": "test-campaign",
-                                        "revision_pin": None, "focus": payload["graph_request"]["focus"]}
         replay = chat.client.post(TURN_URL, json=classic)
         assert replay.status_code == 200, replay.text[:300]
         assert replay.json()["graph_write_receipt"] == reply["graph_write_receipt"]
