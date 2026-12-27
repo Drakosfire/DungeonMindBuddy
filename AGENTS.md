@@ -95,6 +95,19 @@ to that call. Never require the model to transcribe a quote or pair it with
 a separate source guess. Reject unknown IDs. Keep authored claims distinct
 from literal excerpts and retain historical readers for saved records.
 
+### Retrieve the smallest useful evidence
+
+Discovery establishes relevance. Document type establishes authority. Neither
+justifies forwarding a whole page. For ordinary questions, send only coherent
+supporting passages with their qualifiers. Never substitute a whole source
+for missing support. A whole-document task requires explicit user scope or
+a demonstrated need recorded in the trace. Follow the stricter
+[recap passage rules](Docs/Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps).
+Apply this to saved pages, indexed and Graph evidence, direct references,
+tool results, review calls, writer inputs and citation schemas. Verify actual
+provider requests in a populated World. Report evidence precision, tokens,
+latency and cost. Unnecessary expansion is a regression even on a correct answer.
+
 ### Limits and interruptions
 
 Do not impose token or turn caps without demonstrated need. This includes

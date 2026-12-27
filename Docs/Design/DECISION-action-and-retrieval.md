@@ -166,6 +166,18 @@ Buddy owns the loop. MIND owns source authority and published Graph projections.
 
 ### Retrieve passages, never whole recaps
 
+Apply this rule equally to saved World pages and indexed sources. A verified
+recap can establish participation and events explicitly recorded in a passage.
+Its designation alone grants no additional text. A matching title or generic
+word overlap is navigation evidence only. Preserve qualifications and corrections
+with the selected passage. If the evidence is insufficient, state the gap.
+
+Check the actual provider bodies for discovery, review, writing and any repeated
+rounds. Splitting the entire source into individually numbered passages and
+forwarding every passage still transfers the entire source. Include unrelated
+recaps in the test World and verify their contents stay out of the request.
+Measure bytes, tokens, latency and cost alongside answer quality.
+
 A named recap establishes scope. Offer, open and forward exact passages only. For each artifact, revision and digest, charge the union of substantive byte intervals across all rounds, direct passages and Graph support against the smaller of 4,096 bytes and 80% of substantive content. Keep the independent physical transfer and packet limits. Overlap counts once for coverage. Adjacent ranges cannot evade the cap. Preserve section boundaries, played versus planned scope and exact byte reopens.
 
 An admitted Graph assertion can reuse bytes wholly contained in one verified lexical passage already charged in the same attempt. Core still checks current access, the stored-body digest, the target slice proof and result limits. Count the reused span as evidence and charge only additional physical transfers. Historical reopening uses the durable citation and its own current proof.
