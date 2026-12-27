@@ -30,12 +30,16 @@ REQUEST_FIRST = (
 )
 
 
-def describe_make(action):
+def describe_make(action, *, preserve_add=False):
     work, *rest = action.questions
     if "write_document" not in work.options:
         return action
+    descriptions = {key: DESCRIPTIONS[key] for key in work.options}
+    if preserve_add and "graph_add" in descriptions:
+        # The shared catalog distinguishes invention from saving a named object.
+        descriptions["graph_add"] = work.option_descriptions["graph_add"]
     rewritten = work.model_copy(update={
         "question": REQUEST_FIRST,
-        "option_descriptions": {key: DESCRIPTIONS[key] for key in work.options},
+        "option_descriptions": descriptions,
     })
     return action.model_copy(update={"questions": (rewritten, *rest)})
