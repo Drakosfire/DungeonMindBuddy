@@ -9,14 +9,12 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
-from dungeonmind.application.vnext import (
-    get_prospective_publication, open_admitted_native_text,
-    publish_native_text_source_evidence,
-)
 from dungeonmind.contracts.vnext.common import LabelsAllVisibility
 from dungeonmind.contracts.vnext.native_source import (
     NativeTextEvidenceSpanRequestV1, NativeTextSourceAdmissionV1, NativeTextSourceOriginV1,
 )
+from dungeonmind.contracts.vnext.prospective import KnowledgeProspectivePublication
+from dungeonmind.contracts.vnext.publication import KnowledgePublicationReceipt
 from dungeonmind.infrastructure.postgres.record_allocation import (
     RecordAllocationSelection, read_record_allocation_if_active,
 )
@@ -32,13 +30,10 @@ from . import record_creature_pdf as creature_pdf
 from . import record_pdf_evidence as pdf
 
 from application_state.mechanics_revisions import service as revision_operations
-from .native_pdf_evidence import (
-    pdf_region_text_evidence_id, register_pdf_regions, register_reviewed_region_text, reviewed_pdf_regions,
-)
+from .native_pdf_evidence import reviewed_pdf_regions
 from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
-from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import AuthorizedTextAdmissionRepository
 from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
 from apps.live_control_server.models.native_threat_creation import NativeThreatReview
 from apps.live_control_server.services.agent_graph_auth import require_native_graph_gm
@@ -86,7 +81,7 @@ def existing(repo, bound, draft_id):
         )
         require(result is not None, "Creature storage changed")
         return result.publication
-    return get_prospective_publication(bound["native_world_id"], publication_id(draft_id), repository=repo)
+    return None
 
 
 def published(bound, draft_id, aggregate, *, replayed):
@@ -132,24 +127,6 @@ def intent(review, *, audience_schema):
             wk.CreateFact("creature.name", "dnd5e:name", wk.LiteralFactValue(review.label), metadata),
             wk.CreateFact("creature.kind", "dnd5e:classification",
                           wk.TermRefFactValue("dungeonbuddy:creature"), metadata),)),))
-
-
-def source_matches(access, review):
-    opened = open_admitted_native_text(access, review.source_evidence_id)
-    require(opened.status == "available" and opened.body_sha256 == review.body_sha256
-            and opened.source_artifact_id == review.source_artifact_id
-            and opened.source_revision_id == review.source_revision_id
-            and opened.span_start_byte == 0 and opened.span_sha256 == review.body_sha256
-            and opened.span_end_byte == len(opened.body_text.encode()),
-            "The exact proposed creature source is unavailable")
-
-    expected = {
-        pdf_region_text_evidence_id(review.binding["native_world_id"], region)
-        for region in review.pdf_regions
-    }
-    for evidence_id in review.stored_region_evidence_ids:
-        require(evidence_id in expected and open_admitted_native_text(access, evidence_id).status == "available",
-                "The exact reviewed PDF passage is unavailable")
 
 
 def review_payload(review):
@@ -246,46 +223,26 @@ def prepare(root, draft_id, request, principal, *, authorize_write=None):
                 authorize_write()
 
         head = document.current(repo, bound)
-        if head is not None:
-            pdf_evidence_ids, pdf_regions, stored_region_evidence_ids = (), (), ()
-            if regions:
-                head, pdf_evidence_ids, pdf_regions, stored_region_evidence_ids = creature_pdf.register(
-                    repo, bound, head, regions, draft, check,
-                )
-            parent = head.revision_id
-        else:
-            context, _ = native.access_context(repo, bound["native_world_id"])
-            parent = context["revision_id"]
+        require(head is not None, "Convert the World to records before preparing a creature")
+        pdf_evidence_ids, pdf_regions, stored_region_evidence_ids = (), (), ()
+        if regions:
+            head, pdf_evidence_ids, pdf_regions, stored_region_evidence_ids = creature_pdf.register(
+                repo, bound, head, regions, draft, check,
+            )
+        parent = head.revision_id
         source = _draft_source(bound, draft, admission_id, origin, digest, text, parent)
 
         admitted = records.receipt(repo, source.space_id, admission_id, check)
         if admitted is None:
             check()
             domain, profile = native.descriptors(repo, source.space_id, parent)
-            if head is not None:
-                admitted = records.publish_if_active(
-                    repo, source, domain, profile, check, lambda: _world_guard(bound, check),
-                )
-                require(admitted is not None, "The creature source storage changed")
-            else:
-                admission_repository = repo if authorize_write is None else AuthorizedTextAdmissionRepository(repo, authorize_write)
-                admitted = publish_native_text_source_evidence(
-                    repository=admission_repository, domain_contract=domain, semantic_profile=profile, request=source,
-                )
+            admitted = records.publish_if_active(
+                repo, source, domain, profile, check, lambda: _world_guard(bound, check),
+            )
+            require(admitted is not None, "The creature source storage changed")
         require(admitted.origin == origin and admitted.publication_receipt.space_id == bound["native_world_id"]
                 and admitted.publication_receipt.publication_id == admission_id and len(admitted.bindings) == 1
                 and admitted.bindings[0].client_ref == "whole-draft", "The retained source receipt changed")
-        if head is None:
-            context, access = native.access_context(repo, bound["native_world_id"])
-            context, access, pdf_evidence_ids, pdf_regions = register_pdf_regions(
-                repo, bound["native_world_id"], regions, context, access,
-                datetime.fromisoformat(draft.updated_at), authorize_write=authorize_write,
-            )
-            context, access, stored_region_evidence_ids = register_reviewed_region_text(
-                repo, bound["native_world_id"], pdf_regions, context, access,
-                datetime.fromisoformat(draft.updated_at), authorize_write=authorize_write,
-            )
-            domain, profile = native.descriptors(repo, bound["native_world_id"], context["revision_id"])
         now = datetime.now(UTC)
         review = NativeThreatReview(world_id=draft.world_id, draft_id=draft_id, draft_version=draft.version,
             label=draft.name, body_sha256=digest, binding=bound, publication_id=publication_id(draft_id),
@@ -295,18 +252,7 @@ def prepare(root, draft_id, request, principal, *, authorize_write=None):
             stored_region_evidence_ids=stored_region_evidence_ids,
             mechanics_locator=request.mechanics_locator,
             prepared_digest="0" * 64, principal=principal.subject, expires_at=now + timedelta(hours=1))
-        if head is not None:
-            encoded = _prepare_record(repo, bound, source, review, now, check)
-        else:
-            source_matches(access, review)
-            reviewed_intent = intent(
-                review, audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
-            )
-            prepared = transport.runtime(repo, domain, profile, now=now,
-                operation_id=publication_id(draft_id)).prepare_change(reviewed_intent)
-            transport.verify_prepared_parent(prepared, context)
-            require(prepared.prepared_operations == reviewed_intent.operations, "Prepared creature intent changed")
-            encoded = transport.encode_prepared(prepared)
+        encoded = _prepare_record(repo, bound, source, review, now, check)
         require(native.binding(request.world_id) == bound, "The World binding changed during review")
         review = review.model_copy(update={"prepared_digest": transport.digest(encoded)})
         envelope = review_payload(review)
@@ -348,9 +294,10 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
         if authorize_write is not None:
             authorize_write()
 
+    check()
+    require(document.current(repo, bound) is not None, "Convert the World to records before confirming a creature")
     prior = None if mixed else existing(repo, bound, draft_id)
     if record:
-        require(document.current(repo, bound) is not None, "The reviewed storage changed")
 
         @contextmanager
         def first_commit():
@@ -387,41 +334,27 @@ def confirm(root, draft_id, request, principal, *, authorize_write=None):
                 repo, bound, request.prepared["document"], request.prepared["review"], first_commit,
                 PRODUCER, publication_id(draft_id), confirmed_by=principal.subject,
             )
-    elif prior is None:
-        require(document.current(repo, bound) is None, "Refresh the creature review after storage conversion")
-        decode_publication_intent(request.token)
-        draft = owned_draft(root, draft_id, review.world_id)
-        require(draft.version == review.draft_version and sha256(body(draft).encode()).hexdigest() == review.body_sha256,
-                "The creature draft changed; prepare a new review")
-        with locked_threat_draft(root, str(draft_id)) as current:
-            require(current == draft, "The creature draft changed during confirmation")
-            context, access = native.access_context(repo, bound["native_world_id"])
-            transport.verify_prepared_parent(prepared, context)
-            source_matches(access, review)
-            require(native.binding(review.world_id) == bound, "The World binding changed")
-            domain, profile = native.descriptors(repo, bound["native_world_id"], prepared.expected_parent_revision_id)
-            runtime = transport.runtime(repo, domain, profile, now=prepared.prepared_at,
-                operation_id=publication_id(draft_id))
-            if authorize_write is not None:
-                authorize_write()
-            runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
     else:
-        domain, profile = native.descriptors(repo, bound["native_world_id"], prepared.expected_parent_revision_id)
-        runtime = transport.runtime(repo, domain, profile, now=prepared.prepared_at,
-            operation_id=publication_id(draft_id))
-        if authorize_write is not None:
-            authorize_write()
-        runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
+        require(prior is not None, "Refresh the creature review after storage conversion")
+        receipt = prior.publication_receipt
+        require(isinstance(receipt, KnowledgePublicationReceipt), "The old review does not match this publication")
+        reader = native.read_repository()
+        publication = KnowledgeProspectivePublication(
+            publication_receipt=receipt, prospective_result=prior.prospective_result,
+        )
+        domain, profile = native.descriptors(reader, bound["native_world_id"], prepared.expected_parent_revision_id)
+        verified = transport.verify_saved_publication(
+            reader, publication, prepared, domain, profile, check=check, confirmed_by=principal.subject,
+        )
     result = existing(repo, bound, draft_id)
     require(result is not None and native.binding(review.world_id) == bound,
             "Creature publication outcome needs recovery; keep the same review")
     publication = published(bound, draft_id, result, replayed=prior is not None)
-    if record:
-        require(publication["published_revision_id"] == verified.child_revision_id
-                and len(verified.object_results) == 1
-                and verified.object_results[0].durable_object_id == publication["node_id"],
-                "The saved creature differs from the verified publication")
-    if review.pdf_regions and document.current(repo, bound) is not None:
+    require(publication["published_revision_id"] == verified.child_revision_id
+            and len(verified.object_results) == 1
+            and verified.object_results[0].durable_object_id == publication["node_id"],
+            "The saved creature differs from the verified publication")
+    if review.pdf_regions:
         creature_pdf.verify_reply(repo, bound, review, check)
     check()
     return publication
