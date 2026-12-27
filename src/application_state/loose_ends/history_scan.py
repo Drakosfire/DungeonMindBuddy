@@ -12,8 +12,8 @@ from application_state.unit_of_work import checked_unit_of_work
 
 from .history_scan_types import (
     DisplayedAccount, DisplayedComparison, ExactEvidence, Finding, HistoricalAnalysis,
-    HistoricalLinkReview, HistoricalResult, HistoryScan, Progress, RecapObservations, ReviewedCampaign, ReviewedCandidate,
-    RecapPreview, ScanBoundary, ScanCoverage, StartHistoryScan,
+    HistoricalLinkReview, HistoricalResult, HistoryScan, LinkDecision, Progress, RecapObservations,
+    RecapPreview, ReviewedCampaign, ReviewedCandidate, ScanBoundary, ScanCoverage, StartHistoryScan,
 )
 from .history_scope import RecapReference, _AUTHORIZED, review_history_scope
 from .service import _require_world
@@ -449,14 +449,17 @@ def _bind_link_decisions(candidates, review):
             or not set(repair.onset) <= set(original.onset)
             or not set(repair.developments) <= set(original.developments)
         ):
-            raise ApplicationStateConflictError("An evidence check used an invalid repair. Resume to retry.")
+            # Reject this proposed connection. Other verified findings can still be saved,
+            # and the original, individually evidenced leads can remain uncertain.
+            decisions[key] = LinkDecision(finding=key, supported=False)
+            continue
         comparison = decision.comparison
         if comparison is not None:
             selected = original if decision.supported else repair
             accounts = {comparison.first.observation, comparison.second.observation}
             if (selected is None or selected.status not in {"conflict", "uncertain"}
                     or len(accounts) != 2 or not accounts <= set(selected.onset + selected.developments)):
-                raise ApplicationStateConflictError("An account comparison used an invalid evidence reference. Resume to retry.")
+                decisions[key] = LinkDecision(finding=key, supported=False)
     return decisions
 
 
