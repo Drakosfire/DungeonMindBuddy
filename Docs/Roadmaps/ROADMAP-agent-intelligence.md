@@ -44,6 +44,44 @@ Before this migration the Session 32 refresh case delivered a correct conversati
 
 Timing and cost cover each full 79-turn build. These historical whole-build results do not isolate a model or naming effect. Keep the hold. [Draft #9447](https://github.com/Drakosfire/DungeonMindBuddy/pull/9447) proposes search_corpus_catalog. Verify the renamed menu independently against current main and serving Buddy. Jev owns Domain and Action by default. Flash remains an experiment.
 
+### Roster comparison on populated copies
+
+[Comparison 515](https://github.com/Drakosfire/DungeonOverMind/pull/515) used isolated Elderwyld copies with restored pages, reconstructed sessions and a simulated hosted GM. Both builds ran Jev 1.14.0 for Domain and Action and Luna for answers. Preserve private artifacts under receipt `f44a3dc8f7a7f2e2db0a1fd1`.
+
+**Hold [#9575](https://github.com/Drakosfire/DungeonMindBuddy/pull/9575).** All 20 roster questions chose Remember → read_source. On eight misses the older build excluded the offered roster twice and supplied the plan without the roster. Only Build and Statblock selected it there. The candidate selected the roster on the first ballot every time, supplied it to the writer and cited it in the answer. Main already includes [#8512](https://github.com/Drakosfire/DungeonMindBuddy/pull/8512) with different source descriptions. Passage selection occurs later. The comparison cannot isolate either change.
+
+Test the existing session descriptions separately on the serving branch. Preserve fresh recall and attribution, check played corrections and measure the cost of additional reads. [Experiment 512](https://github.com/Drakosfire/DungeonOverMind/pull/512) lost a planned-source selection on Adventure Prep and remains held.
+
+| Measure | Production build 6644bd2 | Candidate bebdf72 |
+|---|---:|---:|
+| Agreement passes | 51/79 | 68/79 |
+| Paired creative and action cases | 18/20 | 18/20 |
+| Recall | 27/52 | 43/52 |
+| Fresh recall and controls | 5/12 | 12/12 |
+| Planned threats | 10/10 | 10/10 |
+| Prepared roster | 2/10 | 10/10 |
+| Played events after correction | 10/10 | 8/10 |
+| Reuse with uncertainty about prior use | 0/10 | 3/10 |
+| Attribution | 3/4 | 4/4 |
+| Implicit creativity | 3/3 | 3/3 |
+| Sent / saved / SQL and reload observed | 79 / 79 / 79 | 78 / 77 / 75 |
+| First prose median / p95 | 2.863 / 5.036 s | 3.071 / 6.011 s |
+| Completed display median / p95 | 3.834 / 6.347 s | 3.868 / 6.871 s |
+| Roster first prose median / p95 | 2.726 / 3.134 s | 2.525 / 2.753 s |
+| Roster completed median / p95 | 3.577 / 3.838 s | 2.829 / 3.332 s |
+| Provider calls (Jev + Luna) | 267 + 101 | 301 + 109 |
+| Input / output tokens | 1,300,460 / 255,778 | 1,792,089 / 288,564 |
+| Luna inputs | 256,959 | 396,788 |
+| Estimated USD | 0.11874 | 0.16136 |
+| Roster estimated USD | 0.01811 | 0.01839 |
+
+The 40 paired positions ran first. Candidate supplemental groups preceded control supplemental groups, so latency can include timing effects. Times cover saved answers, with terminal display as the browser completion measure. SQL was verified after the conversation, without a separate commit clock. Costs combine Jev gateway prices and Luna rate estimates. Where stream endings were incomplete (31 control, 28 candidate), trace counts were priced without cache adjustments. Two readers graded opposite orders. Two control splits and one candidate split receive no credit. Both arms returned chat drafts on B02 and a plan suggestion on B10.
+
+**Home failure.** After the saved roster reply, the next question about actual play ended in a 503. The last successful provider response requested another read with a trailing space. The prior validator rejected that exact argument offline. #9579 accepted it unchanged. No live retry. The following question was unsent. The earlier two answers in that group lack final reload verification. Combat Tracker also missed the played-event question. A correct roster does not establish participation.
+
+**Display checks.** Immediate and reloaded prose matched saved text under the existing citation-marker check on 72 control and 68 candidate positions. Seven per arm need further reconciliation. In 47 and 49 respectively the reload snapshot still showed Loading sources. Roster prose matched for all 10 observed control and 9 observed candidate reloads. Citation loading completion is unverified there. Scores above are answer judgments, separate from delivery.
+
+
 ## Delivery order
 
 Deliver serially against current main. Keep each behavioral change independently reviewable. Reuse [Right Action](../../evals/right-action-coverage.md) and the existing populated Elderwyld copies. Preserve recorded failures and report historical comparisons separately from fresh controls.
