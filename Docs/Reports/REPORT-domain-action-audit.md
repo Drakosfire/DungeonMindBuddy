@@ -411,6 +411,16 @@ No comparison to the prior serving image was made on these two turns.
 
 See [typed recap delivery](REPORT-typed-arguments.md#typed-recap-delivery) for the creation follow-up and limits of hosted verification.
 
+## Creature sheets and Build pages
+
+Rows 01, 10, 15 and 17 remain open together for this case. On serving `05ebeb7e873d`, the signed-in test World had one saved creature sheet. From its Build view, a fresh conversation requested a new named creature statblock with explicit challenge rating, HP and AC, leaving the original alone. Buddy saved a Build document and offered revision history and Undo. The link targeted `documentId`. The original sheet link targeted a draft and revision. The creation message did not identify that difference.
+
+The first divergence was the **Action menu** after Make. It offered Write document (75%), Graph add (19%), Graph create and connect (4%), Discuss (1%), Editable chat drafts (1%), Read source and Inspect relationship (both 0%). No choice could save creature mechanics. The trace recorded `create_document` and a 5.3 s window. This is one isolated production observation outside the Elderwyld scores. The saved page and trace were retained.
+
+[Variant save](../../apps/live_control_server/services/conversation_variant_save.py) requires an existing variant. [PDF review](../../apps/live-control-ui/src/buildSurface/BuildPdfStatblockReview.tsx) starts from extracted material. Neither prerequisite was present. A request for an independently usable sheet must not silently create a prose page. Keep the distinction in Action and require a typed sheet receipt before reporting a saved creature. Preserve explicit requests for prose statblock pages.
+
+The two-sheet Adventure → Home check still needs two distinguishable saved sheets. Verify the selected sheet on the original card after reload, with no change before selection and no start of combat. The [selection tests](../../tests/test_roster_selection.py) passed 54/54 on `da93d89fb37` with identical selection and pending-question code on serving. These checks do not establish that signed-in journey.
+
 ## Combat preparation with no saved sheets
 
 One signed-in Adventure card in an isolated verification World held two adjacent groups separated by a comma without a space and a possible later reinforcement. Each release received the same request once in a fresh conversation. The original traces remain in the test World. This is a delivery check outside the Elderwyld scores.
