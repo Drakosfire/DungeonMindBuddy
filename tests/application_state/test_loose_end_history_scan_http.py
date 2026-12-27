@@ -1,7 +1,10 @@
 """Bound a resumable historical scan through the real GM API with a synthetic provider."""
 
+import asyncio
+from threading import Event
 from uuid import uuid4
 
+import httpx
 import psycopg
 from psycopg.rows import dict_row
 
@@ -11,9 +14,85 @@ from application_state.unit_of_work import checked_unit_of_work
 from application_state.loose_ends.history_scan_types import HistoricalAnalysis, HistoricalLinkReview, RecapObservations
 from apps.live_control_server.routes import loose_ends
 from tests.application_state.test_loose_end_history_scope_http import _save
-from tests.application_state.test_loose_ends_http import OWNER, WORLD, _client, _seed
+from tests.application_state.test_loose_ends_http import ORIGIN, OWNER, WORLD, _client, _seed
 
 HISTORY = WORLD + "/history"
+
+
+def test_slow_history_synthesis_sends_heartbeats_and_saves_before_the_terminal_frame(application_state_dsn, monkeypatch):
+    _seed(application_state_dsn)
+    client = _client(monkeypatch)
+    _save("lantern-reach", "coast", 1, "Wharf", "Neri promised to return the lantern.")
+    entered, release = Event(), Event()
+    monkeypatch.setattr(loose_ends, "_HISTORY_HEARTBEAT_SECONDS", 0.02)
+
+    def infer(schema, instructions, packet, *, authorize):
+        authorize()
+        if schema is RecapObservations:
+            return RecapObservations(observations=[{
+                "kind": "commitment", "statement": packet["lines"][0]["text"], "lines": [1],
+            }]), {}
+        assert schema is HistoricalAnalysis
+        assert packet["question"] == ""
+        entered.set()
+        assert release.wait(8), "synthesis never saw a live progress read"
+        return HistoricalAnalysis(findings=[{
+            "title": "Return the lantern", "status": "open", "explanation": "The recap records a promise.",
+            "onset": ["1.1"], "developments": [],
+        }]), {}
+
+    monkeypatch.setattr(loose_ends, "infer_history", infer)
+    scan_id = str(uuid4())
+    scope = {"campaigns": [{"campaign_id": "coast", "first_session": 1, "last_session": 1}], "cutoff": None}
+    review = client.post(HISTORY + "/review", headers=OWNER, json=scope).json()
+    collection = HISTORY + "/scans"
+    exact = f"{collection}/{scan_id}"
+    advance = exact + "/advance"
+    start = client.post(collection, headers=OWNER, json={
+        "scan_id": scan_id, "scope": scope, "review_digest": review["review_digest"],
+    })
+    assert start.status_code == 200, start.text
+    assert client.post(advance, headers=OWNER).json()["progress"]["read"] == 1
+    stream_headers = {**OWNER, "Accept": "application/x-ndjson"}
+    assert client.post(advance, headers={**stream_headers, "X-Test-Subject": "player"}).status_code == 403
+    assert not entered.is_set()
+
+    async def exercise():
+        heartbeat = asyncio.Event()
+        heartbeats = 0
+
+        async def app(scope, receive, send):
+            async def observe(message):
+                nonlocal heartbeats
+                await send(message)
+                if (scope["path"] == advance and message["type"] == "http.response.body"
+                        and message.get("body") == b"\n" and entered.is_set()):
+                    heartbeats += 1
+                    if heartbeats == 2:
+                        heartbeat.set()
+
+            await client.app(scope, receive, observe)
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN) as browser:
+            pending = asyncio.create_task(browser.post(advance, headers=stream_headers))
+            try:
+                await asyncio.wait_for(heartbeat.wait(), timeout=5)
+                assert not pending.done()
+                current = await browser.get(exact, headers=OWNER)
+                assert current.status_code == 200
+                assert current.json()["findings"] is None
+            finally:
+                release.set()
+            finished = await pending
+            assert finished.status_code == 200, finished.text
+            assert finished.headers["cache-control"] == "no-store"
+            assert finished.headers["x-accel-buffering"] == "no"
+            assert finished.headers["content-type"].startswith("application/x-ndjson")
+            saved = await browser.get(exact, headers=OWNER)
+            assert saved.json() == finished.json()["scan"]
+            assert saved.json()["findings"][0]["evidence"][0]["excerpt"] == "Neri promised to return the lantern."
+
+    asyncio.run(exercise())
 
 
 def test_history_scan_persists_steps_and_binds_later_evidence_before_the_cutoff(application_state_dsn, monkeypatch):
