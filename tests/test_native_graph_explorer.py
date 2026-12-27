@@ -2027,6 +2027,101 @@ def test_players_default_world_requires_explicit_adoption(explorer, monkeypatch,
     assert repo.get_head(x.bound["native_world_id"]) == before
 
 
+
+def test_compact_revalidation_uses_record_head_before_export(explorer, monkeypatch, native_core_dsn):
+    from collections import OrderedDict
+    from dataclasses import replace
+
+    from application_state.graph_support import GraphSupportGeneration
+    from dungeonmind.infrastructure.postgres.vnext_knowledge import PostgresKnowledgeRevisionRepository
+
+    from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
+    from apps.live_control_server.routes.native_graph_explorer import _ConditionalGraph
+    from apps.live_control_server.services import native_graph_display as display
+
+    repo = _converted_explorer_repo(explorer, monkeypatch, native_core_dsn)
+    prepared = _prepare(explorer, "create_object", name="Synthetic fixture", object_kind="person")
+    assert prepared.status_code == 200, prepared.text
+    operation = prepared.json()["operation_id"]
+    saved = explorer.client.post("/api/live/native-graph-explorer/confirm", json={
+        "managed_world_id": "managed", "operation_id": operation,
+    })
+    assert saved.status_code == 200 and saved.json()["status"] == "committed", saved.text
+    space = explorer.bound["native_world_id"]
+    admission = service._source_admission_id(operation, explorer.principal.subject, explorer.bound)
+    source = read_receipt(repo, space, admission, lambda: None)
+    assert source is not None
+    support = GraphSupportGeneration(
+        "managed", explorer.bound["native_world_id"], explorer.bound["binding_version"],
+        uuid4(), uuid4(),
+    )
+    monkeypatch.setattr(display, "_support", lambda *_: support)
+    exports = Mock(side_effect=PostgresKnowledgeRevisionRepository._read_record_graph)
+    monkeypatch.setattr(
+        PostgresKnowledgeRevisionRepository, "_read_record_graph", lambda self, *args: exports(self, *args)
+    )
+    route = "/api/live/native-graph-explorer/graph"
+    body = {"managed_world_id": "managed", "compact": True}
+    headers = {"X-Buddy-Graph-Projection": "1", "X-Buddy-Graph-Display": "1"}
+    projection = "X-Buddy-Graph-Projection"
+    proof = "X-Buddy-Graph-Revalidation"
+
+    first = explorer.client.post(route, json=body, headers=headers)
+    assert first.status_code == 200, first.text
+    assert first.headers[projection] == hashlib.sha256(first.content).hexdigest()
+    headers.update({projection: first.headers[projection], proof: first.headers[proof]})
+    monkeypatch.setattr(_ConditionalGraph, "_proofs", OrderedDict())
+    exports.reset_mock()
+    unchanged = explorer.client.post(route, json=body, headers=headers)
+    assert unchanged.status_code == 204
+    assert unchanged.headers[projection] == headers[projection]
+    assert unchanged.headers[proof] == headers[proof]
+    exports.assert_not_called()
+
+    other_digest = "0" * 64
+    wrong_pair = explorer.client.post(route, json=body, headers={**headers, projection: other_digest})
+    assert wrong_pair.status_code == 200
+    assert wrong_pair.headers[projection] == first.headers[projection]
+    exports.assert_called_once()
+
+    support = replace(support, shared=uuid4())
+    exports.reset_mock()
+    rechecked = explorer.client.post(route, json=body, headers=headers)
+    assert rechecked.status_code == 204
+    assert rechecked.headers[proof] != headers[proof]
+    exports.assert_called_once()
+    headers[proof] = rechecked.headers[proof]
+
+    _create_test_object(explorer, "Second fixture", "person")
+    exports.reset_mock()
+    changed = explorer.client.post(route, json=body, headers=headers)
+    assert changed.status_code == 200, changed.text
+    assert changed.headers[projection] != first.headers[projection]
+    assert len(changed.json()["graph"]["nodes"]) == 2
+    exports.assert_called_once()
+
+    headers.update({projection: changed.headers[projection], proof: changed.headers[proof]})
+    current_revision = changed.json()["graph"]["revision_id"]
+    repo.withdraw_native_source(
+        space_id=space, source_artifact_id=source.source_artifact_id,
+        source_revision_id=source.source_revision_id,
+    )
+    exports.reset_mock()
+    withdrawn = explorer.client.post(route, json=body, headers=headers)
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["graph"]["revision_id"] == current_revision
+    assert withdrawn.headers[projection] != headers[projection]
+    exports.assert_called_once()
+
+    explorer.app.dependency_overrides[native_graph_explorer_dependency] = lambda: NativeGraphPrincipal(
+        "local_operator", "player", "local_operator"
+    )
+    exports.reset_mock()
+    denied = explorer.client.post(route, json=body, headers=headers)
+    assert denied.status_code == 403 and proof not in denied.headers
+    exports.assert_not_called()
+
+
 def test_incremental_display_requires_stable_support_even_on_reuse(explorer, monkeypatch):
     from application_state.graph_support import GraphSupportGeneration
 

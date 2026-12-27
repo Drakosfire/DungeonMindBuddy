@@ -75,6 +75,13 @@ opaque response header only with the exact display returned or
 revalidated by that read. A 204 revalidates the cached projection.
 Discard the token whenever the display, actor or World changes.
 
+Keep the optional `X-Buddy-Graph-Revalidation` header with that exact
+projection and its byte-derived `X-Buddy-Graph-Projection` value. Send
+both on the next compact Graph read. After checking current access, the
+server can return 204 from the registered record head, Core source epoch
+and App support generations. A missing or stale proof uses the existing
+projection read. Discard both validators when applying a display edit.
+
 Send the token in `X-Buddy-Graph-Display` alongside `change-v1` on
 confirmation or same-ID recovery. The server checks the principal,
 binding, World scope, parent, verified child, descriptors, Core source
@@ -90,8 +97,8 @@ Require the matching operation, revision, IDs and existing endpoints
 before applying the update. Never apply it to an incomplete listing.
 Discard the old projection validator and graph digest. Use the verified
 revision for the next edit and request a full read for canonical export.
-A missing, expired or mismatched token, a worker change or a visibility
-change can omit the display. In that case refresh the graph independently
+A missing or mismatched token or a visibility change can omit the display.
+In that case refresh the graph independently
 of the verified save. Never retry a write to refresh the display.
 
 ### G4 — Create a missing endpoint inline

@@ -40,6 +40,25 @@ def _validator(base: DisplayBase) -> str:
     return canonical_sha256(["dmb-compact-graph-display-v1", jsonable_encoder(base)])
 
 
+
+def projection_proof(base: DisplayBase, digest: str) -> str:
+    """Bind the byte-derived projection validator to its admitted display base."""
+    return canonical_sha256(["dmb-compact-graph-revalidation-v1", jsonable_encoder(base), digest])
+
+
+def current_base(principal, bound, head):
+    world, native, version = (
+        bound["managed_world_id"], bound["native_world_id"], bound["binding_version"]
+    )
+    support = _support(world, native, version)
+    if support is None:
+        return None
+    return DisplayBase(
+        principal, world, native, version, head.revision_id, head.source_epoch,
+        head.domain_contract_ref, head.semantic_profile_ref, support,
+    )
+
+
 def _support(world, native, version):
     # A missing or unavailable generation disables display reuse.
     try:
