@@ -258,6 +258,7 @@ class NativeGraphDemoService:
         source_snapshot: tuple[str, str, datetime] | None = None,
         require_audience_snapshot: bool = False,
         capacity_cache: GraphCapacityCache | None = None,
+        read_source_record_metadata: bool = False,
     ) -> None:
         self._repository = repository
         self._storage_label = storage_label
@@ -279,6 +280,7 @@ class NativeGraphDemoService:
         self._source_snapshot = source_snapshot
         self._require_audience_snapshot = require_audience_snapshot
         self._capacity_cache = capacity_cache
+        self._read_source_record_metadata = read_source_record_metadata
         self._max_nodes = 256 if source_snapshot is not None else MAX_NODES
         self._max_edges = 512 if source_snapshot is not None else MAX_EDGES
         self._domain = dungeonbuddy_world_domain_contract()
@@ -845,7 +847,9 @@ class NativeGraphDemoService:
         )
         try:
             revision = None
-            if database is not None:
+            if database is not None and (
+                allocation is not None or self._read_source_record_metadata
+            ):
                 revision = read_retained_record_metadata_if_active(
                     database,
                     space_id=metadata_space,
@@ -882,15 +886,21 @@ class NativeGraphDemoService:
                     database, copy_space_id=saved_id, copy_revision_id=saved_revision, **selection,
                 )
         if result is None:
-            # Persist the source binding before Core can commit destination writes.
-            with self._store.checkpoint():
+            with ExitStack() as write_scope:
+                def check_source(source: ParsedKnowledgeRevision, payload_size: int) -> None:
+                    self._check_copy_source(source, payload_size)
+                    # Persist the source binding before Core can commit destination writes.
+                    write_scope.enter_context(self._store.checkpoint())
+
+                if allocation is not None:
+                    write_scope.enter_context(self._store.checkpoint())
                 if database is None:
                     result = copy_native_world(
-                        repository=self._repository, check_source=self._check_copy_source, **selection,
+                        repository=self._repository, check_source=check_source, **selection,
                     )
                 else:
                     result = copy_record_native_world(
-                        database, check_source=self._check_copy_source, **selection,
+                        database, check_source=check_source, **selection,
                     )
             if saved_id is not None and saved_id != result.space_id:
                 raise DemoError("space_binding_mismatch", "The guest World binding changed.", 503)

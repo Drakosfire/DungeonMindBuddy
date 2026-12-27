@@ -1065,20 +1065,41 @@ def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, 
         require_audience_snapshot=True,
         capacity_cache=demo.GraphCapacityCache(),
     )
+    class RestrictedRepository(PostgresNativeSourceEvidenceRepository):
+        def get_revision(self, space_id, revision_id):
+            if (space_id, revision_id) == (graph["world_id"], native_pin):
+                raise DemoError("template_access_denied", "Shared World access denied.", 403)
+            return super().get_revision(space_id, revision_id)
+
+    restricted_id = "guest:record-template-access-denied"
+    restricted = NativeGraphDemoService(
+        RestrictedRepository(db), tmp_path / "restricted", **{**kwargs, "allocation_id": restricted_id},
+    )
+    try:
+        with pytest.raises(DemoError, match="Shared World access denied"):
+            restricted.initialize_world_binding()
+        assert repo.get_space_provisioning_receipt(f"native-world-copy:{restricted_id}") is None
+    finally:
+        restricted.close()
+
     denied_id = "guest:record-template-too-large"
     denied = NativeGraphDemoService(
-        repo, tmp_path / "denied", **{**kwargs, "allocation_id": denied_id},
+        repo, tmp_path / "denied", read_source_record_metadata=True,
+        **{**kwargs, "allocation_id": denied_id},
     )
     try:
         with monkeypatch.context() as limited:
             limited.setattr(demo, "_MAX_GRAPH_BYTES", 1)
             with pytest.raises(DemoError, match="exceeds this session's graph capacity"):
                 denied.initialize_world_binding()
+        assert denied._store.get_metadata("source_snapshot") is None
         assert repo.get_space_provisioning_receipt(f"native-world-copy:{denied_id}") is None
     finally:
         denied.close()
 
-    visitor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
+    visitor = NativeGraphDemoService(
+        repo, tmp_path / "visitor", read_source_record_metadata=True, **kwargs,
+    )
     try:
         with monkeypatch.context() as binding:
             read = PostgresNativeSourceEvidenceRepository._read_record_graph
