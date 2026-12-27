@@ -107,6 +107,29 @@ describe("managed native graph API", () => {
     expect(await next.api.readGraph()).toBe(graph);
   });
 
+  it("keeps revalidation paired with the retained projection across clients", async () => {
+    const header = "X-Buddy-Graph-Revalidation";
+    const validator = "a".repeat(64);
+    const headers = { "X-Buddy-Graph-Projection": validator };
+    const proof = "b".repeat(64);
+    const renewed = "c".repeat(64);
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json(envelope(), { headers: { ...headers, [header]: proof } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: { ...headers, [header]: renewed } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers }))
+      .mockResolvedValueOnce(Response.json(graphEnvelope("revision-2")));
+    const projectionReuse = {};
+    const first = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    const base = await first.api.readGraph();
+    first.invalidate();
+    const reopened = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    expect(await reopened.api.readGraph()).toBe(base);
+    expect(await reopened.api.readGraph()).toBe(base);
+    await reopened.api.readGraph();
+    expect(fetcher.mock.calls.map(([, init]) => new Headers(init.headers).get(header)))
+      .toEqual([null, proof, renewed, null]);
+  });
+
   it("rejects a bodyless response with a different validator or World", async () => {
     const validator = "a".repeat(64);
     const full = response(envelope());

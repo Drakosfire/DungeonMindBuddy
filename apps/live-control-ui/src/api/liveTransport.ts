@@ -1498,6 +1498,8 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
           || (change && /^[a-f0-9]{64}$/.test(value))))
       || (key.toLowerCase() === "x-buddy-graph-projection" && /^(?:1|[a-f0-9]{64})$/.test(value)
         && path === "/api/live/native-graph-explorer/graph")
+      || (key.toLowerCase() === "x-buddy-graph-revalidation" && exact("x-buddy-graph-revalidation", value)
+        && /^[a-f0-9]{64}$/.test(value) && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-buddy-graph-timing" && value === "1" && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-pdf-created-at" && HOSTED_PDF_UPLOAD_PATH.test(path))
       // Advertise the reply channel only. A draft still requires an authorized request for this Send.
@@ -1518,7 +1520,7 @@ function headerRecord(headers: HeadersInit | undefined): Record<string, string> 
     const repeated = new Set<string>();
     for (const [key] of headers) {
       const name = key.toLowerCase();
-      if (name !== "x-buddy-graph-response" && name !== "x-buddy-graph-display") continue;
+      if (!["x-buddy-graph-response", "x-buddy-graph-display", "x-buddy-graph-revalidation"].includes(name)) continue;
       if (seen.has(name)) repeated.add(name);
       seen.add(name);
     }
