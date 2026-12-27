@@ -282,6 +282,12 @@ Seven of 339 Spell nodes produced reviewed interactions without a supplied spell
 
 At that baseline only three attack routes used the live attack catalog. Sleep and Summon Fey had separate forms. Preserve the distinction between inspecting a spell, constructing an interaction, verifying a character grant and admitting a live cast. Keep eligibility and spatial rulings with the GM.
 
+**[H4 · direction](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-direction.md)** Qualify two same-name actions with different sources.
+Bind nonspell costs, replace an attack, offer a recipient Reaction,
+then compose a weapon and scoped hit contributions. Freeze for
+a second source that uses a Bonus Action and grants Advantage.
+Require unchanged spell decisions and traces. Offline only.
+
 **[H4 · enclosures](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-context-enclosures.md)** Magic Circle and Private Sanctum qualified. Forcecage
 transferred among 175 other holds. Under the same freeze two Gold
 corrections recovered Calm Emotions and Mage Armor among 174. Across
