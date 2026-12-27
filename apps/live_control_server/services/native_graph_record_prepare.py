@@ -170,7 +170,7 @@ def prepare_record_change(request, principal, *, store, database, bound, dispatc
     Only source evidence can be published here. Confirmation is a separate step.
     """
     graph._require_gm(principal)
-    if type(request) is graph.NativeGraphExplorerCreateRequest:
+    if type(request) in (graph.NativeGraphExplorerCreateRequest, graph.PlayerCharacterDraft):
         inspect = admission.inspect_record_create
     elif type(request) is graph.NativeGraphExplorerConnectRequest:
         inspect = admission.inspect_record_link

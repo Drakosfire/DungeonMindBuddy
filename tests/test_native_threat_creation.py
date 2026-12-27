@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from dungeonmind.application.vnext import EntityReadService, EvidenceReadService, open_admitted_native_text
-from worldkeeper.application import contracts as wk
+from dungeonmind.infrastructure.postgres import PostgresDatabase
 
 from apps.live_control_server.models.threat_draft import CreateWorldThreatDraftRequest, UpdateThreatDraftRequest
 from apps.live_control_server.models.statblock_mechanics_acceptance import AcceptedMechanicsRefV1
@@ -17,14 +17,12 @@ from apps.live_control_server.services import native_threat_creation as service
 from apps.live_control_server.services import threat_draft_store as drafts
 from apps.live_control_server.services import graph_object_authoring_prepare as signing
 from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
-from graph_memory.vnext.domain_runtime import GM_LABEL
 from tests.test_native_recap_preparation import lane as recap_lane, TOKEN  # noqa: F401
 from tests.test_hosted_native_graph_access import hosted  # noqa: F401
+from tests.test_record_statement_write import convert_lane
 
 
-@pytest.fixture
-def creature(request, monkeypatch):
-    lane = request.getfixturevalue("recap_lane")
+def make_creature(lane, monkeypatch):
     bound = {"managed_world_id": "managed", **lane.bound}
     def binding(world):
         if world != "managed":
@@ -52,6 +50,20 @@ def creature(request, monkeypatch):
     url = f"/api/live/threat-drafts/{draft.draft_id}/native-creature"
     request = dict(world_id="managed", expected_draft_version=draft.version)
     return SimpleNamespace(**locals())
+
+
+@pytest.fixture
+def creature(creation_core_dsn, application_state_dsn, tmp_path, monkeypatch):
+    import tests.test_native_recap_preparation as recap_tests
+
+    repo = service.native._GraphRepository(PostgresDatabase(creation_core_dsn))
+    with monkeypatch.context() as seed:
+        seed.setattr(recap_tests, "InMemoryNativeSourceEvidenceRepository", lambda: repo)
+        lane = recap_lane.__wrapped__(monkeypatch, tmp_path, SimpleNamespace(param=None))
+    case = make_creature(lane, monkeypatch)
+    space = case.bound["native_world_id"]
+    convert_lane(repo.record_database, space, repo.get_head(space).head_revision_id)
+    return case
 
 
 def prepare(c):
@@ -126,7 +138,7 @@ def test_repeat_prepare_after_commit_returns_one_original_identity(creature):
 
 
 @pytest.mark.parametrize("change", ["draft", "binding", "head", "token", "prepared", "review", "path"])
-def test_changed_review_never_publishes_creature(creature, change):
+def test_changed_review_never_publishes_creature(creature, change, monkeypatch):
     c = creature
     packet = prepare(c)
     if change == "draft":
@@ -137,18 +149,13 @@ def test_changed_review_never_publishes_creature(creature, change):
     elif change == "binding":
         c.bound["binding_version"] += 1
     elif change == "head":
-        metadata = wk.AssertionMetadata(scope=(), visibility=wk.Visibility("labels_any", (GM_LABEL,)),
-            epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:plan", standing="provisional",
-            temporal_scope=wk.TemporalScope(kind="unknown"), evidence_ref_ids=(c.lane.support_ids["first"],))
-        runtime = transport.runtime(c.lane.repo, c.lane.domain, c.lane.profile,
-                                    now=datetime.now(UTC), operation_id="concurrent-fixture")
-        runtime.commit_prepared_change(runtime.prepare_change(wk.WorldChangeIntent(c.bound["native_world_id"],
-            "fixture", (wk.CreateObject("other", (wk.CreateFact("other.name", "dnd5e:name",
-                wk.LiteralFactValue("Another proposed object"), metadata),)),))), confirmed_by="gm")
+        parent = c.lane.repo.get_head(c.bound["native_world_id"])
+        prepare(make_creature(c.lane, monkeypatch))
+        assert c.lane.repo.get_head(c.bound["native_world_id"]) != parent
     elif change == "token":
         packet["token"] += "tampered"
     elif change == "prepared":
-        packet["prepared"]["value"]["fields"]["producer"] = "another-producer"
+        packet["prepared"]["document"]["source_epoch"] += 1
     elif change == "review":
         packet["review"]["label"] = "Another creature"
     elif change == "path":
@@ -189,21 +196,17 @@ def test_auth_scope_and_draft_cas_fail_before_source_admission(creature):
 
 def test_lost_commit_acknowledgement_recovers_same_native_identity(creature, monkeypatch):
     from psycopg import Error as DatabaseError
+    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+
     c = creature
     packet = prepare(c)
-    factory = transport.runtime
-    lost = False
-    class Runtime:
-        def __init__(self, inner):
-            self.inner = inner
-        def commit_prepared_change(self, *args, **kwargs):
-            nonlocal lost
-            result = self.inner.commit_prepared_change(*args, **kwargs)
-            if not lost:
-                lost = True
-                raise DatabaseError("Synthetic lost acknowledgement after native commit")
-            return result
-    monkeypatch.setattr(transport, "runtime", lambda *args, **kwargs: Runtime(factory(*args, **kwargs)))
+    dispatch = RecordAddCommand.dispatch
+
+    def lost(self, database, intent):
+        dispatch(self, database, intent)
+        raise DatabaseError("Synthetic lost acknowledgement after native commit")
+
+    monkeypatch.setattr(RecordAddCommand, "dispatch", lost)
     first = confirm(c, packet)
     assert first.status_code == 503
     retained = c.client.get(c.url + "?world_id=managed").json()
@@ -229,13 +232,9 @@ def creation_core_dsn(monkeypatch):
     yield from native_core_dsn.__wrapped__(monkeypatch)
 
 
-def test_postgres_publication_survives_fresh_core_repository(creation_core_dsn, monkeypatch, tmp_path):
-    import tests.test_native_recap_preparation as recap_tests
-    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
-    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(creation_core_dsn))
-    monkeypatch.setattr(recap_tests, "InMemoryNativeSourceEvidenceRepository", lambda: repo)
-    lane = recap_lane.__wrapped__(monkeypatch, tmp_path, SimpleNamespace(param=None))
-    case = creature.__wrapped__(SimpleNamespace(getfixturevalue=lambda name: lane), monkeypatch)
+def test_postgres_publication_survives_fresh_core_repository(creature, creation_core_dsn, monkeypatch):
+    case = creature
+    repo = case.lane.repo
     from hashlib import sha256
     from io import BytesIO
 
@@ -269,7 +268,7 @@ def test_postgres_publication_survives_fresh_core_repository(creation_core_dsn, 
     packet = prepare(case)
     response = confirm(case, packet)
     assert response.status_code == 200, response.text
-    fresh = PostgresNativeSourceEvidenceRepository(PostgresDatabase(creation_core_dsn))
+    fresh = service.native._GraphRepository(PostgresDatabase(creation_core_dsn))
     monkeypatch.setattr(service.native, "repository", lambda: fresh)
     monkeypatch.setattr(service.native, "read_repository", lambda: fresh)
     result = case.client.get(case.url + "?world_id=managed")
@@ -375,7 +374,6 @@ def test_postgres_publication_survives_fresh_core_repository(creation_core_dsn, 
 @pytest.mark.parametrize("change", ["principal", "support"])
 def test_other_operator_or_unavailable_support_cannot_confirm(creature, monkeypatch, change):
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
-    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAccessV1
     c = creature
     packet = prepare(c)
     if change == "principal":
@@ -384,7 +382,10 @@ def test_other_operator_or_unavailable_support_cannot_confirm(creature, monkeypa
             lambda request: NativeGraphPrincipal("other-gm", "gm", "local_operator"),
         )
     else:
-        monkeypatch.setattr(service, "open_admitted_native_text", lambda *args: NativeTextSourceAccessV1(status="unavailable"))
+        c.lane.repo.withdraw_native_source(
+            space_id=c.bound["native_world_id"], source_artifact_id=packet["review"]["source_artifact_id"],
+            source_revision_id=packet["review"]["source_revision_id"],
+        )
     response = confirm(c, packet)
     assert response.status_code == 409, response.text
     assert service.existing(c.lane.repo, c.bound, c.draft.draft_id) is None
@@ -393,15 +394,22 @@ def test_other_operator_or_unavailable_support_cannot_confirm(creature, monkeypa
 @pytest.mark.parametrize("from_saved_mechanics", [False, True])
 def test_pdf_region_is_bound_to_signed_native_threat_review(creature, monkeypatch, from_saved_mechanics):
     from hashlib import sha256
+    from io import BytesIO
 
-    from dungeonmind.application.vnext.native_source_admission import build_native_pdf_source_records
     from dungeonmind.contracts.vnext.pdf_region import NativePdfSourceAdmissionV1
+    from pypdf import PdfWriter
+
+    from apps.live_control_server.services import build_pdf_region_render
 
     c = creature
     space_id = c.bound["native_world_id"]
-    pdf = b"%PDF-1.7\n"
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    output = BytesIO()
+    writer.write(output)
+    pdf = output.getvalue()
     digest = sha256(pdf).hexdigest()
-    artifact, revision = build_native_pdf_source_records(
+    revision = c.lane.repo.retain_native_pdf_source(
         NativePdfSourceAdmissionV1(
             space_id=space_id, admission_id="fixture:pdf", created_at=datetime.now(UTC),
             source_classification="dungeonbuddy.source:worldbuilding", authority="primary",
@@ -409,13 +417,7 @@ def test_pdf_region_is_bound_to_signed_native_threat_review(creature, monkeypatc
         ),
         pdf,
     )
-
-    def load_pdf(space, source):
-        if (space, source) == (space_id, revision.source_revision_id):
-            return artifact, revision, 1, pdf
-        return None
-
-    monkeypatch.setattr(c.lane.repo, "get_native_pdf_source", load_pdf, raising=False)
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *args, **kwargs: "")
     region = dict(source_revision_id=revision.source_revision_id, content_sha256=digest,
                   page=1, left=0.1, top=0.2, right=0.7, bottom=0.8)
     if from_saved_mechanics:
@@ -485,23 +487,17 @@ def test_hosted_native_creature_publication_and_replay(creature, hosted, monkeyp
     owner_record = hosted.records["managed"]
     space = c.bound["native_world_id"]
     initial_head = c.lane.repo.get_head(space)
-    original_receipt = c.lane.repo.get_native_source_admission_receipt
-
-    source_lookups = 0
+    receipt = service.records.receipt
 
     def revoke_after_source_lookup(*args):
-        nonlocal source_lookups
-        receipt = original_receipt(*args)
-        source_lookups += 1
-        if source_lookups == 2:
-            hosted.records["managed"] = owner_record.model_copy(update={"owner_subject": OTHER_OWNER})
-        return receipt
+        result = receipt(*args)
+        hosted.records["managed"] = owner_record.model_copy(update={"owner_subject": OTHER_OWNER})
+        return result
 
     with monkeypatch.context() as lookup:
-        lookup.setattr(c.lane.repo, "get_native_source_admission_receipt", revoke_after_source_lookup)
+        lookup.setattr(service.records, "receipt", revoke_after_source_lookup)
         denied = hosted.client.request("POST", prepare_path, json=c.request)
     assert denied.status_code == 403, denied.text
-    assert source_lookups == 2
     assert c.lane.repo.get_head(space) == initial_head
     hosted.records["managed"] = owner_record
     prepared = hosted.client.request("POST", prepare_path, json=c.request)
@@ -512,15 +508,15 @@ def test_hosted_native_creature_publication_and_replay(creature, hosted, monkeyp
     confirmation = {key: packet[key] for key in ("review", "prepared", "token")}
     assert hosted.client.request("POST", confirm_path, json=confirmation, session="other-session").status_code == 403
     prepared_head = c.lane.repo.get_head(space)
-    original_descriptors = service.native.descriptors
+    selected_source = service.document._source
 
-    def revoke_after_descriptors(*args):
-        descriptors = original_descriptors(*args)
+    def revoke_after_source_selection(*args):
+        source = selected_source(*args)
         hosted.records["managed"] = owner_record.model_copy(update={"owner_subject": OTHER_OWNER})
-        return descriptors
+        return source
 
     with monkeypatch.context() as lookup:
-        lookup.setattr(service.native, "descriptors", revoke_after_descriptors)
+        lookup.setattr(service.document, "_source", revoke_after_source_selection)
         denied = hosted.client.request("POST", confirm_path, json=confirmation)
     assert denied.status_code == 403, denied.text
     assert c.lane.repo.get_head(space) == prepared_head

@@ -381,7 +381,7 @@ def prepare_connected_page(root: Path, intent: ConnectedPageRequest, *, principa
             if state['schema'] != native_graph.SCHEMA:
                 raise ConnectedPageError('This historical page is retained; its retired Graph writer cannot resume')
             state['prepared'] = native_graph.prepare(root, state, intent, principal,
-                [_escape(sentence) for sentence in _declarations(intent)], journal.save, authorize=authorize)
+                [_escape(sentence) for sentence in _declarations(intent)], authorize=authorize)
             state['phase'] = 'prepared'
             if authorize is not None:
                 authorize()

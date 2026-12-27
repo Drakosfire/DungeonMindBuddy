@@ -49,6 +49,19 @@ class NativeGraphExplorerCreateRequest(NativeGraphExplorerObjectDraft):
     kind: Literal["create_object"]
 
 
+class PlayerCharacterDraft(NativeGraphExplorerCreateRequest):
+    """Internal draft for the Players sheet route."""
+
+    object_kind: Literal["player_character"] = "player_character"
+
+
+def saved_create_model(payload: dict) -> type[NativeGraphExplorerCreateRequest]:
+    """Reopen a server-owned creation draft without widening the public API."""
+    if payload.get("object_kind") == "player_character":
+        return PlayerCharacterDraft
+    return NativeGraphExplorerCreateRequest
+
+
 class NativeGraphExplorerCreateAndConnectRequest(NativeGraphExplorerObjectDraft):
     kind: Literal["create_and_connect"]
     existing_id: NativeWorldId

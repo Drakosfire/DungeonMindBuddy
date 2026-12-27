@@ -444,34 +444,25 @@ def _record_initialization(repository, initial, head_id, check, *, child=None):
     from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
     from dungeonmind.domain.errors import PersistenceIntegrityError
     from dungeonmind.infrastructure.postgres.record_genesis import GenesisSelection, read_record_genesis
-    from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from apps.live_control_server.integrations.dungeonmind.record_document_source import _database
 
     database = _database(repository)
     if database is None:
-        return None
+        raise WorldGraphBindingError("Record initialization requires the native Graph database.", status_code=503)
     space = initial.native_graph_binding.native_world_id
     pin = GenesisSelection(space, source._stable_id("dmb-world-genesis", space), head_id, child)
-
-    def allow_head(_, target, revision):
-        check()
-        return (target, revision) == (space, head_id)
 
     def allow_initialization(_, selected):
         check()
         return selected == pin
 
     try:
-        if read_record_head_if_active(
-            database, space_id=space, expected_revision_id=head_id, authorize=allow_head,
-        ) is None:
-            return None
         proof = read_record_genesis(database, selection=pin, authorize=allow_initialization)
     except KnowledgeStaleParentRevisionError as exc:
         raise WorldGraphBindingError("The Graph changed while opening. Please retry.") from exc
     except PersistenceIntegrityError as exc:
-        raise WorldGraphBindingError("Publication does not descend from the reserved genesis.") from exc
+        raise WorldGraphBindingError("Publication does not descend from the reserved genesis.", status_code=503) from exc
     root = proof.revision
     domain, profile = source._genesis_descriptors()
     if (
@@ -485,55 +476,6 @@ def _record_initialization(repository, initial, head_id, check, *, child=None):
     ):
         raise WorldGraphBindingError("Native source genesis differs from this reservation.")
     return proof.receipt
-
-
-def _snapshot_initialization(repository, space, head, published_revision_id):
-    from dungeonmind.application.vnext import get_publication_receipt
-    from dungeonmind.application.vnext.materialization import (
-        NATIVE_AUDIENCE_GRAPH_SCHEMA, NATIVE_VNEXT_GRAPH_SCHEMA, encode_native_graph_payload,
-    )
-
-    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
-        _genesis_descriptors, _stable_id,
-    )
-
-    operation = _stable_id("dmb-world-genesis", space)
-    receipt = get_publication_receipt(space, operation, repository=repository)
-    if receipt is None or receipt.space_id != space or receipt.expected_parent_revision_id is not None:
-        raise WorldGraphBindingError("Native source genesis proof is unavailable.")
-    genesis = receipt.published_revision_id
-    domain, profile = _genesis_descriptors()
-    empty = encode_native_graph_payload(entities={}, assertions={}, aliases={}, evidence={})
-    current = head.head_revision_id
-    seen = set()
-    verified_genesis = False
-    while current not in seen:
-        seen.add(current)
-        stored = repository.get_revision(space, current)
-        if stored is None or stored.revision.space_id != space or stored.revision.revision_id != current:
-            current = None
-            break
-        parent = stored.revision.parent_revision_id
-        if current == genesis and parent is None:
-            if (
-                stored.revision.graph_schema in {NATIVE_VNEXT_GRAPH_SCHEMA, NATIVE_AUDIENCE_GRAPH_SCHEMA}
-                and stored.revision.operation_ids == [operation]
-                and stored.revision.graph_payload_sha256 == receipt.graph_payload_sha256
-                and stored.revision.domain_contract_ref.domain_id == domain.domain_id
-                and stored.revision.domain_contract_ref.domain_revision == domain.domain_revision
-                and stored.revision.semantic_profile_ref.profile_id == profile.profile_id
-                and stored.revision.semantic_profile_ref.profile_revision == profile.profile_revision
-                and stored.graph_payload == empty
-            ):
-                verified_genesis = True
-                break
-        if parent is None:
-            current = None
-            break
-        current = parent
-    if not verified_genesis or published_revision_id == genesis or published_revision_id not in seen:
-        raise WorldGraphBindingError("Reviewed publication does not descend from the reserved genesis.")
-    return receipt
 
 
 def activate_native_source_graph(managed_world_id, *, identity, repository, published_revision_id):
@@ -563,8 +505,6 @@ def activate_native_source_graph(managed_world_id, *, identity, repository, publ
     if not published_revision_id:
         raise WorldGraphBindingError("A reviewed publication is required.")
     receipt = _record_initialization(repository, initial, head.head_revision_id, check, child=published_revision_id)
-    if receipt is None:
-        receipt = _snapshot_initialization(repository, space, head, published_revision_id)
     genesis = receipt.published_revision_id
     check()
     if repository.get_head(space) != head:
@@ -606,9 +546,7 @@ def initialize_empty_world_graph(managed_world_id, *, authorize_world):
 
 
 def _open_reserved_graph(initial, revision, binding, authorize_world):
-    from types import SimpleNamespace
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
-    from apps.live_control_server.services import native_first_world_publication as native
 
     managed_world_id = initial.world_id
 
@@ -624,17 +562,11 @@ def _open_reserved_graph(initial, revision, binding, authorize_world):
     head = repository.get_head(binding.native_world_id)
     if head is None:
         raise WorldGraphBindingError("The new Graph could not be initialized.", status_code=503)
-    stage = SimpleNamespace(
-        genesis_initialization_id=source._stable_id("dmb-world-genesis", binding.native_world_id),
-        genesis_created_at=initial.created_at,
-    )
     # This verifies every revision is source-only and the exact, empty genesis
     # belongs to this reservation; it never publishes semantic Graph content.
     receipt = _record_initialization(
         repository, initial, head.head_revision_id, lambda: authorize_reservation(managed_world_id),
     )
-    if receipt is None:
-        receipt = native._verify_genesis(repository, stage, binding.native_world_id, head.head_revision_id)
     if receipt.space_id != binding.native_world_id or receipt.expected_parent_revision_id is not None:
         raise WorldGraphBindingError("The new Graph initialization proof is invalid.")
     authorize_world(managed_world_id)

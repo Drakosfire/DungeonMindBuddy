@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from apps.live_control_server.native_graph_demo import DemoError, NativeGraphDemoService
+from tests.test_native_recap_source_admission import native_core_dsn  # noqa: F401
 from apps.live_control_server.native_graph_demo.storage import NativeGraphDemoStore
 from dungeonmind.infrastructure.memory.vnext_sources import (
     InMemoryNativeSourceEvidenceRepository,
@@ -973,3 +974,293 @@ class NativeGraphDemoServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_reopen_guest_graph_after_record_publication(tmp_path, native_core_dsn, monkeypatch):
+    from dataclasses import replace
+    from hashlib import sha256
+
+    import pytest
+    from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+    from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+    from tests.test_record_statement_write import convert_lane
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    def admit(service, space, parent, admission_id):
+        body = b"A new note stays in this guest's Graph."
+        digest = sha256(body).hexdigest()
+        command = RecordSourceCommand(
+            request=NativeTextSourceAdmissionV1(
+                space_id=space,
+                admission_id=admission_id,
+                expected_parent_revision_id=parent,
+                created_at=datetime.now(UTC),
+                body_text=body.decode(),
+                expected_body_sha256=digest,
+                source_classification="dungeonbuddy.source:worldbuilding",
+                authority="primary",
+                visibility={"kind": "labels_any", "labels": [GM_LABEL]},
+                spans=[dict(
+                    client_ref="note", evidence_role="support", start_byte=0, end_byte=len(body),
+                    expected_slice_sha256=digest,
+                )],
+            ),
+            domain_contract=service._domain,
+            semantic_profile=service._profile,
+            authorize=lambda _, request: request.space_id == space,
+        )
+        intent = command.prepare(db)
+        command.dispatch(db, intent)
+        receipt = command.read(db, intent)
+        assert receipt is not None
+        return receipt
+
+    template = NativeGraphDemoService(repo, tmp_path / "template")
+    try:
+        graph = template.graph()
+        pin = publish_audience_graph_migration(
+            repo,
+            space_id=graph["world_id"],
+            expected_parent_revision_id=graph["revision_id"],
+            domain_contract=template._domain,
+            publication_id="template:audience",
+            created_at=datetime.now(UTC),
+            gm_label=GM_LABEL,
+            player_label=PLAYER_LABEL,
+        )
+        convert_lane(db, graph["world_id"], pin.published_revision_id)
+        native_pin = admit(
+            template, graph["world_id"], pin.published_revision_id, "template:record-source",
+        ).publication_receipt.published_revision_id
+    finally:
+        template.close()
+
+    kwargs = dict(
+        allocation_id="guest:record-reopen",
+        source_snapshot=(graph["world_id"], native_pin, datetime.now(UTC)),
+        require_audience_snapshot=True,
+    )
+    visitor = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
+    try:
+        before = visitor.graph()
+        mara = next(node["id"] for node in before["nodes"] if node["name"] == "Mara")
+        sources = visitor.node_sources(mara)
+        space = before["world_id"]
+        with db.transaction() as conn:
+            assert conn.execute(
+                """SELECT bool_and(record_backed AND graph_payload IS NULL) AS complete
+                   FROM dungeonmind.knowledge_revisions WHERE space_id=%s""",
+                (space,),
+            ).fetchone()["complete"]
+
+        receipt = admit(visitor, space, before["revision_id"], "guest:record-source")
+    finally:
+        visitor.close()
+
+    reopened = NativeGraphDemoService(repo, tmp_path / "visitor", **kwargs)
+    try:
+        after = reopened.graph()
+        assert after["world_id"] == before["world_id"]
+        assert after["revision_id"] == receipt.publication_receipt.published_revision_id
+        assert after["nodes"] == before["nodes"]
+        assert after["edges"] == before["edges"]
+        assert reopened.node_sources(mara) == sources
+        assert repo.get_head(graph["world_id"]).head_revision_id == native_pin
+
+        read = repo._read_record_graph
+        reads = 0
+
+        def wrong_space_on_source_read(space_id, revision_id):
+            nonlocal reads
+            reads += 1
+            actual = read(space_id, revision_id)
+            if reads == 2:
+                foreign = actual.revision.model_copy(update={"space_id": graph["world_id"]})
+                return replace(actual, revision=foreign)
+            return actual
+
+        monkeypatch.setattr(repo, "_read_record_graph", wrong_space_on_source_read)
+        with pytest.raises(DemoError, match="exact readback"):
+            reopened.node_sources(mara)
+        assert reads == 2
+
+        monkeypatch.setattr(repo, "_read_record_graph", lambda space, revision: replace(
+            read(space, revision), graph_payload_sha256="0" * 64,
+        ))
+        with pytest.raises(DemoError, match="exact readback"):
+            reopened.graph()
+    finally:
+        reopened.close()
+
+
+def test_converted_guest_create_connect_and_recover_the_same_operation(
+    tmp_path, native_core_dsn, monkeypatch,
+):
+    import pytest
+    from dungeonmind.infrastructure.postgres.record_source import RecordSourceCommand
+    from dungeonmind.application.vnext.world_copy import copy_native_world
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from tests.test_record_statement_write import convert_lane
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    template = NativeGraphDemoService(repo, tmp_path / "template")
+    try:
+        source = template.graph()
+    finally:
+        template.close()
+    options = dict(
+        allocation_id="guest:record-edits",
+        source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+    )
+    copy_native_world(
+        repository=repo,
+        operation_id=options["allocation_id"],
+        source_space_id=source["world_id"],
+        source_revision_id=source["revision_id"],
+        created_at=options["source_snapshot"][2],
+        domain_contract=template._domain,
+        semantic_profile=template._profile,
+        audience_labels=[GM_LABEL],
+    )
+    guest = NativeGraphDemoService(repo, tmp_path / "guest", **options)
+    try:
+        original = guest.graph()
+        convert_lane(db, original["world_id"], original["revision_id"])
+        operation = str(uuid.uuid4())
+        class InterruptedProcess(BaseException):
+            pass
+
+        request = dict(
+            kind="create_object", operation_id=operation, expected_revision_id=original["revision_id"],
+            object_kind="person", name="Record Visitor",
+        )
+        dispatch = RecordSourceCommand.dispatch
+
+        def interrupt_after_source(command, database, intent):
+            dispatch(command, database, intent)
+            raise InterruptedProcess
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(RecordSourceCommand, "dispatch", interrupt_after_source)
+            with pytest.raises(InterruptedProcess):
+                guest.prepare(request)
+        prepare = guest.operation(operation)
+        assert prepare["status"] == "prepared", prepare
+        assert guest.operation(operation) == prepare
+        def interrupt_before_journal(*args, **kwargs):
+            raise InterruptedProcess
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(guest._store, "mark_operation_committed", interrupt_before_journal)
+            with pytest.raises(InterruptedProcess):
+                guest.confirm(operation)
+        created = guest.operation(operation)
+        assert created["status"] == "committed", created
+        saved_id = created["created_node_id"]
+        assert saved_id in {node["id"] for node in created["graph"]["nodes"]}
+
+        abandoned = str(uuid.uuid4())
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(RecordSourceCommand, "dispatch", interrupt_before_journal)
+            with pytest.raises(InterruptedProcess):
+                guest.prepare(dict(
+                    kind="create_object", operation_id=abandoned,
+                    expected_revision_id=created["graph"]["revision_id"],
+                    object_kind="person", name="Abandoned Visitor",
+                ))
+
+        other = next(node["id"] for node in original["nodes"] if node["name"] == "Mara")
+        link_id = str(uuid.uuid4())
+        link = guest.prepare(dict(
+            kind="connect", operation_id=link_id, expected_revision_id=created["graph"]["revision_id"],
+            source_id=saved_id, target_id=other, predicate="knows",
+        ))
+        assert link["status"] == "prepared", link
+        linked = guest.confirm(link_id)
+        assert linked["status"] == "committed", linked
+        assert guest.operation(abandoned)["code"] == "stale_revision"
+        assert repo.get_head(original["world_id"]).head_revision_id == linked["graph"]["revision_id"]
+        assert any(edge["source_id"] == saved_id and edge["target_id"] == other
+                   for edge in linked["graph"]["edges"])
+    finally:
+        guest.close()
+
+    reopened = NativeGraphDemoService(repo, tmp_path / "guest", **options)
+    try:
+        assert reopened.confirm(operation)["created_node_id"] == saved_id
+        assert reopened.operation(link_id) == linked
+        assert reopened.node_sources(saved_id)["sources"]
+        assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
+        with db.transaction() as conn:
+            assert conn.execute(
+                """SELECT bool_and(record_backed AND graph_payload IS NULL) AS complete
+                   FROM dungeonmind.knowledge_revisions WHERE space_id=%s""",
+                (original["world_id"],),
+            ).fetchone()["complete"]
+    finally:
+        reopened.close()
+
+
+def test_conversion_after_an_interrupted_legacy_guest_source(tmp_path, native_core_dsn, monkeypatch):
+    import pytest
+    from dungeonmind.application.vnext.world_copy import copy_native_world
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from tests.test_record_statement_write import convert_lane
+
+    db = PostgresDatabase(native_core_dsn)
+    repo = PostgresNativeSourceEvidenceRepository(db)
+    template = NativeGraphDemoService(repo, tmp_path / "template")
+    try:
+        source = template.graph()
+    finally:
+        template.close()
+    options = dict(
+        allocation_id="guest:already-admitted",
+        source_snapshot=(source["world_id"], source["revision_id"], datetime.now(UTC)),
+    )
+    copy_native_world(
+        repository=repo,
+        operation_id=options["allocation_id"],
+        source_space_id=source["world_id"],
+        source_revision_id=source["revision_id"],
+        created_at=options["source_snapshot"][2],
+        domain_contract=template._domain,
+        semantic_profile=template._profile,
+        audience_labels=[GM_LABEL],
+    )
+    guest = NativeGraphDemoService(repo, tmp_path / "guest", **options)
+    try:
+        original = guest.graph()
+        operation = str(uuid.uuid4())
+
+        class InterruptedProcess(BaseException):
+            pass
+
+        def interrupt_before_journal(*args, **kwargs):
+            raise InterruptedProcess
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(guest._store, "promote_reservation", interrupt_before_journal)
+            with pytest.raises(InterruptedProcess):
+                guest.prepare(dict(
+                    kind="create_object", operation_id=operation,
+                    expected_revision_id=original["revision_id"],
+                    object_kind="person", name="Legacy Pending Visitor",
+                ))
+        head = repo.get_head(original["world_id"]).head_revision_id
+        assert head != original["revision_id"]
+        convert_lane(db, original["world_id"], head)
+        replay = guest.operation(operation)
+        assert replay["status"] == "rejected" and replay["code"] == "stale_revision"
+        assert "converted after source admission" in replay["error"]
+        assert repo.get_head(original["world_id"]).head_revision_id == head
+    finally:
+        guest.close()

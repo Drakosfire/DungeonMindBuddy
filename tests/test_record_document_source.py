@@ -13,6 +13,12 @@ from tests.test_native_recap_source_admission import native_core_dsn as native_c
 from tests.test_record_statement_write import convert_lane
 
 
+@pytest.fixture(autouse=True)
+def legacy_origin(monkeypatch):
+    """These cases start on snapshots and exercise the conversion boundary."""
+    monkeypatch.setattr(native, "_genesis_repository", lambda repo: repo)
+
+
 @pytest.mark.parametrize("lost", [False, True])
 def test_saved_page_reopens_original_and_recovers_new_source(
     application_state_dsn, native_core_dsn, tmp_path, monkeypatch, lost,
