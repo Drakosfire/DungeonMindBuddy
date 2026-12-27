@@ -286,26 +286,37 @@ At that baseline only three attack routes used the live attack catalog. Sleep an
 
 ### Standing H4/H5 goal · Deterministic projection of all SRD spells
 
+#### H4 · Generic area composition
+
+[Goal and controls](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-area-composition.md) · [Results and reproduction](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/README.md)
+
+**Verified offline.** Insect Plague keeps a fixed sphere while damage
+grows with the slot. Appearance, first entry and turn end share one
+save per creature per turn. A sight-based Wisdom (Perception) check
+takes disadvantage when the subject is in the lightly obscured area.
+Hearing and attacks are unchanged.
+
+With both consumers frozen, twelve existing areas preserved execution
+after graph-only owner splits. All 78 prior program records and 164 prior
+cases matched. One new complete spell passed 31 cases. The host supplies
+spatial observations. H5 admission and live scheduling remain separate.
+
 #### H4 · Frozen transfer across 260 held spells
 
 [Goal](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/srd-held260.md).
 [Frozen comparison](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/occurrences/transfer/README.md)
 rechecked all 260 holds, with six detailed area trials. No new Cast
-actions qualified. Insect Plague yields independent sphere, terrain and
-damage terms. The compiler still cannot assemble the cast.
-
-Preserve one save opportunity per creature per turn across appearance,
-first entry and turn end. Test disadvantage when an observer tries to
-see something in the lightly obscured sphere, including an observer
-outside it. Hearing and ordinary attacks stay unchanged. These are
-verification cases for future admission.
+actions qualified. That earlier trial isolated the three assembly gaps
+addressed above. For eventual admission, preserve the same turn limit,
+separate observer and subject, and stop future exposures on concentration
+loss or expiry.
 
 #### H4 · Current offline coverage
 
-**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/occurrences/README.md)
+**[Single spell, action and ability catalog](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/catalog.csv)** · [Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/composition/area_composition/README.md)
 
-Use the same catalog for each H4 update. Filter by spell to see 77 complete,
-two partial and 260 held across 339. Other rows identify actions, abilities
+Use the same catalog for each H4 update. Filter by spell to see 78 complete,
+two partial and 259 held across 339. Other rows identify actions, abilities
 and related rules. Their standalone execution is unassessed. Historical
 counts below describe earlier commits. H5 requires its own admission.
 
