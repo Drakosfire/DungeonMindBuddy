@@ -2503,8 +2503,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             conn.rollback()
         with pytest.raises(ValueError):
             DraftTarget(draft_number=2, answer_sequence=2**63)
-        if expected and surface == "build":
-            _draft_transactions(monkeypatch, service, producer, version.address)
+        if expected and surface in ("build", "plan"):
+            _draft_transactions(monkeypatch, service, producer, version.address, paragraph=surface == "plan")
         if expected and surface == "workspace":
             from tests.application_state.test_conversation_drafts import _finish_draft
             from application_state.agent_conversation.conversation_drafts import create_draft
@@ -4345,7 +4345,7 @@ def test_plain_build_placement(application_state_dsn, monkeypatch, tmp_path, req
             writer_segments=[dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
-def _draft_transactions(monkeypatch, service, producer, address):
+def _draft_transactions(monkeypatch, service, producer, address, *, paragraph):
     from types import SimpleNamespace
     from application_state.agent_conversation.draft_command import DraftEdit, DraftTarget
     from application_state.agent_conversation.document_patch import SectionInsert, MovePatch, InsertedBlocks
@@ -4385,10 +4385,15 @@ def _draft_transactions(monkeypatch, service, producer, address):
     outline = current.outline(body)
     insertion = InsertedBlocks.identify(outline, source, body)
     move = MovePatch(target="previous", title="Draft 2", operation="move_previous_before",
-                     original="", replacement="", insertion=insertion, section_id=outline.sections[1].key)
+                     original="", replacement="", insertion=insertion,
+                     section_id=None if paragraph else outline.sections[1].key,
+                     move_paragraph_id="paragraph1" if paragraph else None)
     moved, _ = move.apply(body, None)
+    if paragraph:
+        assert moved == source.replace("A bell.", "The water drains.\n\nA bell.")
+    followup = "Move that above the first paragraph." if paragraph else "Move that above the first encounter."
     second = prepare(monkeypatch, producer.world_id, current, moved, previous=first,
-                     reply="Updated chat draft 2.", draft_text="Move that above the first encounter.")
+                     reply="Updated chat draft 2.", draft_text=followup)
     second.commit(selector="draft", observed=first.turn, draft=DraftEdit(admitted, None, move))
     assert second.history()["revision"] == 5
     assert service.open_conversation_draft(**scope)["markdown"] == moved

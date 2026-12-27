@@ -204,9 +204,10 @@ class NewSection(Patch):
 class MovePatch(Patch):
     operation: Literal["move_previous_before"]
     insertion: InsertedBlocks
-    section_id: str
+    section_id: str | None
+    move_paragraph_id: str | None = None
 
     def apply(self, markdown, layout):
         if layout is not None or self.original or self.replacement or self.target != "previous":
             raise ValueError("Expected an exact previous insertion")
-        return self.insertion.move_before(markdown, self.section_id), None
+        return self.insertion.move_before(markdown, self.section_id, paragraph_id=self.move_paragraph_id), None
