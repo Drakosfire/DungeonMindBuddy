@@ -257,7 +257,7 @@ def _region(c):
 @pytest.mark.parametrize("text", ["", "The guardian — reviewed."])
 def test_exact_pdf_creature_and_recovery(lane, monkeypatch, text):
     from dungeonmind.domain.errors import PersistenceUnavailableError
-    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+    from dungeonmind.infrastructure.postgres import record_add
     from apps.live_control_server.services import build_pdf_region_render
 
     c = lane
@@ -280,16 +280,16 @@ def test_exact_pdf_creature_and_recovery(lane, monkeypatch, text):
     changed = packet | {"prepared": packet["prepared"] | {"passages": []}}
     assert confirm(c, changed).status_code == 409
     assert c.head() == head
-    read = RecordAddCommand.read
+    read = record_add.read_record_append
 
-    def lost(*args):
-        result = read(*args)
+    def lost(database, **kwargs):
+        result = read(database, **kwargs)
         if result is not None:
             raise PersistenceUnavailableError("reply lost")
         return result
 
     with monkeypatch.context() as failure:
-        failure.setattr(RecordAddCommand, "read", lost)
+        failure.setattr(record_add, "read_record_append", lost)
         response = confirm(c, packet)
         assert response.status_code == 503, response.text
     saved = c.head()
@@ -379,7 +379,7 @@ def test_withdrawn_during_extraction_cannot_persist_derived_text(lane, monkeypat
 @pytest.mark.parametrize("converted", [True, False])
 def test_pdf_withdrawn_after_committed_readback_hides_result(snapshot, monkeypatch, converted):
     from apps.live_control_server.services import build_pdf_region_render
-    from dungeonmind.infrastructure.postgres.record_add import RecordAddCommand
+    from dungeonmind.infrastructure.postgres import record_add
 
     c = snapshot
     revision = _region(c)
@@ -419,15 +419,15 @@ def test_pdf_withdrawn_after_committed_readback_hides_result(snapshot, monkeypat
 
         monkeypatch.setattr(service, "existing", withdraw_at_lookup)
     else:
-        read = RecordAddCommand.read
+        read = record_add.read_record_append
 
-        def withdraw_after_readback(*args):
-            result = read(*args)
+        def withdraw_after_readback(database, **kwargs):
+            result = read(database, **kwargs)
             assert result is not None
             withdraw()
             return result
 
-        monkeypatch.setattr(RecordAddCommand, "read", withdraw_after_readback)
+        monkeypatch.setattr(record_add, "read_record_append", withdraw_after_readback)
     refused = confirm(c, packet)
     assert refused.status_code == 409 and saved["node_id"] not in refused.text
     assert c.head() == child
