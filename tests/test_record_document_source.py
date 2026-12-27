@@ -13,10 +13,35 @@ from tests.test_native_recap_source_admission import native_core_dsn as native_c
 from tests.test_record_statement_write import convert_lane
 
 
-@pytest.fixture(autouse=True)
-def legacy_origin(monkeypatch):
-    """These cases start on snapshots and exercise the conversion boundary."""
-    monkeypatch.setattr(native, "_genesis_repository", lambda repo: repo)
+def _seed_snapshot(monkeypatch, root, document_id):
+    from tests.historical_saved_page import install_historical_page_writer
+
+    with monkeypatch.context() as historical:
+        install_historical_page_writer(historical)
+        historical.setattr(native, "_genesis_repository", lambda repo: repo)
+        return _admit(root, document_id)
+
+
+def test_unconverted_graph_declines_new_saved_page_without_loading_its_snapshot(
+    application_state_dsn, native_core_dsn, tmp_path, monkeypatch,
+):
+    monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    world, original = _committed_source(tmp_path)
+    first = _seed_snapshot(monkeypatch, tmp_path, original.document_id)
+    assert _admit(tmp_path, original.document_id) == first
+    _, page = _committed_source(tmp_path, world=world, provisioned=True, markdown="Another page.\n")
+    repo = native._repository()
+    parent = repo.get_head(first.space_id)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("New saved-page admission tried to load or write a snapshot")
+
+    monkeypatch.setattr(type(repo), "get_revision", forbidden)
+    monkeypatch.setattr(native, "publish_native_text_source_evidence", forbidden)
+    with pytest.raises(native.NativeWorldSourceAdmissionError) as failure:
+        _admit(tmp_path, page.document_id)
+    assert failure.value.code == "native_revision_missing"
+    assert repo.get_head(first.space_id) == parent
 
 
 @pytest.mark.parametrize("lost", [False, True])
@@ -26,7 +51,7 @@ def test_saved_page_reopens_original_and_recovers_new_source(
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
     world, original = _committed_source(tmp_path)
     space = world.world_id
-    first = _admit(tmp_path, original.document_id)
+    first = _seed_snapshot(monkeypatch, tmp_path, original.document_id)
     repo = native._repository()
     convert_lane(native.records._database(repo), space, first.published_revision_id)
     _, page = _committed_source(tmp_path, world=world, provisioned=True, markdown="A new café.\n")
@@ -94,7 +119,7 @@ def test_competing_record_publication_retries_the_same_campaign_page(
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
     world, original = _committed_source(tmp_path)
     space = world.world_id
-    first = _admit(tmp_path, original.document_id)
+    first = _seed_snapshot(monkeypatch, tmp_path, original.document_id)
     repo = native._repository()
     convert_lane(native.records._database(repo), space, first.published_revision_id)
     _, page = _committed_source(
@@ -145,7 +170,7 @@ def test_reserved_world_continues_after_an_ordinary_record_admission(
 
     monkeypatch.setattr(native.config, "world_graph_authority_database_url", lambda: native_core_dsn)
     world, original = _committed_source(tmp_path, provisioned=True)
-    first = _admit(tmp_path, original.document_id)
+    first = _seed_snapshot(monkeypatch, tmp_path, original.document_id)
     repo = native._repository()
     convert_lane(native.records._database(repo), first.space_id, first.published_revision_id)
     _, previous = _committed_source(tmp_path, world=world, provisioned=True, markdown="Before upgrade.\n")

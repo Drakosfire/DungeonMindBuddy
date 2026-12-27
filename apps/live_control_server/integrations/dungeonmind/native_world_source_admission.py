@@ -141,7 +141,7 @@ def workspace_admission_id(binding, world_id, document_id, revision, digest):
                       world_id, str(document_id), str(revision), digest)
 
 
-def _descriptors(repository, space_id, revision_id):
+def _descriptors(repository, space_id, revision_id, *, allow_snapshot=False):
     from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 
     try:
@@ -154,6 +154,10 @@ def _descriptors(repository, space_id, revision_id):
         raise _authority_failure(exc, default_code="native_revision_unavailable") from exc
     if head is not None:
         return _resolve_descriptors(head.domain_contract_ref, head.semantic_profile_ref)
+    if not allow_snapshot:
+        raise NativeWorldSourceAdmissionError(
+            "native_revision_missing", "Selected native World revision is unavailable as records"
+        )
     snapshot = repository.get_revision(space_id, revision_id)
     if snapshot is None:
         raise NativeWorldSourceAdmissionError("native_revision_missing", "Selected native World revision is missing")
@@ -335,7 +339,10 @@ def _verify_receipt_and_source(
     assert world_id is not None
     publication = receipt.publication_receipt
     revision = publication.published_revision_id
-    domain, profile = _descriptors(repository, native_world_id, revision)
+    record_receipt = isinstance(receipt, NativeSourceAdmissionReceiptV2)
+    domain, profile = _descriptors(
+        repository, native_world_id, revision, allow_snapshot=not record_receipt,
+    )
     expected_origin = _origin(snapshot)
     if (
         publication.space_id != native_world_id
@@ -349,7 +356,6 @@ def _verify_receipt_and_source(
         )
     binding = receipt.bindings[0]
     try:
-        record_receipt = isinstance(receipt, NativeSourceAdmissionReceiptV2)
         if record_receipt:
             request = _document_request(
                 snapshot, native_world_id, admission_id, publication.expected_parent_revision_id,
@@ -730,10 +736,9 @@ def admit_native_world_source(
                 )
                 if initial.accepts_source(head.head_revision_id):
                     selected = initial
-            receipt = None
             if selected is repository:
-                receipt = records.publish_if_active(repository, request, domain, profile, check, fence)
-            if receipt is None:
+                receipt = records.publish(repository, request, domain, profile, check, fence)
+            else:
                 receipt = publish_native_text_source_evidence(
                     repository=AuthorizedTextAdmissionRepository(selected, authorize_write, fence),
                     request=request,

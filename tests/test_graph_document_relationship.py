@@ -270,7 +270,10 @@ def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mo
         from tests.test_record_statement_write import convert_lane
 
         repo = native._GraphRepository(PostgresDatabase(request.getfixturevalue("native_core_dsn")))
-        monkeypatch.setattr(source, "_source_world_binding", lambda *_: case.binding)
+        from apps.live_control_server.services.managed_world_graph_projection import ManagedWorldSourceIdentity
+
+        identity = ManagedWorldSourceIdentity(**vars(case.binding), source_root_relpath="sources")
+        monkeypatch.setattr(source, "_source_world_binding", lambda *_: identity)
     domain, profile = source._genesis_descriptors()
     from graph_memory.vnext.domain_runtime import dungeonbuddy_dnd5e_custom_predicate_profile
     profile = dungeonbuddy_dnd5e_custom_predicate_profile()
@@ -303,6 +306,9 @@ def test_signed_native_review_publishes_once(case, graph, monkeypatch, hosted_mo
             validated_at=now.isoformat(), validated_head_revision_id=genesis.published_revision_id,
         )
         store_world(get_world(request.world_id).record.model_copy(update={"native_graph_binding": binding}))
+        from tests.historical_saved_page import install_historical_page_writer
+
+        install_historical_page_writer(monkeypatch)
         monkeypatch.setattr(source, "_repository", lambda: repo)
         admitted = source.admit_native_world_source(
             case.root, case.record.document_id, expected_revision=case.record.revision,
