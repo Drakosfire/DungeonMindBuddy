@@ -33,3 +33,13 @@ def test_wire_preserves_original_passage_and_authority_without_other_text():
 def test_never_fall_back_to_the_whole_recap():
     assert not passages("Why?", "Fire", {"a": "Only one sentence."}, recap=True)
     assert not passages("Why?", "Fire", {"a": "ä" * 4097}, recap=True)
+
+
+def test_named_recap_and_coherent_support():
+    page = SimpleNamespace(title="Canals", document_id=4, registry_revision=1,
+                           recap=SimpleNamespace(session=31))
+    assert relevant_pages("Session 31", {"a": page}, {}) == {"a"}
+    choices = {"p1.1": "Mira was at the pier.", "p1.1.21": "That report was false.",
+               "p1.3": "Mira feeds birds."}
+    assert list(passages("Where is Mira?", "Port", choices, recap=False)) == ["p1.1", "p1.1.21"]
+    assert not passages("Mira?", "Port", {"p1.1": "Mira left.", "p1.1.10": "Mira returned."}, recap=False)

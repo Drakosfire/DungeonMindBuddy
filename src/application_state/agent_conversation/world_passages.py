@@ -1,6 +1,7 @@
 """Local passage selection for authorized, unindexed World pages."""
-from .native_source_catalog import recap_coverage_limit
 import re
+
+from .native_source_catalog import recap_coverage_limit
 
 
 def terms(text):
@@ -17,20 +18,22 @@ def relevant_pages(question, pages, matches):
     # Compare the full frozen catalog each time. A generic term shared
     # by every recap must not cause an enumeration of the collection.
     titles = {handle for handle, page in pages.items()
-              if terms(page.title) and terms(page.title) <= query}
+              if (terms(page.title) and terms(page.title) <= query)
+              or (page.recap and str(page.recap.session) in query)}
     if titles:
         return titles
     strongest = max(map(len, hits.values()), default=0)
     if not strongest:
         return set()
-    return {handle for handle, words in hits.items() if len(words) == strongest
-            and (page_session(pages[handle]) is None or
-                 not words <= terms(pages[handle].title) or
-                 str(page_session(pages[handle])) in query)}
-
-
-def page_session(page):
-    return page.recap.session if page.recap is not None else None
+    eligible = {handle for handle, words in hits.items() if len(words) == strongest
+                and (pages[handle].recap is None or not words <= terms(pages[handle].title))}
+    if len(eligible) == len(pages) > 1 and strongest == 1:
+        # A match on the same lone term across unrelated subjects gives no
+        # ranking signal. Retain named subject lookups in small tied corpora.
+        if len({frozenset(words) for words in hits.values()}) == 1 and all(
+                page.recap for page in pages.values()):
+            return set()
+    return eligible
 
 
 def passages(question, title, choices, *, recap):
@@ -39,18 +42,16 @@ def passages(question, title, choices, *, recap):
         return {}
     query = terms(question) - terms(title)
     hits = {key: terms(text) & query for key, text in choices.items()}
-    # Prefer passages covering more of the question. Keep a title-only
-    # lookup useful by showing the first substantive passage.
-    ranked = sorted(choices, key=lambda k: -len(hits[k]))
+    # EvidenceSelection IDs contain the original line and sentence offset.
+    # Keep the strongest line together, including adjacent corrections within
+    # that line. Do not expand a tie into every paragraph of the document.
+    lines = {}
+    for key in choices:
+        lines.setdefault(tuple(key.split(".")[:2]), []).append(key)
+    best = max(lines.values(), key=lambda keys: len(set().union(*(hits[k] for k in keys))))
     total = sum(len(text.encode()) for text in choices.values())
-    remaining = recap_coverage_limit(total) if recap else total
-    keep = set()
-    for key in ranked:
-        if keep and (len(hits[key]) < len(hits[ranked[0]]) or not hits[key]):
-            continue
-        size = len(choices[key].encode())
-        if size > remaining:
-            continue
-        remaining -= size
-        keep.add(key)
-    return {key: text for key, text in choices.items() if key in keep}
+    if recap and sum(len(choices[k].encode()) for k in best) > recap_coverage_limit(total):
+        return {}
+    if len(best) == len(choices) > 1 and all(hits[k] == hits[best[0]] for k in best):
+        return {}
+    return {key: choices[key] for key in best}
