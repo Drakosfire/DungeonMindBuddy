@@ -80,6 +80,8 @@ Resume continues with the next unread recap, synthesis, or review of proposed
 connections. When a finding combines observations, Buddy checks the exact saved
 lines in a separate step before showing the finding. An unsupported connection
 can leave individually recorded leads visible, with the outcome uncertain.
+An invalid evidence repair or account comparison leaves that finding unverified
+while Buddy saves other findings whose evidence checks passed.
 A new question can reuse observations for the same saved revision, included
 text, and extraction configuration. Open a finding's evidence to see its exact
 saved lines. Buddy lists later in-scope evidence separately and checks its
